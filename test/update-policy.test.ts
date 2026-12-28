@@ -2,13 +2,14 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { AUTO_SERVER, waitingPaths, type Change } from "../scripts/update/policy.ts";
+import { mergeableInOwnRepo } from "../src/server/authority.ts";
 import { ROOT } from "./support.ts";
 
 const modified = (path: string): Change => ({ status: "M", path, oldMode: "100644", newMode: "100644" });
 const waits = (change: Change, before = "", after = "") => waitingPaths([change], (side) => (side === "old" ? before : after)).length === 1;
 
 describe("自動で反映する差分", () => {
-  test.each(["README.md", "docs/design.md", "src/web/app/App.tsx", "src/server/ledger.ts", "test/crew.test.ts", "bun.lock"])("自動: %s", (path) => {
+  test.each(["README.md", "docs/design.md", "src/web/app/App.tsx", "src/server/display.ts", "src/server/links.ts", "src/shared/views.ts", "test/crew.test.ts", "bun.lock"])("自動: %s", (path) => {
     expect(waits(modified(path))).toBe(false);
   });
 
@@ -18,6 +19,10 @@ describe("自動で反映する差分", () => {
     "src/server/approvals.ts",
     "src/server/claude.ts",
     "src/server/crew.ts",
+    "src/server/app.ts",
+    "src/server/ledger.ts",
+    "src/server/records.ts",
+    "src/server/slots.ts",
     "src/server/gate.ts",
     "src/server/updatefiles.ts",
     "src/server/http.ts",
@@ -59,6 +64,10 @@ describe("自動で反映する差分", () => {
     expect(waits(css, '@import "tailwindcss";', '@import "tailwindcss";\na { color: red }')).toBe(false);
     expect(waits(css, "a {}", '@plugin "./x.ts";')).toBe(true);
     expect(waits(css, '@config "./a.ts";', '@config "./b.ts";')).toBe(true);
+  });
+
+  test("自動にするサーバーのファイルは、bot がマージしてよい範囲を超えない", () => {
+    expect(AUTO_SERVER.filter((name) => !mergeableInOwnRepo(`src/server/${name}.ts`))).toEqual([]);
   });
 
   test("自動にするサーバーのファイルは、柵のコードから読み込まれていない", () => {

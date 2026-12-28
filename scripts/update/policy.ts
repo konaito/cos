@@ -1,8 +1,8 @@
 // 持ち主の操作なしで反映してよい差分の決まり。ここに無いパス、新しいファイル、判断できない形は、持ち主を待つ。
 // 判定するのは、反映する前に入っている版のこのファイル。
 
-// サーバーのうち、bot の柵と権限の判定にも、更新の仕組みにも使わないもの。test/update-policy.test.ts が、柵のコードから読み込まれていないことを確かめる。
-export const AUTO_SERVER = ["app", "events", "images", "kept", "ledger", "links", "models", "notice", "records", "replay", "slots"];
+// サーバーのうち、柵、権限、持ち主の文、上限、更新の仕組みに関わらないもの。bot がマージしてよいサーバーのコード（authority.ts の mergeableInOwnRepo）より広げない。
+export const AUTO_SERVER = ["display", "links"];
 
 const AUTO = [
   /^README\.md$/,
@@ -12,6 +12,7 @@ const AUTO = [
   /^docs\/.+\.(md|png|jpe?g|webp|gif|svg)$/,
   /^src\/web\/.+\.(tsx?|css|html|md|svg|png|jpe?g|webp|ico|woff2)$/,
   /^src\/site\/.+\.ts$/,
+  /^src\/shared\/views\.ts$/,
   /^test\/.+\.(tsx?|jsonl?|md)$/,
   new RegExp(`^src/server/(${AUTO_SERVER.join("|")})\\.ts$`),
 ];

@@ -250,10 +250,10 @@ mainにマージされた版は、サーバーの外の更新役（`scripts/upda
 | `docs/`の下 | Markdownと画像 |
 | `src/web/`の下 | TypeScript、CSS、HTML、Markdown、画像、フォント。CSSの`@plugin`と`@config`が変われば待つ |
 | `src/site/`、`test/`の下 | サイトのWorkerと試験 |
-| `src/server/`の一部 | `app`、`events`、`images`、`kept`、`ledger`、`links`、`models`、`notice`、`records`、`replay`、`slots` |
+| `src/server/display.ts`、`src/server/links.ts`、`src/shared/views.ts` | 画面に出すためだけの計算と型、記録の有無の確かめ。botがマージできるサーバーのコードと同じ範囲 |
 | `package.json`、`bun.lock` | `package.json`は、`dependencies`と`devDependencies`を版の形で書いた変更だけ |
 
-それ以外は持ち主を待ちます。`.claude/`、`CLAUDE.md`、`.`で始まる名前、`*.config.*`、`tsconfig.json`、`bunfig.toml`、`scripts/`、柵の判定が読み込むコード、`crew.ts`、`http.ts`、`src/shared/`などです。持ち主は画面に出る`bun run updater approve <コミット>`を端末で打ちます。許可はそのコミットまでで、後から増えた分には及びません。
+それ以外は持ち主を待ちます。`.claude/`、`CLAUDE.md`、`.`で始まる名前、`*.config.*`、`tsconfig.json`、`bunfig.toml`、`scripts/`、上の3つのほかの`src/server/`と`src/shared/`です。サーバーと共有のコードは、「CoS自身のリポジトリ」で持ち主がマージする側にした分を、自動にもしません。試験とサイトは動いているサーバーの振る舞いを変えないので、持ち主がマージした分は自動です。持ち主は画面に出る`bun run updater approve <コミット>`を端末で打ちます。許可はそのコミットまでで、後から増えた分には及びません。
 
 ### 更新役が扱わない物
 
@@ -531,7 +531,7 @@ verifierの合格は、`~/.cos/approvals/heads.sqlite`に、リポジトリとPR
 
 - スクリプトの中や変数に隠した形で、許可のファイルを書くこと、更新役を動かすこと、端末を作って`approve`を打つこと。許可できるのは`origin/main`にあるコミットだけです
 - 指示のファイルを書き換えて、新しい依頼の開始を後に回し続けること
-- 自動にする差分は、持ち主の操作なしに、このMacで柵の外で動きます。botは`src/web/`と`test/web-*`の変更を自分でマージできるので、その中身は、型検査、試験、ビルドのときに持ち主の権限で実行されます。`HOME`と`COS_HOME`を空の置き場に向けるのは事故を避けるためで、絶対パスを書いたコードは止められません。これを許さないなら、更新役を入れないか、`policy.ts`の一覧を狭めます
+- 自動にする差分は、持ち主の操作なしに、このMacで柵の外で動きます。botは`src/web/`、`test/web-*`、`display.ts`、`links.ts`などの変更を自分でマージできるので、その中身は、型検査、試験、ビルドのときに持ち主の権限で実行されます。`HOME`と`COS_HOME`を空の置き場に向けるのは事故を避けるためで、絶対パスを書いたコードは止められません。これを許さないなら、更新役を入れないか、`policy.ts`の一覧を狭めます
 - 依存の更新も自動です。依存のパッケージが導入、ビルド、実行のときに動かすコードは調べません
 
 ### CoS自身のリポジトリ
@@ -592,7 +592,7 @@ botの定義とサーバーのコードがあるリポジトリです。checkout
 - 止めたPRは、検証まで済んだ状態で残ります。hookは外れたファイルの名前を返し、dev-managerは「マージは持ち主」と返します
 - 本体のcheckout（動いているサーバーのディレクトリ）で`implementer`と`verifier`に通すBashは、読むコマンド、`git -C <本体> fetch origin`、`git -C <本体> worktree add`だけです。worktreeの置き先は`<本体>.wt/`の直下に限ります。`cd`、`checkout`、`pull`、ほかの操作とつないだ形は止めます
 
-mainに入った変更は、本体のcheckoutでpullしてサーバーを立て直すまで、動いているCoSには効きません。pullと立て直しはbotがしません。するのは、botではない更新役（「自動の更新」）か持ち主です。
+mainに入った変更は、本体のcheckoutに反映してサーバーを起こし直すまで、動いているCoSには効きません。pullと立て直しはbotがしません。するのは、botではない更新役（「自動の更新」）か持ち主です。
 
 ファイルの名前だけでは防げないことが6つあります。どれも、verifierが差分を読んで見つけることに頼っています。
 
