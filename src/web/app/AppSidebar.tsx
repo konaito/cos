@@ -1,16 +1,11 @@
-import { ArrowRightIcon } from "lucide-react";
-import { ThreadList, ThreadListNew, type ThreadListEntry } from "@/components/assistant-ui/elements/thread-list.aui";
+import{ ThreadList, ThreadListNew, type ThreadListEntry } from "@/components/assistant-ui/elements/thread-list.aui";
 import {
   Sidebar,
   SidebarContent,
-  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
   SidebarHeader,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
   SidebarRail,
 } from "@/components/ui/sidebar";
 import type { BotSummary, ConversationSummary } from "../../shared/protocol.ts";
@@ -70,21 +65,6 @@ export function AppSidebar({
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
-      <SidebarFooter className="shrink-0">
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              size="sm"
-              className="text-muted-foreground"
-              isActive={route.name === "bots"}
-              render={<Link href={paths.bots} data-testid="nav-bots" aria-current={route.name === "bots" ? "page" : undefined} />}
-            >
-              <span className="min-w-0 flex-1 truncate">botの一覧</span>
-              <ArrowRightIcon aria-hidden className="size-3!" />
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
-      </SidebarFooter>
       <SidebarRail />
     </Sidebar>
   );

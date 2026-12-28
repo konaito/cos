@@ -4,7 +4,7 @@
 
 ## Sub-features
 
-- `bots-sidebar` 左のサイドバーの一番下に、一覧へのリンクだけがある
+- `bots-sidebar` 左のサイドバーに、botの一覧もそのリンクも無い
 - `bots-list` 定義のファイルごとに1行出る。名前、説明、道具、記憶の種類、仕事の数、記憶のファイル数が付く
 - `bots-welcome` 新しい会話の画面の入力欄の下に、botの一覧は無い
 - `bots-order` 一覧のbotは、最後に使ったものが上に並ぶ。一度も使っていないbotと読み込めない定義は下に名前順で並ぶ。入口は一覧の一番上に出る
@@ -18,7 +18,7 @@
 
 ## How to get to it (user POV)
 
-- 左のサイドバーの一番下にある「botの一覧」を押す。URLは`/bots`になる
+- URLの`/bots`を直接開く。画面の中に一覧へのリンクは無い
 - 一覧のbotの名前を押す。URLは`/bots/<名前>`になる
 - botが動いている間は、右のバーのbotを押すと、その仕事のカードへ移る
 - 会話の中の委譲のカードを開き、下の「<botの名前>の詳細」を押す
@@ -33,16 +33,16 @@ Preconditions:
 
 `caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive bots`が、次の順に操作する。
 
-- **左のサイドバー。** `/`を開く。サイドバーにbotの一覧は無く、会話の一覧の下に`[data-testid="nav-bots"]`がある。右のバーと開くボタンは無い
-- **低い画面。** 画面を1440x480にしても、`[data-testid="nav-bots"]`が画面の中にある
-- **一覧へ。** 画面を1440x900に戻し、`[data-testid="nav-bots"]`を押す。URLが`/bots`になる
+- **左のサイドバー。** `/`を開く。サイドバーにbotの一覧も`/bots`へのリンクもフッター（`[data-sidebar="footer"]`）も無く、会話の一覧の領域が下端まで届く。右のバーと開くボタンは無い
+- **低い画面。** 画面を1440x480にしても、同じである
+- **一覧へ。** 画面を1440x900に戻し、`/bots`を直接開く
 - **一覧。** `[data-bot-name]`が出るのを待つ。`[data-bot-name]`の行の`data-loadable`、`data-entrance`、`data-job-count`、`data-memory-file-count`が、`GET /api/bots`と同じになる。行は、入口、最後に使った順、使っていないbotと読み込めない定義の名前順で並ぶ
 - **標準と追加。** 行の`data-origin`、`data-access`、`data-missing-access`がAPIと同じになる。`note-writer`は`data-origin="local"`で、`[data-part="missing-access"]`に設定の書き方が出る
 - **入口。** `data-entrance="true"`の行は`cos`の1つだけである
 - **読み込まれない定義。** `data-loadable="false"`の行があり、どれも`[data-part="skip-reason"]`に理由を持つ
 - **詳細。** 仕事と記憶の両方があるbotの名前を押す。`[data-part="definition"]`の文が`GET /api/bots/<名前>`の`definition`と同じになる。`[data-memory-file]`の並びと、`[data-part="jobs"] [data-job-id]`の並びもAPIと同じになる
 - **仕事から会話へ。** 過去の仕事の1件目を押す。URLが`/c/<会話のID>#job-<jobのID>`になり、その会話が読み込まれ、`#job-<jobのID>`のカードが画面の中にあって`data-focused="true"`が付く
-- **使った後の並び。** `/`を開く。会話の画面に、botの一覧（`[data-part="welcome-bots"]`）もbotへのリンクも無い。`マネージャー`を含む文を送り、終わったら、読み込み直さずに一覧へ移ると、上に`count-worker`、`counter-manager`、`reverse-worker`が並ぶ
+- **使った後の並び。** `/`を開く。会話の画面に、botの一覧（`[data-part="welcome-bots"]`）もbotへのリンクも無い。`マネージャー`を含む文を送り、終わったら、読み込み直さずに（`history.pushState`と`popstate`で）一覧へ移ると、上に`count-worker`、`counter-manager`、`reverse-worker`が並ぶ
 - **名前の重なり。** `local/`に`char-counter`と同じ`name`の定義を置いて`/bots`を開く。`[data-clash="true"]`の行が2つ出て、`[data-part="clash"]`に理由が出る。1通送ると、`run_finished`が`error`で終わり、`detail`にファイルの名前がある。終わったら定義を消す
 - **通信の宛先。** ページが読み込んだURLが、すべて検証のサーバーである
 
