@@ -3,6 +3,7 @@ import { Approvals } from "./authority.ts";
 import { BotRuns } from "./botruns.ts";
 import type { ClaimBoard } from "./claims.ts";
 import type { Config } from "./config.ts";
+import { Gate } from "./gate.ts";
 import { ClaudeProcesses } from "./processes.ts";
 import { Slots } from "./slots.ts";
 
@@ -16,6 +17,8 @@ export type Floor = {
   processes: ClaudeProcesses;
   // アカウントごとの、いま動いている数。
   load: Map<string, number>;
+  // 更新のための後回し。
+  gate: Gate;
 };
 
 const byHome = new Map<string, Floor>();
@@ -30,6 +33,7 @@ export function floorOf(config: Config): Floor {
     approvals: new Approvals(approvalsDir(config.home)),
     processes: new ClaudeProcesses(config.home),
     load: new Map(),
+    gate: new Gate(config.home),
   };
   byHome.set(config.home, made);
   return made;

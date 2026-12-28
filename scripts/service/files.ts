@@ -4,7 +4,8 @@ export const TUNNEL_EDGE_HOST = "region1.v2.argotunnel.com";
 
 const escapeXml = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
-export type Agent = { label: string; args: string[]; cwd: string; env: Record<string, string>; bootLog: string };
+// intervalSeconds があれば、見張らずにその間隔で起こし直す（更新役）。
+export type Agent = { label: string; args: string[]; cwd: string; env: Record<string, string>; bootLog: string; intervalSeconds?: number };
 
 // KeepAlive は付けない。起動し直すのは supervise.ts だけにして、失敗が続いたときに launchd が起こし直さないようにする
 export function plist(agent: Agent): string {
@@ -27,7 +28,7 @@ ${strings}
 ${env}
   </dict>
   <key>RunAtLoad</key><true/>
-  <key>ExitTimeOut</key><integer>20</integer>
+${agent.intervalSeconds ? `  <key>StartInterval</key><integer>${agent.intervalSeconds}</integer>\n` : ""}  <key>ExitTimeOut</key><integer>20</integer>
   <key>StandardOutPath</key><string>/dev/null</string>
   <key>StandardErrorPath</key><string>${escapeXml(agent.bootLog)}</string>
 </dict>
