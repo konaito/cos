@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { App } from "../src/server/app.ts";
@@ -30,5 +30,23 @@ describe("対応待ちの API", () => {
     expect(await open().items()).toHaveLength(1);
     expect((await first.call("/api/attention/ack", { key: item!.key, fingerprint: item!.fingerprint })).status).toBe(200);
     expect(await open().items()).toEqual([]);
+  });
+
+  test("壊れた控えは、記録が無くて直せないとき、立て直しても警告が残り、対応済みで消える", async () => {
+    const first = open();
+    const { id } = first.app.conversations.create();
+    const file = join(home, "conversations", `${id}.json`);
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), sessionId: crypto.randomUUID() }));
+    appendFileSync(join(home, "conversations", `${id}.jsonl`), "{こわれた\n");
+    const second = open();
+    await second.app.conversations.open(id);
+    const mine = async (app: ReturnType<typeof open>) => (await app.items()).filter((item) => item.conversationId === id);
+    expect(await mine(second)).toMatchObject([{ kind: "failed", check: "unknown" }]);
+    const third = open();
+    await third.app.conversations.open(id);
+    const [item] = await mine(third);
+    expect(item).toMatchObject({ kind: "failed", check: "unknown" });
+    await third.call("/api/attention/ack", { key: item!.key, fingerprint: item!.fingerprint });
+    expect(await mine(open())).toEqual([]);
   });
 });

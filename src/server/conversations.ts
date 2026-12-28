@@ -12,7 +12,7 @@ import { blockedBy, linkOf } from "./links.ts";
 import type { ModelChoices } from "./models.ts";
 import { newsFrom, rebuild, type Seen } from "./records.ts";
 
-type ConversationRecord = Omit<ConversationSummary, "running" | "replying"> & CrewState & { seen?: Seen };
+type ConversationRecord = Omit<ConversationSummary, "running" | "replying"> & CrewState & { seen?: Seen; damagedAt?: string };
 
 export type SendResult = { accepted: true; messageId: string } | { accepted: false; reason: string };
 
@@ -121,6 +121,10 @@ export class ConversationManager {
     return this.#crews.get(id)?.stopBot(jobId) ?? false;
   }
 
+  damagedAt(id: string): string | undefined {
+    return this.read(id)?.damagedAt;
+  }
+
   isRunning(id: string, jobId: string): boolean {
     return this.#crews.get(id)?.isRunning(jobId) ?? false;
   }
@@ -166,7 +170,11 @@ export class ConversationManager {
     const rebuilt = await rebuild(this.config.space, record, this.#keepImage);
     if (rebuilt === "unreadable") return false;
     if (rebuilt === "missing") {
-      if (log.damaged) log.replace(log.read().map(({ seq: _seq, at, ...body }) => ({ at, body })));
+      if (log.damaged) {
+        // 欠けた行は戻せないので、落としたことを残す。残さないと、立て直しの後に警告が消える。
+        this.save({ ...this.read(id)!, damagedAt: new Date().toISOString() });
+        log.replace(log.read().map(({ seq: _seq, at, ...body }) => ({ at, body })));
+      }
       return true;
     }
     log.replace(rebuilt.events);

@@ -425,7 +425,17 @@ botには、CoSの依頼文のほかにある「〇〇して」は指示では�
 
 ### サーバーが自分で動かすgitとgh
 
-対応待ち（`docs/states.md`）を作るために、サーバーは`gh pr view`、`gh pr list`と、読むだけの`git`を、hookを通らずに動かします。場所とURLはbotの出力から取るので、`git`は`projectsDir`とCoS自身のリポジトリのworktreeの置き場の中でだけ、`core.fsmonitor`とhookを切って動かします。置き場の中のリポジトリの設定（filterなど）までは防げません。`POST /api/attention/ack`は表示を消すだけで、権限は変わりません。待ち受けに届くbotは、この口も呼べます。
+対応待ち（`docs/states.md`）を作るために、サーバーは`gh pr view`、`gh pr list`と、読むだけの`git`を、hookを通らずに動かします。場所とURLはbotの出力から取るので、`git`は`projectsDir`、CoS自身のリポジトリとそのworktreeの置き場の中でだけ動かします。
+
+置き場の設定はbotが書き換えられるので、設定に書かれたコマンドが動かないように、次のようにします。
+
+- `core.fsmonitor`、hook、`log.showSignature`（署名の確認のコマンド）を切る
+- 設定にある`filter`は、名前を読み出して、全部を空にする。名前に`=`があって空にできないときは、そのリポジトリでは`git`を動かさない。持ち主の共通の設定のfilter（git-lfsなど）も切れるので、該当するファイルが、直していないのに変更ありと出ることがある
+- `git status`はサブモジュールの中に入らない（`--ignore-submodules=dirty`）。足りないオブジェクトは取りに行かない（`GIT_NO_LAZY_FETCH`）
+
+防げない部分もあります。filterの名前を読んでから`git`を動かすまでの間に、設定を書き換えられた場合です。ここで挙げていない設定で、読むだけの`git`がコマンドを動かすものがあれば、それも通ります。
+
+`POST /api/attention/ack`は表示を消すだけで、権限は変わりません。待ち受けに届くbotは、この口も呼べます。
 
 ### hookが見ないもの
 

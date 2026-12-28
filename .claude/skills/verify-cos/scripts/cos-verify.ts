@@ -1644,6 +1644,8 @@ const DRIVERS: Record<Feature, (run: Run) => Promise<void>> = {
 
 const ATTENTION = `(() => { const b = document.querySelector('[data-testid="attention-button"]'); return b ? { count: b.dataset.count === "" ? null : Number(b.dataset.count), top: b.dataset.top, unsure: b.dataset.unsure === "true", title: document.title } : null; })()`;
 const PANEL = `[...document.querySelectorAll("[data-attention-item]")].map((e) => ({ key: e.dataset.attentionItem, kind: e.dataset.attentionKind, check: e.dataset.check, href: e.querySelector("a").getAttribute("href") }))`;
+const HEADER = `(() => ({ bots: Number(document.querySelector('[data-testid="attention-button"]').dataset.runningBots), kinds: [...document.querySelectorAll("[data-attention-count]")].filter((e) => e.offsetParent !== null).map((e) => e.dataset.attentionCount) }))()`;
+const HEADER_LAYOUT = `(() => { const header = document.querySelector('[data-testid="attention-button"]').closest("header"); const inside = [...header.querySelectorAll("button")].every((e) => { const box = e.getBoundingClientRect(); return box.left >= 0 && box.right <= innerWidth; }); return { inside, overflow: header.scrollWidth - header.clientWidth }; })()`;
 const PANEL_LAYOUT = `(() => { const panel = document.querySelector('[data-part="attention-panel"]').getBoundingClientRect(); return { inside: panel.left >= -1 && panel.right <= innerWidth + 1, overflow: document.documentElement.scrollWidth - innerWidth }; })()`;
 type Badge = { count: number | null; top: string; unsure: boolean; title: string } | null;
 type Entry = { key: string; kind: string; check: string; href: string };
@@ -1725,8 +1727,9 @@ async function driveAttention(run: Run): Promise<void> {
     browser.screenshot(`03-${name}-panel`);
     await close();
     browser.screenshot(`03-${name}-header`);
-    const shown = browser.eval<number>(`[...document.querySelectorAll("[data-attention-count]")].filter((e) => e.offsetParent !== null).length`);
-    run.check(`幅${width}pxの見出し`, width < 640 ? shown === 0 : shown > 0, `種類ごとの枠 ${shown}`);
+    // 検証用の過去の会話の分もあるので、自分の会話の2種類が含まれることを見る。
+    const shown = browser.eval<string[]>(`[...document.querySelectorAll("[data-attention-count]")].filter((e) => e.offsetParent !== null).map((e) => e.dataset.attentionCount)`);
+    run.check(`幅${width}pxの見出しにも、種類ごとの数が出る`, ["unshipped", "pr"].every((kind) => shown.includes(kind)), `種類ごとの枠 ${shown.join(",")}`);
     await open();
   }
   browser.viewport(1440, 900);
@@ -1752,11 +1755,30 @@ async function driveAttention(run: Run): Promise<void> {
   run.check("失敗は、ほかの何より先に出る", failed !== null && browser.eval<boolean>(`document.querySelector('[data-conversation-link="${broken}"] [data-attention-mark="failed"]') !== null`));
   browser.screenshot("05-failed");
 
+  // 対応待ちと実行中の数が同時に出る状態。ほかの bot が動いていても、前の分は残る。
+  await run.newConversation();
+  await run.send("3体に頼む");
+  await run.createdId();
+  const both = await browser.until<{ bots: number; kinds: string[] }>("実行中の数と対応待ちが同時に出る", HEADER, (value) => value.bots === 3, 30_000);
+  run.check("bot が動いていても、終わった仕事の数は残る", ["failed", "unshipped", "pr"].every((kind) => both.kinds.includes(kind)), JSON.stringify(both));
+  for (const [width, height, name] of [[390, 700, "narrow"], [1440, 900, "wide"]] as const) {
+    browser.viewport(width, height, 2);
+    await sleep(500);
+    const layout = browser.eval<{ inside: boolean; overflow: number }>(HEADER_LAYOUT);
+    run.check(`幅${width}pxで、実行中の数と対応待ちが画面に収まる`, layout.inside && layout.overflow <= 0, JSON.stringify(layout));
+    browser.screenshot(`05-${name}-running`);
+    await open();
+    browser.screenshot(`05-${name}-running-panel`);
+    await close();
+  }
+  await run.settled(150_000);
+
   // gh の聞き直しは60秒おき。
   writeFileSync(GH_ANSWER, JSON.stringify({ state: "MERGED", headRefOid: "0".repeat(40) }));
   rmSync(worktree, { recursive: true, force: true });
   await open();
-  await entries("マージと worktree の片付けで消える", (list) => list.length === 0, 100_000);
+  // 返事と bot の確認待ちは、片付けでは消えない。
+  await browser.until<Entry[]>("マージと worktree の片付けで消える", PANEL, (value) => !value.some((entry) => entry.kind === "pr" || entry.kind === "unshipped"), 100_000);
   run.check("PR がマージされ、worktree が消えると、対応待ちから消える", true);
   browser.screenshot("06-resolved");
   await close();
