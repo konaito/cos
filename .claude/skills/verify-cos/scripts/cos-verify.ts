@@ -6,7 +6,9 @@ import { dirname, join, resolve } from "node:path";
 import { copyDefaults } from "../../../../src/server/agents.ts";
 import type { BotDetail, BotSummary, ConversationSessions, ConversationSummary, LogEvent, ModelSettings, ServerState } from "../../../../src/shared/protocol.ts";
 import { DRAFT_TTL_MS } from "../../../../src/web/model/drafts.ts";
+import { heavyConversation, HEAVY_END, INPUT_END, OUTPUT_END, OWN_TOOL } from "./heavy.ts";
 import { buildSeeds, seedHome, writeSeed } from "./seed.ts";
+import { spawnSlowRoute } from "./slow-route.ts";
 
 const SCRIPTS = import.meta.dir;
 const REPO = resolve(SCRIPTS, "../../../..");
@@ -23,7 +25,7 @@ const NEW_CONVERSATION_READY_MS = 3000;
 const TRANSIENT_BROWSER_FAILURE = /no response came back|ERR_NETWORK_CHANGED|page_wedged|stopped responding/;
 const BROWSER_ATTEMPTS = 6;
 const FEATURE_ATTEMPTS = 2;
-const FEATURES = ["chat", "delegation", "limits", "bots", "running", "pipeline", "records", "site"] as const;
+const FEATURES = ["chat", "delegation", "limits", "bots", "running", "pipeline", "records", "open", "site"] as const;
 const PUBLIC_HOST = "cos-api.verify";
 type Feature = (typeof FEATURES)[number];
 
@@ -624,6 +626,62 @@ class Run {
   }
 }
 
+const IMAGES_ID = "c-seed-images";
+const LOCAL_IMAGES = `[...document.querySelectorAll('[data-part="local-image"]')].map((e) => ({ name: e.querySelector("figcaption").textContent, state: e.dataset.state, width: e.querySelector("img").naturalWidth }))`;
+type Shown = Array<{ name: string; state: string; width: number }>;
+
+// bot が作業の置き場に作った画像と、そのパスを書いた過去の返事を置いて、開く。
+async function openImages(run: Run, local: State): Promise<Shown> {
+  const dir = join(local.home, "space", "work", "verify");
+  mkdirSync(dir, { recursive: true });
+  const png = join(dir, "compare.png");
+  const svg = join(dir, "icon.svg");
+  cpSync(join(REPO, "src", "web", "public", "apple-touch-icon.png"), png);
+  writeFileSync(svg, '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="400"><rect width="800" height="400" fill="#000"/><rect x="800" width="800" height="400" fill="#fff"/></svg>');
+  const text = ["比較画像：", "", `- \`${png}\``, `- [大きい方](${svg})`, `- 置き場の外 ${join(local.home, "space", "none.png")}`].join("\n");
+  const at = new Date().toISOString();
+  writeSeed(local.home, {
+    id: IMAGES_ID,
+    title: "画像を見せて",
+    lastStatus: "done",
+    events: [
+      { kind: "user", text: "画像を見せて", seq: 1, at },
+      { kind: "text", text, seq: 2, at },
+      { kind: "run_finished", status: "done", durationMs: 1, seq: 3, at },
+    ],
+  });
+  await run.openConversation(IMAGES_ID);
+  return run.browser.until<Shown>("画像の読み込み", LOCAL_IMAGES, (value) => value.length === 2 && value.every((image) => image.state === "shown"));
+}
+
+async function driveImages(run: Run): Promise<void> {
+  const { browser } = run;
+  const shown = await openImages(run, run.state);
+  run.check("過去の返事のパスが画像になり、置き場の外は文字のまま", shown.every((image) => image.width > 0), JSON.stringify(shown));
+  browser.screenshot("09-images");
+  browser.click('[data-part="local-image"]:last-of-type > button');
+  const DIALOG = `(() => { const dialog = document.querySelector("dialog[open]"); if (!dialog) return null; const box = dialog.getBoundingClientRect(); return { inside: box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight, width: Math.round(dialog.querySelector("img").getBoundingClientRect().width) }; })()`;
+  type Open = { inside: boolean; width: number } | null;
+  const fitted = await browser.until<Open>("大きく表示する", DIALOG, (value) => value !== null);
+  browser.click("dialog[open] button[data-actual]");
+  const actual = await browser.until<Open>("原寸にする", DIALOG, (value) => value !== null && value.width === 1600);
+  run.check("押すと大きく出て、もう1回押すと原寸になる", fitted!.inside && actual!.inside && fitted!.width < 1600, JSON.stringify({ fitted, actual }));
+  browser.screenshot("10-image-zoomed");
+  browser.press("Escape");
+  await browser.until<Open>("Esc で閉じる", DIALOG, (value) => value === null);
+  run.check("Esc で閉じる", true);
+
+  const size = browser.eval<[number, number]>("[innerWidth, innerHeight]");
+  browser.viewport(375, 740);
+  browser.eval<null>(`(document.documentElement.classList.add("dark"), null)`);
+  await sleep(600);
+  const narrow = browser.eval<{ overflow: number; inside: boolean }>(`({ overflow: document.documentElement.scrollWidth - innerWidth, inside: [...document.querySelectorAll('[data-part="local-image"] > button')].every((e) => { const box = e.getBoundingClientRect(); return box.left >= 0 && box.right <= innerWidth && box.width > 0; }) })`);
+  run.same("狭い画面とダークテーマで、画像がはみ出さない", narrow, { overflow: 0, inside: true });
+  browser.screenshot("11-images-narrow-dark");
+  browser.eval<null>(`(document.documentElement.classList.remove("dark"), null)`);
+  browser.viewport(...size);
+}
+
 async function driveChat(run: Run): Promise<void> {
   const { browser, state } = run;
   browser.open("/");
@@ -696,6 +754,7 @@ async function driveChat(run: Run): Promise<void> {
   browser.screenshot("04-stopped");
   await driveModelPicker(run);
   await driveDrafts(run);
+  await driveImages(run);
   run.noErrors();
   run.offline();
 }
@@ -1781,7 +1840,127 @@ async function driveSite(direct: Run): Promise<void> {
   await browser.until<Counts>("2通目が送れる", COUNTS, (value) => value.users === 2);
   await run.status("done");
   run.check("復帰の後に送れる", true);
+  const shown = await openImages(run, local);
+  run.check("サイトを通しても画像が表示される", shown.every((image) => image.width > 0), JSON.stringify(shown));
+  browser.screenshot("06-images");
   run.offline();
+}
+
+const LINK = (id: string) => `document.querySelector('[data-conversation-link="${id}"]')`;
+const TOOL = `[data-tool-id="${OWN_TOOL}"]`;
+const TOOL_STATE = `(() => { const tool = document.querySelector('${TOOL}'); return { detail: tool.dataset.toolDetail ?? null, input: tool.textContent.includes("${INPUT_END}"), output: tool.textContent.includes("${OUTPUT_END}"), failed: tool.querySelector('[data-part="tool-detail-failed"]') !== null }; })()`;
+type ToolLook = { detail: string | null; input: boolean; output: boolean; failed: boolean };
+const HEAVY_OPEN_MS = 2500;
+const openAndWatch = (id: string) => `(() => {
+  const watch = (window.__open = { ms: null, skeleton: false, welcome: false, partial: false });
+  const from = performance.now();
+  ${LINK(id)}.click();
+  const look = () => {
+    const root = document.querySelector('[data-conversation-id="${id}"]');
+    if (document.querySelector('[data-slot="aui_thread-history-skeleton"]')) watch.skeleton = true;
+    if (root?.querySelector(".aui-thread-welcome-root")) watch.welcome = true;
+    if (root?.querySelector("[data-role]") && !root.textContent.includes("${HEAVY_END}")) watch.partial = true;
+    if (root?.textContent.includes("${HEAVY_END}")) watch.ms = Math.round(performance.now() - from);
+    else setTimeout(look, 10);
+  };
+  look();
+  return true;
+})()`;
+
+async function driveOpen(direct: Run): Promise<void> {
+  const [heavy, stalled, split] = ["c-heavy-first", "c-heavy-stalled", "c-heavy-split"] as const;
+  writeSeed(direct.state.home, heavyConversation(heavy, "道具の出力が長い会話"));
+  writeSeed(direct.state.home, heavyConversation(stalled, "返事が来ない会話"));
+  writeSeed(direct.state.home, heavyConversation(split, "分かれて届く会話", 60));
+  const route = await spawnSlowRoute({ target: direct.state.url, web: process.env.COS_VERIFY_WEB, kbps: 2000, delayMs: 60 });
+  const run = new Run({ ...direct.state, url: route.url }, "open", direct.checks);
+  const { browser } = run;
+  const opened = () => browser.until<{ ms: number | null; skeleton: boolean; welcome: boolean; partial: boolean }>("会話の終わりの文が出る", "window.__open", (value) => value.ms !== null, 20_000);
+  // 返事を遅らせた要求があると agent-browser の open は戻らないので、ページの中から移る。
+  const go = (path: string) => browser.eval<boolean>(`(setTimeout(() => location.assign("${path}"), 0), true)`);
+  const links = `document.querySelectorAll("[data-conversation-link]").length`;
+  const ready = `(() => { const root = document.querySelector("[data-conversation-id]"); return root?.dataset.loaded === "true" && root.dataset.connection === "open"; })()`;
+  try {
+    browser.open("/favicon.svg");
+    await route.hold(/^\/api\/conversations$/, 5000);
+    go("/");
+    const listed = await browser.until<number>("一覧の返事が読み直しの間隔より遅くても、一覧が出る", links, (count) => count > 0, 12_000).catch(() => 0);
+    run.check("一覧の返事が読み直しの間隔（4秒）より遅くても、一覧が出る", listed > 0, `${listed}本`);
+    await route.reset();
+    await browser.until<number>("一覧", links, (count) => count > 0);
+
+    browser.eval<boolean>(openAndWatch(heavy));
+    const first = await opened();
+    await sleep(300);
+    const full = statSync(join(direct.state.home, "conversations", `${heavy}.jsonl`)).size;
+    const bytes = await route.received(/\/events/);
+    run.check("受け取る量が、記録の3割より少ない", bytes < full * 0.3, `${bytes} / ${full} byte`);
+    run.check(`細い回線でも、長い会話が${HEAVY_OPEN_MS}msまでに出る`, first.ms! < HEAVY_OPEN_MS, `${first.ms}ms`);
+    const GAP = `(() => { const view = document.querySelector('[data-slot="aui_thread-viewport"]'); return Math.round(view.scrollHeight - view.clientHeight - view.scrollTop); })()`;
+    const gap = browser.eval<number>(GAP);
+    run.check("開くと末尾が見える", gap <= 2, `末尾まで${gap}px`);
+    browser.screenshot("01-heavy");
+
+    await route.fail(/\/tools\//);
+    browser.click(`${TOOL} button`);
+    const failed = await browser.until<ToolLook>("全文を読めなかったと出る", TOOL_STATE, (value) => value.failed, 5000).catch(() => undefined);
+    run.check("道具の全文を読めなかったら、そう出る", failed?.failed === true && !failed.output);
+    browser.screenshot("02-detail-failed");
+    await route.fail(undefined);
+    if (failed) browser.click('[data-testid="retry-tool-detail"]');
+    await browser.until<ToolLook>("全文が出る", TOOL_STATE, (value) => value.input && value.output && !value.failed);
+    run.check("道具を開くと、入力も出力も全文が読める", true);
+    browser.screenshot("03-detail");
+
+    browser.eval<boolean>(`(${LINK("c-seed-plain")}.click(), true)`);
+    await browser.until<boolean>("別の会話", `document.querySelector('[data-conversation-id="c-seed-plain"]') !== null && ${ready}`, (ok) => ok);
+    await sleep(300);
+    await route.reset();
+    browser.eval<boolean>(openAndWatch(heavy));
+    const back = await opened();
+    await browser.until<boolean>("戻った会話がつながる", ready, (ok) => ok);
+    await sleep(300);
+    run.check("一度開いた会話に戻ると、骨組みを挟まない", !back.skeleton && back.ms! < 200, `${back.ms}ms、骨組み ${back.skeleton}`);
+    const more = await route.received(/\/events/);
+    run.check("戻ったときは、続きだけを受け取る", more < 2000, `${more} byte`);
+    browser.screenshot("04-back");
+
+    await route.reset();
+    await route.pause(/\/events/, 40_000, 1500);
+    browser.eval<boolean>(openAndWatch(split));
+    const parts = await opened();
+    await sleep(500);
+    run.check("分かれて届いても、新しい会話の画面も途中の中身も出さない", !parts.welcome && !parts.partial && parts.ms! >= 1500, JSON.stringify(parts));
+    const tail = browser.eval<{ gap: number; height: number }>(`({ gap: ${GAP}, height: document.querySelector('[data-slot="aui_thread-viewport"]').scrollHeight })`);
+    run.check("分かれて届いても、画面より長い会話の末尾が見える", tail.gap <= 2 && tail.height > 3000, JSON.stringify(tail));
+    browser.eval<boolean>(`(${LINK(heavy)}.click(), true)`);
+    await browser.until<boolean>("別の会話", `document.querySelector('[data-conversation-id="${heavy}"]') !== null && ${ready}`, (ok) => ok);
+    browser.eval<boolean>(openAndWatch(split));
+    await opened();
+    await sleep(500);
+    const again = browser.eval<number>(GAP);
+    run.check("画面より長い会話に戻っても、末尾が見える", again <= 2, `末尾まで${again}px`);
+
+    await route.reset();
+    await route.stall(/\/events/, 1);
+    browser.eval<boolean>(openAndWatch(stalled));
+    const noted = await browser.until<boolean>("待っている物が出る", `document.querySelector('[data-part="waiting"]') !== null`, (ok) => ok, 6000).catch(() => false);
+    run.check("返事が来ない間、何を待っているかが出る", noted);
+    browser.screenshot("05-waiting");
+    const recovered = await opened().catch(() => undefined);
+    run.check("返事の来ない接続を捨ててつなぎ直し、中身が出る", recovered !== undefined, `${recovered?.ms}ms`);
+    run.check("中身が出たら、待っている表示は消える", browser.eval<boolean>(`document.querySelector('[data-part="waiting"]') === null`));
+
+    await route.reset();
+    await route.hold(/^\/api\/conversations$/, 6000);
+    go(`/c/${heavy}`);
+    const kept = await browser.until<number>("前回の一覧", links, (count) => count > 0, 3000).catch(() => 0);
+    const title = browser.eval<string | null>(`document.querySelector('[data-part="page-title"]')?.textContent ?? null`);
+    run.check("読み込み直すと、返事を待たずに前回の一覧と題が出る", kept > 0 && title === "道具の出力が長い会話", `${kept}本、題「${title}」`);
+    browser.screenshot("06-remembered-list");
+  } finally {
+    route.stop();
+  }
 }
 
 const DRIVERS: Record<Feature, (run: Run) => Promise<void>> = {
@@ -1792,6 +1971,7 @@ const DRIVERS: Record<Feature, (run: Run) => Promise<void>> = {
   running: driveRunning,
   pipeline: drivePipeline,
   records: driveRecords,
+  open: driveOpen,
   site: driveSite,
 };
 

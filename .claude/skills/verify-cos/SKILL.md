@@ -64,7 +64,7 @@ bun .claude/skills/verify-cos/scripts/cos-verify.ts doctor
 ## Drive
 
 ```sh
-caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|delegation|limits|bots|running|pipeline|records|site|all>
+caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|delegation|limits|bots|running|pipeline|records|open|site|all>
 ```
 
 ブラウザは`agent-browser`を、`launch`ごとに新しいセッション名で使う。判定は画面の文言ではなく、次のdata属性とAPIの返事、保存された記録（`home/conversations/<id>.jsonl`）を突き合わせて行う。
@@ -90,6 +90,8 @@ caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|de
 | 開いたカードの中 | `[data-part="prompt"]`、`[data-part="transcript"]`、`[data-part="reply"]`、`[data-tool-id]` |
 | 終わり方の表示 | `[data-part="run-notice"][data-status]`、途中で切れた記録は`data-interrupted="true"` |
 | サーバーとの切断 | 会話の外は`[data-part="connection-problem"][data-problem]`、会話の中は`[data-part="connection-lost"]`と会話の根の`data-connection` |
+| 会話が届くのを待つ表示 | `[data-part="waiting"][data-filled]`。`data-filled="true"`は、前の中身を出したまま続きを待っている |
+| 道具の全文の読み込み | `[data-tool-id][data-tool-detail]`（`ready`、`loading`、`failed`）。失敗すると`[data-testid="retry-tool-detail"]`が出る |
 | 利用上限 | `[data-testid="limit-banner"][data-resets-at][data-expired][data-source]` |
 | 会話の一覧 | `[data-conversation-link]` |
 | botの一覧の行 | `[data-bot-name][data-loadable][data-entrance][data-job-count][data-memory-file-count]` |
@@ -150,6 +152,9 @@ bun .claude/skills/verify-cos/scripts/cos-verify.ts cleanup
 | `scripts/cos-verify.ts` | `launch`、`doctor`、`drive`、`cleanup`、`all`を持つ入口 |
 | `scripts/seed.ts` | 検証用の会話と記憶を作る。`cos-verify.ts`が呼ぶ |
 | `scripts/site-fixture.ts` | サイトのWorkerをworkerdで動かし、偽のAccessと偽のトンネルではさむ。`cos-verify.ts`が呼ぶ |
+| `scripts/heavy.ts` | 道具の出力が大半を占める、約1.2MBの作り物の会話 |
+| `scripts/slow-route.ts` | 帯域と遅延を絞り、返事を止める、遅らせる、落とす口。公開の経路の代わりに使う |
+| `scripts/measure-open.ts` | 会話を開く時間と受け取る量を、変更の前と後のcheckoutで交互に測る。使い方はファイルの先頭にある |
 | `scripts/fake-claude.ts` | 偽のclaude。CoSもbotも1体ごとに別のプロセスで立ち、`--agent`で役を決める。サーバーのMCPの道具とhookを、本物と同じ`control_request`で呼ぶ。会話の記録を本物と同じ形で書き、`-p`では端末での1通として答える |
 | `seed/agents/*.md` | 検証用のbotの定義。`no-description.md`は読み込まれない定義の見本 |
 | `scripts/tsconfig.json` | 台本の型検査に使う |
@@ -160,13 +165,14 @@ bun .claude/skills/verify-cos/scripts/cos-verify.ts cleanup
 bunx tsc --noEmit -p .claude/skills/verify-cos/scripts
 ```
 
-変えられる環境変数は次の4つ。
+変えられる環境変数は次の5つ。
 
 | 変数 | 既定 | 意味 |
 | --- | --- | --- |
 | `COS_VERIFY_RUN` | `/tmp/cos-verify/<ハッシュ>` | 一時ディレクトリ |
 | `COS_VERIFY_EVIDENCE` | 本体のcheckoutの`artifacts/verify` | 証拠の置き場 |
 | `COS_VERIFY_RECORDS` | 本体のcheckoutの`artifacts/ui-fixture-home` | 写す本物の記録 |
+| `COS_VERIFY_WEB` | 無し | `open`で配る画面のビルド。直す前の`dist/web`を渡すと、前の画面で同じ判定を流せる |
 | `FAKE_CLAUDE_SPEED` | `1` | 偽のclaudeが流す速さの倍率 |
 
 ## 気をつけること

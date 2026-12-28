@@ -501,6 +501,11 @@ describe("返事と別に動く bot", () => {
   });
 });
 
+test("次に送るまで待たせる返事は、その印を持つ", () => {
+  const timeline = applyEvents(EMPTY_TIMELINE, stamp([{ kind: "user", text: "頼む" }, { kind: "run_finished", status: "usage_limit", held: true, durationMs: 1 }]));
+  expect(lastRun(timeline)).toMatchObject({ status: "usage_limit", held: true });
+});
+
 describe("右のバーに並べる仕事", () => {
   const job = (jobId: string, parentJobId?: string): EventBody => ({ kind: "job_started", jobId, botId: "researcher", description: "調査", prompt: "調べて", detached: true, parentJobId });
 

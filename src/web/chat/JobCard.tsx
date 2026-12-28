@@ -11,6 +11,8 @@ import { childJobs, hasJob, type Job, type JobStatus, type JobStep, type Step, t
 import { Markdown } from "./Markdown.tsx";
 import { CopyResumeCommand, JobSessionsContext } from "./SessionLink.tsx";
 import { StopButton } from "./StopButton.tsx";
+import { useToolDetail } from "./useToolDetail.ts";
+import { ToolDetailNotice } from "./ToolDetailNotice.tsx";
 
 export const StopJobContext = createContext<(jobId: string) => Promise<boolean>>(() => Promise.resolve(false));
 
@@ -49,16 +51,19 @@ function toolState(step: ToolStep, jobRunning: boolean): "running" | "ok" | "err
 export function ToolStepView({ step, running }: { step: ToolStep; running: boolean }) {
   const [open, setOpen] = useState(false);
   const state = toolState(step, running);
+  const { detail, state: detailState, retry } = useToolDetail(step, open);
   return (
     <ToolCall
       data-tool-id={step.id}
       data-tool-name={step.name}
       data-tool-state={state}
+      data-tool-detail={detailState}
       label={toolLabel(step.name)}
       activeLabel={toolLabel(step.name)}
       query={summarizeInput(step.input)}
-      request={pretty(step.input)}
-      result={step.output ?? (state === "running" ? "実行中です" : "結果は記録されていません")}
+      request={pretty(detail.input)}
+      notice={<ToolDetailNotice state={detailState} onRetry={retry} />}
+      result={detail.output ?? (state === "running" ? "実行中です" : "結果は記録されていません")}
       running={state === "running"}
       failed={state === "error" || state === "lost"}
       open={open}
