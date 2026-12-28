@@ -489,7 +489,7 @@ const COVER_AGAINST_MAIN = `(() => {
     const b = input.getBoundingClientRect();
     const width = Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
     const height = Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
-    return { area: Math.round(width * height), height: width ? Math.round(height) : 0, width: Math.round(a.width), topCenter: bar.contains(document.elementFromPoint(b.left + b.width / 2, b.top + 1)) };
+    return { area: Math.round(width * height), height: width ? Math.round(height) : 0, width: Math.round(a.width), topCenterHitsInput: input.contains(document.elementFromPoint(b.left + b.width / 2, b.top + 1)) };
   };
   const pr = measure();
   Object.assign(bar.style, { maxHeight: "40dvh", width: "min(16rem, calc(100% - 1rem))" });
@@ -497,7 +497,7 @@ const COVER_AGAINST_MAIN = `(() => {
   bar.style.maxHeight = bar.style.width = "";
   return { pr, main };
 })()`;
-type Cover = { area: number; height: number; width: number; topCenter: boolean };
+type Cover = { area: number; height: number; width: number; topCenterHitsInput: boolean };
 
 async function checkLowScreens(run: Run): Promise<void> {
   const { browser } = run;
@@ -516,7 +516,7 @@ async function checkLowScreens(run: Run): Promise<void> {
     const { pr, main } = browser.eval<{ pr: Cover; main: Cover }>(COVER_AGAINST_MAIN);
     run.check(
       `${width}x${height}の8行の入力で、バーが入力欄を覆う広さ、高さ、幅がmain以下で、入力欄の上端中央を押せる`,
-      pr.area <= main.area && pr.height <= main.height && (pr.area === 0 || pr.width <= main.width) && (!pr.topCenter || main.topCenter),
+      pr.area <= main.area && pr.height <= main.height && (pr.area === 0 || pr.width <= main.width) && pr.topCenterHitsInput,
       JSON.stringify({ pr, main }),
     );
     browser.screenshot(`06-low-${width}x${height}-8`);
