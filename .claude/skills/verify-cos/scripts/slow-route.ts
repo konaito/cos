@@ -9,6 +9,8 @@ export type SlowRoute = {
   stall: (match: RegExp, count: number) => void;
   // 当たる要求の返事を遅らせる。
   hold: (match: RegExp, ms: number) => void;
+  // 当たる要求の返事を、最初の bytes を送った所で1回だけ止める。
+  pause: (match: RegExp, bytes: number, ms: number) => void;
   fail: (match: RegExp | undefined) => void;
   stop: () => Promise<void>;
 };
@@ -24,6 +26,7 @@ export function startSlowRoute({ target, web, kbps, delayMs }: Options): SlowRou
   let seen: { path: string; bytes: number }[] = [];
   let stalls: { match: RegExp; left: number }[] = [];
   let holds: { match: RegExp; ms: number }[] = [];
+  let pausing: { match: RegExp; bytes: number; ms: number } | undefined;
   let failing: RegExp | undefined;
 
   const cross = async (bytes: number) => {
@@ -71,6 +74,11 @@ export function startSlowRoute({ target, web, kbps, delayMs }: Options): SlowRou
             if (request.signal.aborted) return;
             entry.bytes += part.length;
             controller.enqueue(part);
+            if (pausing?.match.test(path) && entry.bytes >= pausing.bytes) {
+              const { ms } = pausing;
+              pausing = undefined;
+              await Bun.sleep(ms);
+            }
           }
         },
         cancel: () => void reader?.cancel().catch(() => undefined),
@@ -88,16 +96,18 @@ export function startSlowRoute({ target, web, kbps, delayMs }: Options): SlowRou
       seen = [];
       stalls = [];
       holds = [];
+      pausing = undefined;
       failing = undefined;
     },
     stall: (match, count) => void stalls.push({ match, left: count }),
     hold: (match, ms) => void holds.push({ match, ms }),
+    pause: (match, bytes, ms) => void (pausing = { match, bytes, ms }),
     fail: (match) => void (failing = match),
     stop: () => server.stop(true),
   };
 }
 
-type Command = { stall?: [string, number]; hold?: [string, number]; fail?: string | null; reset?: true; received?: string };
+type Command = { stall?: [string, number]; hold?: [string, number]; pause?: [string, number, number]; fail?: string | null; reset?: true; received?: string };
 
 // 台本はブラウザの操作を同期で待つので、同じプロセスに置くと口も止まる。別のプロセスで立て、HTTP で操る。
 export async function spawnSlowRoute(options: Options) {
@@ -111,6 +121,7 @@ export async function spawnSlowRoute(options: Options) {
     reset: () => tell({ reset: true }),
     stall: (match: RegExp, count: number) => tell({ stall: [match.source, count] }),
     hold: (match: RegExp, ms: number) => tell({ hold: [match.source, ms] }),
+    pause: (match: RegExp, bytes: number, ms: number) => tell({ pause: [match.source, bytes, ms] }),
     fail: (match: RegExp | undefined) => tell({ fail: match?.source ?? null }),
     stop: () => child.kill(),
   };
@@ -122,10 +133,11 @@ if (import.meta.main) {
     hostname: "127.0.0.1",
     port: 0,
     async fetch(request) {
-      const { stall, hold, fail, reset, received } = (await request.json()) as Command;
+      const { stall, hold, pause, fail, reset, received } = (await request.json()) as Command;
       if (reset) route.reset();
       if (stall) route.stall(new RegExp(stall[0]), stall[1]);
       if (hold) route.hold(new RegExp(hold[0]), hold[1]);
+      if (pause) route.pause(new RegExp(pause[0]), pause[1], pause[2]);
       if (fail !== undefined) route.fail(fail === null ? undefined : new RegExp(fail));
       return Response.json({ received: received === undefined ? 0 : route.received(new RegExp(received)) });
     },

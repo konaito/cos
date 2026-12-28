@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
-import type { StreamEvent } from "../../shared/protocol.ts";
+import { REPLAY_ENDED, REPLAY_STARTED, type StreamEvent } from "../../shared/protocol.ts";
 import { api, ApiError } from "../lib/api.ts";
 import { applyEvent, closeInterrupted, EMPTY_TIMELINE, lastRun, withoutDrafts, type Timeline } from "./timeline.ts";
 
@@ -11,7 +11,7 @@ export type ConversationSnapshot = {
   connection: Connection;
   loaded: boolean;
   missing: boolean;
-  // つなぎ始めてから、サーバーの返事がまだ来ていない。
+  // つなぎ始めてから、過去の分がまだ届き終わっていない。
   waiting: boolean;
 };
 
@@ -30,6 +30,9 @@ const EMPTY_LOG_GRACE_MS = 150;
 const NO_ANSWER_MS = 8000;
 const NO_ANSWER_MAX_MS = 64_000;
 const KEPT_CONVERSATIONS = 20;
+// 過去の分の終わりを知らせない古いサーバーでは、届くのが途切れたら終わりとみなす。流れ続けるときは上限で切る。
+const OLD_SERVER_QUIET_MS = 500;
+const OLD_SERVER_MAX_MS = 3000;
 
 export class ConversationStore {
   private raw: Timeline = EMPTY_TIMELINE;
@@ -52,6 +55,10 @@ export class ConversationStore {
   private generation = 0;
   private cursor = "0";
   private waiting = false;
+  private complete = false;
+  private announced = false;
+  private quietTimer?: ReturnType<typeof setTimeout>;
+  private quietDeadline = 0;
   private patience = NO_ANSWER_MS;
   private answerTimer?: ReturnType<typeof setTimeout>;
 
@@ -72,24 +79,35 @@ export class ConversationStore {
     const source = new EventSource(api.eventsUrl(this.id, this.cursor));
     this.source = source;
     this.waiting = true;
-    clearTimeout(this.answerTimer);
-    this.answerTimer = setTimeout(() => this.reopen(), this.patience);
+    this.awaitAnswer();
     this.flush();
     source.onopen = () => {
       if (generation !== this.generation) return;
       clearTimeout(this.lostTimer);
       this.lostTimer = undefined;
-      clearTimeout(this.answerTimer);
-      this.waiting = false;
       this.patience = NO_ANSWER_MS;
+      this.announced = false;
+      if (this.waiting) this.awaitQuiet(true);
       this.connection = "open";
       this.opened = true;
       this.liveRunId = undefined;
       this.scheduleFlush();
     };
     // サーバーが始めから流し直すとき。控えが作り直されたり欠けたりしていると、前に持っていた分と番号が合わない。
+    source.addEventListener(REPLAY_STARTED, () => {
+      if (generation !== this.generation) return;
+      this.announced = true;
+      clearTimeout(this.quietTimer);
+    });
+    source.addEventListener(REPLAY_ENDED, () => {
+      if (generation === this.generation) this.finishReplay();
+    });
     source.addEventListener("reset", () => {
       if (generation !== this.generation) return;
+      this.complete = false;
+      this.waiting = true;
+      this.awaitAnswer();
+      this.awaitQuiet(true);
       this.raw = EMPTY_TIMELINE;
       this.cursor = "0";
       this.liveRunId = undefined;
@@ -99,6 +117,10 @@ export class ConversationStore {
     source.onmessage = (message) => {
       if (generation !== this.generation) return;
       if (message.lastEventId !== "") this.cursor = message.lastEventId;
+      if (this.waiting) {
+        this.awaitAnswer();
+        this.awaitQuiet(false);
+      }
       const next = applyEvent(this.raw, JSON.parse(message.data as string) as StreamEvent);
       if (next === this.raw) return;
       this.raw = next;
@@ -161,6 +183,26 @@ export class ConversationStore {
     );
   }
 
+  private awaitAnswer(): void {
+    clearTimeout(this.answerTimer);
+    this.answerTimer = setTimeout(() => this.reopen(), this.patience);
+  }
+
+  private awaitQuiet(first: boolean): void {
+    clearTimeout(this.quietTimer);
+    if (this.announced) return;
+    if (first) this.quietDeadline = Date.now() + OLD_SERVER_MAX_MS;
+    this.quietTimer = setTimeout(() => this.finishReplay(), Math.max(0, Math.min(OLD_SERVER_QUIET_MS, this.quietDeadline - Date.now())));
+  }
+
+  private finishReplay(): void {
+    clearTimeout(this.answerTimer);
+    clearTimeout(this.quietTimer);
+    this.complete = true;
+    this.waiting = false;
+    this.scheduleFlush();
+  }
+
   private reopen(): void {
     if (this.source === undefined || this.source.readyState === EventSource.CLOSED) return;
     this.source.close();
@@ -180,6 +222,7 @@ export class ConversationStore {
     clearTimeout(this.verifyRetryTimer);
     clearTimeout(this.lostTimer);
     clearTimeout(this.answerTimer);
+    clearTimeout(this.quietTimer);
     this.lostTimer = undefined;
     this.flushTimer = undefined;
     this.confirmTimer = undefined;
@@ -189,7 +232,6 @@ export class ConversationStore {
     this.connection = "connecting";
     this.liveRunId = undefined;
     this.raw = withoutDrafts(this.raw);
-    if (this.raw.lastSeq === 0) this.opened = false;
     this.snapshot = this.compose();
   }
 
@@ -203,11 +245,12 @@ export class ConversationStore {
   private compose(): ConversationSnapshot {
     const run = lastRun(this.raw);
     const dead = run?.status === "running" && run.runId === this.deadRunId;
+    const loaded = this.complete || this.knownEmpty;
     return {
       id: this.id,
-      timeline: dead ? closeInterrupted(this.raw) : this.raw,
+      timeline: !loaded ? EMPTY_TIMELINE : dead ? closeInterrupted(this.raw) : this.raw,
       connection: this.connection,
-      loaded: this.opened || this.knownEmpty,
+      loaded,
       missing: this.missing,
       waiting: this.waiting,
     };
@@ -241,7 +284,7 @@ export class ConversationStore {
 
   private verifyOpenRun(): void {
     const run = lastRun(this.raw);
-    if (run?.status !== "running" || this.connection !== "open") return;
+    if (run?.status !== "running" || this.connection !== "open" || !this.complete) return;
     const { runId } = run;
     if (runId === this.liveRunId || runId === this.deadRunId || runId === this.checkingRunId) return;
     this.checkingRunId = runId;

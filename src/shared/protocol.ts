@@ -27,6 +27,9 @@ export const messagesPath = (conversationId: string, images: number) => `/api/co
 
 // brief を知らない古いサーバーは、全文を流す。
 export const eventsPath = (conversationId: string, after: string) => `/api/conversations/${conversationId}/events?after=${encodeURIComponent(after)}&brief=1`;
+// brief の流れで、過去の分の前と後に送る SSE の種類。
+export const REPLAY_STARTED = "replay";
+export const REPLAY_ENDED = "ready";
 export const toolPath = (conversationId: string, toolId: string) => `/api/conversations/${conversationId}/tools/${encodeURIComponent(toolId)}`;
 
 export type EventBody =

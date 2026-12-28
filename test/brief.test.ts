@@ -86,6 +86,22 @@ describe("サーバーの口", () => {
     expect(log.read().every((event) => !("omitted" in event))).toBe(true);
   });
 
+  test("brief の流れだけに、過去の分の始まりと終わりを知らせる", async () => {
+    const kinds = async (path: string) => {
+      const reader = (await ask(path)).body!.getReader();
+      let text = "";
+      for (;;) {
+        const part = await Promise.race([reader.read().then(({ value }) => new TextDecoder().decode(value)), Bun.sleep(50).then(() => "")]);
+        if (part === "") break;
+        text += part;
+      }
+      await reader.cancel();
+      return [...text.matchAll(/^event: (.+)$/gm)].map(([, kind]) => kind!);
+    };
+    expect(await kinds(eventsPath(id, "0"))).toEqual(["replay", "reset", "ready"]);
+    expect(await kinds(`/api/conversations/${id}/events?after=0`)).toEqual(["reset"]);
+  });
+
   test("全文の口は、入力と出力を返す。無ければ404", async () => {
     expect(await (await ask(toolPath(id, "toolu/1"))).json()).toEqual({ input: { command: LONG }, output: LONG });
     expect((await ask(toolPath(id, "none"))).status).toBe(404);

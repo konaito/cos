@@ -133,10 +133,12 @@ test("サーバーが始めから流し直すと言ったら、画面は前に�
   Source.last.onopen!();
   say(1, "古い一");
   say(2, "古い二");
+  Source.last.listeners.ready!();
   await Bun.sleep(60);
   expect(texts()).toEqual(["古い一", "古い二"]);
   Source.last.listeners.reset!();
   say(1, "作り直した一");
+  Source.last.listeners.ready!();
   await Bun.sleep(60);
   expect(texts()).toEqual(["作り直した一"]);
   store.stop();
