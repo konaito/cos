@@ -17,6 +17,9 @@ export type KeptRun = {
   turns?: number;
   usage?: RunUsage;
   durationMs: number;
+  // 待たせている印と、読まれずに残った文。
+  held?: true;
+  carried?: { text: string; images?: string[] }[];
 };
 export type KeptLetter = { messageId: string; text: string; images?: string[]; at: string };
 export type Kept = { runs: KeptRun[]; waiting: KeptLetter[] };
@@ -44,7 +47,7 @@ export function keptOf(events: Iterable<LogEvent>): Kept {
         open = { ...(open ?? { startedAt: event.at }), started: event };
         break;
       case "run_finished": {
-        const { status, interrupted, detail, limit, turns, usage, durationMs, at } = event;
+        const { status, interrupted, detail, limit, turns, usage, durationMs, held, carried, at } = event;
         const started = open?.started;
         runs.push({
           startedAt: open?.startedAt ?? at,
@@ -57,6 +60,8 @@ export function keptOf(events: Iterable<LogEvent>): Kept {
           turns,
           usage,
           durationMs,
+          held,
+          carried,
         });
         open = undefined;
         break;
