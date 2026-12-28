@@ -126,6 +126,7 @@ export const Thread: FC<ThreadProps> = ({
   );
 };
 
+// 発言に content-visibility: auto を付けない。画面の外の高さが仮の値になり、会話を開いたときの末尾への移動が途中で止まる。
 const ThreadMessage: FC = () => {
   const role = useAuiState((s) => s.message.role);
   return role === "user" ? <UserMessage /> : <AssistantMessage />;
@@ -244,7 +245,7 @@ const AssistantMessage: FC = () => {
     <MessagePrimitive.Root
       data-slot="aui_assistant-message-root"
       data-role="assistant"
-      className="fade-in slide-in-from-bottom-1 animate-in relative duration-150 [contain-intrinsic-size:auto_200px] [content-visibility:auto] motion-reduce:animate-none"
+      className="fade-in slide-in-from-bottom-1 animate-in relative duration-150 motion-reduce:animate-none"
     >
       <div
         data-slot="aui_assistant-message-content"
@@ -302,7 +303,7 @@ const UserMessage: FC = () => {
   return (
     <MessagePrimitive.Root
       data-slot="aui_user-message-root"
-      className="fade-in slide-in-from-bottom-1 animate-in grid auto-rows-auto grid-cols-[minmax(72px,1fr)_auto] content-start gap-y-2 px-2 duration-150 [contain-intrinsic-size:auto_200px] [content-visibility:auto] motion-reduce:animate-none [&:where(>*)]:col-start-2"
+      className="fade-in slide-in-from-bottom-1 animate-in grid auto-rows-auto grid-cols-[minmax(72px,1fr)_auto] content-start gap-y-2 px-2 duration-150 motion-reduce:animate-none [&:where(>*)]:col-start-2"
       data-role="user"
     >
       {images && (
