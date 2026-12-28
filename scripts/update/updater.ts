@@ -354,11 +354,16 @@ export async function tick(options: Updater): Promise<void> {
 
   const approval = readJson<{ sha: string; at: number }>(approvalFile(home));
   const approved = approval && approval.sha !== running && (await rev(approval.sha)) === approval.sha && (await ancestor(running, approval.sha)) && (await ancestor(approval.sha, origin)) ? approval : undefined;
+  const exhausted = ({ count, stage: name }: State["failed"][string]) => count >= TRIES[name];
+  const gaveUp = ({ sha, at }: { sha: string; at: number }) => {
+    const past = state.failed[sha];
+    return past !== undefined && exhausted(past) && at <= past.at;
+  };
   const waiting = await changes(running, target);
   if (waiting === undefined) return skip("差分を読めない", target);
   if (waiting.length > 0 && target !== approved?.sha) {
-    // 許可はそのコミットまで。後から増えた分には及ばない。
-    if (approved) target = approved.sha;
+    // 許可はそのコミットまで。後から増えた分には及ばない。試すのをやめた版に戻ると、直した版の許可を求められない。
+    if (approved && !gaveUp(approved)) target = approved.sha;
     else {
       const more = waiting.length > SHOWN ? ` ほか${waiting.length - SHOWN}件` : "";
       state.waitingSince = undefined;
@@ -371,7 +376,7 @@ export async function tick(options: Updater): Promise<void> {
   const failed = state.failed[target];
   // 失敗より後の許可は、もう一度試す指示。
   if (failed && approval?.sha === target && approval.at > failed.at) delete state.failed[target];
-  else if (failed && failed.count >= TRIES[failed.stage]) {
+  else if (failed && exhausted(failed)) {
     release();
     return show(failed.stage === "start" ? "rolled_back" : "failed", { target, reason: failed.reason, command: options.command(target) });
   } else if (failed && now() - failed.at < RETRY_AFTER_MS) return;

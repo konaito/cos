@@ -232,6 +232,26 @@ describe("更新役", () => {
   );
 
   test(
+    "許した版が起動できなかった後に、直した版が来たら、直した版の許可を求める",
+    async () => {
+      const w = await world();
+      const bad = commit(w.origin, { "src/server/extra.ts": "", "src/shared/views.ts": 'export function boot() { throw new Error("x"); }\n' });
+      writeJson(approvalFile(w.home), { sha: bad, at: Date.now() });
+      await tick(w.options);
+      await tick(w.options);
+      expect(w.status()).toMatchObject({ phase: "rolled_back", target: bad });
+      const fixed = commit(w.origin, { "src/shared/views.ts": "export function boot() {}\n" });
+      await tick(w.options);
+      expect(w.status()).toMatchObject({ phase: "needs_owner", target: fixed, command: `approve ${fixed}` });
+      expect(w.head()).toBe(w.first);
+      writeJson(approvalFile(w.home), { sha: fixed, at: Date.now() });
+      await tick(w.options);
+      expect([w.status().phase, w.head()]).toEqual(["current", fixed]);
+    },
+    TIMEOUT,
+  );
+
+  test(
     "起こし直した直後に更新役が落ちても、次の回で仕上げる",
     async () => {
       const w = await world();
