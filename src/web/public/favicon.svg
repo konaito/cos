@@ -1,20 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <style>
-    .tile { fill: #18181b }
-    .lead { fill: #818cf8 }
-    .link { fill: #a1a1aa }
-    .bot { fill: #fafafa }
-    @media (prefers-color-scheme: dark) {
-      .tile { fill: #f4f4f5 }
-      .lead { fill: #4f46e5 }
-      .link { fill: #71717a }
-      .bot { fill: #18181b }
-    }
-  </style>
-  <rect class="tile" width="32" height="32" rx="7"/>
-  <path class="link" d="M5 16H27V22H25V18H17V22H15V18H7V22H5ZM15 12H17V16H15Z"/>
-  <circle class="lead" cx="16" cy="9" r="6"/>
-  <circle class="bot" cx="6" cy="24" r="4"/>
-  <circle class="bot" cx="16" cy="24" r="4"/>
-  <circle class="bot" cx="26" cy="24" r="4"/>
+  <rect width="32" height="32" rx="7" fill="#b0123f"/>
+  <path fill="#fff4e0" d="M11.5 27C11.5 22.5 15.5 20.5 19 15.5C15.5 16 13 17 11.5 19.5Q10.5 21.8 8 21.5L5 20Q3.5 19 4 17.5L5 15L11 8L11.5 2L16 5.5C23.5 6.5 28 15 25.5 27ZM6 26H28V30H6Z"/>
+  <circle cx="14" cy="11" r="2" fill="#b0123f"/>
 </svg>
