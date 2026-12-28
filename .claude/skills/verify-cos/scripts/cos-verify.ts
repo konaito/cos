@@ -2002,8 +2002,8 @@ type Place = { top: number; gap: number; height: number };
 // 開いた直後に、既にある発言と道具の行で動きが付いている要素の数。
 const FADING = `[...document.querySelectorAll('[data-slot="aui_message-group"] *, [data-part="live"] > li')].filter((e) => getComputedStyle(e).animationName === "enter").length`;
 const WATCH_PLACE = `(() => { const at = () => ${PLACE}; const first = at(); const seen = (window.__places = { top: [first.top, first.top], gap: [first.gap, first.gap] }); clearInterval(window.__placeTimer); window.__placeTimer = setInterval(() => { const now = at(); seen.top = [Math.min(seen.top[0], now.top), Math.max(seen.top[1], now.top)]; seen.gap = [Math.min(seen.gap[0], now.gap), Math.max(seen.gap[1], now.gap)]; }, 50); return true; })()`;
-// ホイールを回す所。狭い画面では右上にアクティビティが重なるので、下の帯のすぐ上にする。
-const WHEEL_AT = `(() => { const view = ${VIEW}.getBoundingClientRect(); const footer = document.querySelector(".aui-thread-viewport-footer").getBoundingClientRect(); return { x: Math.round(view.left + 40), y: Math.round(footer.top - 60) }; })()`;
+// ホイールを回す所。狭い画面では右上にアクティビティが重なり、コピーのボタンの上ではスクロールしないことがあるので、下の帯のすぐ上に見えている段落にする。
+const WHEEL_AT = `(() => { const limit = document.querySelector(".aui-thread-viewport-footer").getBoundingClientRect().top - 10; const line = [...${VIEW}.querySelectorAll(".aui-md-p")].map((e) => e.getBoundingClientRect()).filter((box) => box.bottom < limit).at(-1); return { x: Math.round(line.left + 10), y: Math.round(line.top + line.height / 2) }; })()`;
 type Seen = { top: [number, number]; gap: [number, number] };
 // 次に開く会話の記録を、先の4割だけ届けて、残りは __release() まで待たせる。
 const HOLD_EVENTS = (count: number) => `(() => { const Real = window.EventSource; const held = []; let open = true; window.__release = () => { open = false; window.EventSource = Real; held.splice(0).forEach((run) => run()); return true; }; window.EventSource = class extends Real { set onmessage(handler) { let seen = 0; super.onmessage = (event) => { if (open && ++seen > ${count}) held.push(() => handler(event)); else handler(event); }; } }; return true; })()`;
