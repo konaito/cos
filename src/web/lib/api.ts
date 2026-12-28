@@ -1,4 +1,5 @@
 import {
+  messagesPath,
   UNREACHABLE_CODE,
   type BotDetail,
   type BotSummary,
@@ -93,7 +94,8 @@ export const api = {
 
   async send(id: string, messageId: string, text: string, images: string[] = []): Promise<void> {
     const body: SendMessageRequest = { text, messageId, ...(images.length > 0 ? { images: images.map(uploadOf) } : {}) };
-    const response = await post(`/api/conversations/${id}/messages`, body);
+    const response = await post(messagesPath(id, images.length), body);
+    if (response.status === 404 && images.length > 0) throw new Error("サーバーが古い版で、画像を受け取れません。サーバーを更新して立て直すか、画像を外して送ってください");
     if (!response.ok && response.status !== 409) throw await toApiError(response);
     const result = (await response.json()) as SendMessageResponse;
     if (!result.accepted) throw new Error(result.reason);

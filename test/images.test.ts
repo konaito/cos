@@ -13,7 +13,7 @@ import { keptOf } from "../src/server/kept.ts";
 import { Ledger } from "../src/server/ledger.ts";
 import { replaySession } from "../src/server/replay.ts";
 import { relay } from "../src/site/lib/relay.ts";
-import { MAX_IMAGE_BYTES, type LogEvent, type PersistedBody } from "../src/shared/protocol.ts";
+import { MAX_IMAGE_BYTES, messagesPath, type LogEvent, type PersistedBody } from "../src/shared/protocol.ts";
 import { Book, SESSION } from "./transcript-fixture.ts";
 
 const roots: string[] = [];
@@ -160,5 +160,8 @@ describe("HTTP", () => {
     const bad = await through("/api/conversations/none/messages", { method: "POST", headers: { "content-type": "application/json", origin: config.allowedOrigins[0]! }, body: JSON.stringify({ text: "", images: [1] }) });
     expect(bad.status).toBe(400);
     expect((await through("/api/images/x.png")).status).toBe(404);
+
+    const split = { method: "POST", headers: { "content-type": "application/json", origin: config.allowedOrigins[0]! }, body: JSON.stringify({ text: "", images: [1] }) };
+    expect((await through(messagesPath("none", 1), split)).status).toBe(400);
   });
 });

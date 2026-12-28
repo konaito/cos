@@ -152,7 +152,7 @@ function createHandler(app: App, webRoot: string) {
         const response: StopResponse = { stopped: app.conversations.stopBot(id, target) };
         return json(response);
       }
-      if (resource === "conversations" && id && action === "messages" && !target) {
+      if (resource === "conversations" && id && action === "messages" && (!target || (target === "images" && !targetAction))) {
         const body = (await request.json().catch(() => undefined)) as SendMessageRequest | undefined;
         if (!body || typeof body.text !== "string") return json({ error: "text が無い" }, 400);
         if (body.messageId !== undefined && typeof body.messageId !== "string") return json({ error: "messageId が文字列でない" }, 400);

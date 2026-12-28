@@ -62,7 +62,7 @@ botが終わると、立てた側の受信箱に知らせが入ります。CoS�
 
 | 操作 | API（どれもPOST） |
 | --- | --- |
-| 送る | `/api/conversations/<会話>/messages`に`text`と`messageId` |
+| 送る | `/api/conversations/<会話>/messages`に`text`と`messageId`。画像を添えるときは`/api/conversations/<会話>/messages/images` |
 | 渡す前に取り消す | `/api/conversations/<会話>/messages/<messageId>/cancel` |
 | CoSの返事だけを止める | `/api/conversations/<会話>/stop`に`scope: "reply"` |
 | botも全部止める | 同じ場所に`scope: "all"` |
@@ -73,6 +73,8 @@ botが終わると、立てた側の受信箱に知らせが入ります。CoS�
 ### 画像
 
 送信の本文の`images`に、形式とbase64を載せます（`src/server/images.ts`）。サーバーは中身を`~/.cos/conversations/images/<SHA-256>.<拡張子>`に置き、会話のログには名前だけを書きます。画面は`GET /api/images/<名前>`で読みます。Claude Codeには、base64の画像のblockを文のblockの前に置いて渡します。返事の途中で足す文も同じ形です。
+
+画像つきの送信は、文だけの送信と口を分けています。公開サイトの画面はmainへのマージで新しくなりますが、サーバーは持ち主が立て直すまで古いままです。画像を知らないサーバーは、同じ口なら`images`を読み捨てて文だけを受け付けます。分けた口は持たないので404を返し、画面は送信を止めて理由を出し、文と画像を入力欄に戻します。
 
 | 上限 | 値 | 超えたとき |
 | --- | --- | --- |

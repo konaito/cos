@@ -22,6 +22,8 @@ export const MAX_IMAGE_EDGE = 2000;
 export type ImageUpload = { mediaType: string; data: string };
 // 会話のログの images は、置いた画像の名前（<中身の SHA-256>.<拡張子>）。中身はここから読む。
 export const imagePath = (name: string) => `/api/images/${name}`;
+// 画像つきの文は、文だけの送信と口を分ける。画像を知らない古いサーバーはこの口を持たないので 404 を返し、文だけを受け取ることがない。
+export const messagesPath = (conversationId: string, images: number) => `/api/conversations/${conversationId}/messages${images > 0 ? "/images" : ""}`;
 
 export type EventBody =
   // 送った文は、まず待ちに入る（user_queued）。CoS に渡ると user、渡る前に取り消すと user_canceled が続く。

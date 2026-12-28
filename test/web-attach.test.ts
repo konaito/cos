@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { api } from "../src/web/lib/api.ts";
 import { filePaths, fittedSize, pastedFiles, uploadOf, withPaths } from "../src/web/lib/attach.ts";
 import { joinDraft, Outbox } from "../src/web/model/outbox.ts";
 import { applyEvents, EMPTY_TIMELINE } from "../src/web/model/timeline.ts";
@@ -79,4 +80,35 @@ describe("画像つきの文", () => {
   test("戻す文が空なら、書きかけに空の行を足さない", () => {
     expect(joinDraft("", "書きかけ")).toBe("書きかけ");
   });
+});
+
+describe("画像を受け取れないサーバー", () => {
+  // 画像を知らないサーバーは、/messages だけを持ち、images を読み捨てる。
+  async function onOldServer(run: (received: string[]) => Promise<void>) {
+    const original = globalThis.fetch;
+    const received: string[] = [];
+    globalThis.fetch = (async (path: string) => {
+      if (!path.endsWith("/messages")) return Response.json({ error: "not found" }, { status: 404 });
+      received.push(path);
+      return Response.json({ accepted: true, messageId: "m" }, { status: 202 });
+    }) as unknown as typeof fetch;
+    try {
+      await run(received);
+    } finally {
+      globalThis.fetch = original;
+    }
+  }
+
+  test("画像つきの文は、文だけで受け付けられず、理由つきで失敗する", () =>
+    onOldServer(async (received) => {
+      await expect(api.send("c", "m", "この画像を見て", ["data:image/png;base64,AAAA"])).rejects.toThrow("画像を受け取れません");
+      await expect(api.send("c", "m", "", ["data:image/png;base64,AAAA"])).rejects.toThrow("画像を受け取れません");
+      expect(received).toEqual([]);
+    }));
+
+  test("文だけの送信は、今までどおり届く", () =>
+    onOldServer(async (received) => {
+      await api.send("c", "m", "こんにちは");
+      expect(received).toEqual(["/api/conversations/c/messages"]);
+    }));
 });
