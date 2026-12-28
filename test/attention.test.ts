@@ -506,6 +506,7 @@ describe("後段が失敗したコマンドと、文字列から場所が分か�
 
   for (const [name, written] of [
     ["変数", '"$W"'],
+    ["変数の入った .wt", '"$R.wt/fix"'],
     ["相対パス", "../demo.wt/fix"],
   ] as const) {
     test(`${name}で作った worktree を見つけ、片付けると消える`, async () => {
@@ -522,6 +523,21 @@ describe("後段が失敗したコマンドと、文字列から場所が分か�
       expect(await kinds(subject.restart())).toEqual([]);
     });
   }
+
+  test("変数の入った .wt に作り直しても、片付けた前の回の分は戻らない", async () => {
+    const { root, path, git, main, add } = await makeRepo();
+    const command = 'git worktree add -B fix "$R.wt/fix"';
+    const world: World = { log: await bashNow(command, add)(), running: false };
+    let now = 0;
+    const subject = setup(world, { command: noPulls, roots: [root], now: () => now });
+    await subject.look();
+    await git(main, "worktree", "remove", path);
+    await Bun.sleep(2100);
+    world.log.push(...(await bashNow(command, () => git(main, "worktree", "add", path, "fix"))()).map((event) => ({ ...event, id: "again" }) as LogEvent));
+    writeFileSync(join(path, "a.txt"), "a");
+    now += 120_000;
+    expect((await subject.look()).map((item) => [item.kind, item.check])).toEqual([["unshipped", undefined]]);
+  });
 
   test("確かめられない場所を対応済みにしても、同じ場所にまた作ると出る", async () => {
     const world: World = { log: events(...bash("t", "git worktree add -b x $R.wt/x", "ok")), running: false };

@@ -22,7 +22,8 @@ export type AttentionSource = {
 
 type Checked<T> = { at: number; result: T };
 // closed は、置き場が消えて片付いたと確かめた時刻。
-type Watched = Tracked & { conversationId: string; at: string; closed?: string };
+// adds は、この worktree を作ったコマンド。worktree を消すと、コマンドの時刻からは場所が分からなくなるので控える。
+type Watched = Tracked & { conversationId: string; at: string; closed?: string; adds?: string[] };
 type Saved = { acks: Record<string, string>; prs: Record<string, Checked<PrCheck>>; worktrees: Record<string, Checked<WorktreeCheck>>; tracked: Record<string, Watched> };
 type Place = { conversationId: string; title: string };
 type Worktree = Found & Place & { working: boolean };
@@ -77,6 +78,8 @@ export class Attention {
       if (settled || !working) worktrees.get(path)!.working = false;
     };
 
+    const resolvedAdds = new Set(Object.values(tracked).flatMap(({ adds = [] }) => adds));
+
     const conversations = this.source.conversations();
     for (const { id, title, replying, lastStatus, updatedAt = "" } of conversations) {
       const place = { conversationId: id, title };
@@ -110,11 +113,16 @@ export class Attention {
       for (const entry of found.prs) latest(prs, { ...entry, ...place });
       for (const add of found.adds) {
         const made = madeBetween(linked, add.from, add.to);
-        for (const { path, repo, branch } of made) watch(path, place, add.from, add.working, { repo, branch });
+        const command = `${id}:${add.from}`;
+        for (const { path, repo, branch } of made) {
+          watch(path, place, add.from, add.working, { repo, branch });
+          const { adds = [] } = tracked[path]!;
+          if (!adds.includes(command)) tracked[path]!.adds = [...adds, command];
+        }
         for (const target of add.targets) {
           const path = pathOf(target.path, repos);
           // 文字列から場所が決まらなくても、リポジトリの側で見つかっていれば、そちらを追う。
-          if (path === undefined && made.length > 0) continue;
+          if (path === undefined && (made.length > 0 || resolvedAdds.has(command))) continue;
           watch(path ?? target.path, place, add.from, add.working, { branch: target.branch });
         }
       }
