@@ -3,6 +3,7 @@ import {
   type BotDetail,
   type BotSummary,
   type CancelMessageResponse,
+  type ConversationSessions,
   type ConversationSummary,
   type SendMessageRequest,
   type SendMessageResponse,
@@ -76,6 +77,8 @@ export const api = {
   bot: (name: string, signal?: AbortSignal) => get<BotDetail>(`/api/bots/${encodeURIComponent(name)}`, signal),
   conversations: (signal?: AbortSignal) => get<ConversationSummary[]>("/api/conversations", signal),
   conversation: (id: string, signal?: AbortSignal) => get<ConversationSummary>(`/api/conversations/${id}`, signal),
+
+  sessions: (id: string, signal?: AbortSignal) => get<ConversationSessions>(`/api/conversations/${id}/sessions`, signal),
 
   createConversation: () => postJson<ConversationSummary>("/api/conversations", {}),
 

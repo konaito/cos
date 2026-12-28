@@ -29,7 +29,7 @@ Preconditions:
 
 - **4つの終わり方。** `/c/c-seed-timeout`、`/c/c-seed-max-turns`、`/c/c-seed-error`、`/c/c-seed-aborted`を順に開く。会話の根の`data-run-status`と、最後の`[data-part="run-notice"]`の`data-status`が、その終わり方になる。委譲のある2本（timeoutとaborted）は、カードの`data-job-status`も記録の`job_finished`と同じになる
 - **途中で終わった記録。** `/c/c-seed-interrupted`を開く。30秒以内に`data-run-status="aborted"`になり、`run-notice`に`data-interrupted="true"`が付く。カードは`aborted`になり、`[data-testid="stop"]`は無い
-- **確認が届かないとき。** 閉じていない記録`c-seed-open-record`を、サーバーが起動した後に置く。`agent-browser network route <URL>/api/conversations/c-seed-open-record --abort`で確認の通信だけを落として開く。`data-run-status`は`running`のままである。`network unroute`で戻すと、30秒以内に`aborted`になり、`data-interrupted="true"`が付く
+- **確認が届かないとき。** 閉じていない記録`c-seed-open-record`を置く。サーバーが開くときに閉じられないよう、控えの最後の行を欠けさせ、Claude Codeの記録は空のファイルにする。`agent-browser network route <URL>/api/conversations/c-seed-open-record --abort`で確認の通信だけを落として開く。`data-run-status`は`running`のままである。`network unroute`で戻すと、30秒以内に`aborted`になり、`data-interrupted="true"`が付く
 - **記録の利用上限。** `/c/c-seed-usage-limit`を開く。`[data-testid="limit-banner"]`が1つだけあり、`data-resets-at`が記録の`limit.resetsAt`と同じで、`data-source="conversation"`である。`data-expired`は、その時刻を過ぎていれば`true`になる
 - **何も出ない会話。** `/c/c-seed-plain`を開く。`run-notice`も`limit-banner`も無い
 - **送って当たる。** 新しい会話で「上限に当たる依頼」を送る。`data-run-status="usage_limit"`になり、`limit-banner`の`data-resets-at`が`GET /api/state`の`limit.resetsAt`と同じで、`data-expired="false"`である

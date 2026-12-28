@@ -5,6 +5,7 @@ import type { Policy } from "./access.ts";
 import type { Github } from "./config.ts";
 import { looseCommands } from "./devguard.ts";
 import { parseSimpleCommands, segmentViolation } from "./readonly.ts";
+import { projectsDir } from "./transcript.ts";
 import { runningDir } from "./workplace.ts";
 
 const REPO_CREATE_ENDPOINT = /(^|[\s"'/])(user\/repos|orgs\/[^\s/"']+\/repos)(?=$|[\s"'?])/;
@@ -203,10 +204,17 @@ export function onlyPreparesWorktree(command: string, root: string): boolean {
 
 export type Places = { agentsRoot: string; home: string; space: string; settingsFile: string };
 
+// 会話の記録の正本。同じ置き場の tool-results は、Claude Code が長い出力を bot に読ませるために使う。
+function isTranscript(path: string): boolean {
+  const root = realOrSelf(resolve(projectsDir()));
+  const target = realOrSelf(resolve(path));
+  return isInside(root, target, "/") && target.slice(root.length).split(sep)[3] !== "tool-results";
+}
+
 // 設定ファイル、会話の記録、Claude Code が作業場所から読む指示。書けると、bot が自分の権限や指示を変えられる。
 export function isProtected(path: string, { agentsRoot, home, space, settingsFile }: Places): boolean {
   const inside = (root: string) => isInside(root, path, "/");
-  if (inside(agentsRoot) || inside(settingsFile) || inside(join(home, "conversations")) || inside(runningDir(home)) || inside(join(home, ".claude"))) return true;
+  if (inside(agentsRoot) || inside(settingsFile) || inside(join(home, "conversations")) || isTranscript(path) || inside(runningDir(home)) || inside(join(home, ".claude"))) return true;
   if (["CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", ".mcp.json"].some((name) => inside(join(space, name)) || inside(join(home, name)))) return true;
   return inside(join(space, ".claude")) && !["agent-memory", "agent-memory-local"].some((name) => inside(join(space, ".claude", name)));
 }

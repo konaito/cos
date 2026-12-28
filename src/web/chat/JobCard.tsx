@@ -9,6 +9,7 @@ import { Link, paths } from "../lib/router.tsx";
 import { useNow } from "../lib/useResource.ts";
 import { childJobs, type Job, type JobStatus, type JobStep, type Step, type ToolStep } from "../model/timeline.ts";
 import { Markdown } from "./Markdown.tsx";
+import { CopyResumeCommand, JobSessionsContext } from "./SessionLink.tsx";
 import { StopButton } from "./StopButton.tsx";
 
 export const StopJobContext = createContext<(jobId: string) => Promise<boolean>>(() => Promise.resolve(false));
@@ -180,6 +181,7 @@ function elapsedOf(job: Job, now: number): number | undefined {
 
 export function JobCard({ job }: { job: Job }) {
   const stopJob = useContext(StopJobContext);
+  const sessions = useContext(JobSessionsContext);
   const running = job.status === "running";
   const failed = !running && job.status !== "done";
   const [chosenOpen, setChosenOpen] = useState<boolean>();
@@ -253,9 +255,12 @@ export function JobCard({ job }: { job: Job }) {
           )}
         </Section>
       )}
-      <Link href={paths.bot(job.botId)} className="text-muted-foreground hover:text-foreground self-start ps-5.5 text-xs underline underline-offset-2">
-        {job.botId}の詳細
-      </Link>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 ps-5.5">
+        <Link href={paths.bot(job.botId)} className="text-muted-foreground hover:text-foreground text-xs underline underline-offset-2">
+          {job.botId}の詳細
+        </Link>
+        {!running && <CopyResumeCommand link={sessions[job.jobId]} target={job.jobId} />}
+      </div>
     </TaskCard>
   );
 }

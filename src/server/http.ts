@@ -115,12 +115,20 @@ function createHandler(app: App, webRoot: string) {
       if (resource === "conversations" && id && action === "log") {
         if (!app.conversations.get(id)) return json({ error: "会話が無い" }, 404);
         const after = Number(url.searchParams.get("after") ?? 0);
+        await app.conversations.open(id);
         return json(app.conversations.log(id).read(Number.isFinite(after) ? after : 0));
       }
       if (resource === "conversations" && id && action === "events") {
         if (!app.conversations.get(id)) return json({ error: "会話が無い" }, 404);
         const after = Number(request.headers.get("last-event-id") ?? url.searchParams.get("after") ?? 0);
+        await app.conversations.open(id);
+        // 控えを先に流す。端末で続けた分は、読み終わりしだい同じ流れに足す。
+        app.conversations.catchUp(id).catch((error) => console.error(`端末で続けた分を読めなかった: ${String(error)}`));
         return sse(app, id, Number.isFinite(after) ? after : 0, request.signal);
+      }
+      if (resource === "conversations" && id && action === "sessions") {
+        const sessions = await app.conversations.sessions(id);
+        return sessions ? json(sessions) : json({ error: "会話が無い" }, 404);
       }
       return json({ error: "not found" }, 404);
     }
@@ -142,7 +150,7 @@ function createHandler(app: App, webRoot: string) {
         const body = (await request.json().catch(() => undefined)) as SendMessageRequest | undefined;
         if (!body || typeof body.text !== "string") return json({ error: "text が無い" }, 400);
         if (body.messageId !== undefined && typeof body.messageId !== "string") return json({ error: "messageId が文字列でない" }, 400);
-        const response: SendMessageResponse = app.conversations.send(id, body.text, body.messageId);
+        const response: SendMessageResponse = await app.conversations.receive(id, body.text, body.messageId);
         return json(response, response.accepted ? 202 : 409);
       }
       if (resource === "conversations" && id && action === "stop") {

@@ -62,7 +62,7 @@ function world(script: Script, patch: Partial<Config> = {}, home = "") {
       return { ...base, status: signal.reason === "timeout" ? "timeout" : "aborted", detail: "止められた", text: "" };
     }
   };
-  const manager = new ConversationManager(config, new EventLogs(), { turn });
+  const manager = new ConversationManager(config, new EventLogs(), { turn, link: async () => ({ state: "none" }) });
   return { config, manager, turns, root };
 }
 

@@ -116,6 +116,14 @@ export type ConversationSummary = {
   lastStatus?: RunStatus;
 };
 
+// Claude Code の記録へのリンク。none は、まだ1度も動いていない。unreadable は、あるかもしれないが今は読めない。
+export type SessionLink =
+  | { state: "none" }
+  | { state: "present"; sessionId: string; command: string }
+  | { state: "missing"; sessionId: string }
+  | { state: "unreadable"; sessionId: string; reason: string };
+export type ConversationSessions = { entrance: SessionLink; jobs: Record<string, SessionLink> };
+
 export type ServerState = {
   agentsDir: string;
   settingsFile: string;

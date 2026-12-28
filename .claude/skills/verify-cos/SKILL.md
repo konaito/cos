@@ -33,7 +33,7 @@ caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts launch
 2. 一時ディレクトリ`/tmp/cos-verify/<checkoutのパスのハッシュ>/`を作り直す
 3. `home/`に検証用の会話9本とbotの記憶を作る。`test/fixtures/sdk-*.jsonl`を本物の`MessageReducer`に通して作るので、イベントの形はサーバーが保存するものと同じになる
 4. 本体のcheckoutに`artifacts/ui-fixture-home`があれば、その会話と記憶も写す。無くても進む
-5. `cam/bin/fake`に偽のclaudeの起動コマンドを置く
+5. `cam/bin/fake`に偽のclaudeの起動コマンドを置く。会話の記録は一時ディレクトリの`claude/projects/`に書き、サーバーもそこを読む
 6. `agents-root/.claude/agents/`に、リポジトリの標準のbotの定義（`local/`は除く）と検証用の定義7つを写す
 7. 空いているポートを選び、`COS_HOME`、`COS_SPACE`、`COS_AGENTS_ROOT`、`CAM_HOME`、`COS_PROFILE=fake`を一時ディレクトリに向けてサーバーを起動する
 8. もう1つ空いているポートで`scripts/site-fixture.ts`を起動する。ビルドしたサイトのWorkerをworkerdで動かし、前に偽のCloudflare Access、後ろに偽のトンネルを置く
@@ -64,7 +64,7 @@ bun .claude/skills/verify-cos/scripts/cos-verify.ts doctor
 ## Drive
 
 ```sh
-caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|delegation|limits|bots|running|pipeline|site|all>
+caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|delegation|limits|bots|running|pipeline|records|site|all>
 ```
 
 ブラウザは`agent-browser`を、`launch`ごとに新しいセッション名で使う。判定は画面の文言ではなく、次のdata属性とAPIの返事、保存された記録（`home/conversations/<id>.jsonl`）を突き合わせて行う。
@@ -78,6 +78,8 @@ caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|de
 | 待ちの文 | `[data-queued-message="<messageId>"]`。中に`[data-testid="edit-queued"]`と`[data-testid="cancel-queued"]` |
 | botを止める | カードの`[data-testid="stop-job"]`、会話の`[data-testid="stop-all"]` |
 | botへの追加の指示 | 開いたカードの`[data-part="job-message"]` |
+| 端末で続けるコマンドを写す | `[data-testid="copy-resume"][data-resume-target][data-copied]`。`data-resume-target`は、会話が`cos`、カードがjobのID |
+| Claude Codeの記録の状態 | 会話の根の`data-session-state`。使えないときは`[data-part="session-notice"][data-session-state][data-session-id]`と、`[data-testid="start-new"]`か`[data-testid="reload-session"]` |
 | 送信、取り消し、停止の失敗 | `[data-part="send-error"]` |
 | 委譲のカード | `[data-job-id][data-bot-id][data-job-status][data-step-count]` |
 | 閉じたカードの中 | 動いている間は`[data-part="live"]` |
@@ -147,7 +149,7 @@ bun .claude/skills/verify-cos/scripts/cos-verify.ts cleanup
 | `scripts/cos-verify.ts` | `launch`、`doctor`、`drive`、`cleanup`、`all`を持つ入口 |
 | `scripts/seed.ts` | 検証用の会話と記憶を作る。`cos-verify.ts`が呼ぶ |
 | `scripts/site-fixture.ts` | サイトのWorkerをworkerdで動かし、偽のAccessと偽のトンネルではさむ。`cos-verify.ts`が呼ぶ |
-| `scripts/fake-claude.ts` | 偽のclaude。CoSもbotも1体ごとに別のプロセスで立ち、`--agent`で役を決める。サーバーのMCPの道具とhookを、本物と同じ`control_request`で呼ぶ |
+| `scripts/fake-claude.ts` | 偽のclaude。CoSもbotも1体ごとに別のプロセスで立ち、`--agent`で役を決める。サーバーのMCPの道具とhookを、本物と同じ`control_request`で呼ぶ。会話の記録を本物と同じ形で書き、`-p`では端末での1通として答える |
 | `seed/agents/*.md` | 検証用のbotの定義。`no-description.md`は読み込まれない定義の見本 |
 | `scripts/tsconfig.json` | 台本の型検査に使う |
 
