@@ -4,6 +4,7 @@ import type { ConversationSessions, ConversationSummary, ImageUpload, JobSummary
 import type { runTurn } from "./claude.ts";
 import type { Config } from "./config.ts";
 import { Crew, type CrewState } from "./crew.ts";
+import { jobsOf, newestFirst, titleOf } from "./display.ts";
 import type { EventLog, EventLogs } from "./events.ts";
 import { keepImage, keepUploads } from "./images.ts";
 import { keptOf } from "./kept.ts";
@@ -76,31 +77,13 @@ export class ConversationManager {
   }
 
   jobs(): JobSummary[] {
-    const jobs = new Map<string, JobSummary>();
-    for (const conversation of this.list()) {
-      const crew = this.#crews.get(conversation.id);
-      const unfinished = (jobId: string) => (crew?.isRunning(jobId) ? "running" : "aborted");
-      for (const event of this.log(conversation.id).read()) {
-        if (event.kind === "job_started") {
-          jobs.set(`${conversation.id}/${event.jobId}`, {
-            jobId: event.jobId,
-            botId: event.botId,
-            conversationId: conversation.id,
-            description: event.description,
-            prompt: event.prompt,
-            status: unfinished(event.jobId),
-            reply: "",
-            startedAt: event.at,
-          });
-        } else if (event.kind === "job_finished" || event.kind === "job_resumed") {
-          const job = jobs.get(`${conversation.id}/${event.jobId}`);
-          if (!job) continue;
-          if (event.kind === "job_finished") Object.assign(job, { status: event.status, reply: event.reply, endedAt: event.at });
-          else Object.assign(job, { status: unfinished(event.jobId), reply: "", endedAt: undefined });
-        }
-      }
-    }
-    return [...jobs.values()].sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+    const jobs = this.list().flatMap(({ id }) => {
+      const crew = this.#crews.get(id);
+      // 画面用の計算（display.ts）には写しを渡す。控えのイベントそのものを渡すと、そこでの書き換えが持ち主の文の扱いに届く。
+      const events = this.log(id).read().flatMap((event) => (event.kind === "job_started" || event.kind === "job_finished" || event.kind === "job_resumed" ? [{ ...event }] : []));
+      return jobsOf(id, events, (jobId) => (crew?.isRunning(jobId) ? "running" : "aborted"));
+    });
+    return newestFirst(jobs);
   }
 
   // 動いている間に送った文も受ける。渡すまでは待ちに入り、送った順に1回ずつ渡る。
@@ -112,7 +95,7 @@ export class ConversationManager {
     if (trimmed === "" && uploads.length === 0) return { accepted: false, reason: "本文が空" };
     const kept = keepUploads(this.config.home, uploads);
     if ("reason" in kept) return { accepted: false, reason: kept.reason };
-    if (record.title === NEW_TITLE) record.title = trimmed.replace(/\s+/g, " ").slice(0, 40) || "画像";
+    if (record.title === NEW_TITLE) record.title = titleOf(trimmed);
     this.save({ ...record, updatedAt: new Date().toISOString() });
     this.#crew(id).send(trimmed, messageId, kept.names);
     return { accepted: true, messageId };

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   Approvals,
   checkOf,
@@ -216,13 +216,53 @@ describe("定義とコードの repo のマージ", () => {
     expect(await own(screen, { crossRepository: true })).toContain("PR ではない");
     expect(await own(screen, { checks: [{ name: "test", state: "failed" }] })).toContain("CI が通っていない");
   });
-  test("いまの repo の、サーバー、bot の定義、柵の試験は、どれも範囲の外", async () => {
-    const root = join(import.meta.dir, "..");
-    const guarded = ["src/server", "src/shared", "scripts", ".claude/agents", "test"]
+  const root = join(import.meta.dir, "..");
+  const serverSide = ["src/server/display.ts", "src/server/links.ts", "src/shared/views.ts", "test/display.test.ts", "test/links.test.ts"];
+
+  test("サーバー側だけの PR は、同じ条件を通れば通す", async () => {
+    expect(await own(paths(...serverSide))).toBeUndefined();
+    expect(await own(paths(...serverSide), {}, "")).toContain("合格の控えが無い");
+    expect(await own(paths(...serverSide), { head: MOVED })).toContain("head が");
+    expect(await own(paths(...serverSide), { checks: [{ name: "build", state: "failed" }] })).toContain("CI が通っていない");
+  });
+
+  test.each([
+    ...["access", "agents", "app", "approvals", "authority", "botmaker", "botruns", "claims", "claude", "config", "contract", "conversations", "crew", "delegation", "desk", "devguard", "env", "floor", "guard", "http", "index", "ledger", "memory", "processes", "profile", "readonly", "reducer", "settings", "space", "trackerguard", "transcript", "trust", "workplace"].map((name) => `src/server/${name}.ts`),
+    ...["events", "images", "kept", "models", "notice", "records", "replay", "slots"].map((name) => `src/server/${name}.ts`),
+    "src/shared/protocol.ts", "test/boundary.test.ts", "src/server/sub/links.ts", "src/server/sub/display.ts", "src/shared/sub/views.ts", "src/server/links.tsx", "test/images.test.ts", "test/models.test.ts", "test/records.test.ts", "test/replay.test.ts", "test/slots.test.ts", "test/support.ts", "test/transcript-fixture.ts",
+  ])("サーバー側でも止める: %s", async (path) => {
+    expect(await own(paths(...serverSide, path))).toContain(path);
+  });
+
+  test("通る側への改名でも、元の名前で止める", async () => {
+    expect(await own([{ path: "src/server/links.ts", previousPath: "src/server/guard.ts" }])).toContain("src/server/guard.ts");
+    expect(await own([{ path: "test/links.test.ts", previousPath: "test/guard.test.ts" }])).toContain("test/guard.test.ts");
+    expect(await own([{ path: "src/server/crew.ts", previousPath: "src/server/links.ts" }])).toContain("src/server/crew.ts");
+  });
+
+  test("いまの repo で通るサーバー側のファイルは、一覧の5件だけ", () => {
+    const tracked = ["src/server", "src/shared", "src/site", "scripts", ".claude/agents", "test"]
       .flatMap((dir) => [...new Bun.Glob(`${dir}/**/*`).scanSync({ cwd: root, dot: true })])
       .filter((path) => !path.startsWith("test/web-"));
-    expect(guarded.length).toBeGreaterThan(40);
-    expect(guarded.filter(mergeableInOwnRepo)).toEqual([]);
+    expect(tracked.length).toBeGreaterThan(40);
+    expect(tracked.filter(mergeableInOwnRepo).sort()).toEqual([...serverSide].sort());
+  });
+
+  // 見張りが読み込むファイルを bot がマージできると、そこを書き換えて見張りを緩められる。
+  test("見張りが直接か間接に import するファイルは、どれも範囲の外", async () => {
+    const reached = new Set<string>();
+    const transpiler = new Bun.Transpiler({ loader: "ts" });
+    const follow = async (path: string): Promise<void> => {
+      if (reached.has(path)) return;
+      reached.add(path);
+      // 型だけの import は、実行時に読み込まれないので数えない。
+      for (const { path: from } of transpiler.scanImports(await Bun.file(join(root, path)).text())) {
+        if (from.startsWith(".")) await follow(join(dirname(path), from));
+      }
+    };
+    for (const name of ["access", "approvals", "authority", "devguard", "guard", "memory", "readonly", "trackerguard", "trust"]) await follow(`src/server/${name}.ts`);
+    expect(reached).toContain("src/shared/protocol.ts");
+    expect([...reached].filter(mergeableInOwnRepo)).toEqual([]);
   });
 });
 

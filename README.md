@@ -93,7 +93,7 @@ botの定義は、Claude Codeの[subagent](https://code.claude.com/docs/en/sub-a
 | researcher | Webを調べて、出典つきのまとめを返す |
 | skill-publisher | 渡された本文をAgent Skillにして、privateのGitHubリポジトリに上げる |
 
-implementerとverifierは、CoSからではなくdev-managerから呼ばれます。PRで止める依頼ならマージしません。CoS自身のリポジトリのPRは、画面と文書だけの変更をマージし、ほかはPRまでで返します。
+implementerとverifierは、CoSからではなくdev-managerから呼ばれます。PRで止める依頼ならマージしません。CoS自身のリポジトリのPRは、画面、文書、画面の表示だけに使うサーバーのコードと型、端末で続けるコマンドを扱うコードだけを変えたものをマージし、ほかはPRまでで返します。範囲は[設計](docs/design.md)の「CoS自身のリポジトリ」にあります。
 
 ## 知っておくこと
 

@@ -180,7 +180,7 @@ Voidで動かします。コードは`src/site/`、設定は`void.config.ts`と`
 - `global_fetch_strictly_public`を付けています。付けないと、同じゾーンにあるサーバーの入口へのfetchがAccessを通りません（[Compatibility flags](https://developers.cloudflare.com/workers/configuration/compatibility-flags/)）
 - `workers.dev`とプレビューのURLは出しません
 
-本番のデプロイは、mainへのマージでCloudflare Workers Buildsが`scripts/deploy-workers-builds.sh`を流します。手元からの`void deploy`と、GitHub Actionsのデプロイ用workflowは使いません。`src/web/`だけのPRはdev-managerがマージできるので、そのマージでもサイトの画面が変わります。`src/site/`と`void.config.ts`は範囲の外なので、botはマージできません。
+本番のデプロイは、mainへのマージでCloudflare Workers Buildsが`scripts/deploy-workers-builds.sh`を流します。手元からの`void deploy`と、GitHub Actionsのデプロイ用workflowは使いません。`src/web/`だけのPRはdev-managerがマージできるので、そのマージでもサイトの画面が変わります。`src/site/`と`void.config.ts`は範囲の外なので、botはマージできません。botがマージできるサーバーのコードは、サイトに入りません。ただし、そのマージでもWorkers Buildsは動き、型検査が落ちればデプロイは止まります。
 
 Workerのsecret`COS_API_CLIENT_SECRET`は、デプロイでは変わりません。`void secret put`はVoidのログインを求めて止まりました（2026-12-28、Void 1.21.1）。
 
@@ -489,6 +489,44 @@ botの定義とサーバーのコードがあるリポジトリです。checkout
 | `src/web/`の下 | TypeScript、CSS、HTML、Markdown、画像、フォント |
 | `.claude/skills/verify-cos/`の下 | MarkdownとTypeScript |
 | `test/web-*.test.ts`、`test/web-*.test.tsx` | 画面の試験 |
+| `src/server/display.ts` | 画面に出すためだけの計算。仕事の一覧と件数、会話の題、道具の出力の切り詰め、消費の合計 |
+| `src/shared/views.ts` | サーバーが画面に返す形の型。実行時の中身は無い |
+| `src/server/links.ts` | 記録が無いセッションの続きを止め、端末で続けるコマンドを返すコード |
+| `test/display.test.ts`、`test/links.test.ts` | 上のコードの試験 |
+
+サーバーのコードは、名前を挙げたファイルだけを通します。次のファイルは持ち主がマージします。
+
+| 持ち主がマージする理由 | `src/server/`のファイル |
+| --- | --- |
+| 許可と拒否を決める | `access.ts`、`approvals.ts`、`authority.ts`、`devguard.ts`、`guard.ts`、`memory.ts`、`readonly.ts`、`trackerguard.ts`、`trust.ts` |
+| 上のファイルが読み込む | `agents.ts`、`claims.ts`、`config.ts`、`settings.ts`、`transcript.ts`、`workplace.ts`、`src/shared/protocol.ts`（持ち主の文のイベント、権限、道具の名前、画像の上限） |
+| hookの登録、claudeの起動と環境変数、起動するアカウント | `claude.ts`、`env.ts`、`processes.ts`、`profile.ts`、`models.ts`（CoSのモデルとeffortを決める）、`reducer.ts`（API鍵での起動を止める） |
+| 何が持ち主の文かを決める材料と、持ち主の文に添える画像 | `events.ts`、`kept.ts`、`records.ts`、`replay.ts`、`notice.ts`、`images.ts` |
+| 同時に動くbotの数の上限 | `slots.ts` |
+| HTTPの入口と、設定を配る | `http.ts`、`index.ts`、`app.ts`、`conversations.ts` |
+| 権限、合格の控え、botへの指示、後片付けを扱う | `botmaker.ts`、`botruns.ts`、`contract.ts`、`crew.ts`、`delegation.ts`、`desk.ts`、`floor.ts`、`ledger.ts`、`space.ts` |
+
+`test/`の残りは持ち主がマージします。柵の試験と、そうしたコードも読み込む共通の部品があるためです。`scripts/`と`src/site/`も持ち主がマージします。
+
+#### 通る側と持ち主がマージする側の境目
+
+`display.ts`と`views.ts`は、持ち主がマージする側のファイルから、画面に向けた分だけを出したものです。通る側を書き換えても、ふつうの受け渡しでは持ち主の文、モデルに届く文、許可と上限の判断が変わらないように、次の形にしています。境目の試験は`test/boundary.test.ts`で、持ち主がマージします。
+
+- `display.ts`は、値を何もimportしません。受け取った物だけから返します
+- 会話のログのイベントは、写しを渡します。渡すのは仕事のイベントだけです
+- 呼ぶ側は、戻り値を項目の名指しで受けます。botの名前や権限の表示に混ざりません
+- `views.ts`は型だけです。`protocol.ts`が`export type *`で出すので、サーバーもサイトも実行時には読み込みません
+- 持ち主の文のイベント（`EventBody`）の型と、サーバーが受け取る要求の型は`protocol.ts`に残します
+
+次のファイルは、分けていません。
+
+| ファイル | 分けない理由 |
+| --- | --- |
+| `crew.ts` | 状態の言葉、経過時間、一覧の文、知らせの文は、表示に見えてもCoSとマネージャーに文として届く。残りは持ち主の文、起動の数の上限、担当、合格の控え |
+| `claude.ts` | hookの登録、起動の設定、持ち主の文を渡す形、読まれたかの判定。返事の流れを受け取る`reducer.ts`は、API鍵での起動を止め、verifierの報告になる文を作る |
+| `http.ts` | 経路を書く側に`app`を渡すと、持ち主の文を送れる。`GET`はOriginが無くても通るので、読むだけの経路も、入口の確認と一緒に持ち主が見る |
+| `events.ts`、`kept.ts`、`records.ts`、`replay.ts`、`notice.ts` | 作るイベントが`Ledger`を通って持ち主の文になる。botの報告はCoSへの知らせになる |
+| `slots.ts` | 全体が上限 |
 
 - 正本は`src/server/authority.ts`の`mergeableInOwnRepo`です。一覧に無いファイルは止めます
 - 範囲の中でも、`CLAUDE.md`、`AGENTS.md`、`.`で始まる名前、`*.config.*`は止めます。Claude Codeが指示として読むか、viteがビルドのときに動かすからです
@@ -498,8 +536,12 @@ botの定義とサーバーのコードがあるリポジトリです。checkout
 
 mainに入った変更は、本体のcheckoutでpullしてサーバーを立て直すまで、動いているCoSには効きません。pullと立て直しはbotがしません。
 
-ファイルの名前だけでは防げないことが2つあります。どちらも、verifierが差分を読んで見つけることに頼っています。
+ファイルの名前だけでは防げないことが6つあります。どれも、verifierが差分を読んで見つけることに頼っています。
 
+- 通る側のサーバーのコードは、柵と同じプロセスで動きます。そこに柵のコードを読み込む行や、`gh`を動かす行を足せば、柵を外せます。範囲の制限は、サンドボックスではありません
+- `links.ts`が返すコマンドは、持ち主が画面からコピーして端末に貼ります。ここを書き換えると、別のコマンドを貼らせることができます。続きを止める理由の文は、botの失敗の報告としてCoSやマネージャーにも届くので、そこに指示を混ぜられます
+- `display.ts`と`links.ts`は、サーバーと同じプロセスに読み込まれます。`test/boundary.test.ts`が見るのは素直な形の崩れだけで、すり抜ける書き方はできます。試験を流すのはverifierで、マージのhookは流しません
+- `src/web/`は持ち主の文を送る画面です。ここを書き換えると、持ち主が打っていない文を、持ち主の文としてサーバーに送れます
 - `src/web/`のCSSに`@plugin`か`@config`と書くと、そこで指したTypeScriptがビルドのときに手元で動きます。マージすると、デプロイ用のトークンを持つWorkers Buildsの中でも動きます
 - `.claude/skills/verify-cos/`は、`implementer`と`verifier`が読んで従う台本です。ここの判定を緩めると、その後の検証も緩みます
 
