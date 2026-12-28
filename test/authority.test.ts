@@ -217,35 +217,46 @@ describe("定義とコードの repo のマージ", () => {
     expect(await own(screen, { checks: [{ name: "test", state: "failed" }] })).toContain("CI が通っていない");
   });
   const root = join(import.meta.dir, "..");
-  const serverSide = ["src/server/display.ts", "src/server/links.ts", "src/shared/views.ts", "test/display.test.ts", "test/links.test.ts"];
+  const views = "src/shared/views.ts";
 
-  test("サーバー側だけの PR は、同じ条件を通れば通す", async () => {
-    expect(await own(paths(...serverSide))).toBeUndefined();
-    expect(await own(paths(...serverSide), {}, "")).toContain("合格の控えが無い");
-    expect(await own(paths(...serverSide), { head: MOVED })).toContain("head が");
-    expect(await own(paths(...serverSide), { checks: [{ name: "build", state: "failed" }] })).toContain("CI が通っていない");
+  test("画面に返す型だけの PR は、同じ条件を通れば通す", async () => {
+    expect(await own(paths(views))).toBeUndefined();
+    expect(await own(paths(views), {}, "")).toContain("合格の控えが無い");
+    expect(await own(paths(views), { head: MOVED })).toContain("head が");
+    expect(await own(paths(views), { checks: [{ name: "build", state: "failed" }] })).toContain("CI が通っていない");
+  });
+
+  // 見張りと同じプロセスで動くので、bot が書き換えてマージすると見張りを外せる。
+  test.each([
+    [["src/server/display.ts"]], [["src/server/links.ts"]], [["test/display.test.ts"]], [["test/links.test.ts"]],
+    [["src/server/display.ts", "src/server/links.ts"]],
+    [["src/server/display.ts", "src/server/links.ts", "test/display.test.ts", "test/links.test.ts"]],
+  ])("見張りと同じプロセスで動くコードと、その試験だけの PR は止める: %j", async (changed) => {
+    const reason = await own(paths(...changed));
+    for (const path of changed) expect(reason).toContain(path);
+    expect(reason).toContain("マージは持ち主");
   });
 
   test.each([
     ...["access", "agents", "app", "approvals", "authority", "botmaker", "botruns", "claims", "claude", "config", "contract", "conversations", "crew", "delegation", "desk", "devguard", "env", "floor", "guard", "http", "index", "ledger", "memory", "processes", "profile", "readonly", "reducer", "settings", "space", "trackerguard", "transcript", "trust", "workplace"].map((name) => `src/server/${name}.ts`),
-    ...["events", "images", "kept", "models", "notice", "records", "replay", "slots"].map((name) => `src/server/${name}.ts`),
-    "src/shared/protocol.ts", "test/boundary.test.ts", "src/server/sub/links.ts", "src/server/sub/display.ts", "src/shared/sub/views.ts", "src/server/links.tsx", "test/images.test.ts", "test/models.test.ts", "test/records.test.ts", "test/replay.test.ts", "test/slots.test.ts", "test/support.ts", "test/transcript-fixture.ts",
+    ...["display", "events", "images", "kept", "links", "models", "notice", "records", "replay", "slots"].map((name) => `src/server/${name}.ts`),
+    "src/shared/protocol.ts", "test/boundary.test.ts", "src/server/sub/links.ts", "src/server/sub/display.ts", "src/server/links.tsx", "src/server/views.ts", "src/shared/sub/views.ts", "src/shared/views.tsx", "test/views.test.ts", "test/display.test.ts", "test/images.test.ts", "test/links.test.ts", "test/models.test.ts", "test/records.test.ts", "test/replay.test.ts", "test/slots.test.ts", "test/support.ts", "test/transcript-fixture.ts",
   ])("サーバー側でも止める: %s", async (path) => {
-    expect(await own(paths(...serverSide, path))).toContain(path);
+    expect(await own(paths(views, path))).toContain(path);
   });
 
   test("通る側への改名でも、元の名前で止める", async () => {
-    expect(await own([{ path: "src/server/links.ts", previousPath: "src/server/guard.ts" }])).toContain("src/server/guard.ts");
-    expect(await own([{ path: "test/links.test.ts", previousPath: "test/guard.test.ts" }])).toContain("test/guard.test.ts");
-    expect(await own([{ path: "src/server/crew.ts", previousPath: "src/server/links.ts" }])).toContain("src/server/crew.ts");
+    expect(await own([{ path: views, previousPath: "src/server/guard.ts" }])).toContain("src/server/guard.ts");
+    expect(await own([{ path: "test/web-x.test.ts", previousPath: "test/guard.test.ts" }])).toContain("test/guard.test.ts");
+    expect(await own([{ path: "src/server/crew.ts", previousPath: views }])).toContain("src/server/crew.ts");
   });
 
-  test("いまの repo で通るサーバー側のファイルは、一覧の5件だけ", () => {
+  test("いまの repo で通るサーバー側のファイルは、views.ts だけ", () => {
     const tracked = ["src/server", "src/shared", "src/site", "scripts", ".claude/agents", "test"]
       .flatMap((dir) => [...new Bun.Glob(`${dir}/**/*`).scanSync({ cwd: root, dot: true })])
       .filter((path) => !path.startsWith("test/web-"));
     expect(tracked.length).toBeGreaterThan(40);
-    expect(tracked.filter(mergeableInOwnRepo).sort()).toEqual([...serverSide].sort());
+    expect(tracked.filter(mergeableInOwnRepo).sort()).toEqual([views]);
   });
 
   // 見張りが読み込むファイルを bot がマージできると、そこを書き換えて見張りを緩められる。

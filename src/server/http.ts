@@ -5,6 +5,8 @@ import type { App } from "./app.ts";
 import { briefEvent, toolDetail } from "./brief.ts";
 import type { EventLog } from "./events.ts";
 import { imageFile } from "./images.ts";
+import { workImage } from "./workimage.ts";
+import { workRoot } from "./workplace.ts";
 
 const HEARTBEAT_MS = 15_000;
 
@@ -148,6 +150,20 @@ function createHandler(app: App, webRoot: string) {
         const image = imageFile(app.config.home, id);
         if (!image) return json({ error: "画像が無い" }, 404);
         return new Response(Bun.file(image.path), { headers: { "content-type": image.type, "x-content-type-options": "nosniff", "cache-control": "private, max-age=31536000, immutable" } });
+      }
+      if (resource === "files" && !id) {
+        const image = workImage(workRoot(app.config.space), url.searchParams.get("path") ?? "");
+        if (!image) return json({ error: "画像が無い" }, 404);
+        return new Response(new Uint8Array(image.bytes), {
+          headers: {
+            "content-type": image.type,
+            "x-content-type-options": "nosniff",
+            // SVG を直接開いても、中のスクリプトを動かさず、外へ取りに行かせない。
+            "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
+            "cross-origin-resource-policy": "same-origin",
+            "cache-control": "no-store",
+          },
+        });
       }
       if (resource === "conversations" && !id) return json(app.conversations.list());
       if (resource === "conversations" && id && !action) {
