@@ -2,6 +2,7 @@ import { existsSync, statSync } from "node:fs";
 import { join, normalize, sep } from "node:path";
 import { SERVER_HEADER, type CancelMessageResponse, type ModelChoice, type SendMessageRequest, type SendMessageResponse, type StopRequest, type StopResponse, type StreamEvent } from "../shared/protocol.ts";
 import type { App } from "./app.ts";
+import { briefEvent, toolDetail } from "./brief.ts";
 import { imageFile } from "./images.ts";
 
 const HEARTBEAT_MS = 15_000;
@@ -23,7 +24,7 @@ export function originAllowed(origin: string | null, method: string, allowed: st
   return allowed.includes(origin);
 }
 
-function sse(app: App, conversationId: string, after: number, signal: AbortSignal): Response {
+function sse(app: App, conversationId: string, after: number, signal: AbortSignal, shape: (event: StreamEvent) => StreamEvent): Response {
   const log = app.conversations.log(conversationId);
   const encoder = new TextEncoder();
   let cleanup = () => {};
@@ -31,7 +32,7 @@ function sse(app: App, conversationId: string, after: number, signal: AbortSigna
     start(controller) {
       const send = (event: StreamEvent) => {
         const id = event.seq === null ? "" : `id: ${event.seq}\n`;
-        controller.enqueue(encoder.encode(`${id}data: ${JSON.stringify(event)}\n\n`));
+        controller.enqueue(encoder.encode(`${id}data: ${JSON.stringify(shape(event))}\n\n`));
       };
       // Bun は最初のチャンクまで応答のヘッダを送らないので、記録が空の会話でもすぐ1行書く
       controller.enqueue(encoder.encode(": open\n\n"));
@@ -138,7 +139,13 @@ function createHandler(app: App, webRoot: string) {
         await app.conversations.open(id);
         // 控えを先に流す。端末で続けた分は、読み終わりしだい同じ流れに足す。
         app.conversations.catchUp(id).catch((error) => console.error(`端末で続けた分を読めなかった: ${String(error)}`));
-        return sse(app, id, Number.isFinite(after) ? after : 0, request.signal);
+        return sse(app, id, Number.isFinite(after) ? after : 0, request.signal, url.searchParams.get("brief") === "1" ? briefEvent : (event) => event);
+      }
+      if (resource === "conversations" && id && action === "tools" && target && !targetAction) {
+        if (!app.conversations.get(id)) return json({ error: "会話が無い" }, 404);
+        await app.conversations.open(id);
+        const detail = toolDetail(app.conversations.log(id).read(), decodeURIComponent(target));
+        return detail ? json(detail) : json({ error: "この操作の記録が無い" }, 404);
       }
       if (resource === "conversations" && id && action === "sessions") {
         const sessions = await app.conversations.sessions(id);

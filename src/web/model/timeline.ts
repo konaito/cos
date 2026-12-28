@@ -11,6 +11,8 @@ export type ToolStep = {
   output?: string;
   isError?: boolean;
   abandoned?: true;
+  // 入力か出力の長い中身が、まだ届いていない。
+  omitted?: true;
 };
 export type MessageStep = { kind: "message"; seq: number; at: string; text: string };
 export type JobStep = { kind: "job"; seq: number; at: string; job: Job };
@@ -176,19 +178,21 @@ function withLastRun(timeline: Timeline, at: string, update: (run: RunItem) => R
   return { ...timeline, items: replaceAt(timeline.items, index, update(timeline.items[index] as RunItem)) };
 }
 
-function settleRunTool(timeline: Timeline, id: string, output: string, isError: boolean): Timeline {
+type ToolResult = Pick<Extract<StreamEvent, { kind: "tool_result" }>, "output" | "isError" | "omitted">;
+
+function settleRunTool(timeline: Timeline, id: string, result: ToolResult): Timeline {
   const index = timeline.items.findLastIndex(
     (item) => item.kind === "run" && item.parts.some((part) => part.kind === "tool" && part.id === id),
   );
   if (index < 0) return timeline;
   const run = timeline.items[index] as RunItem;
-  return { ...timeline, items: replaceAt(timeline.items, index, { ...run, parts: settleTool(run.parts, id, output, isError) }) };
+  return { ...timeline, items: replaceAt(timeline.items, index, { ...run, parts: settleTool(run.parts, id, result) }) };
 }
 
-function settleTool<T extends Step | RunPart>(steps: T[], id: string, output: string, isError: boolean): T[] {
+function settleTool<T extends Step | RunPart>(steps: T[], id: string, { output, isError, omitted }: ToolResult): T[] {
   const index = steps.findIndex((step) => step.kind === "tool" && step.id === id);
   if (index < 0) return steps;
-  return replaceAt(steps, index, { ...steps[index]!, output, isError });
+  return replaceAt(steps, index, { ...steps[index]!, output, isError, ...(omitted ? { omitted } : {}) });
 }
 
 function withoutMessage(queued: readonly QueuedMessage[], messageId: string): readonly QueuedMessage[] {
@@ -238,14 +242,14 @@ export function applyEvent(timeline: Timeline, event: StreamEvent): Timeline {
       return withOpenRun(next, at, (run) => ({ ...run, parts: [...run.parts, step], draft: "" }));
     }
     case "tool_call": {
-      const step: ToolStep = { kind: "tool", id: event.id, seq, at, name: event.name, input: event.input };
+      const step: ToolStep = { kind: "tool", id: event.id, seq, at, name: event.name, input: event.input, ...(event.omitted ? { omitted: true as const } : {}) };
       if (event.jobId) return withJob(next, event.jobId, (job) => ({ ...job, steps: [...job.steps, step] }));
       return withOpenRun(next, at, (run) => ({ ...run, parts: [...run.parts, step] }));
     }
     case "tool_result": {
-      const { id, output, isError } = event;
-      if (event.jobId) return withJob(next, event.jobId, (job) => ({ ...job, steps: settleTool(job.steps, id, output, isError) }));
-      return settleRunTool(next, id, output, isError);
+      const { id } = event;
+      if (event.jobId) return withJob(next, event.jobId, (job) => ({ ...job, steps: settleTool(job.steps, id, event) }));
+      return settleRunTool(next, id, event);
     }
     case "job_started": {
       const job: Job = {
@@ -308,6 +312,22 @@ export function hasOpenRun(timeline: Timeline): boolean {
 export function closeInterrupted(timeline: Timeline): Timeline {
   if (!hasOpenRun(timeline)) return timeline;
   return { ...timeline, items: closeOpenRun(timeline.items, "aborted", { interrupted: true }) };
+}
+
+const withoutJobDrafts = (job: Job): Job => ({
+  ...job,
+  draft: "",
+  steps: job.steps.map((step) => (step.kind === "job" ? { ...step, job: withoutJobDrafts(step.job) } : step)),
+});
+
+// 書きかけの文は記録に残らないので、流れから離れている間の分は届かない。つなぐ前に捨てないと、抜けた前後がつながって出る。
+export function withoutDrafts(timeline: Timeline): Timeline {
+  const items = timeline.items.map((item) =>
+    item.kind === "run" && (item.draft !== "" || jobsOf(item).some((job) => job.draft !== ""))
+      ? { ...item, draft: "", parts: item.parts.map((part) => (part.kind === "job" ? { ...part, job: withoutJobDrafts(part.job) } : part)) }
+      : item,
+  );
+  return { ...timeline, items };
 }
 
 export function lastRun(timeline: Timeline): RunItem | undefined {

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import type { StreamEvent } from "../../shared/protocol.ts";
 import { api, ApiError } from "../lib/api.ts";
-import { applyEvent, closeInterrupted, EMPTY_TIMELINE, lastRun, type Timeline } from "./timeline.ts";
+import { applyEvent, closeInterrupted, EMPTY_TIMELINE, lastRun, withoutDrafts, type Timeline } from "./timeline.ts";
 
 export type Connection = "connecting" | "open" | "lost";
 
@@ -11,6 +11,8 @@ export type ConversationSnapshot = {
   connection: Connection;
   loaded: boolean;
   missing: boolean;
+  // つなぎ始めてから、サーバーの返事がまだ来ていない。
+  waiting: boolean;
 };
 
 const FLUSH_MS = 40;
@@ -23,6 +25,11 @@ const LOST_GRACE_MS = 5000;
 // EventSource の onopen が遅れても、記録が空の会話はすぐ使えるようにする。
 // 記録のある会話は過去の分がすぐ届くので、この時間を待っても届かなければ空とみなす。
 const EMPTY_LOG_GRACE_MS = 150;
+// 公開の経路では、1つの要求だけが何秒も返らないことがある（2026-12-28、5.9KBの一覧が8秒返らない間に、別の要求は0.3秒で返った）。
+// 返事の無い接続は捨ててつなぎ直す。遅いだけの経路を混ませないよう、待つ時間は倍に伸ばす。
+const NO_ANSWER_MS = 8000;
+const NO_ANSWER_MAX_MS = 64_000;
+const KEPT_CONVERSATIONS = 20;
 
 export class ConversationStore {
   private raw: Timeline = EMPTY_TIMELINE;
@@ -43,9 +50,13 @@ export class ConversationStore {
   private knownEmpty = false;
   private missing = false;
   private generation = 0;
+  private cursor = "0";
+  private waiting = false;
+  private patience = NO_ANSWER_MS;
+  private answerTimer?: ReturnType<typeof setTimeout>;
 
   constructor(readonly id: string) {
-    this.snapshot = { id, timeline: EMPTY_TIMELINE, connection: "connecting", loaded: false, missing: false };
+    this.snapshot = { id, timeline: EMPTY_TIMELINE, connection: "connecting", loaded: false, missing: false, waiting: false };
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -58,12 +69,19 @@ export class ConversationStore {
   start(): void {
     if (this.source) return;
     const generation = ++this.generation;
-    const source = new EventSource(api.eventsUrl(this.id));
+    const source = new EventSource(api.eventsUrl(this.id, this.cursor));
     this.source = source;
+    this.waiting = true;
+    clearTimeout(this.answerTimer);
+    this.answerTimer = setTimeout(() => this.reopen(), this.patience);
+    this.flush();
     source.onopen = () => {
       if (generation !== this.generation) return;
       clearTimeout(this.lostTimer);
       this.lostTimer = undefined;
+      clearTimeout(this.answerTimer);
+      this.waiting = false;
+      this.patience = NO_ANSWER_MS;
       this.connection = "open";
       this.opened = true;
       this.liveRunId = undefined;
@@ -71,6 +89,7 @@ export class ConversationStore {
     };
     source.onmessage = (message) => {
       if (generation !== this.generation) return;
+      if (message.lastEventId !== "") this.cursor = message.lastEventId;
       const next = applyEvent(this.raw, JSON.parse(message.data as string) as StreamEvent);
       if (next === this.raw) return;
       this.raw = next;
@@ -133,6 +152,14 @@ export class ConversationStore {
     );
   }
 
+  private reopen(): void {
+    if (this.source === undefined || this.source.readyState === EventSource.CLOSED) return;
+    this.source.close();
+    this.source = undefined;
+    this.patience = Math.min(this.patience * 2, NO_ANSWER_MAX_MS);
+    this.start();
+  }
+
   stop(): void {
     this.generation++;
     this.source?.close();
@@ -143,10 +170,18 @@ export class ConversationStore {
     clearTimeout(this.emptyTimer);
     clearTimeout(this.verifyRetryTimer);
     clearTimeout(this.lostTimer);
+    clearTimeout(this.answerTimer);
     this.lostTimer = undefined;
     this.flushTimer = undefined;
     this.confirmTimer = undefined;
     this.checkingRunId = undefined;
+    this.waiting = false;
+    this.patience = NO_ANSWER_MS;
+    this.connection = "connecting";
+    this.liveRunId = undefined;
+    this.raw = withoutDrafts(this.raw);
+    if (this.raw.lastSeq === 0) this.opened = false;
+    this.snapshot = this.compose();
   }
 
   private scheduleFlush(): void {
@@ -156,16 +191,21 @@ export class ConversationStore {
     }, FLUSH_MS);
   }
 
-  private flush(): void {
+  private compose(): ConversationSnapshot {
     const run = lastRun(this.raw);
     const dead = run?.status === "running" && run.runId === this.deadRunId;
-    this.snapshot = {
+    return {
       id: this.id,
       timeline: dead ? closeInterrupted(this.raw) : this.raw,
       connection: this.connection,
       loaded: this.opened || this.knownEmpty,
       missing: this.missing,
+      waiting: this.waiting,
     };
+  }
+
+  private flush(): void {
+    this.snapshot = this.compose();
     for (const listener of this.listeners) listener();
     this.verifyOpenRun();
   }
@@ -209,12 +249,24 @@ export class ConversationStore {
   }
 }
 
-const DRAFT: ConversationSnapshot = { id: "", timeline: EMPTY_TIMELINE, connection: "open", loaded: true, missing: false };
+const DRAFT: ConversationSnapshot = { id: "", timeline: EMPTY_TIMELINE, connection: "open", loaded: true, missing: false, waiting: false };
 const subscribeNothing = () => () => undefined;
 const getDraft = () => DRAFT;
 
+const kept = new Map<string, ConversationStore>();
+
+// 離れた会話も残し、戻ったときは前の中身から続ける。
+function storeOf(id: string): ConversationStore {
+  const known = kept.get(id);
+  const store = known && !known.getSnapshot().missing ? known : new ConversationStore(id);
+  kept.delete(id);
+  kept.set(id, store);
+  if (kept.size > KEPT_CONVERSATIONS) kept.delete(kept.keys().next().value!);
+  return store;
+}
+
 export function useConversation(id: string | undefined): ConversationSnapshot {
-  const store = useMemo(() => (id === undefined ? undefined : new ConversationStore(id)), [id]);
+  const store = useMemo(() => (id === undefined ? undefined : storeOf(id)), [id]);
   useEffect(() => {
     if (!store) return;
     // 離れたページをブラウザが戻る操作のために残すと、EventSource の接続も残り、同じ宛先への上限（6本）を使い切る。
