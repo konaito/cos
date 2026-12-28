@@ -12,6 +12,7 @@ import {
   type StopResponse,
   type StopScope,
 } from "../../shared/protocol.ts";
+import { dataUrl, uploadOf } from "./attach.ts";
 import { byRecentUse } from "./bots.ts";
 
 export class ApiError extends Error {
@@ -82,8 +83,16 @@ export const api = {
 
   createConversation: () => postJson<ConversationSummary>("/api/conversations", {}),
 
-  async send(id: string, messageId: string, text: string): Promise<void> {
-    const body: SendMessageRequest = { text, messageId };
+  // 送った画像を、入力欄に戻せる形で読み直す。
+  image: async (src: string): Promise<string> => {
+    if (src.startsWith("data:")) return src;
+    const response = await request(src, {});
+    if (!response.ok) throw await toApiError(response);
+    return dataUrl(await response.blob());
+  },
+
+  async send(id: string, messageId: string, text: string, images: string[] = []): Promise<void> {
+    const body: SendMessageRequest = { text, messageId, ...(images.length > 0 ? { images: images.map(uploadOf) } : {}) };
     const response = await post(`/api/conversations/${id}/messages`, body);
     if (!response.ok && response.status !== 409) throw await toApiError(response);
     const result = (await response.json()) as SendMessageResponse;

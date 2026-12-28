@@ -11,7 +11,7 @@ export type OutboxDeps = {
   wait: (ms: number) => Promise<void>;
   onChange: (messages: readonly QueuedMessage[]) => void;
   onDrained: () => void;
-  onFailed: (text: string, reason: unknown) => void;
+  onFailed: (text: string, reason: unknown, images: string[]) => void;
 };
 
 export async function retrying<T>(attempt: () => Promise<T>, isRetryable: (reason: unknown) => boolean, wait: (ms: number) => Promise<void>): Promise<T> {
@@ -34,10 +34,11 @@ export class Outbox {
 
   constructor(private readonly deps: OutboxDeps) {}
 
-  enqueue(text: string): void {
-    const messageId = this.unsure?.text === text ? this.unsure.messageId : this.deps.createId();
+  enqueue(text: string, images: string[] = []): void {
+    const same = this.unsure?.text === text && (this.unsure.images ?? []).join() === images.join();
+    const messageId = same ? this.unsure!.messageId : this.deps.createId();
     this.unsure = undefined;
-    const message = { messageId, text };
+    const message = { messageId, text, ...(images.length > 0 ? { images } : {}) };
     this.waiting.push(message);
     this.change([...this.messages.filter((other) => !this.deps.isRecorded(other.messageId)), message]);
     if (!this.sending) void this.drain();
@@ -85,10 +86,11 @@ export class Outbox {
     this.waiting = [];
     if (this.deps.isRetryable(reason)) this.unsure = message;
     this.change(this.messages.filter((other) => !returned.includes(other)));
-    this.deps.onFailed(returned.map((other) => other.text).join("\n"), reason);
+    this.deps.onFailed(returned.map((other) => other.text).filter((text) => text !== "").join("\n"), reason, returned.flatMap((other) => other.images ?? []));
   }
 }
 
 export function joinDraft(restored: string, draft: string): string {
+  if (restored === "") return draft;
   return draft.trim() === "" ? restored : `${restored}\n${draft}`;
 }

@@ -1,7 +1,7 @@
 import type { BotRecord } from "./crew.ts";
 import type { TimedEvent } from "./events.ts";
 import type { Kept } from "./kept.ts";
-import { mergeByTime, replayBot, replayBotTerminal, replaySession } from "./replay.ts";
+import { mergeByTime, replayBot, replayBotTerminal, replaySession, type KeepImage } from "./replay.ts";
 import { findSession, readSession } from "./transcript.ts";
 
 // 端末で続けた分を、どこまで控えに写したか。セッションごとに持つ。
@@ -11,14 +11,14 @@ export type Linked = { sessionId?: string; bots?: BotRecord[]; kept?: Kept; seen
 export type Rebuilt = { events: TimedEvent[]; seen: Seen };
 
 // Claude Code の記録と、会話の JSON に残した物から、画面の控えを作り直す。
-export async function rebuild(space: string, { sessionId, bots = [], kept }: Linked): Promise<Rebuilt | "missing" | "unreadable"> {
+export async function rebuild(space: string, { sessionId, bots = [], kept }: Linked, keep?: KeepImage): Promise<Rebuilt | "missing" | "unreadable"> {
   const seen: Seen = {};
   const jobs = new Set(bots.map(({ id }) => id));
   const lists: TimedEvent[][] = [];
   if (sessionId !== undefined) {
     const loaded = await readSession(sessionId, space);
     if (loaded.state !== "present") return loaded.state;
-    const replay = replaySession(loaded.transcript, { runs: kept?.runs, jobs });
+    const replay = replaySession(loaded.transcript, { runs: kept?.runs, jobs, keep });
     seen[sessionId] = { until: replay.until };
     lists.push(replay.events);
   } else if (kept) {
@@ -31,14 +31,14 @@ export async function rebuild(space: string, { sessionId, bots = [], kept }: Lin
     if (bot.sessionId !== undefined) seen[bot.sessionId] = { until: replay.until };
     lists.push(replay.events);
   }
-  lists.push((kept?.waiting ?? []).map(({ messageId, text, at }) => ({ at, body: { kind: "user_queued", messageId, text } })));
+  lists.push((kept?.waiting ?? []).map(({ messageId, text, images, at }) => ({ at, body: { kind: "user_queued", messageId, text, images } })));
   return { events: mergeByTime(lists), seen };
 }
 
 export type News = { events: TimedEvent[]; seen: Seen };
 
 // 端末で続けた分のうち、控えにまだ無い物。大きさと更新の時刻が前と同じ記録は読まない。
-export async function newsFrom(space: string, { sessionId, bots = [], seen = {} }: Linked): Promise<News> {
+export async function newsFrom(space: string, { sessionId, bots = [], seen = {} }: Linked, keep?: KeepImage): Promise<News> {
   const next: Seen = {};
   const lists: TimedEvent[][] = [];
   const sources = [...(sessionId === undefined ? [] : [{ id: sessionId, jobId: undefined }]), ...bots.flatMap((bot) => (bot.sessionId === undefined ? [] : [{ id: bot.sessionId, jobId: bot.id }]))];
@@ -48,7 +48,7 @@ export async function newsFrom(space: string, { sessionId, bots = [], seen = {} 
     if (found.state !== "present" || found.stamp === known?.stamp) continue;
     const loaded = await readSession(id, space);
     if (loaded.state !== "present") continue;
-    const replay = jobId === undefined ? replaySession(loaded.transcript, { terminalOnly: true, after: known?.until }) : replayBotTerminal(jobId, loaded.transcript, known?.until);
+    const replay = jobId === undefined ? replaySession(loaded.transcript, { terminalOnly: true, after: known?.until, keep }) : replayBotTerminal(jobId, loaded.transcript, known?.until);
     next[id] = { until: replay.until, ...(replay.held || !loaded.whole ? {} : { stamp: loaded.stamp }) };
     lists.push(replay.events);
   }

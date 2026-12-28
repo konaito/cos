@@ -117,7 +117,7 @@ export class Crew {
   // 前のサーバーと一緒に止まった bot を、止まったと分かる形で閉じる。続きは tell_bot で頼める。
   recover(): void {
     if (this.#ledger.replyOpen && !this.replying) this.#append({ kind: "run_finished", status: "aborted", interrupted: true, detail: "サーバーが止まったので、返事が途中で終わった", durationMs: 0 });
-    this.#carried = this.#ledger.again.map(letter);
+    this.#carried = this.#ledger.again.map(({ text, images }) => letter(text, images));
     this.#noticesWanted ||= this.#carried.length > 0;
     const lost = [...this.#ledger.openJobs].filter(([jobId]) => !this.isRunning(jobId));
     for (const [jobId, { botId }] of lost) {
@@ -147,9 +147,9 @@ export class Crew {
     return this.#releasing;
   }
 
-  send(text: string, messageId: string): void {
+  send(text: string, messageId: string, images?: string[]): void {
     if (this.#ledger.seen.has(messageId)) return;
-    this.#append({ kind: "user_queued", messageId, text });
+    this.#append({ kind: "user_queued", messageId, text, ...(images?.length ? { images } : {}) });
     this.#held = false;
     this.#pump();
   }
@@ -265,10 +265,10 @@ export class Crew {
   #takeUser(during: boolean): { letter: Letter; asked: boolean } | undefined {
     const [entry] = this.#ledger.waiting;
     if (!entry) return undefined;
-    const [messageId, text] = entry;
+    const [messageId, { text, images }] = entry;
     const asked = ownerAsked(text, this.#before());
-    this.#append({ kind: "user", text, messageId, ...(during ? { during } : {}) });
-    return { letter: letter(text), asked };
+    this.#append({ kind: "user", text, messageId, ...(images ? { images } : {}), ...(during ? { during } : {}) });
+    return { letter: letter(text, images), asked };
   }
 
   #takeNotices(during: boolean): Letter[] {

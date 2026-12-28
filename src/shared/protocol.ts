@@ -9,12 +9,26 @@ export type LimitInfo = {
   message: string;
 };
 
+// 画像の形式と、控えのファイルの拡張子。Claude が読める4つに限る。
+export const IMAGE_TYPES = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp" } as const;
+export type ImageType = keyof typeof IMAGE_TYPES;
+// 1通に添える枚数。
+export const MAX_IMAGES = 5;
+// 1枚の大きさ。base64 にすると約5MBで、API が1枚に許す大きさに収める。
+export const MAX_IMAGE_BYTES = 3_750_000;
+// 長い辺の画素数。会話に画像が20枚を超えてたまると、API はこれより大きい画像を断る。画面が縮めてから送る。
+export const MAX_IMAGE_EDGE = 2000;
+// data は、見出し（data:…;base64,）の無い base64。
+export type ImageUpload = { mediaType: string; data: string };
+// 会話のログの images は、置いた画像の名前（<中身の SHA-256>.<拡張子>）。中身はここから読む。
+export const imagePath = (name: string) => `/api/images/${name}`;
+
 export type EventBody =
   // 送った文は、まず待ちに入る（user_queued）。CoS に渡ると user、渡る前に取り消すと user_canceled が続く。
-  | { kind: "user_queued"; messageId: string; text: string }
+  | { kind: "user_queued"; messageId: string; text: string; images?: string[] }
   | { kind: "user_canceled"; messageId: string }
   // during は、CoS の返事の途中で渡したことを示す。
-  | { kind: "user"; text: string; messageId?: string; during?: true }
+  | { kind: "user"; text: string; images?: string[]; messageId?: string; during?: true }
   // 終わった bot の結果を CoS に渡した。持ち主の文が無くても、ここから CoS の返事が始まる。
   | { kind: "notices"; jobIds: string[]; during?: true }
   | { kind: "run_started"; profile: string; model?: string; sessionId?: string; agents: string[] }
@@ -133,7 +147,7 @@ export type ServerState = {
 };
 
 // messageId は画面が作る。同じ ID を2回送っても、1通として扱う。
-export type SendMessageRequest = { text: string; messageId?: string };
+export type SendMessageRequest = { text: string; messageId?: string; images?: ImageUpload[] };
 export type SendMessageResponse = { accepted: true; messageId: string } | { accepted: false; reason: string };
 export type CancelMessageResponse = { canceled: boolean };
 // reply は CoS のいまの返事だけ、all は会話の bot も全部止める。
