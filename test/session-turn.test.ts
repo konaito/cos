@@ -68,6 +68,22 @@ describe("Claude Code の流れの終わり方", () => {
     expect(texts).toEqual(["途中の文"]);
   });
 
+  test.each([
+    ["aborted_streaming", "aborted"],
+    ["aborted_streaming", "timeout"],
+    ["aborted_tools", "aborted"],
+    ["aborted_tools", "timeout"],
+  ] as const)("止めた後に %s の result が届いたら、止めた理由の %s で終える", async (terminal_reason, reason) => {
+    const outer = new AbortController();
+    const { result } = await run(async function* () {
+      yield init;
+      outer.abort(reason);
+      yield { type: "result", subtype: "error_during_execution", is_error: true, errors: [], num_turns: 1, terminal_reason };
+    }, outer.signal);
+    expect(result.status).toBe(reason);
+    expect(result.detail).not.toContain("error_during_execution");
+  });
+
   test("こちらから止める合図の後に流れが閉じなくても、終わる", async () => {
     const { result } = await run(async function* () {
       yield init;

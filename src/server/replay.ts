@@ -157,8 +157,8 @@ type Run = {
 };
 
 
-function finishedBody({ status, interrupted, detail, limit, turns, usage, durationMs }: KeptRun): PersistedBody {
-  return { kind: "run_finished", status, interrupted, detail, limit, turns, usage, durationMs };
+function finishedBody({ status, interrupted, detail, limit, turns, usage, durationMs, held, carried }: KeptRun): PersistedBody {
+  return { kind: "run_finished", status, interrupted, detail, limit, turns, usage, durationMs, held, carried };
 }
 
 function endOf(run: Run): { at: string; status: RunStatus; body: PersistedBody } {
@@ -203,6 +203,7 @@ export function replaySession(transcript: Transcript, { runs = [], jobs = new Se
   let until = after;
   let clock = 0;
   let run: Run | undefined;
+  const used = new Set<KeptRun>();
   const finish = () => {
     if (!run) return;
     events.push(...closed(run));
@@ -212,6 +213,7 @@ export function replaySession(transcript: Transcript, { runs = [], jobs = new Se
   const begin = ({ at, entry }: Step): Run => {
     finish();
     const kept = runs.find((candidate) => candidate.ask === undefined && candidate.startedAt <= at && at <= candidate.endedAt);
+    if (kept) used.add(kept);
     return { reducer: new MessageReducer(() => clock), kept, sessionId: transcript.sessionId, startedAt: at, lastAt: at, terminal: isTerminal(entry), ended: false, interrupted: false, announcedAt: 0, events: [] };
   };
 
@@ -251,9 +253,12 @@ export function replaySession(transcript: Transcript, { runs = [], jobs = new Se
 
   const held = run !== undefined && run.kept === undefined && !run.ended && !run.interrupted && run.reducer.outcome === undefined && now - Date.parse(run.lastAt) < QUIET_MS;
   if (!held) finish();
-  const unstarted = runs.flatMap((kept): TimedEvent[] =>
-    terminalOnly || kept.ask === undefined ? [] : [{ at: kept.startedAt, body: { kind: "user", text: kept.ask, images: kept.askImages } }, { at: kept.endedAt, body: finishedBody(kept) }],
-  );
+  const unstarted = runs.flatMap((kept): TimedEvent[] => {
+    // 記録に行が無い返事でも、待たせた印と残った文は落とさない。
+    if (terminalOnly || (kept.ask === undefined && (used.has(kept) || (!kept.held && !kept.carried)))) return [];
+    const opening: PersistedBody = kept.ask === undefined ? { kind: "notices", jobIds: [] } : { kind: "user", text: kept.ask, images: kept.askImages };
+    return [{ at: kept.startedAt, body: opening }, { at: kept.endedAt, body: finishedBody(kept) }];
+  });
   return { events: mergeByTime([events, unstarted]), until, held, skipped };
 }
 

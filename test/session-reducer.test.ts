@@ -88,6 +88,11 @@ describe("assistant の error と API の再試行", () => {
     expect(feed(retry("rate_limit")).outcome?.status).toBe("usage_limit");
   });
 
+  test("rate_limit の再試行に usage_limit があれば、戻る時刻と枠を持つ", () => {
+    const { outcome } = feed({ ...retry("rate_limit"), usage_limit: { rate_limit_type: "five_hour", resets_at: 1798318200 } });
+    expect(outcome?.limit).toMatchObject({ limitType: "five_hour", resetsAt: 1798318200 });
+  });
+
   test.each(["authentication_failed", "billing_error", "account_on_hold", "model_not_found", "invalid_request"])("%s は、次にできることを添えて止める", (error) => {
     const { stopped, outcome } = feed(said(error, "API Error"));
     expect(stopped).toBe(true);
