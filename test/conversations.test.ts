@@ -20,20 +20,16 @@ function put(id: string, day: string, bodies: EventBody[]): void {
   writeFileSync(join(dir, `${id}.json`), JSON.stringify({ id, title: id, createdAt: at, updatedAt: at }));
 }
 
-test("動いている仕事は、いまの1通の終わっていない委譲だけになる", () => {
-  put("c-live", "27", [{ kind: "user", text: "前" }, started("cut"), { kind: "user", text: "今" }, started("same")]);
+test("前のサーバーの仕事は、終わりの記録が無ければ止まったものとして見せる", () => {
+  put("c-live", "27", [{ kind: "user", text: "前" }, started("cut")]);
   put("c-old", "26", [
     { kind: "user", text: "昔" },
     started("same"),
     { kind: "job_finished", jobId: "same", botId: "researcher", status: "done", reply: "済み" },
   ]);
   const manager = new ConversationManager({ home } as Config, new EventLogs());
-  (manager as unknown as { running: Map<string, unknown> }).running.set("c-live", {});
-
-  const statuses = manager.jobs().map((job) => [job.conversationId, job.jobId, job.status]);
-  expect(statuses).toEqual([
+  expect(manager.jobs().map((job) => [job.conversationId, job.jobId, job.status])).toEqual([
     ["c-live", "cut", "aborted"],
-    ["c-live", "same", "running"],
     ["c-old", "same", "done"],
   ]);
 });

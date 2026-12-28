@@ -14,12 +14,12 @@ const head = git("rev-parse", "HEAD");
 const lead = `---
 name: verify-lead
 description: verifier を2体同時に呼ぶ試験用のマネージャー。verify-lead と名指しされたときに使う
-tools: Agent(verifier)
-maxTurns: 4
+tools: Agent(verifier), mcp__cos__start_bot, mcp__cos__list_bots, mcp__cos__tell_bot, mcp__cos__stop_bot
+maxTurns: 8
 cos-access: manage
 ---
 
-渡された依頼文を一字も変えずに、1つのメッセージで verifier を2体同時に呼んで両方に渡す。返事は、2体の返事をそのまま並べる。
+渡された依頼文を一字も変えずに、1つのメッセージで verifier を2体同時に立てて両方に渡す。返事は、2体とも終わってから、2体の返事をそのまま並べる。
 `;
 
 // GitHub に PR を作らずに済むよう、本物の verifier の手順のうち、worktree を作る所だけを頼む。

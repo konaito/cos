@@ -87,6 +87,7 @@ export function TaskCard({
   meta,
   state,
   elapsed,
+  headerAction,
   actions,
   result,
   open,
@@ -102,6 +103,7 @@ export function TaskCard({
   meta?: string | undefined;
   state: TaskCardState;
   elapsed?: string | undefined;
+  headerAction?: ReactNode | undefined;
   actions?: ReactNode | undefined;
   result?: ReactNode | undefined;
   open?: boolean | undefined;
@@ -129,43 +131,46 @@ export function TaskCard({
       )}
       {...props}
     >
-      <button
-        type="button"
-        aria-expanded={hasTranscript ? isOpen : undefined}
-        disabled={!hasTranscript || inert}
-        onClick={toggle}
-        className="hover:enabled:bg-foreground/[0.03] flex items-center gap-2.5 px-3.5 py-2.5 text-start transition-colors disabled:cursor-default"
-      >
-        <TaskStateIcon state={state} />
-        <span className="sr-only">{STATE_LABEL[state]}</span>
-        <span className="min-w-0 flex-1 truncate text-[13.5px]">{label}</span>
-        {meta !== undefined && (
-          <span
-            className={cn(
-              mono,
-              "text-muted-foreground max-w-24 shrink-0 truncate",
-            )}
-          >
-            {meta}
-          </span>
-        )}
-        {elapsed !== undefined && (
-          <span
-            className={cn(mono, "text-muted-foreground shrink-0 tabular-nums")}
-          >
-            {elapsed}
-          </span>
-        )}
-        {hasTranscript && (
-          <ChevronRightIcon
-            aria-hidden
-            className={cn(
-              "text-muted-foreground size-3 shrink-0 transition-transform duration-200 motion-reduce:transition-none",
-              isOpen && "rotate-90",
-            )}
-          />
-        )}
-      </button>
+      <div data-slot="task-card-header" className="flex items-center">
+        <button
+          type="button"
+          aria-expanded={hasTranscript ? isOpen : undefined}
+          disabled={!hasTranscript || inert}
+          onClick={toggle}
+          className="hover:enabled:bg-foreground/[0.03] flex min-w-0 flex-1 items-center gap-2.5 px-3.5 py-2.5 text-start transition-colors disabled:cursor-default"
+        >
+          <TaskStateIcon state={state} />
+          <span className="sr-only">{STATE_LABEL[state]}</span>
+          <span className="min-w-0 flex-1 truncate text-[13.5px]">{label}</span>
+          {meta !== undefined && (
+            <span
+              className={cn(
+                mono,
+                "text-muted-foreground max-w-24 shrink-0 truncate",
+              )}
+            >
+              {meta}
+            </span>
+          )}
+          {elapsed !== undefined && (
+            <span
+              className={cn(mono, "text-muted-foreground shrink-0 tabular-nums")}
+            >
+              {elapsed}
+            </span>
+          )}
+          {hasTranscript && (
+            <ChevronRightIcon
+              aria-hidden
+              className={cn(
+                "text-muted-foreground size-3 shrink-0 transition-transform duration-200 motion-reduce:transition-none",
+                isOpen && "rotate-90",
+              )}
+            />
+          )}
+        </button>
+        {isRenderable(headerAction) && <div className="shrink-0 pe-2">{headerAction}</div>}
+      </div>
       {isRenderable(actions) && (
         <div
           data-slot="task-card-actions"

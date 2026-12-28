@@ -147,7 +147,7 @@ export function buildSeeds(fixturesDir: string): Seed[] {
   ];
 }
 
-function writeSeed(home: string, seed: Seed): void {
+export function writeSeed(home: string, seed: Seed): void {
   const dir = join(home, "conversations");
   mkdirSync(dir, { recursive: true });
   const first = seed.events[0]!;

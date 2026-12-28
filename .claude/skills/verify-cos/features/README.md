@@ -17,10 +17,10 @@ CoSのWebチャットで、利用者から見える動きを確かめるため�
 | `c-seed-max-turns` | ターン数の上限で終わった |
 | `c-seed-error` | エラーで終わった。詳細は複数行ある |
 | `c-seed-aborted` | 委譲が2件動いている途中で止められた |
-| `c-seed-interrupted` | 記録が途中で終わっている。`run_finished`が無い |
+| `c-seed-interrupted` | 記録が途中で終わっている。サーバーが立ち上がるときに中断として閉じる |
 | `c-seed-plain` | botを呼ばずに終わった |
 
-- botの定義は、リポジトリの3体に検証用の3つを足してある。`char-counter`（記憶はproject）、`reverser`（記憶はlocal）、`no-description`（読み込まれない）
+- botの定義は、リポジトリの3体に検証用の定義を足してある。`char-counter`（記憶はproject）、`reverser`（記憶はlocal）、`counter-manager`とその下の`count-worker`、`reverse-worker`、`no-description`（読み込まれない）、追加のbotの`local/note-writer`
 
 ## Driving conventions
 
@@ -43,4 +43,5 @@ CoSのWebチャットで、利用者から見える動きを確かめるため�
 - [終わり方と利用上限](./limits.md) 利用上限の戻る時刻、時間切れ、ターン上限、エラー、中断、途中で終わった記録
 - [botの一覧](./bots.md) 一覧、読み込まれない定義の理由、定義の原文、記憶、過去の仕事から元の会話へ
 - [動いているbotの数](./running.md) 会話の一覧の行と、bot欄の見出しに出る丸
+- [待ちの文と、返事と別に動くbot](./pipeline.md) 返事の途中の送信、待ちの取り消し、botの停止、botの終わりで始まる返事、立て直し
 - [サイトからの利用](./site.md) サイトのWorkerを通した送信、切断の表示、復帰

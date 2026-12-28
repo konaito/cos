@@ -14,12 +14,11 @@ export function scrubEnv(source: Record<string, string | undefined>, keepLogin =
   return env;
 }
 
-export function sessionEnv(source: Record<string, string | undefined>, botModel?: string, keepLogin = false): Record<string, string> {
+export function sessionEnv(source: Record<string, string | undefined>, keepLogin = false): Record<string, string> {
   return {
     ...scrubEnv(source, keepLogin),
     CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS: "1",
     CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1",
-    CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH: "2",
-    ...(botModel ? { CLAUDE_CODE_SUBAGENT_MODEL: botModel } : {}),
+    CLAUDE_CODE_FORK_SUBAGENT: "0",
   };
 }

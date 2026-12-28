@@ -1,6 +1,6 @@
 import { existsSync, statSync } from "node:fs";
 import { join, normalize, sep } from "node:path";
-import { SERVER_HEADER, type SendMessageRequest, type SendMessageResponse, type StreamEvent } from "../shared/protocol.ts";
+import { SERVER_HEADER, type CancelMessageResponse, type SendMessageRequest, type SendMessageResponse, type StopRequest, type StopResponse, type StreamEvent } from "../shared/protocol.ts";
 import type { App } from "./app.ts";
 
 const HEARTBEAT_MS = 15_000;
@@ -99,7 +99,7 @@ function createHandler(app: App, webRoot: string) {
       return staticFile(webRoot, url.pathname) ?? json({ error: "画面がまだビルドされていない（bun run build）" }, 404);
     }
 
-    const [, resource, id, action] = path;
+    const [, resource, id, action, target, targetAction] = path;
     if (request.method === "GET") {
       if (resource === "state" && !id) return json(app.state());
       if (resource === "bots" && !id) return json(app.bots());
@@ -130,15 +130,26 @@ function createHandler(app: App, webRoot: string) {
         return json({ error: "content-type は application/json にする" }, 415);
       }
       if (resource === "conversations" && !id) return json(app.conversations.create(), 201);
-      if (resource === "conversations" && id && action === "messages") {
+      if (resource === "conversations" && id && action === "messages" && target && targetAction === "cancel") {
+        const response: CancelMessageResponse = { canceled: app.conversations.cancel(id, target) };
+        return json(response);
+      }
+      if (resource === "conversations" && id && action === "jobs" && target && targetAction === "stop") {
+        const response: StopResponse = { stopped: app.conversations.stopBot(id, target) };
+        return json(response);
+      }
+      if (resource === "conversations" && id && action === "messages" && !target) {
         const body = (await request.json().catch(() => undefined)) as SendMessageRequest | undefined;
         if (!body || typeof body.text !== "string") return json({ error: "text が無い" }, 400);
-        const sent = app.conversations.send(id, body.text);
-        const response: SendMessageResponse = sent.accepted ? { accepted: true } : { accepted: false, reason: sent.reason };
-        return json(response, sent.accepted ? 202 : 409);
+        if (body.messageId !== undefined && typeof body.messageId !== "string") return json({ error: "messageId が文字列でない" }, 400);
+        const response: SendMessageResponse = app.conversations.send(id, body.text, body.messageId);
+        return json(response, response.accepted ? 202 : 409);
       }
       if (resource === "conversations" && id && action === "stop") {
-        return json({ stopped: app.conversations.stop(id) });
+        const { scope = "reply" } = ((await request.json().catch(() => undefined)) ?? {}) as StopRequest;
+        if (scope !== "reply" && scope !== "all") return json({ error: "scope は reply か all にする" }, 400);
+        const response: StopResponse = { stopped: app.conversations.stop(id, scope) };
+        return json(response);
       }
       return json({ error: "not found" }, 404);
     }

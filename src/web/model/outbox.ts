@@ -1,0 +1,94 @@
+import type { QueuedMessage } from "./timeline.ts";
+
+const RETRY_MS = [1000, 2000, 4000];
+
+export type OutboxDeps = {
+  createId: () => string;
+  send: (message: QueuedMessage) => Promise<void>;
+  // 通信が切れて、届いたか分からない失敗。同じ ID で送り直せば1通になる。
+  isRetryable: (reason: unknown) => boolean;
+  isRecorded: (messageId: string) => boolean;
+  wait: (ms: number) => Promise<void>;
+  onChange: (messages: readonly QueuedMessage[]) => void;
+  onDrained: () => void;
+  onFailed: (text: string, reason: unknown) => void;
+};
+
+export async function retrying<T>(attempt: () => Promise<T>, isRetryable: (reason: unknown) => boolean, wait: (ms: number) => Promise<void>): Promise<T> {
+  for (const ms of RETRY_MS) {
+    try {
+      return await attempt();
+    } catch (reason) {
+      if (!isRetryable(reason)) throw reason;
+      await wait(ms);
+    }
+  }
+  return attempt();
+}
+
+export class Outbox {
+  private messages: readonly QueuedMessage[] = [];
+  private waiting: QueuedMessage[] = [];
+  private sending?: { messageId: string; settled: Promise<void> };
+  private unsure?: QueuedMessage;
+
+  constructor(private readonly deps: OutboxDeps) {}
+
+  enqueue(text: string): void {
+    const messageId = this.unsure?.text === text ? this.unsure.messageId : this.deps.createId();
+    this.unsure = undefined;
+    const message = { messageId, text };
+    this.waiting.push(message);
+    this.change([...this.messages.filter((other) => !this.deps.isRecorded(other.messageId)), message]);
+    if (!this.sending) void this.drain();
+  }
+
+  // まだ送っていない文なら取り下げる。送っている途中なら、届くか失敗するまで待つ。
+  async withdraw(messageId: string): Promise<boolean> {
+    if (this.waiting.some((message) => message.messageId === messageId)) {
+      this.waiting = this.waiting.filter((message) => message.messageId !== messageId);
+      this.change(this.messages.filter((message) => message.messageId !== messageId));
+      return true;
+    }
+    if (this.sending?.messageId === messageId) await this.sending.settled;
+    return false;
+  }
+
+  private change(messages: readonly QueuedMessage[]): void {
+    this.messages = messages;
+    this.deps.onChange(messages);
+  }
+
+  private async drain(): Promise<void> {
+    for (let message = this.waiting.shift(); message; message = this.waiting.shift()) {
+      const sent = this.deliver(message);
+      this.sending = { messageId: message.messageId, settled: sent.then(() => undefined) };
+      const failure = await sent;
+      if (failure) this.giveBack(message, failure.reason);
+    }
+    this.sending = undefined;
+    this.deps.onDrained();
+  }
+
+  private async deliver(message: QueuedMessage): Promise<{ reason: unknown } | undefined> {
+    try {
+      await retrying(() => this.deps.send(message), this.deps.isRetryable, this.deps.wait);
+      return undefined;
+    } catch (reason) {
+      return this.deps.isRecorded(message.messageId) ? undefined : { reason };
+    }
+  }
+
+  // 後の文だけが先に届かないよう、まだ送っていない文も一緒に戻す。
+  private giveBack(message: QueuedMessage, reason: unknown): void {
+    const returned = [message, ...this.waiting];
+    this.waiting = [];
+    if (this.deps.isRetryable(reason)) this.unsure = message;
+    this.change(this.messages.filter((other) => !returned.includes(other)));
+    this.deps.onFailed(returned.map((other) => other.text).join("\n"), reason);
+  }
+}
+
+export function joinDraft(restored: string, draft: string): string {
+  return draft.trim() === "" ? restored : `${restored}\n${draft}`;
+}

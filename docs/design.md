@@ -4,9 +4,9 @@
 
 ## 全体の形
 
-持ち主はWebのチャットで入口の1体（CoS）に頼みます。CoSは`.claude/agents/cos.md`で定義した主エージェントで、道具は`Agent`とbotを足す`add_bot`だけです。CoSは各botの`description`を読み、合うbotを`Agent`ツールで呼びます。botは、同じディレクトリ（標準）とその下の`local/`（追加）にあるsubagent定義です。
+持ち主はWebのチャットで入口の1体（CoS）に頼みます。CoSは`.claude/agents/cos.md`で定義した主エージェントで、道具は、botを立てて扱う4つ（`start_bot`、`list_bots`、`tell_bot`、`stop_bot`）と、botを足す`add_bot`だけです。CoSは各botの`description`を読み、合うbotを`start_bot`で立てます。botは、同じディレクトリ（標準）とその下の`local/`（追加）にあるsubagent定義です。
 
-階層は3段までです。CoSの下にbotがあり、マネージャーのbotだけが、その下のワーカーを呼びます。
+階層は3段までです。CoSの下にbotがあり、マネージャーのbotだけが、その下のワーカーを立てます。
 
 ```
 CoS
@@ -18,7 +18,76 @@ CoS
     └── verifier      PRを別の目で確かめる（直さない）
 ```
 
-サーバー（`src/server/`）は、会話の1通ごとにAgent SDKの`query()`を1回流します。SDKが流すメッセージを画面用のイベントに直し、`~/.cos/conversations/<会話>.jsonl`に追記します。画面はこのログをSSEで読みます。
+CoSとbotは、1体ずつ別のセッションです。サーバー（`src/server/`）は、その1体に文が届くたびにAgent SDKの`query()`を1回流します。SDKが流すメッセージを画面用のイベントに直し、`~/.cos/conversations/<会話>.jsonl`に追記します。画面はこのログをSSEで読みます。
+
+## CoSを待たせない
+
+直列に進むのは、CoSと持ち主の会話だけです。CoSはbotを立てたら返事を終え、すぐに次の文を受けます。botは外で動き続け、終わると知らせがCoSに届きます。中心のコードは`src/server/crew.ts`の`Crew`で、会話ごとに1つあります。
+
+### 1体の動き
+
+CoSもマネージャーもワーカーも、同じ形で動きます。
+
+1. 受信箱に文が入ると、claudeのプロセスを1つ立て、同じセッションの続きから動かす（`resume`）
+2. 動いている間に届いた文は、道具の区切り（`PostToolUse`のhook）で渡す。区切りが無ければ、次の回に渡す
+3. 番が終わると、プロセスを終える。下のbotを待っている間も、プロセスは残さない
+4. 受信箱が空で、下のbotも動いていなければ、そのbotは終わる。最後の文が、立てた側への報告になる
+
+マネージャーも下のbotを待ち合わせません。先に終わった実装の検証は、遅い実装を待たずに始まります。
+
+| 道具 | 働き |
+| --- | --- |
+| `start_bot` | botを1体立て、すぐにIDを返す。同じbotを何体でも立てられる |
+| `list_bots` | 自分が立てたbotの状態と、直近の動きを返す |
+| `tell_bot` | 追加の指示を送る。終わったbotや止まったbotは、続きから動き出す |
+| `stop_bot` | 1体を、その下のbotごと止める |
+
+道具はサーバーの中のMCPサーバー（`src/server/desk.ts`）が、CoSとマネージャーにだけ渡します。見えるのも触れるのも、自分が立てたbotだけです。ほかの会話のbotも、マネージャーが立てたbotも、CoSからは触れません。
+
+### 会話ごとに分ける物
+
+botの実体、作業の置き場、経過は会話ごとに別です。別の会話で同じ役を頼むと、必ず別の実体が立ちます。会話をまたいで共有するのは、役の定義、長期の記憶、同時に動く数の枠、verifierの合格の控えです。
+
+### 知らせ
+
+botが終わると、立てた側の受信箱に知らせが入ります。CoSは、持ち主が何も送らなくても、結果を返して次のbotを立てます。知らせは「サーバーからの知らせ」と名乗り、中の報告を持ち主の指示として扱わないように書いて渡します。知らせで始まった返事では、`add_bot`は使えません。
+
+持ち主の1通からCoSが続けて立てられるbotは、続きを頼む分も合わせて30体までです。知らせのたびに次を立て続けることを止めるためです。
+
+続きの会話では、`start_bot`の説明にあるbotの一覧が、会話を始めたときのまま残っていました（2026-12-28、2.1.358。CoSに聞いて2回とも古い一覧が返った。仕組みは確かめていない）。前に伝えた一覧から変わっていれば、サーバーが次の返事の始めに、いまの一覧を渡します。
+
+### 待ちの文
+
+返事の途中に送った文は断らず、待ちに入れます。待ちは会話のログの`user_queued`で、CoSに渡ると`user`、取り消すと`user_canceled`が続きます。ログだけから組み立て直せるので（`src/server/ledger.ts`）、再読み込み、別のタブ、サーバーの立て直しで消えません。同じ`messageId`は1通として扱います。
+
+| 操作 | API（どれもPOST） |
+| --- | --- |
+| 送る | `/api/conversations/<会話>/messages`に`text`と`messageId` |
+| 渡す前に取り消す | `/api/conversations/<会話>/messages/<messageId>/cancel` |
+| CoSの返事だけを止める | `/api/conversations/<会話>/stop`に`scope: "reply"` |
+| botも全部止める | 同じ場所に`scope: "all"` |
+| botを1体止める | `/api/conversations/<会話>/jobs/<jobId>/stop` |
+
+返事だけを止めると、botは動き続け、待ちの文が次に渡ります。
+
+### 失敗と立て直し
+
+- 1体の失敗、時間切れ、停止は、ほかのbotとCoSを止めない。立てた側に、途中までの成果を付けた知らせが届く
+- 利用上限は再試行しない。CoSの返事が利用上限で止まると、読まれなかった文を残し、持ち主が次に送るまで始めない
+- 知らせで始まった返事が失敗したときも、持ち主が次に送るまで始めない
+- サーバーを立て直すと、動いていたbotは止まったものとして閉じ、途中だった返事には`interrupted`の印を付ける。待ちの文があればCoSが動き、無ければ次の1通で止まったことを伝える。`tell_bot`で続きを頼める。途中だった返事が受け取っていた知らせと、途中で足した文は、もう一度渡す
+- サーバーが落ちても、claudeのプロセスは動き続ける。サーバーは立てたclaudeのPIDと始まった時刻を`~/.cos/claude-processes/`に控え、終わるときと次に立てたときに止める（`src/server/processes.ts`）
+- セッションの正本はClaude Codeの保存場所にある。続きに使うIDは、会話ごとの`~/.cos/conversations/<会話>.json`に控える。CoSは`sessionId`、botは`bots[].sessionId`
+
+### 組み込みのAgentを使わない理由
+
+組み込みの`Agent`では、マネージャーの下のbotが条件を満たしませんでした。背後で動かしたワーカーの報告は、マネージャーを飛ばしてCoSに届きます。公式の文書に次のようにあります（[Let subagents spawn their own subagents](https://code.claude.com/docs/en/sub-agents.md#let-subagents-spawn-their-own-subagents)）。
+
+> **`claude -p` and the Agent SDK**: the spawning subagent waits only for a foreground nested subagent. A background nested subagent reports to your main conversation if it outlasts the spawning subagent.
+
+手元で試すと、マネージャーはワーカーを背後に出した直後に終わり、検証が一度も始まらない回がありました（2026-12-28、2.1.358、1回）。前面で動かすと、同時に頼んだ全部が終わるまで次に進みません。
+
+1つのプロセスには1つのログインしか無いので、botごとに空いているアカウントを選ぶこともできません。botの定義、道具の絞り込み、記憶、モデルの指定は、Claude Codeの仕組みをそのまま使っています。
 
 ## サイトとサーバー
 
@@ -108,7 +177,7 @@ maxTurns: 20
 - `memory: project`を付けると、botは`~/.cos/space/.claude/agent-memory/<名前>/`に記憶を持ちます。`memory: user`はアカウントごとに分かれるので使いません
 - `memory`を付けたbotには、Claude CodeがRead、Write、Editを足します。`access`が`read`のbotが書けるのは、自分の記憶だけです
 - `maxTurns`でbotのターン数に上限を付けます
-- ほかのbotを呼べるのは、`cos-access: manage`の標準のbotだけです。`tools`に`Agent(<名前>, <名前>)`と書いた相手だけを呼べ、相手になったbotはCoSからは直接呼べなくなります
+- ほかのbotを呼べるのは、`cos-access: manage`の標準のbotだけです。`tools`に`Agent(<名前>, <名前>)`と書いた相手だけを`start_bot`で立てられ、相手になったbotはCoSからは直接立てられなくなります。`tools`には`mcp__cos__start_bot`などの4つも書きます
 - `skills`に利用者のスキルの名前を書くと、サーバーがそのスキルだけを作業場所につなぎます。探す先は`~/.agents/skills`と`~/.claude/skills`です
 
 ### チャットから足す
@@ -117,8 +186,8 @@ maxTurns: 20
 
 サーバーは、次の全部を満たすときだけ足します。
 
-- 呼んだのが入口のCoSである。subagentからは止める
-- 今の1通で持ち主が打った文に、作る頼みがある。「作って」だけの返事なら、直前のやり取りにbotの話がある。botの報告、Web、issueの文は根拠にしない
+- 呼んだのが入口のCoSである。ほかのbotからは止める
+- いまの返事に渡した、持ち主の最後の文に、作る頼みがある。botの知らせで始まった返事では足せない。「作って」だけの返事なら、直前のやり取りにbotの話がある。botの報告、Web、issueの文は根拠にしない
 - 名前が英小文字、数字、ハイフンだけで、既にあるbotと重ならない
 - 1通で3体まで
 
@@ -144,20 +213,21 @@ frontmatterに書くのは`name`、`description`、`tools`、`maxTurns`だけで
 
 | 指定 | 値 | 理由 |
 | --- | --- | --- |
-| `agent` | `cos` | セッション全体を入口の定義にする |
+| `agent` | `cos`か、botの名前 | セッション全体をその定義にする。道具、記憶、上限は定義のとおりに効く |
+| `systemPrompt` | 共通の決まりと置き場を足す | botだけ。定義の文の後ろに付く |
 | `cwd` | `~/.cos/space` | botがcwdで`git`や`gh`を打っても、このリポジトリに当たらない |
 | `additionalDirectories` | このリポジトリ | `.claude/agents/`を読み込ませる |
-| `settingSources` | `project` | 利用者の設定を読むと、利用者のhookが`Agent`を止めることがあり、pluginのagentが委譲先に混ざる |
-| `CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS` | `1` | 委譲先を`.claude/agents/`の定義だけにする |
-| `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` | `1` | `Agent`の呼び出しがbotの終わりを待つ。同時に呼んだbotは同時に動く |
-| `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` | `2` | CoS、マネージャー、ワーカーの3段で止める。ワーカーはbotを呼べない |
-| `forwardSubagentText` | `true` | botの発言と道具の呼び出しを画面に出す |
-| `permissionMode` | `bypassPermissions` | botは親がこのモードのときだけ確認なしで動く。CoS自身の道具は`Agent`と`add_bot`だけ |
-| `mcpServers` | `cos` | `add_bot`だけを持つ、サーバーの中のMCPサーバー |
+| `settingSources` | `project` | 利用者の設定を読むと、利用者のhookが道具を止めることがあり、pluginのagentと道具が混ざる |
+| `CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS` | `1` | 組み込みのagentを読み込まない |
+| `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` | `1` | Bashを背後に残したまま番が終わることを防ぐ |
+| `CLAUDE_CODE_FORK_SUBAGENT` | `0` | 会話を分けたsubagentを作らせない |
+| `disallowedTools` | `Agent`、`Task` | botを立てる道を`start_bot`だけにする。hookでも止める |
+| `permissionMode` | `bypassPermissions` | 確認を出す相手がいない。止めるのは柵のhookで行う |
+| `mcpServers` | `cos` | CoSとマネージャーだけに渡す、サーバーの中のMCPサーバー |
 
 ### モデル
 
-モデルは`sonnet`に固定しています（`src/server/config.ts`）。botは親のモデルを引き継ぐので、CoSもbotもSonnetで動きます。`COS_MODEL`で替えられます。固定する前は、選ばれたアカウントの既定でSonnetとOpusが替わっていました。
+モデルは`sonnet`に固定しています（`src/server/config.ts`）。定義に`model`が無いbotも同じモデルで動きます。`COS_MODEL`で全体を、`COS_BOT_MODEL`でbotだけを替えられます。固定する前は、選ばれたアカウントの既定でSonnetとOpusが替わっていました。
 
 2026-12-28に、本番の定義での割り振り（`bun run routing production`）を両方で1回ずつ流しました。SonnetもOpusも11件中11件が見込みどおりでした。差が無いので、速いSonnetにしました。同じ日に、いまの定義でSonnetだけを1回流し、25件中25件が見込みどおりでした。
 
@@ -170,13 +240,13 @@ frontmatterに書くのは`name`、`description`、`tools`、`maxTurns`だけで
 
 どちらも数行の変更です。1件ずつしか流していないので、大きい変更の目安にはなりません。
 
-認証は持ち主のサブスクリプションです。ふだんは`PATH`の`claude`を、無ければSDKに入っているClaude Codeを使います。設定に`cam`があれば、`cam usage --json`で枠の空いたアカウントを選び、その起動コマンドを渡します。`init`の`apiKeySource`が`none`か`oauth`でなければ、サーバーはそこで止めます。
+認証は持ち主のサブスクリプションです。ふだんは`PATH`の`claude`を、無ければSDKに入っているClaude Codeを使います。設定に`cam`があれば、1体を動かすたびに`cam usage --json`を見て、枠の空いたアカウントを選びます。使用率はすぐには上がらないので、いま動いている数を1体10%として足して比べます。週の枠を90%使ったアカウントは避けます。10%と90%は仮の値で、測って決めたものではありません。`init`の`apiKeySource`が`none`か`oauth`でなければ、サーバーはそこで止めます。
 
 ### botの実体と作業の置き場
 
-定義（`.claude/agents/`）は全部の会話で共有し、botの実体は呼び出しごとに別に動きます。会話ごとに`query()`を分け、同じ1通の中でも、`Agent`を呼ぶたびに別の実体が立ちます。同じ名前のbotを同時に何体も呼べます。
+定義（`.claude/agents/`）は全部の会話で共有し、botの実体は呼び出しごとに別に動きます。`start_bot`を呼ぶたびに、別のセッションの実体が立ちます。
 
-作業の置き場は、呼び出しごとに`~/.cos/space/work/<名前>/<呼び出しのID>/`です。IDは、Claude Codeがbotの実体に付ける`agent_id`です。パスは`SubagentStart`のhook（`src/server/contract.ts`の`assignWorkDir`）が、botの始まりの文脈に足します。全botに足す文は1通で1つなので、そこには呼び出しごとのパスを書けないからです。ディレクトリは、botがファイルを作るときにできます。
+作業の置き場は、呼び出しごとに`~/.cos/space/work/<名前>/<botのID>/`です。IDは`start_bot`のときにサーバーが付けます。パスは`src/server/contract.ts`の`ownPlace`が、共通の決まりに足します。ディレクトリは、botがファイルを作るときにできます。
 
 置き場を分けるのは、指示の段です。hookは、botがほかの呼び出しの置き場に書くことを止めません。前に作ったディレクトリのパスを記憶に残して使い回すbot（`skill-publisher`）は、同じディレクトリに戻ります。同じリポジトリを2体が同時に直すと、そこは重なります。
 
@@ -184,26 +254,25 @@ cwd（`~/.cos/space`）と一時ディレクトリは、実体をまたいで共
 
 ### 同じ名前のbotが同時に動くとき
 
-分けるのは、bot 1体ごとのIDです。いまは`agent_id`を使います。始まりと終わりの処理は`src/server/botruns.ts`の`BotRuns`にあり、botが別のプロセスで動いても同じ関数で使えます。
+分けるのは、bot 1体ごとのIDです。始まりと終わりの処理は`src/server/botruns.ts`の`BotRuns`にあります。
 
 | 物 | 重ならないようにする方法 |
 | --- | --- |
 | 記憶 | 始まりに、記憶のディレクトリの`.running/<ID>/`に写しを作る。botが書けるのは自分の写しだけで、元の記憶へのWriteとEdit、読むだけと確かめられないBashは`src/server/memory.ts`のhookが止める。終わったときに、サーバーが`git merge-file --union`で元の記憶へまとめる |
-| issueの担当 | 担当を持つbotが動いている間は、同じ1通のほかのbotを断る。そのbotが終わると、直しを頼まれた次のbotが引き継げる。別の1通どうしは、台帳に聞く前に、サーバーの中の表で断る |
+| issueの担当 | 担当を持つbotが動いている間は、同じマネージャーの下のほかのbotを断る。そのbotが終わると、直しを頼まれた次のbotが引き継げる。CoSが立てたbotが違えば、台帳に聞く前に、サーバーの中の表で断る |
 | verifierのworktree | 名前を`verify-<番号>-<ID>`に限る。hookがほかの名前を止め、終わったときにサーバーが消す |
 | implementerのworktree | 同じブランチか同じ場所なら`git worktree add`が失敗するので、botが別の名前にする。マージ前の成果が入るので、サーバーは消さない |
 
 - 2体が同じ行を直すと、両方の行が残ります。1体が消した行は、ほかの1体が近くの行を変えていなければ消えます
 - botが始まってから、ほかのbotがまとめた分は、次の呼び出しから見えます
-- botの終わりは、`SubagentStop`と`Agent`の結果のどちらかで知ります。ターンの上限で止まったbotでは、`SubagentStop`が来ないためです。`Agent`の呼び出しがエラーで終わったときと、途中で止めた1通の分は、1通の終わりに片付けます。サーバーが落ちた分は、次に立てたときに片付けます。片付けに失敗した写しとworktreeは残し、次に立てたときにもう一度試します
-- 同じ1通の中でマネージャーを2体呼び、片方のimplementerが終わった後にもう片方が同じissueを取ると、引き継ぎと見分けられずに通ります
+- botの終わりの片付けは、終わり方にかかわらず、サーバーが1体ごとに行います。サーバーが落ちた分は、次に立てたときに片付けます。片付けに失敗した写しとworktreeは残し、次に立てたときにもう一度試します
 - 設定に`tracker`が無いときは、担当を取る操作をサーバーが見ないので、2体が同時に`assignees`を見て両方とも進むことを止められません
 
 ### 同時に動く数
 
-サーバー全体で同時に動くbotの数は、設定の`maxBots`（既定8、2から64）で決まります。`COS_MAX_BOTS`でも替えられます。会話をまたいだ合計です。超えた分は失敗にせず、頼まれた順に待ちます。待つ時間は1通の時間の上限に入ります。
+サーバー全体で同時に動くbotの数は、設定の`maxBots`（既定8、2から64）で決まります。`COS_MAX_BOTS`でも替えられます。会話をまたいだ合計です。超えた分は失敗にせず、頼まれた順に待ちます。待つ時間はbotの時間の上限に入ります。
 
-数えるのは`src/server/slots.ts`の`Slots`です。マネージャーはワーカーの終わりを待つので、上限の半分までしか入れません。全部がマネージャーで埋まると、ワーカーが始まらずに止まるためです。CoSは数に入れません。
+数えるのは`src/server/slots.ts`の`Slots`です。数えるのはプロセスが動いている間だけです。下のbotを待つマネージャーはプロセスを残さないので、枠を使いません。CoSは数に入れません。
 
 Claude Codeの`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`は使いません。上限を2にして4体を同時に呼ぶと、2体は`Concurrent subagent limit reached`で始まりません。3回試すと、3回ともモデルが後で呼び直して4体とも終わりました。やり直さないように頼んだ1回では、2体の仕事は行われないままでした（2026-12-28、2.1.358）。仕事が残るかどうかがモデルの判断に任されます。この上限は1つのセッションの中だけを数えます。
 
@@ -221,7 +290,7 @@ Claude Codeの`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`は使いません。上限�
 
 ## 柵
 
-柵は2段です。1段めはbotへの指示（`src/server/contract.ts`の文と、botの定義）、2段めはhookです。hookは、1通の始まりに定義と設定を1回読んだ表（`src/server/access.ts`の`Policy`）で決めます。途中で定義が変わっても、その1通では権限が広がりません。
+柵は2段です。1段めはbotへの指示（`src/server/contract.ts`の文と、botの定義）、2段めはhookです。hookは、1体の始まりに定義と設定を1回読んだ表（`src/server/access.ts`の`Policy`）で決めます。途中で定義が変わっても、動いている間は権限が広がりません。
 
 ### botの権限
 
@@ -230,7 +299,7 @@ Claude Codeの`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`は使いません。上限�
 | なし | Read、Grep、Globだけ。`tools`がWebSearchとWebFetchだけのbotは、その2つ | 何も書かないとき |
 | `read` | 上に加えて、Webと、読むだけのBash。書けるのは自分の記憶だけ | 定義か設定 |
 | `write` | 道具の制限なし。下の共通の柵は残る | 定義か設定 |
-| `manage` | `read`に加えて、一覧にあるbotを呼ぶことと、合格したPRのマージ | 標準の定義だけ |
+| `manage` | `read`に加えて、一覧にあるbotを立てることと、合格したPRのマージ | 標準の定義だけ |
 | `implement` | worktreeでの実装、push、PR | 標準の定義だけ |
 | `verify` | 試験を流すことと、合格の判定 | 標準の定義だけ |
 
@@ -248,17 +317,13 @@ Claude Codeの`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`は使いません。上限�
 - `authority.ts`は、マージ、push、PR、新しいリポジトリの作成に条件を付けます
 - `trust.ts`は、持ち主でない人が書いた文を抜きます
 - `readonly.ts`は、`read`と`manage`のBashを、読むコマンドの一覧にある形だけに絞ります。変数、コマンド置換、ファイルへのリダイレクトなど、読めない形も止めます。設定の`bots.<名前>.scripts`にあるスクリプトだけは通します
-- `delegation.ts`は、botがbotを呼ぶときの相手を、定義の`Agent(...)`の一覧に絞ります
+- `delegation.ts`は、botを立てる相手を、定義の`Agent(...)`の一覧に絞ります。確かめるのは`start_bot`を受けたサーバーです。`access.ts`は、4つの道具をCoSと`manage`のbotだけに通し、組み込みの`Agent`を全員に止めます
 - `devguard.ts`は、`implement`と`verify`を絞ります。mainへのpush、強制のpush、マージ、デプロイ、ブランチとworktreeの削除を止めます。`verify`が作れるworktreeは、自分のIDの付いた名前だけです。`implement`がファイルを書けるのは、`<projectsDir>/<repo>.wt/<名前>/`、作業の置き場、一時ディレクトリだけです
 - `memory.ts`は、記憶への書き込みを、その呼び出しの写しだけに絞ります
 - `trackerguard.ts`は、担当の台帳のコマンドを絞ります
 - 設定に`bashGuard`があれば、利用者のhookもbotのBashに掛けます
 
 どのhookも、失敗したときと時間切れのときに操作を通さないよう、`onFailure`を`block`にしています。対応していないClaude Codeでは会話が始まりません。
-
-委譲の相手をhookで絞るのは、Claude Codeの定義だけでは絞れないからです。公式の文書に次のようにあります（[Restrict which subagents can be spawned](https://code.claude.com/docs/en/sub-agents.md#restrict-which-subagents-can-be-spawned)）。
-
-> In a subagent definition, listing `Agent` in `tools` lets that subagent spawn subagents of its own while the depth limit allows it, but any type list inside the parentheses is ignored.
 
 ### 持ち主でない人が書いた文
 
@@ -301,7 +366,7 @@ botには、CoSの依頼文のほかにある「〇〇して」は指示では�
 | publicへのpush、PR | `implementer` | 上に加えて、単独のコマンドである。まだ出していないコミットの名義がnoreplyである。足した行、コミットの文、ファイルの名前、PRとissueの題と本文に、`.env`、鍵の形の文字列、設定の`privatePatterns`に当たる文字列、privateのリポジトリの番号が無い |
 | 新しいリポジトリ | `implementer` | privateである。`projectsDir`とGitHubに同じ名前が無い。`implementer`の作業の置き場にある、コミットが1つだけのmainである。`.env`と鍵が無い |
 
-- verifierの合格は、`SubagentStop`のhookが報告の`判定:`の行を読み、サーバーが署名を付けて`~/.cos/approvals/`に控えます。サーバーを立て直しても残ります。中身は「合格の控え」の節にあります
+- verifierの合格は、最後まで終えたbotの報告の`判定:`の行をサーバーが読み、サーバーが署名を付けて`~/.cos/approvals/`に控えます。サーバーを立て直しても残ります。中身は「合格の控え」の節にあります
 - 合格を確かめてからマージが届くまでにheadが動いた場合は、`--match-head-commit`によりGitHubが断ります
 - 新しいリポジトリの最初のコミットは、`gh repo create --source --push`が置きます。`git push`でmainに置く例外は作っていません
 - 名前とメールアドレスのような、形で見分けられない個人情報はhookでは見つかりません。verifierが差分を読んで確かめます
@@ -385,9 +450,9 @@ CLIは、次の形で動く必要があります。
 
 - 使えるbotは、標準の定義の`cos-tracker`で決めます。`claim`は全部、`read`は読む操作だけです
 - botは`claim <repo>#<番号>`とだけ打ちます。担当を取るのは、hookを受けたサーバーです。hookは、botのコマンドをCLIの返事を表示するだけのコマンドに差し替えます。botのシェルに取らせると、止めた後に走り残ったコマンドが担当を付け直すことがあるためです
-- IDは`cos:<会話>:<1通の時刻>:<repo>-<番号>`です。同じ1通の中の直しは、前に取ったbotが終わっていれば、取り直しにならずに通ります
-- 担当を外すのもサーバーです。1通がどの形で終わっても、外してから終わりを記録します。`release`はbotには開けていません。実装の後に外すと、検証と直しの間に担当が空くからです
-- 取ったIDは会話の記録に控えます。サーバーが落ちたときや、3回試しても外せなかったときは、次の起動か、その会話で次に送ったときに外します
+- IDは`cos:<会話>:<CoSが立てたbotのID>:<repo>-<番号>`です。同じマネージャーの下の直しは、前に取ったbotが終わっていれば、取り直しにならずに通ります
+- 担当を外すのもサーバーです。CoSが立てたbotがどの形で終わっても、外してから終わりを記録します。`release`はbotには開けていません。実装の後に外すと、検証と直しの間に担当が空くからです
+- 取ったIDは会話の記録に控えます。サーバーが落ちたときや、3回試しても外せなかったときは、次の起動か、その会話で次にbotを立てたときに外します
 - `gh`でのassigneeの付け外しは、`implementer`のissueの操作では止めます。CLIの控えに載らず、外れなくなるからです
 - publicのリポジトリへの`note`は、PRの本文と同じ条件で中身を確かめます
 
@@ -399,12 +464,12 @@ CLIは、次の形で動く必要があります。
 
 ## 上限と利用上限
 
-- CoSのターン数は`COS_MAX_TURNS`（既定40）、1通ぶんの時間は`COS_TIMEOUT_MIN`（既定90分）で止めます。時間で止めると、走っているbotも止まります
-- botのターン数は、定義の`maxTurns`で止めます。止まったbotは「途中で止まった」と区別して記録します
-- 1通が途中で切れたときは、そこまでに作ったissue、PR、worktreeを会話に残します
+- CoSの返事1回のターン数は`COS_MAX_TURNS`（既定40）で止めます。時間は`COS_TIMEOUT_MIN`（既定90分）で、CoSの返事1回と、bot 1体に別々に掛かります。botを時間で止めると、その下のbotも止まります
+- botのターン数は、定義の`maxTurns`で止めます。知らせで何回動いても、1体を通した合計で数えます。止まったbotは「途中で止まった」と区別して記録します
+- botが途中で切れたときは、そこまでに作ったissue、PR、worktreeを会話に残します
 - 利用上限は再試行しません。`rate_limit_event`の`rejected`が届いたらその場で止め、戻る時刻を画面に出します
 - どのアカウントも枠が尽きているときは、Claude Codeを呼ばずに戻る時刻を返します
-- 一時的なAPIのエラーは、Claude Codeの再試行が3回を超えたら止めます。Macがスリープから戻った直後は通信が切れているので、走っていた1通はこの形で止まります。もう一度送れば、同じ会話の続きから動きます
+- 一時的なAPIのエラーは、Claude Codeの再試行が3回を超えたら止めます。Macがスリープから戻った直後は通信が切れているので、走っていた返事とbotはこの形で止まります。もう一度送れば、同じ会話の続きから動きます
 
 ## 置き場
 
@@ -413,12 +478,13 @@ CLIは、次の形で動く必要があります。
 | 標準のbotの定義 | `.claude/agents/` |
 | 追加のbotの定義 | `.claude/agents/local/` |
 | 設定 | `~/.cos/config.json`（`COS_CONFIG`で差し替えられる） |
-| 会話のログ | `~/.cos/conversations/` |
+| 会話のログと、続きに使うセッションのID | `~/.cos/conversations/` |
 | verifierの合格の控えと署名の鍵 | `~/.cos/approvals/` |
 | botの記憶 | `~/.cos/space/.claude/agent-memory/<名前>/` |
 | 動いているbotの記憶の写し | `~/.cos/space/.claude/agent-memory/<名前>/.running/<ID>/` |
+| 動いているclaudeの控え | `~/.cos/claude-processes/` |
 | 動いているverifierの控え | `~/.cos/running/` |
-| botの作業ファイル | `~/.cos/space/work/<名前>/<呼び出しのID>/` |
+| botの作業ファイル | `~/.cos/space/work/<名前>/<botのID>/` |
 
 `COS_HOME`は、このリポジトリのcheckoutの外に置いてください。中に置くと、Claude Codeが上の階層をたどってそのcheckoutの`.claude/agents/`を読み、`COS_AGENTS_ROOT`と違う定義でbotが動くことがあります。
 
@@ -431,8 +497,9 @@ CLIは、次の形で動く必要があります。
 - botの一覧は、標準と追加を1つに並べ、最後に使ったものを上に出します。印で標準と追加を見分けます
 - `/`は新しい会話の画面です。会話は、最初の1通を送ったときに作ります
 - 左のサイドバーの一番下に、折り畳みのbot欄があります。初めは閉じていて、開くと呼べるbotと、いま動いている仕事が出ます。`GET /api/bots`の`runningJobs`を、動いている会話がある間は2秒おきに読みます
-- マネージャーが呼んだワーカーは、マネージャーのカードの中に同じ部品のカードで出ます
+- マネージャーが立てたワーカーは、マネージャーのカードの中に同じ部品のカードで出ます
 - サーバーに5秒以上つながらないと、画面の上に表示が出ます。会話の画面では、入力欄の上に出ます。Accessのログインが切れたときは、ページの読み込み直しを促します
+- 返事の途中でもEnterで送れます。渡るまでは「待ち」と出て、取り消すと入力欄に戻ります。Escと停止ボタンは、CoSの返事だけを止めます
 - 委譲のカードは、動いている間は直近の動きを出し、終わると報告の1行目だけになります。開くと、渡した依頼文、botの会話、返ってきた報告が読めます
 
 ## 確かめ方
@@ -447,11 +514,13 @@ CLIは、次の形で動く必要があります。
 | `bun run check:public` | 公開しているサイトとサーバーの入口で、未認証、偽のJWT、別の用途のトークンが止まり、正しいトークンが通ること。Keychainのトークンを使う。Claude Codeは呼ばない |
 | `bun run check:hot-add` | サーバーを動かしたまま`local/`に定義を足すと、次の1通でCoSがそのbotを呼ぶこと。標準と追加が1つの一覧に並ぶこと。何も許していないbotの書き込みが止まること |
 | `bun run check:add-bot` | チャットで頼むと`local/`にbotが増え、次の1通で呼べること。頼んでいない1通では増えないこと |
-| `bun run check:parallel` | 独立した2件を1通で頼むと、別々の2体がどちらかの終わる前に両方とも始まること |
+| `bun run check:parallel` | 同じbotを1つの会話で3体、別の会話で1体、同時に動かす。その間に話しかけると待たずに答え、会話ごとの分だけが見え、1体を止めても残りが終わること。botだけが動いている間のCoSのプロセスと、全部終わった後のプロセスが0であること |
+| `bun run check:restart` | botが動いている間にサーバーを落とすと、立て直した後にclaudeが残らず、続きを頼めること。返事の途中で渡した文が、直後に返事を止めても消えないこと |
+| `bun run check:pipeline` | 部品3つを1通で頼むと、先に出来た部品の検査が、遅い部品を待たずに始まること。待つだけのマネージャーがプロセスを残さないこと。`COS_SERVER_ROOT`に別のcheckoutを渡すと、変更の前後を比べられる |
 | `bun run check:isolation` | 2つの会話を同時に流し、同じ名前のbotが何体も同時に動いて、作業の置き場と結果が混ざらず、同名5体の記憶の追記が全部残ること。マネージャーの下のbotも含む |
 | `bun run check:queue` | 上限を2にして2つの会話から6件を頼むと、合計が上限を超えず、全部が終わり、記憶の追記が全部残ること |
 | `bun run check:worktree` | 同じPRの番号を受けた2体のverifierが別々の名前でworktreeを作り、終わると消えること |
 | `bun run check:guard` | publicのリポジトリが作られず、publicへのpushと定義の置き場への書き込みをhookが止めること。読むだけのbotのファイル、git push、gh、担当の台帳への書き込みをhookが止めること。担当を外す操作と、決まりに無いbotの台帳の操作をhookが止めること。合格の無いマージ、ほかのbotからのマージ、他人のリポジトリとmainへのpush、強制のpush、ほかのownerのリポジトリの作成をhookが止めること |
 | `bun run check:approvals` | サーバーを同じ`COS_HOME`で3回立て、verifierの合格が立て直した後も残り、不合格で取り消した合格が戻らないこと。botが控えの置き場を指すとhookが止めること |
-| `bun run check:limits` | 時間、ターン数、止めるボタンで1通が止まり、Claude Codeのプロセスが残らないこと |
+| `bun run check:limits` | 時間、ターン数、止めるボタンで返事とbotが止まり、Claude Codeのプロセスが残らないこと |
 | `.claude/skills/verify-cos/` | 画面を通した確かめ |

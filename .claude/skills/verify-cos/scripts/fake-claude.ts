@@ -5,9 +5,18 @@ import { join } from "node:path";
 const FIXTURES = join(import.meta.dir, "../../../../test/fixtures");
 const speed = Number(process.env.FAKE_CLAUDE_SPEED ?? "1");
 const logPath = process.env.FAKE_CLAUDE_LOG;
-const SESSION = "00000000-0000-4000-8000-00000000fa4e";
+const args = process.argv.slice(2);
+const argOf = (name: string) => {
+  const at = args.indexOf(name);
+  return at < 0 ? args.find((arg) => arg.startsWith(`${name}=`))?.slice(name.length + 1) : args[at + 1];
+};
+const AGENT = argOf("--agent") ?? "cos";
+const SESSION = argOf("--resume") ?? crypto.randomUUID();
 
 type Message = Record<string, unknown>;
+type Letter = { uuid: string; text: string };
+type ToolResult = { text: string; isError: boolean };
+type HookMatcher = { matcher?: string; hookCallbackIds: string[] };
 
 function log(line: string): void {
   if (logPath) appendFileSync(logPath, `${new Date().toISOString()} ${line}\n`);
@@ -35,51 +44,61 @@ function resetsLater(message: Message): Message {
   return { ...message, rate_limit_info: { ...(message.rate_limit_info as Message), resetsAt } };
 }
 
-const init: Message = {
-  type: "system",
-  subtype: "init",
-  cwd: process.cwd(),
-  session_id: SESSION,
-  tools: ["Task"],
-  mcp_servers: [],
-  model: "fake-claude",
-  permissionMode: "bypassPermissions",
-  apiKeySource: "none",
-  claude_code_version: "2.1.358",
-  agents: ["cos", "researcher", "skill-publisher"],
-  uuid: crypto.randomUUID(),
-};
+const replies = new Map<string, (response: Message) => void>();
+const inbox: Letter[] = [];
+let hooks: Record<string, HookMatcher[]> = {};
+let agents: string[] = [];
+let inputEnded = false;
+let wakeInbox = () => {};
+let unannounced: string[] = [];
 
-function delta(text: string): Message {
-  return {
-    type: "stream_event",
-    event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } },
-    parent_tool_use_id: null,
-    session_id: SESSION,
-    uuid: crypto.randomUUID(),
-  };
+const pause = (ms: number) => sleep(ms / speed);
+
+function readInbox(): Letter[] {
+  const letters = inbox.splice(0);
+  unannounced.push(...letters.map(({ uuid }) => uuid));
+  return letters;
 }
 
-function assistantText(text: string): Message {
-  return {
+function message(body: Message): Message {
+  return { parent_tool_use_id: null, session_id: SESSION, uuid: crypto.randomUUID(), ...body };
+}
+
+function init(): Message {
+  return message({
+    type: "system",
+    subtype: "init",
+    cwd: process.cwd(),
+    tools: ["mcp__cos__start_bot"],
+    mcp_servers: [{ name: "cos", status: "connected" }],
+    model: "fake-claude",
+    permissionMode: "bypassPermissions",
+    apiKeySource: "none",
+    claude_code_version: "2.1.358",
+    agents,
+  });
+}
+
+function assistant(content: Message[], stopReason: string | null): Message {
+  const read = unannounced;
+  unannounced = [];
+  return message({
     type: "assistant",
     message: {
-      id: `msg_fake_${Date.now()}`,
+      id: `msg_fake_${crypto.randomUUID()}`,
       type: "message",
       role: "assistant",
       model: "fake-claude",
-      content: [{ type: "text", text }],
-      stop_reason: "end_turn",
+      content,
+      stop_reason: stopReason,
       usage: { input_tokens: 0, output_tokens: 0 },
     },
-    parent_tool_use_id: null,
-    session_id: SESSION,
-    uuid: crypto.randomUUID(),
-  };
+    ...(read.length > 0 && { user_message_uuids: read }),
+  });
 }
 
-function success(text: string): Message {
-  return {
+function result(text: string): Message {
+  return message({
     type: "result",
     subtype: "success",
     is_error: false,
@@ -88,104 +107,242 @@ function success(text: string): Message {
     num_turns: 1,
     result: text,
     stop_reason: "end_turn",
-    session_id: SESSION,
     total_cost_usd: 0,
     usage: { input_tokens: 0, output_tokens: 0 },
     modelUsage: {},
     permission_denials: [],
-    uuid: crypto.randomUUID(),
-  };
+  });
 }
 
-async function streamed(text: string, chunk: number, pauseMs: number): Promise<void> {
-  out(init);
-  await sleep(200 / speed);
+async function write(text: string, chunk = 3, pauseMs = 70): Promise<void> {
   for (let i = 0; i < text.length; i += chunk) {
-    out(delta(text.slice(i, i + chunk)));
-    await sleep(pauseMs / speed);
+    out(message({ type: "stream_event", event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: text.slice(i, i + chunk) } } }));
+    await pause(pauseMs);
   }
-  out(assistantText(text));
-  out(success(text));
+  out(assistant([{ type: "text", text }], "end_turn"));
 }
 
-function userResult(toolUseId: string, text: string): Message {
-  return {
-    type: "user",
-    message: { role: "user", content: [{ type: "tool_result", tool_use_id: toolUseId, content: [{ type: "text", text }] }] },
-    parent_tool_use_id: null,
-    session_id: SESSION,
-    uuid: crypto.randomUUID(),
-  };
+function control(request: Message): Promise<Message> {
+  const requestId = `fake-${crypto.randomUUID()}`;
+  const { promise, resolve } = Promise.withResolvers<Message>();
+  replies.set(requestId, resolve);
+  out({ type: "control_request", request_id: requestId, request });
+  return promise;
 }
 
-const CROWD = 12;
-
-async function crowd(): Promise<void> {
-  const ids = Array.from({ length: CROWD }, (_, i) => `toolu_crowd_${i + 1}`);
-  out(init);
-  await sleep(3000 / speed);
-  for (const [i, id] of ids.entries()) {
-    const message = assistantText("");
-    const input = { description: `${i + 1}件目`, subagent_type: "char-counter", prompt: "文字数を数える" };
-    out({ ...message, message: { ...(message.message as Message), content: [{ type: "tool_use", id, name: "Agent", input }], stop_reason: null } });
-    await sleep((i < 2 ? 3000 : 300) / speed);
-  }
-  await sleep(25_000 / speed);
-  for (const [i, id] of ids.entries()) {
-    out(userResult(id, "7文字"));
-    await sleep((i >= CROWD - 3 ? 3000 : 300) / speed);
-  }
-  out(assistantText("全部終わった。"));
-  out(success("全部終わった。"));
+let rpcId = 0;
+async function mcp(method: string, params: Message = {}): Promise<Message> {
+  const response = await control({ subtype: "mcp_message", server_name: "cos", message: { jsonrpc: "2.0", id: ++rpcId, method, params } });
+  const reply = response.mcp_response as { result?: Message; error?: { message: string } } | undefined;
+  if (!reply?.result) throw new Error(`MCP の ${method} が失敗した: ${reply?.error?.message ?? JSON.stringify(response)}`);
+  return reply.result;
 }
+
+let connected = false;
+async function callCos(name: string, input: Message): Promise<ToolResult> {
+  if (!connected) {
+    await mcp("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "fake-claude", version: "1" } });
+    await control({ subtype: "mcp_message", server_name: "cos", message: { jsonrpc: "2.0", method: "notifications/initialized" } });
+    connected = true;
+  }
+  const { content, isError } = (await mcp("tools/call", { name, arguments: input })) as { content: Array<{ text: string }>; isError?: boolean };
+  return { text: content.map((block) => block.text).join("\n"), isError: isError === true };
+}
+
+async function runHooks(event: string, name: string, input: Message, toolUseId: string): Promise<void> {
+  for (const { matcher, hookCallbackIds } of hooks[event] ?? []) {
+    if (matcher !== undefined && !new RegExp(`^(?:${matcher})$`).test(name)) continue;
+    for (const callbackId of hookCallbackIds) {
+      await control({
+        subtype: "hook_callback",
+        callback_id: callbackId,
+        tool_use_id: toolUseId,
+        input: { hook_event_name: event, session_id: SESSION, transcript_path: "", cwd: process.cwd(), tool_name: name, tool_input: input, tool_use_id: toolUseId },
+      });
+    }
+  }
+}
+
+// 道具を1回使う。本物と同じく、終わった直後の hook の間に届いた文を、次の区切りで読む。
+async function use(name: string, input: Message, run: () => Promise<ToolResult>): Promise<ToolResult & { letters: Letter[] }> {
+  const id = `toolu_fake_${crypto.randomUUID()}`;
+  out(assistant([{ type: "tool_use", id, name, input }], "tool_use"));
+  const done = await run();
+  await runHooks(done.isError ? "PostToolUseFailure" : "PostToolUse", name, input, id);
+  await sleep(50);
+  out(message({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: [{ type: "text", text: done.text }], is_error: done.isError }] } }));
+  return { ...done, letters: readInbox() };
+}
+
+const cos = (name: string, input: Message) => use(`mcp__cos__${name}`, input, () => callCos(name, input));
+const startBot = (bot: string, title: string, prompt: string) => cos("start_bot", { bot, title, prompt });
+const bash = (command: string, ms: number, output = "ok") =>
+  use("Bash", { command }, async () => {
+    await pause(ms);
+    return { text: output, isError: false };
+  });
 
 const PLAIN = "どういたしまして。また何かあれば言って。\n\n- これは検証用の偽の返事\n- 文は少しずつ流れる";
 const SLOW = "ゆっくり書いている。".repeat(60);
+const CROWD = 12;
+const SHORT_TOOLS = 3;
+const LONG_TOOLS = 25;
 
-async function respond(prompt: string): Promise<void> {
-  log(`prompt ${JSON.stringify(prompt)}`);
-  if (prompt.includes("上限")) return replay("sdk-usage-limit.jsonl", resetsLater);
-  if (prompt.includes("マネージャー")) return replay("sdk-nested.jsonl");
-  if (prompt.includes("同時")) return replay("sdk-two-bots.jsonl");
-  if (prompt.includes("止められる")) return replay("sdk-agent-denied.jsonl");
-  if (prompt.includes("大勢")) return crowd();
-  if (prompt.includes("ゆっくり")) return streamed(SLOW, 4, 250);
-  return streamed(PLAIN, 3, 70);
+async function finish(text: string): Promise<void> {
+  await write(text);
+  out(result(text));
 }
 
-function promptOf(message: Message): string {
-  const content = (message.message as { content?: unknown } | undefined)?.content;
+async function replyAsCos(letters: Letter[]): Promise<void> {
+  const text = letters.at(-1)!.text;
+  await pause(200);
+  if (text.startsWith("【サーバーからの知らせ】")) return finish("botの報告が届いた。まとめるとこうなる。");
+  if (text.includes("上限")) {
+    await replay("sdk-usage-limit.jsonl", resetsLater);
+    return;
+  }
+  if (text.includes("マネージャー")) {
+    await startBot("counter-manager", "文字数と逆順", "2件をワーカーに分けて調べる");
+    return finish("マネージャーに任せた。");
+  }
+  if (text.includes("同時")) {
+    await startBot("char-counter", "文字数", "「こんにちは世界」の文字数を数える");
+    await startBot("reverser", "逆順", "abcdef を逆順にする");
+    return finish("2体に任せた。");
+  }
+  if (text.includes("3体")) {
+    for (const nth of [1, 2, 3]) await startBot("char-counter", `${nth}件目`, `長い仕事の${nth}件目`);
+    return finish("3体に任せた。");
+  }
+  if (text.includes("止められる")) {
+    await startBot("no-such-bot", "止められる", "文字数を数える");
+    return finish("その bot は呼べなかった。");
+  }
+  if (text.includes("失敗する")) {
+    await startBot("char-counter", "失敗する仕事", "失敗する");
+    return finish("1体に任せた。");
+  }
+  if (text.includes("大勢")) {
+    await pause(3000);
+    for (let nth = 1; nth <= CROWD; nth++) {
+      await startBot("char-counter", `${nth}件目`, `${22 + nth}秒かかる仕事`);
+      await pause(nth <= 2 ? 2000 : 200);
+    }
+    return finish("全員に任せた。");
+  }
+  if (text.includes("伝えて")) {
+    const { text: listing } = await cos("list_bots", {});
+    const id = /id=(b-[\w-]+)/.exec(listing)?.[1];
+    if (!id) return finish("bot がいない。");
+    await cos("tell_bot", { id, text: "追加で、文字の種類も数える" });
+    return finish("伝えた。");
+  }
+  if (text.includes("道具")) {
+    for (let nth = 1; nth <= 6; nth++) {
+      await write(`${nth}回目を調べる。`);
+      const { letters: added } = await use("mcp__cos__add_bot", { nth }, async () => {
+        await pause(1500);
+        return { text: "ok", isError: false };
+      });
+      for (const letter of added) await write(`途中で読んだ: ${letter.text}`);
+    }
+    return finish("調べ終わった。");
+  }
+  if (text.includes("ゆっくり")) {
+    await write(SLOW, 4, 250);
+    out(result(SLOW));
+    return;
+  }
+  return finish(PLAIN);
+}
+
+async function replyAsBot(letters: Letter[]): Promise<void> {
+  const text = letters.at(-1)!.text;
+  await pause(300);
+  if (text.startsWith("【サーバーからの知らせ】")) return finish("ワーカーの報告を受け取った。");
+  if (AGENT === "counter-manager") {
+    await startBot("count-worker", "文字数", "「こんにちは世界」の文字数を数える");
+    await startBot("reverse-worker", "逆順", "abcdef を逆順にする");
+    return finish("ワーカーに分けた。");
+  }
+  if (text.includes("失敗する")) {
+    await bash("printf 失敗", 1000);
+    out(message({ ...result(""), subtype: "error_during_execution", is_error: true, errors: ["検証用の失敗\n2行目"] }));
+    return;
+  }
+  const seconds = /(\d+)秒かかる/.exec(text);
+  if (seconds) {
+    await bash("printf 数える", Number(seconds[1]) * 1000);
+    return finish("7文字");
+  }
+  const count = text.includes("長い") ? LONG_TOOLS : SHORT_TOOLS;
+  for (let nth = 1; nth <= count; nth++) {
+    const { letters: added } = await bash(`printf ${nth}`, 1800);
+    for (const letter of added) await write(`追加の指示を読んだ: ${letter.text}`);
+  }
+  return finish(AGENT === "reverse-worker" || AGENT === "reverser" ? "fedcba" : "7文字");
+}
+
+async function nextLetters(): Promise<Letter[]> {
+  while (inbox.length === 0 && !inputEnded) {
+    await new Promise<void>((resolve) => {
+      wakeInbox = resolve;
+    });
+  }
+  await sleep(50);
+  return readInbox();
+}
+
+async function live(): Promise<void> {
+  let introduced = false;
+  for (let letters = await nextLetters(); letters.length > 0; letters = await nextLetters()) {
+    if (!introduced) out(init());
+    introduced = true;
+    for (const letter of letters) log(`${AGENT} prompt ${JSON.stringify(letter)}`);
+    await (AGENT === "cos" ? replyAsCos(letters) : replyAsBot(letters));
+  }
+}
+
+function textOf(input: Message): string {
+  const content = (input.message as { content?: unknown } | undefined)?.content;
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
   return content.map((block: { type?: string; text?: string }) => (block.type === "text" ? (block.text ?? "") : "")).join("");
 }
 
-log(`argv ${JSON.stringify(process.argv.slice(2))}`);
+function receive(input: Message): void {
+  if (input.type === "control_response") {
+    const response = input.response as { request_id: string; subtype: string; response?: Message; error?: string };
+    if (response.subtype !== "success") log(`error control ${response.error}`);
+    replies.get(response.request_id)?.(response.response ?? {});
+    replies.delete(response.request_id);
+  } else if (input.type === "control_request") {
+    const request = input.request as { subtype: string; hooks?: Record<string, HookMatcher[]> };
+    if (request.subtype === "initialize") hooks = request.hooks ?? {};
+    out({ type: "control_response", response: { subtype: "success", request_id: input.request_id, response: { hook_on_failure_supported: true } } });
+  } else if (input.type === "user") {
+    inbox.push({ uuid: String(input.uuid), text: textOf(input) });
+    wakeInbox();
+  }
+}
+
+log(`${AGENT} argv ${JSON.stringify(args)}`);
+agents = [...new Set(["cos", AGENT])];
+live().then(
+  () => process.exit(0),
+  (error: unknown) => {
+    log(`error ${AGENT} ${String(error)}`);
+    process.exit(1);
+  },
+);
 
 let buffer = "";
-let answered = false;
 const decoder = new TextDecoder();
 for await (const chunk of Bun.stdin.stream()) {
   buffer += decoder.decode(chunk, { stream: true });
-  let newline = buffer.indexOf("\n");
-  while (newline >= 0) {
-    const line = buffer.slice(0, newline).trim();
-    buffer = buffer.slice(newline + 1);
-    newline = buffer.indexOf("\n");
-    if (line === "") continue;
-    const message = JSON.parse(line) as Message;
-    log(`stdin ${line.slice(0, 400)}`);
-    if (message.type === "control_request") {
-      out({ type: "control_response", response: { subtype: "success", request_id: message.request_id, response: { hook_on_failure_supported: true } } });
-    } else if (message.type === "user" && !answered) {
-      answered = true;
-      respond(promptOf(message)).then(
-        () => process.exit(0),
-        (error: unknown) => {
-          log(`error ${String(error)}`);
-          process.exit(1);
-        },
-      );
-    }
-  }
+  const lines = buffer.split("\n");
+  buffer = lines.pop()!;
+  for (const line of lines) if (line.trim() !== "") receive(JSON.parse(line) as Message);
 }
+inputEnded = true;
+wakeInbox();

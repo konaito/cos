@@ -23,23 +23,18 @@ describe("scrubEnv", () => {
 });
 
 describe("sessionEnv", () => {
-  test("組み込みの agent を消し、bot の終わりを待ち、階層を CoS の下の2段で止める", () => {
+  test("組み込みの agent と、裏で動く作業と、会話の分岐を消す", () => {
     const env = sessionEnv({ PATH: "/usr/bin", ANTHROPIC_API_KEY: "sk-ant-api" });
     expect(env.ANTHROPIC_API_KEY).toBeUndefined();
     expect(env.CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS).toBe("1");
     expect(env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS).toBe("1");
-    expect(env.CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH).toBe("2");
-    expect(env.CLAUDE_CODE_SUBAGENT_MODEL).toBeUndefined();
+    expect(env.CLAUDE_CODE_FORK_SUBAGENT).toBe("0");
   });
 
   test("cam を通さないときは、ログイン先の変数だけを残す", () => {
-    const env = sessionEnv({ ANTHROPIC_API_KEY: "sk", CLAUDE_CODE_OAUTH_TOKEN: "t", CLAUDE_CONFIG_DIR: "/x", CLAUDECODE: "1" }, undefined, true);
+    const env = sessionEnv({ ANTHROPIC_API_KEY: "sk", CLAUDE_CODE_OAUTH_TOKEN: "t", CLAUDE_CONFIG_DIR: "/x", CLAUDECODE: "1" }, true);
     expect(env).toMatchObject({ CLAUDE_CODE_OAUTH_TOKEN: "t", CLAUDE_CONFIG_DIR: "/x" });
     expect(env.ANTHROPIC_API_KEY).toBeUndefined();
     expect(env.CLAUDECODE).toBeUndefined();
-  });
-
-  test("bot のモデルを指定したときだけ渡す", () => {
-    expect(sessionEnv({}, "haiku").CLAUDE_CODE_SUBAGENT_MODEL).toBe("haiku");
   });
 });

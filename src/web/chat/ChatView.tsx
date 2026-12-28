@@ -1,18 +1,37 @@
 import { AssistantRuntimeProvider, useAuiState, useExternalStoreRuntime, type ExternalStoreAdapter } from "@assistant-ui/react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Thread, ThreadWelcome, type ThreadComponents } from "@/components/assistant-ui/elements/thread.aui";
 import type { BotSummary, ServerState } from "../../shared/protocol.ts";
 import { Notice } from "../components/Notice.tsx";
-import { api } from "../lib/api.ts";
+import { api, connectionProblem } from "../lib/api.ts";
 import { Link, navigate, paths, useLocation } from "../lib/router.tsx";
+import { joinDraft, Outbox, retrying } from "../model/outbox.ts";
 import { useConversation } from "../model/store.ts";
 import { convertItem, type DelegateArtifact, type RunMeta as RunMetaData, type ToolArtifact } from "../model/thread.ts";
-import { conversationStatus, jobsOf, lastRun, type Item, type RunItem } from "../model/timeline.ts";
-import { JobCard, ToolStepView } from "./JobCard.tsx";
+import { conversationStatus, lastRun, messageState, runningJobsOf, type Item, type QueuedMessage, type RunItem } from "../model/timeline.ts";
+import { JobCard, StopJobContext, ToolStepView } from "./JobCard.tsx";
 import { LimitBanner } from "./LimitBanner.tsx";
+import { QueueActionsContext, QueuedMessages } from "./QueuedMessages.tsx";
 import { RunActivity, RunMeta, RunNotice } from "./RunFooter.tsx";
+import { StopButton } from "./StopButton.tsx";
 
-type OnNew = ExternalStoreAdapter<Item>["onNew"];
+type QueueAdapter = NonNullable<ExternalStoreAdapter<Item>["queue"]>;
+type NewMessage = Parameters<QueueAdapter["enqueue"]>[0];
+type Handoff = { draft: string; error?: string };
+
+// 会話の画面は会話ごとに作り直される。離れている間に戻ってきた文と、新しい会話で続きを書いている文を、次に開いた画面へ渡す。
+const handoffs = new Map<string, Handoff>();
+
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const isUnreachable = (reason: unknown) => connectionProblem(reason) === "unreachable";
+const reasonText = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
+
+function textOf(message: NewMessage): string {
+  return message.content
+    .map((part) => (part.type === "text" ? part.text : ""))
+    .join("")
+    .trim();
+}
 
 function useRun(): RunItem | undefined {
   return useAuiState((s) => (s.message.metadata.custom as Partial<RunMetaData>).run);
@@ -21,7 +40,7 @@ function useRun(): RunItem | undefined {
 function ToolPart({ artifact }: { artifact?: unknown }) {
   const data = artifact as DelegateArtifact | ToolArtifact | undefined;
   if (data?.kind === "job") return <JobCard job={data.job} />;
-  if (data?.kind === "tool") return <ToolStepView step={data.step} running={data.step.output === undefined} />;
+  if (data?.kind === "tool") return <ToolStepView step={data.step} running={data.step.output === undefined && !data.step.abandoned} />;
   return null;
 }
 
@@ -76,55 +95,161 @@ export type ChatViewProps = {
 export function ChatView({ id, serverLimit, bots, onActivity }: ChatViewProps) {
   const snapshot = useConversation(id);
   const { hash } = useLocation();
-  const status = conversationStatus(snapshot.timeline);
-  const run = lastRun(snapshot.timeline);
-  const runningJobs = run ? jobsOf(run).filter((job) => job.status === "running").length : 0;
-  const [sendError, setSendError] = useState<string>();
-  const createdId = useRef<string>(undefined);
-  const restoreText = useRef<(text: string) => void>(() => undefined);
+  const { timeline } = snapshot;
+  const status = conversationStatus(timeline);
+  const run = lastRun(timeline);
+  const runningJobs = runningJobsOf(timeline);
+  const [problem, setProblem] = useState<string>();
+  const [unrecorded, setUnrecorded] = useState<readonly QueuedMessage[]>([]);
+  const [leaving, setLeaving] = useState<ReadonlySet<string>>(new Set());
+  const createdId = useRef(id);
+  const mounted = useRef(false);
+  const failure = useRef<string>(undefined);
+  const latest = useRef({ timeline, onActivity });
+  latest.current = { timeline, onActivity };
+  const composer = useRef<{ read: () => string; write: (text: string) => void }>({ read: () => "", write: () => undefined });
 
-  const onNew = useCallback<OnNew>(
-    async (message) => {
-      const text = message.content
-        .map((part) => (part.type === "text" ? part.text : ""))
-        .join("")
-        .trim();
-      if (text === "") return;
-      setSendError(undefined);
-      try {
-        const target = id ?? (createdId.current ??= (await api.createConversation()).id);
-        const result = await api.send(target, text);
-        if (!result.accepted) throw new Error(result.reason);
-        if (id === undefined) navigate(paths.conversation(target));
-      } catch (reason) {
-        setSendError(`送信できませんでした（${reason instanceof Error ? reason.message : String(reason)}）`);
-        restoreText.current(text);
-      }
-      onActivity();
-    },
-    [id, onActivity],
+  const giveBack = useCallback((text: string, error?: string) => {
+    if (mounted.current) {
+      composer.current.write(joinDraft(text, composer.current.read()));
+      setProblem(error);
+      return;
+    }
+    if (createdId.current === undefined) return;
+    const earlier = handoffs.get(createdId.current);
+    handoffs.set(createdId.current, { draft: joinDraft(text, earlier?.draft ?? ""), error });
+  }, []);
+
+  const [outbox] = useState(
+    () =>
+      new Outbox({
+        createId: () => crypto.randomUUID(),
+        send: async ({ messageId, text }) => {
+          createdId.current ??= (await api.createConversation()).id;
+          await api.send(createdId.current, messageId, text);
+        },
+        isRetryable: isUnreachable,
+        isRecorded: (messageId) => messageState(latest.current.timeline, messageId) !== undefined,
+        wait,
+        onChange: setUnrecorded,
+        onDrained: () => {
+          latest.current.onActivity();
+          const created = createdId.current;
+          if (id !== undefined || created === undefined || !mounted.current) return;
+          handoffs.set(created, { draft: composer.current.read(), error: failure.current });
+          navigate(paths.conversation(created));
+        },
+        onFailed: (text, reason) => {
+          failure.current = `送信できませんでした（${reasonText(reason)}）`;
+          giveBack(text, failure.current);
+        },
+      }),
   );
 
-  const onCancel = useCallback(async () => {
-    if (id === undefined) return;
-    await api.stop(id).then(
-      (stopped) => {
-        if (!stopped) setSendError("この依頼はすでに終わっています");
-      },
-      (reason: unknown) => setSendError(`停止できませんでした（${String(reason)}）`),
-    );
-    onActivity();
-  }, [id, onActivity]);
+  const send = useCallback(
+    (message: NewMessage) => {
+      const text = textOf(message);
+      if (text === "") return;
+      setProblem(undefined);
+      failure.current = undefined;
+      outbox.enqueue(text);
+    },
+    [outbox],
+  );
+
+  const takeBack = useCallback(
+    async (messageId: string, restore: boolean) => {
+      const text = [...latest.current.timeline.queued, ...unrecorded].find((message) => message.messageId === messageId)?.text;
+      if (text === undefined) return;
+      setProblem(undefined);
+      setLeaving((ids) => new Set(ids).add(messageId));
+      const keep = (error: string) => {
+        setProblem(error);
+        setLeaving((ids) => new Set([...ids].filter((other) => other !== messageId)));
+      };
+      try {
+        const target = () => createdId.current;
+        const canceled =
+          (await outbox.withdraw(messageId)) ||
+          (target() !== undefined && (await retrying(() => api.cancelMessage(target()!, messageId), isUnreachable, wait))) ||
+          messageState(latest.current.timeline, messageId) === "canceled";
+        if (!canceled) keep("この文は、もうCoSに渡っています");
+        else if (restore) giveBack(text);
+      } catch (reason) {
+        keep(`取り消せませんでした（${reasonText(reason)}）`);
+      }
+    },
+    [outbox, unrecorded, giveBack],
+  );
+
+  const stop = useCallback(async (request: (conversationId: string) => Promise<boolean>, alreadyOver: string): Promise<boolean> => {
+    if (createdId.current === undefined) return false;
+    try {
+      const stopped = await request(createdId.current);
+      setProblem(stopped ? undefined : alreadyOver);
+      return stopped;
+    } catch (reason) {
+      setProblem(`停止できませんでした（${reasonText(reason)}）`);
+      return false;
+    } finally {
+      latest.current.onActivity();
+    }
+  }, []);
+  const stopReply = useCallback(async () => {
+    await stop((target) => api.stop(target, "reply"), "この返事はすでに終わっています");
+  }, [stop]);
+  const stopAll = useCallback(() => stop((target) => api.stop(target, "all"), "すでに全部終わっています"), [stop]);
+  const stopJob = useCallback((jobId: string) => stop((target) => api.stopJob(target, jobId), "このbotはすでに終わっています"), [stop]);
+
+  const { queued } = timeline;
+  const holding = status === "running" || queued.length > 0;
+  const queueItems = useMemo(() => {
+    const sending = holding ? unrecorded.filter((message) => messageState(timeline, message.messageId) === undefined) : [];
+    return [...queued, ...sending].map(({ messageId, text }) => ({ id: messageId, prompt: text, parts: [{ type: "text" as const, text }] }));
+  }, [timeline, queued, holding, unrecorded]);
+  const queue = useMemo<QueueAdapter>(
+    () => ({
+      items: queueItems,
+      steerItems: [],
+      enqueue: send,
+      steer: send,
+      move: () => undefined,
+      edit: () => undefined,
+      remove: (messageId) => void takeBack(messageId, false),
+    }),
+    [queueItems, send, takeBack],
+  );
+  const queueActions = useMemo(() => ({ leaving, edit: (messageId: string) => void takeBack(messageId, true) }), [leaving, takeBack]);
 
   const runtime = useExternalStoreRuntime<Item>({
-    messages: snapshot.timeline.items,
+    messages: timeline.items,
     convertMessage: convertItem,
     isRunning: status === "running",
     isDisabled: !snapshot.loaded,
-    onNew,
-    onCancel,
+    queue,
+    onNew: async (message) => send(message),
+    onCancel: stopReply,
   });
-  restoreText.current = (text) => runtime.thread.composer.setText(text);
+  composer.current = {
+    read: () => runtime.thread.composer.getState().text,
+    write: (text) => {
+      runtime.thread.composer.setText(text);
+      document.querySelector<HTMLTextAreaElement>('[data-testid="composer-input"]')?.focus();
+    },
+  };
+
+  useEffect(() => {
+    mounted.current = true;
+    const handoff = id === undefined ? undefined : handoffs.get(id);
+    if (id !== undefined && handoff) {
+      handoffs.delete(id);
+      if (handoff.draft !== "") composer.current.write(handoff.draft);
+      setProblem(handoff.error);
+    }
+    return () => {
+      mounted.current = false;
+    };
+  }, [id]);
 
   useEffect(() => {
     if (status !== "idle") onActivity();
@@ -153,26 +278,33 @@ export function ChatView({ id, serverLimit, bots, onActivity }: ChatViewProps) {
 
   return (
     <AssistantRuntimeProvider runtime={runtime}>
-      <Thread
-        data-conversation-id={id ?? ""}
-        data-run-status={status}
-        data-loaded={String(snapshot.loaded)}
-        data-connection={snapshot.connection}
-        components={COMPONENTS}
-        loading={!snapshot.loaded}
-        scrollToBottomOnInitialize={!jobAnchor}
-        welcome={<ThreadWelcome>何を進めますか？</ThreadWelcome>}
-        welcomeFooter={<WelcomeBots bots={bots} />}
-        composerHeader={
-          <div className="flex flex-col gap-2 empty:hidden">
-            {snapshot.connection === "lost" && (
-              <Notice tone="error" role="alert" data-part="connection-lost" title="サーバーにつながりません。接続が戻ると続きを読み込みます。" />
-            )}
-            <LimitBanner serverLimit={serverLimit} run={run} />
-            {sendError && <Notice tone="error" role="alert" data-part="send-error" title={sendError} />}
-          </div>
-        }
-      />
+      <QueueActionsContext value={queueActions}>
+        <StopJobContext value={stopJob}>
+          <Thread
+            data-conversation-id={id ?? ""}
+            data-run-status={status}
+            data-running-jobs={runningJobs}
+            data-loaded={String(snapshot.loaded)}
+            data-connection={snapshot.connection}
+            components={COMPONENTS}
+            loading={!snapshot.loaded}
+            scrollToBottomOnInitialize={!jobAnchor}
+            welcome={<ThreadWelcome>何を進めますか？</ThreadWelcome>}
+            welcomeFooter={<WelcomeBots bots={bots} />}
+            composerQueue={<QueuedMessages />}
+            composerActions={runningJobs > 0 && <StopButton label="全部止める" data-testid="stop-all" onStop={stopAll} />}
+            composerHeader={
+              <div className="flex flex-col gap-2 empty:hidden">
+                {snapshot.connection === "lost" && (
+                  <Notice tone="error" role="alert" data-part="connection-lost" title="サーバーにつながりません。接続が戻ると続きを読み込みます。" />
+                )}
+                <LimitBanner serverLimit={serverLimit} run={run} />
+                {problem && <Notice tone="error" role="alert" data-part="send-error" title={problem} />}
+              </div>
+            }
+          />
+        </StopJobContext>
+      </QueueActionsContext>
     </AssistantRuntimeProvider>
   );
 }

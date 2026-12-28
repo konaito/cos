@@ -11,7 +11,6 @@ import {
   type Outgoing,
   type PrFacts,
   realWorld,
-  recordVerdict,
   type RepoFacts,
   type Seed,
   type World,
@@ -88,7 +87,7 @@ const passed = (repo = "alice/closed", head = HEAD) => `判定: 合格 ${repo}#3
 async function reasonFor(bot: string | undefined, command: string, setup: Setup = {}): Promise<string | undefined> {
   const approvals = newApprovals();
   if (setup.verdict !== undefined) {
-    await recordVerdict(policy, approvals)({ hook_event_name: "SubagentStop", agent_type: VERIFIER, last_assistant_message: setup.verdict } as never, undefined, signal);
+    approvals.record(setup.verdict);
   }
   const input = { hook_event_name: "PreToolUse", cwd: "/tmp", agent_id: "a", agent_type: bot, tool_name: "Bash", tool_input: { command } } as never;
   for (const hook of [guardAuthority(policy, SPACE, approvals, world(setup)), denyReadOnlyWrites(policy), denyDevWorker(policy, SPACE, `${HOME}/projects`)]) {
@@ -149,11 +148,6 @@ describe("マージ", () => {
     expect(await reasonFor("researcher", "echo 'gh pr merge 3'")).toBeUndefined();
   });
 
-  test("verifier でない bot の合格は控えない", async () => {
-    const approvals = newApprovals();
-    await recordVerdict(policy, approvals)({ hook_event_name: "SubagentStop", agent_type: BUILDER, last_assistant_message: passed() } as never, undefined, signal);
-    expect(approvals.head("alice/closed", 3)).toBeUndefined();
-  });
   test("後から来た不合格と、読めない報告は、前の合格を取り消す", () => {
     for (const later of [`判定: 不合格 alice/closed#3 ${HEAD}`, "判定: 不合格。alice/closed#3 は落ちた", `${passed()}\n${passed("alice/closed", MOVED)}`]) {
       const approvals = newApprovals();

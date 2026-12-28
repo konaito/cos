@@ -60,6 +60,8 @@ export type ThreadProps = Omit<ComponentProps<typeof ThreadPrimitive.Root>, "chi
   welcome: ReactNode;
   welcomeFooter: ReactNode;
   composerHeader: ReactNode;
+  composerQueue: ReactNode;
+  composerActions: ReactNode;
 };
 
 export const Thread: FC<ThreadProps> = ({
@@ -69,6 +71,8 @@ export const Thread: FC<ThreadProps> = ({
   welcome,
   welcomeFooter,
   composerHeader,
+  composerQueue,
+  composerActions,
   className,
   ...props
 }) => {
@@ -114,7 +118,7 @@ export const Thread: FC<ThreadProps> = ({
             >
               <ThreadScrollToBottom />
               {composerHeader}
-              <Composer />
+              <Composer queue={composerQueue} actions={composerActions} />
               {isEmpty && welcomeFooter}
             </ThreadPrimitive.ViewportFooter>
           </div>
@@ -153,13 +157,14 @@ export const ThreadWelcome: FC<{ children: ReactNode }> = ({ children }) => {
   );
 };
 
-const Composer: FC = () => {
+const Composer: FC<{ queue: ReactNode; actions: ReactNode }> = ({ queue, actions }) => {
   return (
     <ComposerPrimitive.Root className="aui-composer-root relative flex w-full flex-col">
       <div
         data-slot="aui_composer-shell"
         className="border-foreground/10 focus-within:border-foreground/25 flex w-full cursor-text flex-col gap-2 rounded-(--composer-radius) border bg-(--composer-bg) p-(--composer-padding) transition-[border-color]"
       >
+        {queue}
         <ComposerPrimitive.Input
           placeholder="CoSに頼むことを入力"
           className="aui-composer-input caret-primary placeholder:text-muted-foreground/60 max-h-48 min-h-10 w-full resize-none bg-transparent px-2.5 py-1 text-base leading-6 outline-none"
@@ -170,31 +175,17 @@ const Composer: FC = () => {
           aria-label="CoSへの依頼"
           data-testid="composer-input"
         />
-        <ComposerAction />
+        <ComposerAction actions={actions} />
       </div>
     </ComposerPrimitive.Root>
   );
 };
 
-const ComposerAction: FC = () => {
+const ComposerAction: FC<{ actions: ReactNode }> = ({ actions }) => {
   return (
-    <div className="aui-composer-action-wrapper relative flex items-center justify-end">
-      <AuiIf condition={(s) => !s.composer.canCancel}>
-        <ComposerPrimitive.Send asChild>
-          <TooltipIconButton
-            tooltip="送信"
-            side="bottom"
-            type="button"
-            variant="default"
-            size="icon"
-            className="aui-composer-send size-7 rounded-full"
-            aria-label="送信"
-            data-testid="composer-send"
-          >
-            <ArrowUpIcon className="aui-composer-send-icon size-4" />
-          </TooltipIconButton>
-        </ComposerPrimitive.Send>
-      </AuiIf>
+    <div className="aui-composer-action-wrapper relative flex items-center gap-2">
+      {actions}
+      <span className="flex-1" />
       <AuiIf condition={(s) => s.composer.canCancel}>
         <ComposerPrimitive.Cancel asChild>
           <Button
@@ -210,6 +201,20 @@ const ComposerAction: FC = () => {
           </Button>
         </ComposerPrimitive.Cancel>
       </AuiIf>
+      <ComposerPrimitive.Send asChild>
+        <TooltipIconButton
+          tooltip="送信"
+          side="bottom"
+          type="button"
+          variant="default"
+          size="icon"
+          className="aui-composer-send size-7 rounded-full"
+          aria-label="送信"
+          data-testid="composer-send"
+        >
+          <ArrowUpIcon className="aui-composer-send-icon size-4" />
+        </TooltipIconButton>
+      </ComposerPrimitive.Send>
     </div>
   );
 };

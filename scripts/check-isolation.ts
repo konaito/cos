@@ -21,12 +21,12 @@ ${memory ? "2. 記憶の MEMORY.md に `合言葉 <合言葉>` の1行を足す\
 const lead = `---
 name: probe-lead
 description: 渡された合言葉2つを probe-inner に1つずつ頼む試験用のマネージャー。probe-lead と名指しされたときに使う
-tools: Agent(probe-inner)
-maxTurns: 4
+tools: Agent(probe-inner), mcp__cos__start_bot, mcp__cos__list_bots, mcp__cos__tell_bot, mcp__cos__stop_bot
+maxTurns: 8
 cos-access: manage
 ---
 
-渡された合言葉2つを、1つのメッセージで probe-inner を2体同時に呼んで1つずつ渡す。返事は、2体の返事の行をそのまま並べる。
+渡された合言葉2つを、1つのメッセージで probe-inner を2体同時に立てて1つずつ渡す。返事は、2体とも終わってから、2体の返事の行をそのまま並べる。
 `;
 
 type Run = { token: string; botId: string; dir: string; start: number; end: number; reply: string; status: string };

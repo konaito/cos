@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../src/server/config.ts";
-import { chooseProfile, parseCamUsage } from "../src/server/profile.ts";
+import { chooseProfile, leastBusy, parseCamUsage } from "../src/server/profile.ts";
 
 function fakeCam(usageJson: string, profiles: string[]) {
   const camHome = mkdtempSync(join(tmpdir(), "cos-test-cam-"));
@@ -64,4 +64,18 @@ describe("chooseProfile", () => {
     const choice = await chooseProfile(config);
     expect(choice.ok && choice.profile).toBe("coo");
   });
+});
+
+test("同時に動いている数を足して、いちばん空いているアカウントを選ぶ", () => {
+  const accounts = [
+    { name: "a", status: "ok", five_hour: 0, seven_day: 10 },
+    { name: "b", status: "ok", five_hour: 15, seven_day: 10 },
+    { name: "week", status: "ok", five_hour: 0, seven_day: 95 },
+    { name: "dead", status: "error", five_hour: 0, seven_day: 0 },
+  ];
+  const json = JSON.stringify({ best: "a", choice: "normal", accounts });
+  expect(leastBusy(json, new Map())).toBe("a");
+  expect(leastBusy(json, new Map([["a", 2]]))).toBe("b");
+  expect(leastBusy(json, new Map([["a", 2], ["b", 1]]))).toBe("a");
+  expect(leastBusy(JSON.stringify({ best: null, choice: "none", accounts }), new Map())).toBeUndefined();
 });

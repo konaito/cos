@@ -444,13 +444,6 @@ export function guardAuthority(policy: Policy, space: string, approvals: Approva
   };
 }
 
-export function recordVerdict(policy: Policy, approvals: Approvals): HookCallback {
-  return async (input) => {
-    if (input.hook_event_name === "SubagentStop" && policy.is(input.agent_type, "verify")) approvals.record(input.last_assistant_message ?? "");
-    return {};
-  };
-}
-
 async function run(cmd: string[]): Promise<{ out: string; err: string; code: number }> {
   const proc = Bun.spawn(cmd, { stdout: "pipe", stderr: "pipe", timeout: 25_000 });
   const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);

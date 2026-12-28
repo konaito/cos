@@ -156,7 +156,7 @@ describe("途中までの成果", () => {
     const messages = [
       agentCall("m", "dev-manager", null),
       agentCall("w", "implementer", "m"),
-      bash("b1", "git -C ~/Documents/x worktree add -b 1-fix ~/Documents/x.wt/fix origin/main"),
+      bash("b1", "git -C ~/work/x worktree add -b 1-fix ~/work/x.wt/fix origin/main"),
       result("b1", "HEAD is now at abc"),
       bash("b2", "gh pr create --body-file /tmp/b.md"),
       result("b2", "https://github.com/alice/x/pull/7"),
@@ -164,13 +164,10 @@ describe("途中までの成果", () => {
       result("b3", "https://github.com/alice/x/pull/3"),
     ];
     for (const message of messages) reducer.handle(message as unknown as SDKMessage);
-    const note = reducer.progressNote();
-    expect(note).toContain("implementer（implementerの仕事）: PR を出す");
-    expect(note).toContain("https://github.com/alice/x/pull/7");
-    expect(note).toContain("~/Documents/x.wt/fix");
-    expect(note).not.toContain("pull/3");
+    expect(reducer.made).toContain("https://github.com/alice/x/pull/7");
+    expect(reducer.made.join("\n")).toContain("~/work/x.wt/fix");
+    expect(reducer.made.join("\n")).not.toContain("pull/3");
   });
-  test("走っている委譲が無ければ空", () => expect(new MessageReducer().progressNote()).toBe(""));
 });
 
 describe("途中で止まったとき", () => {

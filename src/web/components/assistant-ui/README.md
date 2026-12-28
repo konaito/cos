@@ -6,8 +6,8 @@
 
 | ファイル | 変えた点 |
 | --- | --- |
-| `elements/thread.aui.tsx` | 添付、音声、編集、再生成、分岐、推論、候補文を削った。文言を日本語にした。委譲、終わり方、利用上限、botの一覧を差し込む口を足した |
+| `elements/thread.aui.tsx` | 添付、音声、編集、再生成、分岐、推論、候補文を削った。文言を日本語にした。委譲、終わり方、利用上限、botの一覧、待ちの文、全部止める操作を差し込む口を足した。返事の途中も送信のボタンを残し、停止のボタンと並べた |
 | `elements/thread-list.aui.tsx` | 名前の変更、保管、削除を削った。行をURLを持つリンクにした。終わり方の印を足した。動いている印を、botの数が入る丸（`components/RunningRing.tsx`）にした |
-| `elements/task-card.tsx` | 状態の読み上げを日本語にした。`label`に要素を渡せるようにした |
+| `elements/task-card.tsx` | 状態の読み上げを日本語にした。`label`に要素を渡せるようにした。見出しの右に操作を置く`headerAction`を足した |
 | `elements/tool-call.tsx` | 渡した中身と結果を、改行を保って出すようにした |
 | `elements/markdown-text.tsx` | 裸のURLの切り方を直す`remarkBareUrls`を足した。画像は外へ取りに行かず、リンクで出す。リンクは別のタブで開く |

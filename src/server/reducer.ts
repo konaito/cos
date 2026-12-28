@@ -1,5 +1,5 @@
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import { AGENT_TOOL_NAMES, type EventBody, type LimitInfo, type RunStatus, type RunUsage } from "../shared/protocol.ts";
+import { AGENT_TOOL_NAMES, LEAD_TOOLS, type EventBody, type LimitInfo, type RunStatus, type RunUsage } from "../shared/protocol.ts";
 
 const SUBSCRIPTION_KEY_SOURCES = new Set(["none", "oauth"]);
 const NO_RETRY_ERRORS = new Set(["rate_limit", "overloaded"]);
@@ -73,6 +73,14 @@ export class MessageReducer {
   model?: string;
   agents: string[] = [];
   outcome?: Outcome;
+  // 道具の呼び出しと答えの往復の数。
+  rounds = 0;
+  // Claude Code が読んだと返してきた文の uuid。
+  readonly read = new Set<string>();
+  private turns = 0;
+  private lastResponse?: string;
+  // bot を立てる道具などは、うまくいけば委譲のカードで見える。止められたときだけ、呼び出しとして見せる。
+  private quiet = new Map<string, EventBody>();
   private lastText = "";
   private rateLimit?: { limitType?: string; resetsAt?: number };
   private jobs = new Map<string, OpenJob>();
@@ -82,6 +90,7 @@ export class MessageReducer {
   constructor(private readonly now: () => number = Date.now) {}
 
   handle(message: SDKMessage): Reduced {
+    for (const uuid of (message as { user_message_uuids?: string[] }).user_message_uuids ?? []) this.read.add(uuid);
     switch (message.type) {
       case "system":
         return this.system(message);
@@ -105,14 +114,9 @@ export class MessageReducer {
     this.outcome = { status, detail, limit, text: this.lastText };
   }
 
-  // 途中で止めたとき、CoS は bot の報告を受け取れない。届いていた分から、どこまで進んだかを組み立てる。
-  progressNote(): string {
-    if (this.jobs.size === 0) return "";
-    const jobs = [...this.jobs.values()].map(
-      (job) => `- ${job.botId}（${job.description}）: ${job.lastText === "" ? "まだ報告はない" : job.lastText.replace(/\s+/g, " ").slice(0, 300)}`,
-    );
-    const made = [...this.artifacts].map((artifact) => `- 作った物: ${artifact}`);
-    return ["途中までの成果", ...jobs, ...made].join("\n");
+  // 途中で止まった bot が、そこまでに作った PR、issue、worktree。
+  get made(): string[] {
+    return [...this.artifacts];
   }
 
   closeOpenJobs(status: RunStatus, detail: string): EventBody[] {
@@ -204,6 +208,10 @@ export class MessageReducer {
     }
 
     const jobId = message.parent_tool_use_id ?? undefined;
+    if (jobId === undefined && message.message.id !== this.lastResponse) {
+      this.lastResponse = message.message.id;
+      this.rounds++;
+    }
     const tag = jobId ? { jobId } : {};
     const events: EventBody[] = [];
     for (const block of content) {
@@ -233,7 +241,9 @@ export class MessageReducer {
           });
         } else {
           if (typeof input.command === "string" && MAKES_ARTIFACT.test(input.command)) this.making.set(id, input.command);
-          events.push({ kind: "tool_call", id, name, input, ...tag });
+          const call: EventBody = { kind: "tool_call", id, name, input, ...tag };
+          if (LEAD_TOOLS.includes(name)) this.quiet.set(id, call);
+          else events.push(call);
         }
       }
     }
@@ -264,6 +274,10 @@ export class MessageReducer {
           durationMs: this.now() - job.startedAt,
         });
       } else {
+        const call = this.quiet.get(id);
+        this.quiet.delete(id);
+        if (call && !isError) continue;
+        if (call) events.push(call);
         if (!isError) this.noteArtifacts(id, blockText(block.content));
         events.push({ kind: "tool_result", id, output: clip(blockText(block.content)), isError, ...(jobId ? { jobId } : {}) });
       }
@@ -281,31 +295,33 @@ export class MessageReducer {
 
   private result(message: Extract<SDKMessage, { type: "result" }>): Reduced {
     const usage = usageOf((message as { modelUsage?: Record<string, ModelUsage> }).modelUsage);
-    if (this.outcome) {
-      this.outcome.turns = message.num_turns;
+    // 返事の途中で足した文が道具の区切りに間に合わないと、1回の起動の中で返事が2回になる。
+    this.turns += message.num_turns;
+    if (this.outcome && this.outcome.status !== "done") {
+      this.outcome.turns = this.turns;
       this.outcome.usage = usage;
       return NOTHING;
     }
     if (message.subtype === "success" && !message.is_error) {
-      this.outcome = { status: "done", text: message.result || this.lastText, turns: message.num_turns };
+      this.outcome = { status: "done", text: message.result || this.lastText, turns: this.turns };
     } else if (message.subtype === "success") {
       const apiStatus = (message as { api_error_status?: number }).api_error_status;
       if (apiStatus === 429) this.limited(message.result);
       else this.fail("error", message.result);
-      this.outcome!.turns = message.num_turns;
+      this.outcome!.turns = this.turns;
     } else if (message.subtype === "error_max_turns") {
       this.outcome = {
         status: "max_turns",
         detail: `ターン数の上限（${message.num_turns}）に達した`,
         text: this.lastText,
-        turns: message.num_turns,
+        turns: this.turns,
       };
     } else {
       this.outcome = {
         status: "error",
         detail: `${message.subtype}: ${message.errors.join(" / ")}`,
         text: this.lastText,
-        turns: message.num_turns,
+        turns: this.turns,
       };
     }
     this.outcome!.usage = usage;

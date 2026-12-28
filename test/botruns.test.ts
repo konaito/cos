@@ -9,8 +9,6 @@ import { Claims } from "../src/server/claims.ts";
 import { denyDevWorker } from "../src/server/devguard.ts";
 import { isProtected } from "../src/server/guard.ts";
 import { guardMemory } from "../src/server/memory.ts";
-import { InProcessBots, type Parallel } from "../src/server/parallel.ts";
-import { Slots } from "../src/server/slots.ts";
 import { defaults, define, signal, type HookOutput } from "./support.ts";
 
 const root = mkdtempSync(join(tmpdir(), "cos-botruns-"));
@@ -178,51 +176,5 @@ describe("担当の引き継ぎ", () => {
     const claims = new Claims("cos:c-1:t", async () => ({ code: 2, text: "いる" }), () => {}, [], 0, board);
     expect((await claims.claim("alice/x", 3, "i1")).code).toBe(2);
     expect(board.size).toBe(0);
-  });
-});
-
-describe("query() の中の bot の順番待ち", () => {
-  const { places, policy } = setup();
-  const make = () => {
-    const parallel: Parallel = { slots: new Slots(2), runs: new BotRuns(places), board: new Map() };
-    const bots = new InProcessBots(parallel, policy);
-    const call = (id: string, subagent_type: string) => ({ hook_event_name: "PreToolUse", tool_name: "Agent", tool_use_id: id, agent_type: "cos", tool_input: { subagent_type }, cwd: "/" });
-    return { parallel, bots, wait: (id: string, bot = "researcher") => bots.wait(call(id, bot) as never, id, signal), free: (id: string, event = "PostToolUse") => bots.free({ ...call(id, "researcher"), hook_event_name: event } as never, id, signal) };
-  };
-
-  test("3体めは、前の1体が終わるか失敗するまで待つ", async () => {
-    const { parallel, wait, free } = make();
-    await Promise.all([wait("t1"), wait("t2")]);
-    const third = wait("t3");
-    await Bun.sleep(5);
-    expect(parallel.slots.state).toEqual({ limit: 2, running: 2, waiting: 1 });
-    await free("t1", "PostToolUseFailure");
-    expect(await third).toEqual({});
-  });
-
-  // ターンの上限で止まった bot では SubagentStop が来ず、Agent の結果だけが届く（2026-12-28、2.1.358）。
-  test("ターンの上限で止まった bot の担当も、次の bot が引き継げる", async () => {
-    const claims = new Claims("cos:c-1:t", async () => ({ code: 0, text: "取った" }), () => {}, [], 0);
-    const bots = new InProcessBots({ slots: new Slots(2), runs: new BotRuns(places), board: new Map() }, policy, claims);
-    bots.begin("i1", "implementer");
-    await claims.claim("alice/x", 3, "i1");
-    await bots.free({ hook_event_name: "PostToolUse", tool_name: "Agent", tool_use_id: "t1", tool_response: { status: "completed", agentId: "i1" } } as never, "t1", signal);
-    expect((await claims.claim("alice/x", 3, "i2")).code).toBe(0);
-  });
-
-  test("止める呼び出しには空きを渡さない", async () => {
-    const { parallel, wait } = make();
-    expect(((await wait("t1", "implementer")) as HookOutput).hookSpecificOutput?.permissionDecision).toBe("deny");
-    expect(parallel.slots.state.running).toBe(0);
-  });
-
-  test("途中で止めた1通は、取った空きも待ちも全部返す", async () => {
-    const { parallel, bots, wait } = make();
-    await Promise.all([wait("t1"), wait("t2")]);
-    const third = wait("t3").catch((error) => String(error));
-    await Bun.sleep(5);
-    await bots.close();
-    expect(await third).toContain("終わっている");
-    expect(parallel.slots.state).toEqual({ limit: 2, running: 0, waiting: 0 });
   });
 });

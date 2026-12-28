@@ -28,12 +28,13 @@ Preconditions:
 `caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive chat`が、次の順に操作する。
 
 - **最初の画面。** `/`を開く。会話の根の`data-conversation-id`が空で、`[data-testid="composer-input"]`にカーソルがある
+- **続けて開く。** 過去の会話を8本続けて開き、どれも読み込める。戻る操作で前の会話へ移ると、`data-connection="open"`になる
 - **一覧。** `[data-conversation-link]`の並びが、`GET /api/conversations`のIDの並びと同じになる
 - **新しい会話。** 過去の会話を1つ開いてから`[data-testid="new-conversation"]`を押す。3秒以内に`/`へ移り、入力欄にカーソルがある。`GET /api/conversations`の件数は増えない
 - **変換中のEnter。** 入力欄に`compositionstart`と、`isComposing: true`のEnterを送る。`[data-role="user"]`は増えず、入力した文も残る
 - **送信。** `composer-input`に「ありがとう」を入れ、Enterを押す。会話の根に新しいIDが付き、URLが`/c/<会話のID>`になり、`GET /api/conversations`にも同じIDがある
 - **流れる文。** `data-run-status="running"`の間、最後の`[data-role="assistant"]`の文の長さを、ページに入れたMutationObserverで記録する。長さが3回以上、増える向きにだけ変わる
-- **終わり。** `data-run-status="done"`になる。`[data-role="user"]`と`[data-role="assistant"]`が1つずつあり、`[data-testid="stop"]`は無い。保存された記録が`user`、`run_started`、`text`、`run_finished`の4件で、`run_started`の`profile`が`fake`である
+- **終わり。** `data-run-status="done"`になる。`[data-role="user"]`と`[data-role="assistant"]`が1つずつあり、`[data-testid="stop"]`は無い。保存された記録が`user_queued`、`user`、`run_started`、`text`、`run_finished`の5件で、`run_started`の`profile`が`fake`である
 - **止める。** 「ゆっくり書いて」を送る。`[data-testid="stop"]`が出て文が流れ始めたら押す。`data-run-status="aborted"`になり、`[data-part="run-notice"][data-status="aborted"]`が出て、止めるボタンが消える。`GET /api/conversations/<ID>`が`running: false`、`lastStatus: "aborted"`を返す
 - **エラー。** ページのエラーと、コンソールのエラーと警告が無い。`site`のほかの機能の最後に確かめる
 - **通信の宛先。** ページが読み込んだURLが、すべて検証のサーバーである
@@ -44,4 +45,5 @@ Preconditions:
 
 - 記録が空の会話でもすぐヘッダが届くよう、サーバーはSSEの最初に`: open`を1行書く。無いと、最初のkeep-alive（15秒おき）まで届かない。画面も`GET /api/conversations/<ID>`で会話があることを確かめて、先に入力できるようにしている。`chat-new`が3秒で通らなくなったら、ここを疑う
 - 流れる文は数百ミリ秒で終わる。外から`eval`を繰り返して長さを読む方法では取りこぼすので、ページの中で記録している
-- 動いている会話にもう1通送ると、サーバーは409を返す。画面は`[data-part="send-error"]`に理由を出し、入力を戻す。この道は台本に入っていない
+- 返事の途中の送信は[pipeline.md](./pipeline.md)で見る
+- 離れたページのSSEの接続が残ると、同じ宛先への上限（6本）を使い切り、次のページの通信が全部止まる。2026-12-28まで、会話のページを7つ続けて開くと起きていた

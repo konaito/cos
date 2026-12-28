@@ -4,8 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { World } from "../src/server/authority.ts";
 import { Claims, type ClaimResult } from "../src/server/claims.ts";
-import { sessionOptions } from "../src/server/claude.ts";
+import { currentPolicy, sessionOptions } from "../src/server/claude.ts";
 import { loadConfig } from "../src/server/config.ts";
+import { floorOf } from "../src/server/floor.ts";
 import { guardTracker } from "../src/server/trackerguard.ts";
 import { defaults, github, policyOf, tracker } from "./support.ts";
 
@@ -17,18 +18,19 @@ mkdirSync(projects);
 const settingsFile = join(home, "config.json");
 writeFileSync(settingsFile, JSON.stringify({ projectsDir: projects }));
 const config = loadConfig({ home, space: join(home, "space"), settingsFile });
-const hooks = sessionOptions(config, "/bin/false").hooks!;
+const { runs } = floorOf(config);
 
-type Output = { hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string; additionalContext?: string } };
+type Output = { hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string } };
 
-async function fire(event: "PreToolUse" | "SubagentStart" | "SubagentStop", input: Record<string, unknown>): Promise<Output[]> {
-  const matchers = (hooks[event] ?? []).filter(({ matcher }) => matcher === undefined || new RegExp(`^(${matcher})$`).test(String(input.tool_name)));
+const start = async (bot: string, id: string) => runs.begin({ id, bot }, currentPolicy(config));
+const stop = (_bot: string, id: string) => runs.end(id);
+
+async function fire(bot: string, id: string, tool_name: string, tool_input: unknown): Promise<Output[]> {
+  const matchers = sessionOptions(config, "/bin/false", { bot, id, policy: currentPolicy(config) }).hooks!.PreToolUse!.filter(({ matcher }) => matcher === undefined || new RegExp(`^(${matcher})$`).test(tool_name));
   const signal = new AbortController().signal;
-  return Promise.all(matchers.flatMap((matcher) => matcher.hooks.map((hook) => hook({ hook_event_name: event, cwd: config.space, ...input } as never, String(input.tool_use_id), { signal }) as Promise<Output>)));
+  return Promise.all(matchers.flatMap((matcher) => matcher.hooks.map((hook) => hook({ hook_event_name: "PreToolUse", cwd: config.space, agent_type: bot, tool_name, tool_input } as never, undefined, { signal }) as Promise<Output>)));
 }
 
-const start = async (bot: string, id: string) => (await fire("SubagentStart", { agent_type: bot, agent_id: id })).map((output) => output.hookSpecificOutput?.additionalContext ?? "").join("\n");
-const stop = (bot: string, id: string) => fire("SubagentStop", { agent_type: bot, agent_id: id, last_assistant_message: "" });
 const denial = (outputs: Output[]) => outputs.find((output) => output.hookSpecificOutput?.permissionDecision === "deny")?.hookSpecificOutput?.permissionDecisionReason;
 
 test("同じ名前の5体が同時に記憶を書いても、5体分の追記が残る", async () => {
@@ -39,7 +41,7 @@ test("同じ名前の5体が同時に記憶を書いても、5体分の追記が
   const files = await Promise.all(ids.map(async (id) => join(/記憶の写し: (\S+?)\/?$/m.exec(await start("researcher", id))?.[1] ?? shared, "MEMORY.md")));
   const seen = files.map((file) => readFileSync(file, "utf8"));
   for (const [i, id] of ids.entries()) {
-    expect(denial(await fire("PreToolUse", { agent_type: "researcher", agent_id: id, tool_name: "Write", tool_input: { file_path: files[i] } }))).toBeUndefined();
+    expect(denial(await fire("researcher", id, "Write", { file_path: files[i] }))).toBeUndefined();
     writeFileSync(files[i]!, `${seen[i]}- ${id} の追記\n`);
   }
   await Promise.all(ids.map((id) => stop("researcher", id)));
@@ -67,9 +69,9 @@ test("別の会話の2体が同時に取ろうとして、台帳が両方に通�
   expect((await Promise.all([claimAs(make("cos:c-1:t"), "i1"), claimAs(make("cos:c-2:t"), "i2")])).sort()).toEqual(["allow", "deny"]);
 });
 
-function git(dir: string, ...args: string[]): { code: number; text: string } {
+function git(dir: string, ...args: string[]): { code: number | null; text: string } {
   const run = Bun.spawnSync(["git", "-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { stdout: "pipe", stderr: "pipe" });
-  return { code: run.exitCode ?? -1, text: run.stdout.toString() + run.stderr.toString() };
+  return { code: run.exitCode, text: run.stdout.toString() + run.stderr.toString() };
 }
 
 function repoAt(name: string): string {
@@ -87,7 +89,7 @@ test("同じ PR を2体が同時に検証しても worktree が重ならず、�
     const suffix = /verify-<番号>(\S*?)(?=[ 。、]|$)/m.exec(await start("verifier", id))?.[1] ?? "";
     const path = `${repo}.wt/verify-7${suffix}`;
     const command = `git -C ${repo} worktree add --detach ${path} HEAD`;
-    expect(denial(await fire("PreToolUse", { agent_type: "verifier", agent_id: id, tool_name: "Bash", tool_input: { command } }))).toBeUndefined();
+    expect(denial(await fire("verifier", id, "Bash", { command }))).toBeUndefined();
     expect(git(repo, "worktree", "add", "--detach", path, "HEAD")).toMatchObject({ code: 0 });
     writeFileSync(join(path, "証拠.txt"), id);
     paths.push(path);

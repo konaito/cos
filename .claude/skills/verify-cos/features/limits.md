@@ -29,7 +29,7 @@ Preconditions:
 
 - **4つの終わり方。** `/c/c-seed-timeout`、`/c/c-seed-max-turns`、`/c/c-seed-error`、`/c/c-seed-aborted`を順に開く。会話の根の`data-run-status`と、最後の`[data-part="run-notice"]`の`data-status`が、その終わり方になる。委譲のある2本（timeoutとaborted）は、カードの`data-job-status`も記録の`job_finished`と同じになる
 - **途中で終わった記録。** `/c/c-seed-interrupted`を開く。30秒以内に`data-run-status="aborted"`になり、`run-notice`に`data-interrupted="true"`が付く。カードは`aborted`になり、`[data-testid="stop"]`は無い
-- **確認が届かないとき。** `agent-browser network route <URL>/api/conversations/c-seed-interrupted --abort`で確認の通信だけを落として、同じ会話を開く。`data-run-status`は`running`のままである。`network unroute`で戻すと、30秒以内に`aborted`になる
+- **確認が届かないとき。** 閉じていない記録`c-seed-open-record`を、サーバーが起動した後に置く。`agent-browser network route <URL>/api/conversations/c-seed-open-record --abort`で確認の通信だけを落として開く。`data-run-status`は`running`のままである。`network unroute`で戻すと、30秒以内に`aborted`になり、`data-interrupted="true"`が付く
 - **記録の利用上限。** `/c/c-seed-usage-limit`を開く。`[data-testid="limit-banner"]`が1つだけあり、`data-resets-at`が記録の`limit.resetsAt`と同じで、`data-source="conversation"`である。`data-expired`は、その時刻を過ぎていれば`true`になる
 - **何も出ない会話。** `/c/c-seed-plain`を開く。`run-notice`も`limit-banner`も無い
 - **送って当たる。** 新しい会話で「上限に当たる依頼」を送る。`data-run-status="usage_limit"`になり、`limit-banner`の`data-resets-at`が`GET /api/state`の`limit.resetsAt`と同じで、`data-expired="false"`である
@@ -42,5 +42,5 @@ Preconditions:
 
 - サーバーは利用上限を、戻る時刻を過ぎるまで覚えている。`limits`を1回流した`launch`では、`end-clean`は`SKIP`になる。確かめたいときは`cleanup`して立て直す
 - `limit-banner`は画面に1つだけ出る。開いている会話の最後の1通が利用上限ならその記録の時刻を出し、それ以外はサーバーの覚えている時刻を出す
-- 途中で終わった記録を中断と見せるのは、`GET /api/conversations/<ID>`が`running: false`を返し、その0.6秒後にも続きが届かないときである。開いてすぐは`running`に見える
+- 途中で終わった記録を中断と見せるのは、`GET /api/conversations/<ID>`が`replying: false`を返し、0.6秒後にもう一度聞いても同じときである。開いてすぐは`running`に見える
 - 戻る時刻の表示はMacの時刻帯で出る。判定は`data-resets-at`（unix秒）で行い、表示の文字では行わない

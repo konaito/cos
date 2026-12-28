@@ -101,9 +101,9 @@ test("サーバーを立てたとき、自分の会話の控えに残った担�
   manager.create();
   const file = join(home, "conversations", `${left.id}.json`);
   writeFileSync(file, JSON.stringify({ ...(await Bun.file(file).json()), claims: ["cos:old:t:x-1"] }));
-  await manager.releaseLeftovers();
+  await manager.recover();
   expect(await Bun.file(called).text()).toBe("release --session cos:old:t:x-1\n");
-  expect((await Bun.file(file).json()).claims).toBeUndefined();
+  expect((await Bun.file(file).json()).claims).toEqual([]);
   expect(manager.get(left.id)).not.toHaveProperty("claims");
 });
 

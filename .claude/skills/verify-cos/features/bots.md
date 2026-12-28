@@ -41,7 +41,7 @@ Preconditions:
 - **読み込まれない定義。** `data-loadable="false"`の行があり、どれも`[data-part="skip-reason"]`に理由を持つ
 - **詳細。** 仕事と記憶の両方があるbotの名前を押す。`[data-part="definition"]`の文が`GET /api/bots/<名前>`の`definition`と同じになる。`[data-memory-file]`の並びと、`[data-part="jobs"] [data-job-id]`の並びもAPIと同じになる
 - **仕事から会話へ。** 過去の仕事の1件目を押す。URLが`/c/<会話のID>#job-<jobのID>`になり、その会話が読み込まれ、`#job-<jobのID>`のカードが画面の中にあって`data-focused="true"`が付く
-- **使った後の並び。** `/`を開く。`[data-welcome-bot]`の並びが最後に使った順になる。`マネージャー`を含む文を送り、終わったら、読み込み直さずに`[data-sidebar-bot]`の上に`char-counter`、`counter-manager`、`reverser`が並ぶ
+- **使った後の並び。** `/`を開く。`[data-welcome-bot]`の並びが最後に使った順になる。`マネージャー`を含む文を送り、終わったら、読み込み直さずに`[data-sidebar-bot]`の上に`count-worker`、`counter-manager`、`reverse-worker`が並ぶ
 - **名前の重なり。** `local/`に`char-counter`と同じ`name`の定義を置いて`/bots`を開く。`[data-clash="true"]`の行が2つ出て、`[data-part="clash"]`に理由が出る。1通送ると、`run_finished`が`error`で終わり、`detail`にファイルの名前がある。終わったら定義を消す
 - **通信の宛先。** ページが読み込んだURLが、すべて検証のサーバーである
 
@@ -51,5 +51,5 @@ Preconditions:
 
 - 一覧は20秒おきに読み直す。台本は開いた直後の値をAPIと比べる
 - 過去の仕事は、会話の記録から数える。`launch`の後に送信すると、`char-counter`と`reverser`の仕事が増える
-- `data-loaded-last-run`は、直近の依頼でClaude Codeがその定義を読み込んだかを表す。偽のclaudeはfixtureを録ったときの名前（`cos`、`char-counter`、`reverser`）を返し、いまの定義とは合わないので、台本では判定に使わない
+- `data-loaded-last-run`は、直近の依頼でClaude Codeがその定義を読み込んだかを表す。偽のclaudeは`cos`と自分の名前だけを返し、いまの定義とは合わないので、台本では判定に使わない
 - サイドバーに並ぶのは、読み込める定義から入口を除いたbotである

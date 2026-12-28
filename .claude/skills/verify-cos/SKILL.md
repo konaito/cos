@@ -1,6 +1,6 @@
 ---
 name: verify-cos
-description: CoS（Chief of Staff）のWebチャットの画面を、ブラウザで実際に操作して確かめる。src/web、src/shared/protocol.ts、画面が読むAPIを変えたとき、会話、委譲のカード、利用上限の表示、botの一覧の動きを証拠つきで示したいときに使う。本物のclaudeは呼ばず、一時ディレクトリの記録と偽のclaudeで通す。
+description: CoS（Chief of Staff）のWebチャットの画面を、ブラウザで実際に操作して確かめる。src/web、src/shared/protocol.ts、画面が読むAPIを変えたとき、会話、待ちの文、委譲のカード、botの停止、利用上限の表示、botの一覧の動きを証拠つきで示したいときに使う。本物のclaudeは呼ばず、一時ディレクトリの記録と偽のclaudeで通す。
 ---
 
 # verify-cos
@@ -34,7 +34,7 @@ caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts launch
 3. `home/`に検証用の会話9本とbotの記憶を作る。`test/fixtures/sdk-*.jsonl`を本物の`MessageReducer`に通して作るので、イベントの形はサーバーが保存するものと同じになる
 4. 本体のcheckoutに`artifacts/ui-fixture-home`があれば、その会話と記憶も写す。無くても進む
 5. `cam/bin/fake`に偽のclaudeの起動コマンドを置く
-6. `agents-root/.claude/agents/`に、リポジトリの標準のbotの定義（`local/`は除く）と検証用の定義5つを写す
+6. `agents-root/.claude/agents/`に、リポジトリの標準のbotの定義（`local/`は除く）と検証用の定義7つを写す
 7. 空いているポートを選び、`COS_HOME`、`COS_SPACE`、`COS_AGENTS_ROOT`、`CAM_HOME`、`COS_PROFILE=fake`を一時ディレクトリに向けてサーバーを起動する
 8. もう1つ空いているポートで`scripts/site-fixture.ts`を起動する。ビルドしたサイトのWorkerをworkerdで動かし、前に偽のCloudflare Access、後ろに偽のトンネルを置く
 
@@ -64,7 +64,7 @@ bun .claude/skills/verify-cos/scripts/cos-verify.ts doctor
 ## Drive
 
 ```sh
-caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|delegation|limits|bots|running|site|all>
+caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|delegation|limits|bots|running|pipeline|site|all>
 ```
 
 ブラウザは`agent-browser`を、`launch`ごとに新しいセッション名で使う。判定は画面の文言ではなく、次のdata属性とAPIの返事、保存された記録（`home/conversations/<id>.jsonl`）を突き合わせて行う。
@@ -73,7 +73,12 @@ caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|de
 | --- | --- |
 | 会話の根と状態 | `[data-conversation-id][data-run-status][data-loaded]` |
 | 発言 | `[data-role="user"]`、`[data-role="assistant"]`。CoSの文は`[data-slot="aui_assistant-message-content"] > .aui-md` |
-| 入力、送信、止める、新しい会話 | `[data-testid="composer-input"]`、`composer-send`、`stop`、`new-conversation` |
+| 入力、送信、返事を止める、新しい会話 | `[data-testid="composer-input"]`、`composer-send`、`stop`、`new-conversation` |
+| 動いているbotの数 | 会話の根の`data-running-jobs`。`data-run-status`はCoSの返事だけの状態で、botが動いていても`done`になる |
+| 待ちの文 | `[data-queued-message="<messageId>"]`。中に`[data-testid="edit-queued"]`と`[data-testid="cancel-queued"]` |
+| botを止める | カードの`[data-testid="stop-job"]`、会話の`[data-testid="stop-all"]` |
+| botへの追加の指示 | 開いたカードの`[data-part="job-message"]` |
+| 送信、取り消し、停止の失敗 | `[data-part="send-error"]` |
 | 委譲のカード | `[data-job-id][data-bot-id][data-job-status][data-step-count]` |
 | 閉じたカードの中 | 動いている間は`[data-part="live"]` |
 | サイドバーのbot欄の開閉 | `[data-testid="toggle-bots"][aria-expanded]`。読み込み直すと閉じる |
@@ -92,13 +97,19 @@ caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|de
 
 | 送る文に含む語 | 起きること |
 | --- | --- |
-| `マネージャー` | マネージャーに委譲し、その中でワーカー2体が同時に動いて終わる（約15秒） |
-| `同時` | 2体のbotへ同時に委譲し、両方が動いてから終わる（約18秒） |
-| `止められる` | 委譲がhookに止められ、失敗したカードが1枚出る |
+| `マネージャー` | マネージャーを立て、その下でワーカー2体が同時に動いて終わる |
+| `同時` | 別々のbotを2体立てる |
+| `3体` | `char-counter`を3体立てる。1体は約45秒動く |
+| `止められる` | 居ないbotを立てようとして断られ、失敗した操作が1つ出る |
+| `失敗する` | 立てたbotがエラーで終わり、失敗したカードが出る |
 | `上限` | 利用上限で終わる。戻る時刻は送信の37分後になる |
-| `大勢` | `char-counter`を12体、少しずつ始めて順に終える（約55秒） |
-| `ゆっくり` | 長い文を少しずつ書く。止めるボタンの確認に使う |
+| `大勢` | `char-counter`を12体、少しずつ立てる。全部終わるまで約45秒かかる |
+| `伝えて` | 最初に立てたbotへ、追加の指示を送る |
+| `道具` | 道具を6回使う。途中で送った文は、道具の区切りで読まれる |
+| `ゆっくり` | 道具を使わずに長い文を少しずつ書く。途中で送った文は、返事が終わるまで待ちに残る |
 | 上のどれも含まない | 短い文を少しずつ書いて終わる |
+
+botが終わると、サーバーが知らせを渡し、CoSはまとめの返事を1つ書く。
 
 1件でも外れると`drive`は終了コード1を返し、外れた機能の画面を`<機能>-99-failed.png`に撮る。
 
@@ -136,7 +147,7 @@ bun .claude/skills/verify-cos/scripts/cos-verify.ts cleanup
 | `scripts/cos-verify.ts` | `launch`、`doctor`、`drive`、`cleanup`、`all`を持つ入口 |
 | `scripts/seed.ts` | 検証用の会話と記憶を作る。`cos-verify.ts`が呼ぶ |
 | `scripts/site-fixture.ts` | サイトのWorkerをworkerdで動かし、偽のAccessと偽のトンネルではさむ。`cos-verify.ts`が呼ぶ |
-| `scripts/fake-claude.ts` | 偽のclaude。SDKが送る初期化に答え、fixtureを時間どおりに流す |
+| `scripts/fake-claude.ts` | 偽のclaude。CoSもbotも1体ごとに別のプロセスで立ち、`--agent`で役を決める。サーバーのMCPの道具とhookを、本物と同じ`control_request`で呼ぶ |
 | `seed/agents/*.md` | 検証用のbotの定義。`no-description.md`は読み込まれない定義の見本 |
 | `scripts/tsconfig.json` | 台本の型検査に使う |
 
