@@ -61,6 +61,7 @@ export type RunItem = {
   durationMs?: number;
   endedAt?: string;
   interrupted?: boolean;
+  held?: true;
 };
 
 export type UserItem = { kind: "user"; id: string; seq: number; at: string; text: string; images?: string[]; messageId?: string };
@@ -292,6 +293,7 @@ export function applyEvent(timeline: Timeline, event: StreamEvent): Timeline {
           durationMs: event.durationMs,
           endedAt: at,
           interrupted: event.interrupted,
+          held: event.held,
         }),
       };
   }

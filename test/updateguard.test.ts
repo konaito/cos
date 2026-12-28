@@ -22,11 +22,25 @@ describe("更新の指示と状態は bot に触らせない", () => {
     "echo x > /tmp/cos-home/update/approval.json",
     "cat ../update/state.json",
     "F=control.json; cat ../update/$F",
+    "cd /tmp/cos-home; cd update && echo x > approval.json",
+    "cd /tmp/cos-home && cd update; rm state.json",
+    "(cd /tmp); cd ../update && echo x > approval.json",
+    "pushd /tmp/cos-home/UPDATE && ls",
+    "cd /r/scripts && bun update/cli.ts tick",
+    "bun ./scripts//update/cli.ts tick",
+    "cd /r; cd scripts && script -q /dev/null bun update/cli.ts approve abc1234",
+    "cd /r/scripts && script -q /dev/null ./update/cli.ts approve abc1234",
+    "cd /r/scripts && ./update/cli.ts tick",
+    "bun --cwd /r/scripts update/cli.ts tick",
+    "bun --cwd=/r/scripts update/cli.ts tick",
+    "env -C /r/scripts bun update/cli.ts tick",
+    "bun /r/Scripts/Update/cli.ts tick",
+    "npm run updater approve abc1234",
   ])("止める: %s", async (command) => {
     expect(await denied("Bash", { command })).toBe(true);
   });
 
-  test.each(["bun test test/update.test.ts", "git add scripts/update/cli.ts", "cat /r/scripts/update/policy.ts", "bun update", "rg updater src"])("通す: %s", async (command) => {
+  test.each(["bun test test/update.test.ts", "git add scripts/update/cli.ts", "cat /r/scripts/update/policy.ts", "bun update", "rg updater src", "cd /r && bun test", "cd /r/scripts && bun service/cli.ts status", "cd /r && git add scripts/update/cli.ts"])("通す: %s", async (command) => {
     expect(await denied("Bash", { command })).toBe(false);
   });
 

@@ -50,6 +50,8 @@ export type TurnRequest = Who & {
   letters: Letter[];
   // 道具の区切りで、その間に届いた文を受け取る。
   more?: () => Letter[];
+  // Claude Code が読んだと返してきた文。返事の終わりを待たずに届く。
+  onRead?: (letters: Letter[]) => void;
   launcher?: string;
   resume?: string;
   // abort の理由は timeout か aborted。
@@ -62,6 +64,8 @@ export type TurnRequest = Who & {
 export type TurnResult = Outcome & { sessionId?: string; durationMs: number; rounds: number; made: string[]; unread: Letter[] };
 
 const STDERR_TAIL = 2000;
+// 止めてから、Claude Code の流れが閉じるのを待つ長さ。
+const STOP_GRACE_MS = 10_000;
 
 export function currentPolicy(config: Config): Policy {
   return new Policy(readAgents(config.agentsDir), readSettings(config.settingsFile).bots, config.space);
@@ -156,7 +160,7 @@ class Mail implements AsyncIterable<SDKUserMessage> {
 }
 
 // 1体を、受信箱に届いた文で1回動かす。続きは resume で同じセッションから動く。
-export async function runTurn(config: Config, request: TurnRequest): Promise<TurnResult> {
+export async function runTurn(config: Config, request: TurnRequest, { ask = query, graceMs = STOP_GRACE_MS }: { ask?: typeof query; graceMs?: number } = {}): Promise<TurnResult> {
   const started = Date.now();
   const { signal, more } = request;
   const reducer = new MessageReducer();
@@ -187,23 +191,42 @@ export async function runTurn(config: Config, request: TurnRequest): Promise<Tur
 
   let announced = false;
   let replied = false;
+  let over = false;
+  const noted = new Set<string>();
+  const consume = async () => {
+    for await (const message of ask({ prompt: mail, options })) {
+      // 見切った後に届いた分は、終わった返事に足さない。
+      if (over) return;
+      const { events, stop } = reducer.handle(message);
+      if (message.type === "assistant") replied = true;
+      if (!announced && reducer.sessionId) {
+        announced = true;
+        request.onSession?.({ sessionId: reducer.sessionId, model: reducer.model, agents: reducer.agents });
+      }
+      const read = mail.sent.filter(({ uuid }) => reducer.read.has(uuid) && !noted.has(uuid));
+      if (read.length > 0) {
+        for (const { uuid } of read) noted.add(uuid);
+        request.onRead?.(read.flatMap(({ letters }) => letters));
+      }
+      for (const event of events) request.onEvent(event);
+      if (stop) {
+        stopped = true;
+        abort.abort();
+        break;
+      }
+      if (message.type === "result" && mail.sent.every(({ uuid }) => reducer.read.size === 0 || reducer.read.has(uuid))) mail.close();
+    }
+  };
+  // 止めても流れが閉じないと、返事も bot も終わらなくなるので、少し待って見切る。
+  const gaveUp = Promise.withResolvers<void>();
+  let grace: ReturnType<typeof setTimeout> | undefined;
+  const giveUpLater = () => {
+    grace = setTimeout(gaveUp.resolve, graceMs);
+  };
   try {
     if (!abort.signal.aborted) {
-      for await (const message of query({ prompt: mail, options })) {
-        const { events, stop } = reducer.handle(message);
-        if (message.type === "assistant") replied = true;
-        if (!announced && reducer.sessionId) {
-          announced = true;
-          request.onSession?.({ sessionId: reducer.sessionId, model: reducer.model, agents: reducer.agents });
-        }
-        for (const event of events) request.onEvent(event);
-        if (stop) {
-          stopped = true;
-          abort.abort();
-          break;
-        }
-        if (message.type === "result" && mail.sent.every(({ uuid }) => reducer.read.size === 0 || reducer.read.has(uuid))) mail.close();
-      }
+      abort.signal.addEventListener("abort", giveUpLater, { once: true });
+      await Promise.race([consume(), gaveUp.promise]);
     }
   } catch (error) {
     if (!signal.aborted && !stopped && (!reducer.outcome || reducer.outcome.status === "done")) {
@@ -211,6 +234,9 @@ export async function runTurn(config: Config, request: TurnRequest): Promise<Tur
       reducer.fail("error", `${String(error)}${tail ? `\n${tail}` : ""}`);
     }
   } finally {
+    over = true;
+    clearTimeout(grace);
+    abort.signal.removeEventListener("abort", giveUpLater);
     mail.close();
     signal.removeEventListener("abort", onStop);
   }
@@ -225,7 +251,10 @@ export async function runTurn(config: Config, request: TurnRequest): Promise<Tur
     reducer.fail("error", `結果が届かないまま終わった${stderrTail ? `\n${stderrTail.trim()}` : ""}`);
   }
 
-  // 読んだ印は返事の終わりに届く。途中で止まって印が無いときは、途中で足した文を読まれていないと見なす。消えるより、2回届くほうがよい。
+  reducer.settle();
+  if (reducer.outcome!.status !== "done") for (const event of reducer.flushDrafts()) request.onEvent(event);
+
+  // 読んだ印は、読んだ直後の出来事と結果に付いて届く。途中で止まって印が無いときは、途中で足した文を読まれていないと見なす。消えるより、2回届くほうがよい。
   const wasRead = (uuid: string, index: number) => (reducer.read.size > 0 ? reducer.read.has(uuid) : replied && (index === 0 || reducer.outcome?.status === "done"));
   const unread = mail.sent.filter(({ uuid }, index) => !wasRead(uuid, index)).flatMap(({ letters }) => letters);
   return { ...reducer.outcome!, sessionId: reducer.sessionId, durationMs: Date.now() - started, rounds: reducer.rounds, made: reducer.made, unread };

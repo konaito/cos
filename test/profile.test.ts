@@ -79,3 +79,9 @@ test("同時に動いている数を足して、いちばん空いているア�
   expect(leastBusy(json, new Map([["a", 2], ["b", 1]]))).toBe("a");
   expect(leastBusy(JSON.stringify({ best: null, choice: "none", accounts }), new Map())).toBeUndefined();
 });
+
+test("cam が返らないときは、打ち切ってエラーにする", async () => {
+  const config = fakeCam("{}", []);
+  writeFileSync(join(config.camHome, "bin", "cam"), "#!/bin/sh\nsleep 5\n");
+  await expect(chooseProfile(config, new Map(), 100)).rejects.toThrow("返らなかった");
+});

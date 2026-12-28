@@ -17,7 +17,7 @@ afterEach(() => {
 const SERVER = `
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { boot } from "./display.ts";
+import { boot } from "../shared/views.ts";
 import { Gate } from "./gate.ts";
 import { headOf } from "./version.ts";
 boot();
@@ -64,7 +64,7 @@ async function world() {
     "package.json": JSON.stringify({ name: "toy", type: "module", scripts: { typecheck: "bun -e 0", build: "bun build.ts" } }),
     "build.ts": 'import { mkdirSync, readFileSync, writeFileSync } from "node:fs";\nmkdirSync("dist/web", { recursive: true });\nwriteFileSync("dist/web/index.html", readFileSync("src/web/page.html"));\n',
     "src/web/page.html": "one",
-    "src/server/display.ts": "export function boot() {}\n",
+    "src/shared/views.ts": "export function boot() {}\n",
     "src/server/index.ts": SERVER,
     "test/toy.test.ts": 'import { expect, test } from "bun:test";\ntest("ok", () => expect(1).toBe(1));\n',
   });
@@ -182,7 +182,7 @@ describe("更新役", () => {
     "起動できない版は、前の版と画面に戻して知らせ、繰り返さない",
     async () => {
       const w = await world();
-      const bad = commit(w.origin, { "src/server/display.ts": 'export function boot() { throw new Error("x"); }\n', "src/web/page.html": "two" });
+      const bad = commit(w.origin, { "src/shared/views.ts": 'export function boot() { throw new Error("x"); }\n', "src/web/page.html": "two" });
       await tick(w.options);
       expect(w.status()).toMatchObject({ phase: "rolled_back", target: bad, command: `approve ${bad}` });
       expect([w.head(), w.page(), (await w.served()).version]).toEqual([w.first, "one", w.first]);

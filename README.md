@@ -32,6 +32,7 @@ bun run start
 - 画像は、入力欄への貼り付けか、会話の画面へのドロップで添えます。PNG、JPEG、GIF、WebPで、1通に5枚までです。長い辺が2000pxか3.75MBを超える画像は、画面が縮めてから送ります（GIFは縮めずに断ります）
 - ファイルやディレクトリのパスは、ドロップでは入りません。ブラウザが、ドロップしたファイルの場所を画面に渡さないためです。Finderで選んで`option+command+C`を押すとパス名を写せるので、入力欄に貼ります
 - 画面だけが新しくサーバーが古いときは、画像つきの送信を止めて理由を出します。文と画像は入力欄に残るので、サーバーが更新されてから送り直します
+- 返事やbotの報告にある画像の絶対パスは、画面に画像で出ます。出るのは`~/.cos/space/work/`の下のPNG、JPEG、GIF、WebP、SVGだけです
 - 添えた画像が届くのはCoSだけです。botへの依頼は文だけなので、画像の中身はCoSが文にして渡します
 
 ## 設定
@@ -93,7 +94,7 @@ botの定義は、Claude Codeの[subagent](https://code.claude.com/docs/en/sub-a
 | researcher | Webを調べて、出典つきのまとめを返す |
 | skill-publisher | 渡された本文をAgent Skillにして、privateのGitHubリポジトリに上げる |
 
-implementerとverifierは、CoSからではなくdev-managerから呼ばれます。PRで止める依頼ならマージしません。CoS自身のリポジトリのPRは、画面、文書、画面の表示だけに使うサーバーのコードと型、端末で続けるコマンドを扱うコードだけを変えたものをマージし、ほかはPRまでで返します。範囲は[設計](docs/design.md)の「CoS自身のリポジトリ」にあります。
+implementerとverifierは、CoSからではなくdev-managerから呼ばれます。PRで止める依頼ならマージしません。CoS自身のリポジトリのPRは、画面、文書、画面の試験と検証の台本、サーバーが画面に返す形の型だけを変えたものをマージし、ほかはPRまでで返します。範囲は[設計](docs/design.md)の「CoS自身のリポジトリ」にあります。
 
 ## 知っておくこと
 
@@ -109,7 +110,7 @@ git pull && bun install && bun run build && bun run service install server && bu
 
 - 更新役は1分ごとに`origin/main`を見ます。別の場所で依存の導入、型検査、試験、ビルドを通してから、checkoutを早送りし、手が空いたところで起こし直します。起動できなければ前の版に戻します
 - 30分待っても空かなければ、新しい依頼の開始だけを後に回します。待つ長さは設定の`service.drainAfterMinutes`で変えられます
-- botの柵と権限、更新の仕組み、新しいファイルなどに触る版は、自動では反映しません。画面に出るコマンド（`bun run updater approve <コミット>`）を端末で打つと反映します。何が自動かは`docs/design.md`の「自動の更新」にあります
+- botの柵と権限、サーバーのコード（`src/server`）、更新の仕組み、新しいファイルなどに触る版は、自動では反映しません。画面に出るコマンド（`bun run updater approve <コミット>`）を端末で打つと反映します。何が自動かは`docs/design.md`の「自動の更新」にあります
 - checkoutに未コミットの変更がある、mainでない、早送りできないときは、何も変えずに画面で知らせます。checkoutはmainのまま、変更を置かずに使います
 - `bun run start`で手で立てたサーバーは、自動では更新しません。画面（`src/web`）だけの変更なら`git pull`と`bun run build`をしてページを再読み込みし、サーバー（`src/server`、`src/shared`）の変更は立て直します
 - 開いたままの画面は、ページを再読み込みするまで前の版です

@@ -579,6 +579,62 @@ class Run {
   }
 }
 
+const IMAGES_ID = "c-seed-images";
+const LOCAL_IMAGES = `[...document.querySelectorAll('[data-part="local-image"]')].map((e) => ({ name: e.querySelector("figcaption").textContent, state: e.dataset.state, width: e.querySelector("img").naturalWidth }))`;
+type Shown = Array<{ name: string; state: string; width: number }>;
+
+// bot が作業の置き場に作った画像と、そのパスを書いた過去の返事を置いて、開く。
+async function openImages(run: Run, local: State): Promise<Shown> {
+  const dir = join(local.home, "space", "work", "verify");
+  mkdirSync(dir, { recursive: true });
+  const png = join(dir, "compare.png");
+  const svg = join(dir, "icon.svg");
+  cpSync(join(REPO, "src", "web", "public", "apple-touch-icon.png"), png);
+  writeFileSync(svg, '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="400"><rect width="800" height="400" fill="#000"/><rect x="800" width="800" height="400" fill="#fff"/></svg>');
+  const text = ["比較画像：", "", `- \`${png}\``, `- [大きい方](${svg})`, `- 置き場の外 ${join(local.home, "space", "none.png")}`].join("\n");
+  const at = new Date().toISOString();
+  writeSeed(local.home, {
+    id: IMAGES_ID,
+    title: "画像を見せて",
+    lastStatus: "done",
+    events: [
+      { kind: "user", text: "画像を見せて", seq: 1, at },
+      { kind: "text", text, seq: 2, at },
+      { kind: "run_finished", status: "done", durationMs: 1, seq: 3, at },
+    ],
+  });
+  await run.openConversation(IMAGES_ID);
+  return run.browser.until<Shown>("画像の読み込み", LOCAL_IMAGES, (value) => value.length === 2 && value.every((image) => image.state === "shown"));
+}
+
+async function driveImages(run: Run): Promise<void> {
+  const { browser } = run;
+  const shown = await openImages(run, run.state);
+  run.check("過去の返事のパスが画像になり、置き場の外は文字のまま", shown.every((image) => image.width > 0), JSON.stringify(shown));
+  browser.screenshot("09-images");
+  browser.click('[data-part="local-image"]:last-of-type > button');
+  const DIALOG = `(() => { const dialog = document.querySelector("dialog[open]"); if (!dialog) return null; const box = dialog.getBoundingClientRect(); return { inside: box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight, width: Math.round(dialog.querySelector("img").getBoundingClientRect().width) }; })()`;
+  type Open = { inside: boolean; width: number } | null;
+  const fitted = await browser.until<Open>("大きく表示する", DIALOG, (value) => value !== null);
+  browser.click("dialog[open] button[data-actual]");
+  const actual = await browser.until<Open>("原寸にする", DIALOG, (value) => value !== null && value.width === 1600);
+  run.check("押すと大きく出て、もう1回押すと原寸になる", fitted!.inside && actual!.inside && fitted!.width < 1600, JSON.stringify({ fitted, actual }));
+  browser.screenshot("10-image-zoomed");
+  browser.press("Escape");
+  await browser.until<Open>("Esc で閉じる", DIALOG, (value) => value === null);
+  run.check("Esc で閉じる", true);
+
+  const size = browser.eval<[number, number]>("[innerWidth, innerHeight]");
+  browser.viewport(375, 740);
+  browser.eval<null>(`(document.documentElement.classList.add("dark"), null)`);
+  await sleep(600);
+  const narrow = browser.eval<{ overflow: number; inside: boolean }>(`({ overflow: document.documentElement.scrollWidth - innerWidth, inside: [...document.querySelectorAll('[data-part="local-image"] > button')].every((e) => { const box = e.getBoundingClientRect(); return box.left >= 0 && box.right <= innerWidth && box.width > 0; }) })`);
+  run.same("狭い画面とダークテーマで、画像がはみ出さない", narrow, { overflow: 0, inside: true });
+  browser.screenshot("11-images-narrow-dark");
+  browser.eval<null>(`(document.documentElement.classList.remove("dark"), null)`);
+  browser.viewport(...size);
+}
+
 async function driveChat(run: Run): Promise<void> {
   const { browser, state } = run;
   browser.open("/");
@@ -651,6 +707,7 @@ async function driveChat(run: Run): Promise<void> {
   browser.screenshot("04-stopped");
   await driveModelPicker(run);
   await driveDrafts(run);
+  await driveImages(run);
   run.noErrors();
   run.offline();
 }
@@ -1617,6 +1674,9 @@ async function driveSite(direct: Run): Promise<void> {
   await browser.until<Counts>("2通目が送れる", COUNTS, (value) => value.users === 2);
   await run.status("done");
   run.check("復帰の後に送れる", true);
+  const shown = await openImages(run, local);
+  run.check("サイトを通しても画像が表示される", shown.every((image) => image.width > 0), JSON.stringify(shown));
+  browser.screenshot("06-images");
   run.offline();
 }
 
