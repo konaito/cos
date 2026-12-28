@@ -18,8 +18,12 @@ export type OutboxDeps = {
 
 // 送っていない文はこのページの中にしか無いので、閉じたり読み込み直したりする前に、ブラウザに確かめさせる。
 const confirmLeave = (event: Event) => event.preventDefault();
-function holdPage(holding: boolean): void {
-  if (holding) globalThis.addEventListener?.("beforeunload", confirmLeave);
+// Outbox は会話ごとにあるので、送り中の物が1つでも残る間は外さない。
+const holders = new Set<Outbox>();
+function holdPage(holder: Outbox, holding: boolean): void {
+  if (holding) holders.add(holder);
+  else holders.delete(holder);
+  if (holders.size > 0) globalThis.addEventListener?.("beforeunload", confirmLeave);
   else globalThis.removeEventListener?.("beforeunload", confirmLeave);
 }
 
@@ -70,7 +74,7 @@ export class Outbox {
   }
 
   private async drain(): Promise<void> {
-    const hold = this.deps.hold ?? holdPage;
+    const hold = this.deps.hold ?? ((holding: boolean) => holdPage(this, holding));
     hold(true);
     for (let message = this.waiting.shift(); message; message = this.waiting.shift()) {
       const sent = this.deliver(message);

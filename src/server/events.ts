@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, linkSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { EventBody, LogEvent, PersistedBody, StreamEvent, TransientKind } from "../shared/protocol.ts";
 
@@ -52,6 +52,8 @@ export class EventLog {
   private torn: boolean;
   // ディスクに書けていない分がある。次に書くときに、覚えている分から全部書き直す。
   private behind = false;
+  // ファイルに、覚えていない行がある。書き直す前に元を残す。
+  private unread: boolean;
   private open = false;
 
   constructor(private readonly path: string) {
@@ -60,6 +62,7 @@ export class EventLog {
     const { events, whole } = parse(text);
     this.events = events;
     this.damaged = !whole;
+    this.unread = !whole;
     this.torn = text !== "" && !text.endsWith("\n");
     for (const event of events) this.open = opens(event, this.open);
   }
@@ -103,7 +106,9 @@ export class EventLog {
   private rewrite(): void {
     const fresh = `${this.path}.new`;
     writeFileSync(fresh, this.events.map(lineOf).join(""));
+    if (this.unread && existsSync(this.path)) linkSync(this.path, `${this.path}.damaged-${Date.now()}`);
     renameSync(fresh, this.path);
+    this.unread = false;
   }
 
   // 欠けた控えは名前を変えて残す。
@@ -115,6 +120,7 @@ export class EventLog {
     renameSync(fresh, this.path);
     this.events = next;
     this.damaged = false;
+    this.unread = false;
     this.torn = false;
     this.behind = false;
     this.open = false;

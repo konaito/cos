@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TurnRequest, TurnResult } from "../src/server/claude.ts";
@@ -130,4 +130,61 @@ test("セッションが始まる前に落ちて控えが書きかけでも、�
   await again.recover();
   expect(again.get(id)!.title).toBe("壊れる前の文");
   expect(again.log(id).read().map((event) => (event.kind === "run_finished" ? event.status : event.kind))).toEqual(["user", "aborted", "error"]);
+});
+
+test("壊れた JSON の作り直しを書けなくても、立て直した後に会話が残る", async () => {
+  const { id } = await talked();
+  writeFileSync(join(dir(), `${id}.json`), '{"id":"');
+  const fresh = join(dir(), `${id}.json.new`);
+  mkdirSync(fresh);
+  const stuck = serve();
+  await stuck.recover();
+  expect(stuck.get(id)).toMatchObject({ title: "一" });
+  rmSync(fresh, { recursive: true });
+  const again = serve();
+  expect(again.list().map((conversation) => conversation.id)).toEqual([id]);
+  expect(again.get(id)).toMatchObject({ title: "一" });
+  const damaged = readdirSync(dir()).filter((name) => name.startsWith(`${id}.json.damaged-`));
+  expect(damaged.length).toBeGreaterThan(0);
+  for (const name of damaged) expect(readFileSync(join(dir(), name), "utf8")).toBe('{"id":"');
+});
+
+test("会話の JSON を書けるようになった後、また書けなくなったら、もう一度知らせる", async () => {
+  const { manager, id } = await talked();
+  const failures = () => notices(manager.log(id).read()).filter((detail) => detail.includes("会話の控えをディスクに書けなかった")).length;
+  const fail = async (text: string) => {
+    during = () => chmodSync(dir(), 0o500);
+    expect(manager.send(id, text)).toMatchObject({ accepted: true });
+    await manager.settled(id);
+    chmodSync(dir(), 0o700);
+  };
+  await fail("二");
+  expect(failures()).toBe(1);
+  during = () => {};
+  expect(manager.send(id, "三")).toMatchObject({ accepted: true });
+  await manager.settled(id);
+  await fail("四");
+  expect(failures()).toBe(2);
+});
+
+test("同じ ID で送り直した文は1通のままで、書けない間でも受け付け済みと返す", async () => {
+  const { manager, id } = await talked();
+  expect(manager.send(id, "二", "m-2")).toMatchObject({ accepted: true });
+  await manager.settled(id);
+  const length = manager.log(id).read().length;
+  expect(manager.send(id, "二", "m-2")).toEqual({ accepted: true, messageId: "m-2" });
+  chmodSync(dir(), 0o500);
+  expect(manager.send(id, "二", "m-2")).toEqual({ accepted: true, messageId: "m-2" });
+  expect(await manager.receive(id, "二", "m-2")).toEqual({ accepted: true, messageId: "m-2" });
+  await manager.settled(id);
+  expect(manager.log(id).read()).toHaveLength(length);
+  expect(manager.log(id).read().filter((event) => event.kind === "user_queued" && event.messageId === "m-2")).toHaveLength(1);
+});
+
+test("動いている間に設定が壊れたら、返事はエラーで終わって理由が出る", async () => {
+  const { manager, id } = await talked();
+  writeFileSync(join(home, "config.json"), "{");
+  expect(manager.send(id, "二")).toMatchObject({ accepted: true });
+  await manager.settled(id);
+  expect(notices(manager.log(id).read()).join()).toContain("config.json");
 });

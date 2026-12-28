@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventLog, warn } from "../src/server/events.ts";
@@ -59,6 +59,20 @@ describe("会話の控えの破損と書き込み失敗", () => {
     const saved = new EventLog(path);
     expect(saved.damaged).toBe(false);
     expect(saved.read()).toEqual(log.read());
+  });
+
+  test("読めない行がある控えを書き直すときは、元を残す", () => {
+    const broken = `{"kind":"text","text":"一","seq":1,"at":"2026-12-28T00:00:00.000Z"}\n壊れた行\n`;
+    writeFileSync(path, broken);
+    const log = new EventLog(path);
+    block();
+    log.append({ kind: "text", text: "二" });
+    unblock();
+    log.append({ kind: "text", text: "三" });
+    const kept = readdirSync(dir).filter((name) => name.startsWith("c.jsonl.damaged-"));
+    expect(kept).toHaveLength(1);
+    expect(readFileSync(join(dir, kept[0]!), "utf8")).toBe(broken);
+    expect(new EventLog(path).read()).toEqual(log.read());
   });
 
   test("知らせは、返事の途中には割り込まない", () => {

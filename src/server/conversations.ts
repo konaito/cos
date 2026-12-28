@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ConversationSessions, ConversationSummary, ImageUpload, JobSummary, LimitInfo, LogEvent, RunStatus, StopScope } from "../shared/protocol.ts";
 import type { runTurn } from "./claude.ts";
@@ -150,6 +150,7 @@ export class ConversationManager {
     if (!MESSAGE_ID.test(messageId)) return { accepted: false, reason: "messageId に使えない文字がある" };
     const trimmed = text.trim();
     if (trimmed === "" && uploads.length === 0) return { accepted: false, reason: "本文が空" };
+    if (this.accepted(id, messageId)) return { accepted: true, messageId };
     let kept: ReturnType<typeof keepUploads>;
     // 書けないのに受けると、立て直しで文が消える。受けなければ、画面が文を入力欄に戻す。
     try {
@@ -168,9 +169,17 @@ export class ConversationManager {
   // 外から届いた文を受ける。端末で続けた分を先に会話へ足し、続きを始められないときは、待ちに入れずに理由を返す。
   async receive(id: string, text: string, messageId?: string, images?: ImageUpload[]): Promise<SendResult> {
     if (!this.read(id)) return { accepted: false, reason: "会話が無い" };
+    if (messageId !== undefined && this.accepted(id, messageId)) return { accepted: true, messageId };
     await this.catchUp(id);
     const blocked = blockedBy(await (this.listeners.link ?? linkOf)(this.config.space, this.read(id)?.sessionId));
     return blocked ? { accepted: false, reason: blocked } : this.send(id, text, messageId, images);
+  }
+
+  // 受け付け済みの文の送り直しは、書けない間でも受け付けたと返す。違う返事をすると、持ち主が打ち直して2回動く。
+  private accepted(id: string, messageId: string): boolean {
+    return this.log(id)
+      .read()
+      .some((event) => (event.kind === "user_queued" || event.kind === "user") && event.messageId === messageId);
   }
 
   cancel(id: string, messageId: string): boolean {
@@ -251,10 +260,10 @@ export class ConversationManager {
     return true;
   }
 
-  #warnOnce(id: string, detail: string, error?: unknown): void {
+  #warnOnce(id: string, detail: string, error?: unknown, key = detail): void {
     if (error !== undefined) console.error(`会話 ${id}: ${detail}: ${String(error)}`);
-    if (this.#warned.has(`${id}:${detail}`)) return;
-    this.#warned.add(`${id}:${detail}`);
+    if (this.#warned.has(`${id}:${key}`)) return;
+    this.#warned.add(`${id}:${key}`);
     try {
       warn(this.log(id), detail);
     } catch (failure) {
@@ -337,7 +346,9 @@ export class ConversationManager {
     }
     const record = recordFrom(id, events);
     const kept = `${this.path(id)}.damaged-${Date.now()}`;
-    renameSync(this.path(id), kept);
+    // 新しい JSON が書けるまで、元はどかさない。どかしてから書けないと、立て直した後に会話が一覧から消える。
+    // コピーではなくリンクなのは、ディスクがいっぱいでも残せるようにするため。
+    linkSync(this.path(id), kept);
     this.save(record);
     this.#warnOnce(id, `会話の控え（${id}.json）が壊れていたので、画面の控えから作り直した。bot の続きと、残っていた issue の担当は引き継げない。壊れたファイルは ${kept} に残した`);
     return record;
@@ -349,6 +360,8 @@ export class ConversationManager {
     writeFileSync(`${path}.new`, JSON.stringify(record, null, 2));
     renameSync(`${path}.new`, path);
     this.#unsaved.delete(record.id);
+    // 次に書けなくなったら、もう一度知らせる。
+    this.#warned.delete(`${record.id}:unsaved`);
   }
 
   // 返事や bot の途中の書き込みは、失敗しても投げない。投げると、終わりが書けないまま止まる。
@@ -357,7 +370,7 @@ export class ConversationManager {
       this.write(record);
     } catch (error) {
       this.#unsaved.set(record.id, structuredClone(record));
-      this.#warnOnce(record.id, `会話の控えをディスクに書けなかった（${reasonOf(error)}）。空きや権限を直すまでにサーバーを止めると、続きを頼めなくなることがある`, error);
+      this.#warnOnce(record.id, `会話の控えをディスクに書けなかった（${reasonOf(error)}）。空きや権限を直すまでにサーバーを止めると、続きを頼めなくなることがある`, error, "unsaved");
     }
   }
 
