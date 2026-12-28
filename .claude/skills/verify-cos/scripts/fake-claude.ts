@@ -238,6 +238,10 @@ async function replyAsCos(letters: Letter[]): Promise<void> {
     await startBot("no-such-bot", "止められる", "文字数を数える");
     return finish("その bot は呼べなかった。");
   }
+  if (text.startsWith("出荷して ")) {
+    await startBot("char-counter", "出荷する仕事", text);
+    return finish("出荷を任せた。");
+  }
   if (text.includes("失敗する")) {
     await startBot("char-counter", "失敗する仕事", "失敗する");
     return finish("1体に任せた。");
@@ -305,6 +309,13 @@ async function replyAsBot(letters: Letter[]): Promise<void> {
     await bash("printf 失敗", 1000);
     out(message({ ...result(""), subtype: "error_during_execution", is_error: true, errors: ["検証用の失敗\n2行目"] }));
     return;
+  }
+  // 作った worktree と PR を、本物と同じ道具の結果として残す。置き場は台本が先に作る。
+  const shipped = /^出荷して (\S+)/.exec(text)?.[1];
+  if (shipped) {
+    await bash(`git -C ${shipped}/demo worktree add -b fix ${shipped}/demo.wt/fix origin/main`, 300);
+    await bash("gh pr create -R alice/demo --title x --body-file body.md", 300, "https://github.com/alice/demo/pull/7");
+    return finish("PR を出した。");
   }
   const seconds = /(\d+)秒かかる/.exec(text);
   if (seconds) {

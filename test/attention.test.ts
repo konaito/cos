@@ -1,0 +1,575 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Attention, type AttentionSource } from "../src/server/attention.ts";
+import { checkWorktree, runCommand, type Command } from "../src/server/probe.ts";
+import type { LogEvent, PersistedBody } from "../src/shared/protocol.ts";
+
+const dirs: string[] = [];
+afterEach(() => dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
+const temp = () => {
+  const dir = mkdtempSync(join(tmpdir(), "cos-attention-"));
+  dirs.push(dir);
+  return dir;
+};
+
+let clock = 0;
+const events = (...bodies: PersistedBody[]): LogEvent[] =>
+  bodies.map((body) => ({ ...body, seq: ++clock, at: new Date(Date.UTC(2026, 0, 1, 0, 0, clock)).toISOString() }) as LogEvent);
+const ask = (text = "頼む"): PersistedBody => ({ kind: "user_queued", messageId: `m${++clock}`, text });
+const replied = (status: "done" | "error" | "usage_limit" | "aborted" = "done"): PersistedBody => ({ kind: "run_finished", status, durationMs: 1 });
+const started = (jobId: string, parentJobId?: string): PersistedBody => ({ kind: "job_started", jobId, botId: "implementer", description: "直す", prompt: "p", detached: true, ...(parentJobId ? { parentJobId } : {}) });
+const finished = (jobId: string, status: "done" | "error" | "aborted" = "done", reply = ""): PersistedBody => ({ kind: "job_finished", jobId, botId: "implementer", status, reply });
+const bash = (id: string, command: string, output: string, isError = false): PersistedBody[] => [
+  { kind: "tool_call", id, name: "Bash", input: { command }, jobId: "j" },
+  { kind: "tool_result", id, output, isError, jobId: "j" },
+];
+const PR = "https://github.com/alice/demo/pull/7";
+
+// live は、動いている bot の ID。無ければ、会話が動いている間は全部の bot が動いている。
+type World = { log: LogEvent[]; running: boolean; live?: string[]; damaged?: boolean; lastStatus?: string };
+
+function setup(world: World, options: { home?: string; command?: Command; roots?: string[]; now?: () => number } = {}) {
+  const home = options.home ?? temp();
+  const source: AttentionSource = {
+    conversations: () => [{ id: "c1", title: "会話1", running: world.running, replying: false, lastStatus: world.lastStatus }],
+    events: () => ({ events: world.log, damaged: world.damaged ?? false }),
+    isRunning: (_, jobId) => world.live?.includes(jobId) ?? world.running,
+    waiting: () => 0,
+  };
+  const command: Command = options.command ?? (async () => ({ code: 1, stdout: "", stderr: "gh: not logged in" }));
+  const attention = new Attention(home, source, { roots: options.roots ?? [], owner: "alice", command, now: options.now });
+  const look = async () => {
+    attention.state();
+    await attention.settled();
+    return attention.state().items;
+  };
+  // サーバーを立て直したときと同じく、控えのファイルから作り直す。
+  const restart = () => setup(world, { ...options, home });
+  const ack = (kind: string) => {
+    const item = attention.state().items.find((candidate) => candidate.kind === kind)!;
+    attention.ack(item.key, item.fingerprint);
+  };
+  return { attention, look, restart, ack, home };
+}
+
+const kinds = async (subject: { look: () => Promise<{ kind: string }[]> }) => (await subject.look()).map((item) => item.kind);
+
+const gh = (pull: { state: string; headRefOid: string } | "fail"): Command => async () =>
+  pull === "fail" ? { code: 1, stdout: "", stderr: "HTTP 502" } : { code: 0, stdout: JSON.stringify(pull), stderr: "" };
+
+describe("確認待ち", () => {
+  test("終わると出て、読んでも時間が経っても立て直しても残り、次の文を送ると消える", async () => {
+    let now = 0;
+    const world: World = { log: events(ask(), started("j"), finished("j"), replied()), running: false };
+    const subject = setup(world, { now: () => now });
+    expect(await kinds(subject)).toEqual(["review"]);
+    now += 30 * 24 * 3600_000;
+    expect(await kinds(subject)).toEqual(["review"]);
+    expect(await kinds(subject.restart())).toEqual(["review"]);
+    world.log.push(...events(ask("マージして")));
+    expect(await kinds(subject)).toEqual([]);
+  });
+
+  test("対応済みは立て直しても効き、次に終わった仕事はまた出る", async () => {
+    const world: World = { log: events(ask(), replied()), running: false };
+    const subject = setup(world);
+    subject.ack("review");
+    expect(await kinds(subject.restart())).toEqual([]);
+    world.log.push(...events(finished("x"), replied()));
+    expect(await kinds(subject.restart())).toEqual(["review"]);
+  });
+
+  test("仕事の前に送った文と、取り消した文では消えない", async () => {
+    const world: World = { log: events(ask(), ask("先に送った"), replied()), running: false };
+    const subject = setup(world);
+    expect(await kinds(subject)).toEqual(["review"]);
+    world.log.push(...events({ kind: "user_queued", messageId: "x", text: "やめる" }, { kind: "user_canceled", messageId: "x" }));
+    expect(await kinds(subject)).toEqual(["review"]);
+  });
+
+  test("端末で打った文でも消える", async () => {
+    const world: World = { log: events(ask(), replied(), { kind: "user", text: "端末から" }), running: false };
+    expect(await kinds(setup(world))).toEqual([]);
+  });
+
+  test("会話が動いている間も、終わった返事は出る", async () => {
+    const world: World = { log: events(ask(), replied()), running: true };
+    expect(await kinds(setup(world))).toEqual(["review"]);
+  });
+});
+
+describe("失敗と中断", () => {
+  test("bot の失敗は、文を送っても残り、続きが終わるか対応済みで消える", async () => {
+    const world: World = { log: events(ask(), started("j"), finished("j", "error"), replied(), ask("別の話"), replied()), running: false };
+    const subject = setup(world);
+    expect(await kinds(subject)).toEqual(["failed", "review"]);
+    expect(await kinds(subject.restart())).toContain("failed");
+    world.log.push(...events({ kind: "job_resumed", jobId: "j" }, finished("j")));
+    expect(await kinds(subject)).not.toContain("failed");
+  });
+
+  test("対応済みにした後の、新しい失敗はまた出る", async () => {
+    const world: World = { log: events(started("j"), finished("j", "aborted")), running: false };
+    const subject = setup(world);
+    subject.ack("failed");
+    expect(await kinds(subject.restart())).toEqual([]);
+    world.log.push(...events(started("k"), finished("k", "error")));
+    const [item] = await subject.look();
+    expect(item?.text).not.toContain("ほか");
+  });
+
+  test("終わりの記録が無い bot は、中断として出す", async () => {
+    const world: World = { log: events(started("j")), running: false };
+    expect(await kinds(setup(world))).toEqual(["failed"]);
+  });
+
+  test("bot の下の bot の失敗は、上の bot が受け取るので出さない", async () => {
+    const world: World = { log: events(started("m"), started("w", "m"), finished("w", "error"), finished("m")), running: false };
+    expect(await kinds(setup(world))).toEqual(["review"]);
+  });
+
+  test("CoS の返事の失敗は出て、次の返事がうまくいっても残る。持ち主が止めた返事は出さない", async () => {
+    const world: World = { log: events(ask(), replied("usage_limit")), running: false };
+    const subject = setup(world);
+    expect(await kinds(subject)).toEqual(["failed"]);
+    world.log.push(...events(ask(), replied()));
+    expect(await kinds(subject)).toEqual(["failed", "review"]);
+    subject.ack("failed");
+    world.log.push(...events(ask(), replied("aborted")));
+    expect(await kinds(subject)).toEqual([]);
+  });
+
+  test("控えが壊れた会話は、確かめられないと出す", async () => {
+    const [item] = await setup({ log: [], running: false, damaged: true }).look();
+    expect(item).toMatchObject({ kind: "failed", check: "unknown" });
+  });
+
+  test("動いたことがあるのに控えが空の会話も、確かめられないと出す", async () => {
+    expect((await setup({ log: [], running: false, lastStatus: "done" }).look())[0]).toMatchObject({ check: "unknown" });
+    expect(await setup({ log: [], running: false }).look()).toEqual([]);
+  });
+});
+
+describe("未マージの PR", () => {
+  const made = () => events(ask(), ...bash("t", "gh pr create -R alice/demo --title x --body-file b", PR), replied(), ask("ありがとう"));
+
+  test("開いている間は、次の文を送っても立て直しても残り、マージで消える", async () => {
+    let now = 0;
+    let pull = { state: "OPEN", headRefOid: "a" };
+    const command: Command = async (cmd) => gh(pull)(cmd);
+    const subject = setup({ log: made(), running: false }, { command, now: () => now });
+    expect(await kinds(subject)).toEqual(["pr"]);
+    expect(await kinds(subject.restart())).toEqual(["pr"]);
+    pull = { state: "MERGED", headRefOid: "a" };
+    now += 120_000;
+    expect(await kinds(subject)).toEqual([]);
+  });
+
+  test("gh が失敗したら、問題なしとせず出したままにする", async () => {
+    let now = 0;
+    let pull: Parameters<typeof gh>[0] = "fail";
+    const subject = setup({ log: made(), running: false }, { command: async (cmd) => gh(pull)(cmd), now: () => now });
+    const [item] = await subject.look();
+    expect(item).toMatchObject({ kind: "pr", check: "unknown" });
+    pull = { state: "OPEN", headRefOid: "a" };
+    now += 120_000;
+    expect((await subject.look())[0]?.check).toBeUndefined();
+    pull = "fail";
+    now += 120_000;
+    expect((await subject.look())[0]).toMatchObject({ kind: "pr", check: "unknown" });
+  });
+
+  test("確かめる前から出る", () => {
+    const subject = setup({ log: made(), running: false }, { command: () => new Promise(() => {}) });
+    expect(subject.attention.state().items[0]).toMatchObject({ kind: "pr", check: "pending" });
+  });
+
+  test("対応済みにした PR は、コミットが増えるとまた出る", async () => {
+    let now = 0;
+    let head = "a";
+    const subject = setup({ log: made(), running: false }, { command: async (cmd) => gh({ state: "OPEN", headRefOid: head })(cmd), now: () => now });
+    await subject.look();
+    subject.ack("pr");
+    expect(await kinds(subject)).toEqual([]);
+    head = "b";
+    now += 120_000;
+    expect(await kinds(subject)).toEqual(["pr"]);
+  });
+
+  test("持ち主のリポジトリの PR は、報告の URL からも拾う。他人の URL は拾わない", async () => {
+    const reply = `出した: ${PR} 参考: https://github.com/someone/else/pull/1`;
+    const items = await setup({ log: events(started("j"), finished("j", "done", reply), ask()), running: false }, { command: gh({ state: "OPEN", headRefOid: "a" }) }).look();
+    expect(items.map((item) => item.url)).toEqual([PR]);
+  });
+});
+
+describe("対応済みの控え", () => {
+  test("読めないときは、全部を出し直し、元の控えは残す", async () => {
+    const home = temp();
+    writeFileSync(join(home, "attention.json"), "{こわれた");
+    const subject = setup({ log: events(ask(), replied()), running: false }, { home });
+    expect(await kinds(subject)).toEqual(["review"]);
+    expect(readdirSync(home).some((name) => name.startsWith("attention.json.damaged-"))).toBe(true);
+  });
+});
+
+describe("PR になっていない変更", () => {
+  async function repo() {
+    const root = temp();
+    const git = async (cwd: string, ...args: string[]) => {
+      const result = await runCommand(["git", "-C", cwd, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args]);
+      expect(result.code).toBe(0);
+    };
+    const main = join(root, "demo");
+    mkdirSync(main);
+    await git(main, "init", "-b", "main");
+    await git(main, "commit", "--allow-empty", "-m", "first");
+    await git(main, "update-ref", "refs/remotes/origin/main", "HEAD");
+    const path = join(root, "demo.wt", "fix");
+    await git(main, "worktree", "add", "-b", "fix", path);
+    await git(main, "remote", "add", "origin", "https://github.com/alice/demo.git");
+    return { root, path, git };
+  }
+  const withGh = (pulls: () => unknown[] | "fail"): Command => async (cmd) => {
+    if (cmd[0] !== "gh") return runCommand(cmd);
+    const answer = pulls();
+    return answer === "fail" ? { code: 1, stdout: "", stderr: "HTTP 502" } : { code: 0, stdout: JSON.stringify(answer), stderr: "" };
+  };
+
+  test("未コミット、未 push、PR なし、PR に入った、gh の失敗を見分ける", async () => {
+    const { root, path, git } = await repo();
+    let pulls: unknown[] | "fail" = [];
+    const check = () => checkWorktree(withGh(() => pulls), path, [root]);
+    expect(await check()).toEqual({ state: "resolved" });
+    writeFileSync(join(path, "a.txt"), "a");
+    expect(await check()).toMatchObject({ state: "unshipped" });
+    await git(path, "add", "a.txt");
+    await git(path, "commit", "-m", "a");
+    expect(await check()).toMatchObject({ state: "unshipped", why: expect.stringContaining("PR の無いコミットが1件") });
+    pulls = "fail";
+    expect(await check()).toMatchObject({ state: "unknown" });
+    const head = (await runCommand(["git", "-C", path, "rev-parse", "HEAD"])).stdout;
+    pulls = [{ url: PR, state: "OPEN", headRefOid: head }];
+    expect(await check()).toEqual({ state: "in_pr", url: PR });
+    pulls = [{ url: PR, state: "MERGED", headRefOid: head }];
+    expect(await check()).toEqual({ state: "resolved" });
+    // 閉じただけの PR は、出したことにしない。
+    pulls = [{ url: PR, state: "CLOSED", headRefOid: head }];
+    expect(await check()).toMatchObject({ state: "unshipped" });
+  });
+
+  test("消した worktree は片付いた。置き場の外と、相対パスは確かめられない", async () => {
+    const { root, path } = await repo();
+    expect(await checkWorktree(runCommand, join(root, "demo.wt", "gone"), [root])).toEqual({ state: "resolved" });
+    expect(await checkWorktree(runCommand, path, [join(root, "other")])).toMatchObject({ state: "unknown" });
+    expect(await checkWorktree(runCommand, "../demo.wt/fix", [root])).toMatchObject({ state: "unknown" });
+    expect(await checkWorktree(runCommand, join(root, "nowhere", "x.wt", "y"), [root])).toMatchObject({ state: "unknown" });
+  });
+
+  test("bot が作った worktree の変更は、文を送っても立て直しても残り、消すと消える", async () => {
+    const { root, path } = await repo();
+    writeFileSync(join(path, "a.txt"), "a");
+    let now = 0;
+    const log = events(...bash("t", `git -C ${join(root, "demo")} worktree add -b fix ${path} origin/main`, "ok"), replied(), ask("次の話"));
+    const subject = setup({ log, running: false }, { command: withGh(() => []), roots: [root], now: () => now });
+    expect(await kinds(subject)).toEqual(["unshipped"]);
+    expect(await kinds(subject.restart())).toEqual(["unshipped"]);
+    rmSync(path, { recursive: true });
+    now += 120_000;
+    expect(await kinds(subject)).toEqual([]);
+  });
+});
+
+// 指摘ごとの再現。
+describe("ほかの仕事が動いていても出る", () => {
+  test("1体が終わって CoS がまとめを返した後、別の bot が動いていても確認待ちが出る", async () => {
+    const world: World = { log: events(ask(), started("a"), started("b"), finished("a"), { kind: "notices", jobIds: ["a"] }, replied()), running: true, live: ["b"] };
+    const subject = setup(world);
+    expect(await kinds(subject)).toEqual(["review"]);
+    expect(await kinds(subject.restart())).toEqual(["review"]);
+    subject.ack("review");
+    expect(await kinds(subject.restart())).toEqual([]);
+  });
+});
+
+describe("失敗した返事と bot が、何もしないのに消えない", () => {
+  test("知らせで始まった返事の成功でも、別の依頼の成功でも消えず、対応済みで消える", async () => {
+    const world: World = { log: events(ask("マージして"), started("j"), replied("error"), finished("j"), { kind: "notices", jobIds: ["j"] }, replied()), running: false };
+    const subject = setup(world);
+    expect(await kinds(subject)).toEqual(["failed", "review"]);
+    world.log.push(...events(ask("別の話"), replied()));
+    expect(await kinds(subject.restart())).toContain("failed");
+    subject.ack("failed");
+    expect(await kinds(subject.restart())).not.toContain("failed");
+  });
+
+  test("失敗した bot は、続きを頼んだだけでは消えず、done で終わると消える", async () => {
+    const world: World = { log: events(started("j"), finished("j", "error"), { kind: "job_resumed", jobId: "j" }), running: true, live: ["j"] };
+    const subject = setup(world);
+    expect(await kinds(subject)).toEqual(["failed"]);
+    expect(await kinds(subject.restart())).toEqual(["failed"]);
+    world.log.push(...events(finished("j")));
+    world.live = [];
+    expect(await kinds(subject)).toEqual(["review"]);
+  });
+
+  test("対応済みの失敗の続きが、終わりを残さずに止まると、また出る", async () => {
+    const world: World = { log: events(started("j"), finished("j", "error")), running: false };
+    const subject = setup(world);
+    subject.ack("failed");
+    world.log.push(...events({ kind: "job_resumed", jobId: "j" }));
+    expect(await kinds(subject.restart())).toEqual(["failed"]);
+  });
+
+  test("続けて失敗した会話は、新しい失敗の時刻で並ぶ", async () => {
+    const world: World = { log: events(ask(), replied("error"), ask(), replied("error")), running: false };
+    const [item] = await setup(world).look();
+    expect(item?.since).toBe(world.log.at(-1)!.at);
+  });
+});
+
+async function makeRepo() {
+  const root = realpathSync(temp());
+  const git = async (cwd: string, ...args: string[]) => {
+    const result = await runCommand(["git", "-C", cwd, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args]);
+    expect(result.stderr && result.code !== 0 ? result.stderr : "").toBe("");
+    return result.stdout;
+  };
+  const main = join(root, "demo");
+  mkdirSync(main);
+  await git(main, "init", "-b", "main");
+  await git(main, "commit", "--allow-empty", "-m", "first");
+  await git(main, "update-ref", "refs/remotes/origin/main", "HEAD");
+  await git(main, "remote", "add", "origin", "https://github.com/alice/demo.git");
+  const path = join(root, "demo.wt", "fix");
+  const add = () => git(main, "worktree", "add", "-b", "fix", path);
+  const commit = (cwd = path) => git(cwd, "commit", "--allow-empty", "-m", "work");
+  return { root, main, path, git, add, commit };
+}
+const answering = (pulls: () => unknown[] | "fail"): Command => async (cmd) => {
+  if (cmd[0] !== "gh") return runCommand(cmd);
+  const answer = pulls();
+  return answer === "fail" ? { code: 1, stdout: "", stderr: "HTTP 502" } : { code: 0, stdout: JSON.stringify(answer), stderr: "" };
+};
+const noPulls = answering(() => []);
+const addLog = (main: string, path: string, isError = false) => events(started("j"), ...bash("t", `git -C ${main} worktree add -b fix ${path} origin/main`, "ok", isError), finished("j"), ask());
+const bashNow = (command: string, run: () => Promise<unknown>) => async () => {
+  const call = new Date().toISOString();
+  await run();
+  const result = new Date().toISOString();
+  const [tool, done] = bash("v", command, "ok");
+  return [
+    { ...tool!, seq: 2, at: call },
+    { ...done!, seq: 3, at: result },
+  ] as LogEvent[];
+};
+
+describe("コミットが残っている worktree", () => {
+  test("ブランチの無い状態のコミットは、片付いたにしない", async () => {
+    const { root, path, git, main, commit } = await makeRepo();
+    await git(main, "worktree", "add", "--detach", path);
+    expect(await checkWorktree(noPulls, path, [root])).toEqual({ state: "resolved" });
+    await commit();
+    expect(await checkWorktree(noPulls, path, [root])).toMatchObject({ state: "unshipped" });
+  });
+
+  test("別のブランチにコミットを残して戻っても、片付いたにしない", async () => {
+    const { root, path, git, add, commit } = await makeRepo();
+    await add();
+    await git(path, "switch", "-c", "other");
+    await commit();
+    await git(path, "switch", "fix");
+    expect(await checkWorktree(noPulls, path, [root])).toMatchObject({ state: "unshipped", why: expect.stringContaining("other") });
+  });
+
+  test("ブランチの無い状態のコミットを置いて離れても、片付いたにしない", async () => {
+    const { root, path, git, add, commit } = await makeRepo();
+    await add();
+    await git(path, "switch", "--detach");
+    await commit();
+    await git(path, "switch", "fix");
+    expect(await checkWorktree(noPulls, path, [root])).toMatchObject({ state: "unshipped" });
+  });
+
+  for (const observed of [true, false]) {
+    test(`コミットを残して消した worktree は残り、PR がマージされると消える（消す前に見た: ${observed}）`, async () => {
+      const { root, path, git, main, add, commit } = await makeRepo();
+      await add();
+      await commit();
+      const head = await git(path, "rev-parse", "HEAD");
+      let pulls: unknown[] = [];
+      let now = 0;
+      const subject = setup({ log: addLog(main, path), running: false }, { command: answering(() => pulls), roots: [root], now: () => now });
+      if (observed) expect(await kinds(subject)).toContain("unshipped");
+      await git(main, "worktree", "remove", path);
+      now += 120_000;
+      expect(await kinds(subject)).toContain("unshipped");
+      expect(await kinds(subject.restart())).toContain("unshipped");
+      pulls = [{ url: PR, state: "MERGED", headRefOid: head }];
+      now += 120_000;
+      expect(await kinds(subject)).not.toContain("unshipped");
+    });
+  }
+
+  test("見た後に、worktree もブランチも消しても残る", async () => {
+    const { root, path, git, main, add, commit } = await makeRepo();
+    await add();
+    await commit();
+    let now = 0;
+    const subject = setup({ log: addLog(main, path), running: false }, { command: noPulls, roots: [root], now: () => now });
+    expect(await kinds(subject)).toContain("unshipped");
+    await git(main, "worktree", "remove", path);
+    await git(main, "branch", "-D", "fix");
+    now += 120_000;
+    expect(await kinds(subject)).toContain("unshipped");
+    subject.ack("unshipped");
+    now += 120_000;
+    expect(await kinds(subject.restart())).not.toContain("unshipped");
+  });
+});
+
+describe("作業中の worktree", () => {
+  test("作った bot が動いている間だけ出さず、一度終われば、会話が動いていても消えない", async () => {
+    const { root, path, main, add } = await makeRepo();
+    await add();
+    writeFileSync(join(path, "a.txt"), "a");
+    const world: World = { log: events(started("j"), ...bash("t", `git -C ${main} worktree add -b fix ${path}`, "ok")), running: true, live: ["j"] };
+    const subject = setup(world, { command: noPulls, roots: [root] });
+    expect(await kinds(subject)).toEqual([]);
+    world.live = ["k"];
+    world.log.push(...events(finished("j"), ask(), started("k")));
+    expect(await kinds(subject)).toContain("unshipped");
+    world.log.push(...events({ kind: "job_resumed", jobId: "j" }));
+    world.live = ["j", "k"];
+    expect(await kinds(subject.restart())).toContain("unshipped");
+    // 別の bot が同じ場所を作ろうとしても、出ていた物は消えない。
+    world.log.push(...events(started("m"), { kind: "tool_call", id: "again", name: "Bash", input: { command: `git -C ${main} worktree add ${path} fix` }, jobId: "m" }));
+    world.live = ["m"];
+    expect(await kinds(subject)).toContain("unshipped");
+  });
+
+  test("コミットの残る worktree を対応済みにした後、置き場を消しただけでは、また出ない", async () => {
+    const { root, path, git, main, add, commit } = await makeRepo();
+    await add();
+    await commit();
+    let now = 0;
+    const subject = setup({ log: addLog(main, path), running: false }, { command: noPulls, roots: [root], now: () => now });
+    await subject.look();
+    subject.ack("unshipped");
+    await git(main, "worktree", "remove", path);
+    now += 120_000;
+    expect(await kinds(subject)).not.toContain("unshipped");
+  });
+
+  test("同じファイルをもう一度直すと、対応済みにした後でもまた出る", async () => {
+    const { root, path, main, add } = await makeRepo();
+    await add();
+    writeFileSync(join(path, "a.txt"), "a");
+    let now = 0;
+    const subject = setup({ log: addLog(main, path), running: false }, { command: noPulls, roots: [root], now: () => now });
+    await subject.look();
+    subject.ack("unshipped");
+    now += 120_000;
+    expect(await kinds(subject)).not.toContain("unshipped");
+    writeFileSync(join(path, "a.txt"), "ab");
+    now += 120_000;
+    expect(await kinds(subject)).toContain("unshipped");
+  });
+
+  test("置き場のリポジトリに設定した filter と fsmonitor は、動かさない", async () => {
+    const { root, path, git, main, add } = await makeRepo();
+    await add();
+    writeFileSync(join(path, ".gitattributes"), "*.txt filter=x\n");
+    writeFileSync(join(path, "a.txt"), "a");
+    await git(path, "add", ".");
+    await git(path, "commit", "-m", "a");
+    const marker = join(root, "ran");
+    for (const key of ["filter.x.clean", "filter.x.smudge", "filter.x.process", "core.fsmonitor"]) await git(main, "config", key, `touch ${marker}; cat`);
+    writeFileSync(join(path, "a.txt"), "b");
+    await checkWorktree(noPulls, path, [root]);
+    expect(existsSync(marker)).toBe(false);
+  });
+});
+
+describe("後段が失敗したコマンドと、文字列から場所が分からないコマンド", () => {
+  test("失敗した結果でも、作った worktree と PR を追う", async () => {
+    const { root, path, main, add } = await makeRepo();
+    await add();
+    writeFileSync(join(path, "a.txt"), "a");
+    const log = events(started("j"), ...bash("t", `git -C ${main} worktree add -b fix ${path} && cd ${path} && bun install`, "install failed", true), ...bash("u", "gh pr create -R alice/demo --fill && false", PR, true), finished("j"), ask());
+    const items = await setup({ log, running: false }, { command: answering(() => ({ state: "OPEN", headRefOid: "a" }) as never), roots: [root] }).look();
+    expect(items.map((item) => item.kind)).toContain("unshipped");
+    expect(items.map((item) => item.kind)).toContain("pr");
+  });
+
+  for (const [name, written] of [
+    ["変数", '"$W"'],
+    ["変数の入った .wt", '"$R.wt/fix"'],
+    ["相対パス", "../demo.wt/fix"],
+  ] as const) {
+    test(`${name}で作った worktree を見つけ、片付けると消える`, async () => {
+      const { root, path, git, main, add } = await makeRepo();
+      const log = await bashNow(`cd ${main} && git worktree add -b fix ${written}`, add)();
+      writeFileSync(join(path, "a.txt"), "a");
+      let now = 0;
+      const subject = setup({ log, running: false }, { command: noPulls, roots: [root], now: () => now });
+      const items = await subject.look();
+      expect(items.map((item) => [item.kind, item.check])).toEqual([["unshipped", undefined]]);
+      await git(main, "worktree", "remove", "--force", path);
+      now += 120_000;
+      expect(await kinds(subject)).toEqual([]);
+      expect(await kinds(subject.restart())).toEqual([]);
+    });
+  }
+
+  test("変数の入った .wt に作り直しても、片付けた前の回の分は戻らない", async () => {
+    const { root, path, git, main, add } = await makeRepo();
+    const command = 'git worktree add -B fix "$R.wt/fix"';
+    const world: World = { log: await bashNow(command, add)(), running: false };
+    let now = 0;
+    const subject = setup(world, { command: noPulls, roots: [root], now: () => now });
+    await subject.look();
+    await git(main, "worktree", "remove", path);
+    await Bun.sleep(2100);
+    world.log.push(...(await bashNow(command, () => git(main, "worktree", "add", path, "fix"))()).map((event) => ({ ...event, id: "again" }) as LogEvent));
+    writeFileSync(join(path, "a.txt"), "a");
+    now += 120_000;
+    expect((await subject.look()).map((item) => [item.kind, item.check])).toEqual([["unshipped", undefined]]);
+  });
+
+  test("確かめられない場所を対応済みにしても、同じ場所にまた作ると出る", async () => {
+    const world: World = { log: events(...bash("t", "git worktree add -b x $R.wt/x", "ok")), running: false };
+    const subject = setup(world);
+    await subject.look();
+    subject.ack("unshipped");
+    expect(await kinds(subject.restart())).toEqual([]);
+    world.log.push(...events(...bash("u", "git worktree add -b x $R.wt/x", "ok")));
+    expect(await kinds(subject.restart())).toEqual(["unshipped"]);
+  });
+});
+
+describe("読めない会話と、サーバーの知らせ", () => {
+  test("1つの会話が読めなくても、ほかの対応待ちは出て、読めないことは対応済みにできる", async () => {
+    const source: AttentionSource = {
+      conversations: () => ["bad", "good"].map((id) => ({ id, title: id, running: false, replying: false, updatedAt: "2026-01-01T00:00:00.000Z" })),
+      events: (id) => {
+        if (id === "bad") throw new Error("EACCES");
+        return { events: events(ask(), replied()), damaged: false };
+      },
+      isRunning: () => false,
+      waiting: () => 0,
+    };
+    const attention = new Attention(temp(), source, { roots: [] });
+    const { items } = attention.state();
+    expect(items.map((item) => [item.conversationId, item.kind, item.check])).toEqual([["bad", "failed", "unknown"], ["good", "review", undefined]]);
+    attention.ack(items[0]!.key, items[0]!.fingerprint);
+    expect(attention.state().items.map((item) => item.conversationId)).toEqual(["good"]);
+  });
+
+  test("失敗の行には、理由を添える", async () => {
+    const world: World = { log: events({ kind: "run_finished", status: "error", detail: "控えをディスクに書けなかった\n詳細", durationMs: 0 }), running: false };
+    expect((await setup(world).look())[0]?.text).toContain("控えをディスクに書けなかった");
+  });
+});

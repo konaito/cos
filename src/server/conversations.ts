@@ -12,7 +12,7 @@ import { blockedBy, linkOf } from "./links.ts";
 import type { ModelChoices } from "./models.ts";
 import { newsFrom, rebuild, type Seen } from "./records.ts";
 
-type ConversationRecord = Omit<ConversationSummary, "running" | "replying"> & CrewState & { seen?: Seen };
+type ConversationRecord = Omit<ConversationSummary, "running" | "replying"> & CrewState & { seen?: Seen; damagedAt?: string };
 
 export type SendResult = { accepted: true; messageId: string } | { accepted: false; reason: string };
 
@@ -194,6 +194,14 @@ export class ConversationManager {
     return this.#crews.get(id)?.stopBot(jobId) ?? false;
   }
 
+  damagedAt(id: string): string | undefined {
+    return this.read(id)?.damagedAt;
+  }
+
+  isRunning(id: string, jobId: string): boolean {
+    return this.#crews.get(id)?.isRunning(jobId) ?? false;
+  }
+
   async settled(id: string): Promise<void> {
     await this.#crews.get(id)?.settled();
   }
@@ -240,7 +248,11 @@ export class ConversationManager {
     }
     // 読める行だけで書き直す。壊れたファイルは名前を変えて残る。
     const repair = () => {
-      if (log.damaged) log.replace(log.read().map(({ seq: _seq, at, ...body }) => ({ at, body })));
+      if (log.damaged) {
+        // 欠けた行は戻せないので、落としたことを残す。残さないと、立て直しの後に警告が消える。
+        this.save({ ...this.read(id)!, damagedAt: new Date().toISOString() });
+        log.replace(log.read().map(({ seq: _seq, at, ...body }) => ({ at, body })));
+      }
       return true;
     };
     // セッションが無ければ、記録は無い。控えに読める行があるのに作り直すと、終わっていない返事の文が消える。

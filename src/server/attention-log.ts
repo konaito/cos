@@ -1,0 +1,134 @@
+import type { LogEvent, RunStatus } from "../shared/protocol.ts";
+
+// 会話の控えから読める、次の手が要るかもしれない物。控えだけで決まるので、サーバーを立て直しても同じになる。
+
+export type Mark = { at: string; text: string; jobId?: string };
+export type Found = { at: string; value: string };
+// worktree を作るコマンド1回。場所が文字列から分からないことがあるので、動いていた時間（from から to）も持つ。
+export type Add = { from: string; to: string; working: boolean; targets: { path: string; branch?: string }[] };
+export type FromLog = { failed: Mark[]; review?: Mark; prs: Found[]; adds: Add[] };
+
+export type LogContext = {
+  isRunning: (jobId: string) => boolean;
+  // 持ち主の GitHub のアカウント。この人のリポジトリの PR は、返事と報告に書かれた URL も拾う。
+  owner?: string;
+};
+
+const FAILURE: Record<Exclude<RunStatus, "done">, string> = {
+  error: "エラーで止まった",
+  usage_limit: "利用上限で止まった",
+  timeout: "時間の上限で止まった",
+  max_turns: "ターン数の上限で止まった",
+  aborted: "中断した",
+};
+
+const PR_URL = /https:\/\/github\.com\/([\w.-]+)\/[\w.-]+\/pull\/\d+/g;
+const PR_CREATE = /\bgh\s+pr\s+create\b/;
+const WORKTREE_ADD = /\bgit\b[^\n;&|]*\bworktree\s+add\b([^\n;&|]*)/g;
+const WORKTREE_PATH = /[^\s"'=]+\.wt\/[^\s"']+/;
+// 返事の無いコマンドは、時間の上限までに終わったことにする。
+const UNANSWERED_MS = 10 * 60_000;
+
+// git worktree add の引数から、作る先とブランチを読む。
+function targetOf(args: string): { path: string; branch?: string } | undefined {
+  const path = WORKTREE_PATH.exec(args)?.[0];
+  if (!path) return undefined;
+  const branch = /(?:^|\s)-[bB]\s+["']?([^\s"'$]+)/.exec(args)?.[1] ?? /\.wt\/[^\s"']+["']?\s+["']?([^\s"'$<>-][^\s"'$<>]*)/.exec(args)?.[1];
+  return { path, ...(branch ? { branch } : {}) };
+}
+
+export function readLog(events: readonly LogEvent[], { isRunning, owner }: LogContext): FromLog {
+  const jobs = new Map<string, { label: string; top: boolean; at: string; failed?: Mark; done: boolean; endedOnce: boolean }>();
+  const commands = new Map<string, { command: string; at: string; jobId?: string; answered?: string }>();
+  const prs = new Map<string, string>();
+  const canceled = new Set(events.flatMap((event) => (event.kind === "user_canceled" ? [event.messageId] : [])));
+  const runFailures: Mark[] = [];
+  let finished: Mark | undefined;
+
+  const mentioned = (text: string, at: string) => {
+    if (!owner) return;
+    for (const [url, account] of text.matchAll(PR_URL)) if (account!.toLowerCase() === owner.toLowerCase()) prs.set(url, at);
+  };
+
+  for (const event of events) {
+    const { at } = event;
+    switch (event.kind) {
+      // 持ち主が次の文を送ったら、それより前の完了は確認済み。
+      case "user_queued":
+        if (!canceled.has(event.messageId)) finished = undefined;
+        break;
+      // messageId の無い文は、端末で打った分。
+      case "user":
+        if (!event.messageId) finished = undefined;
+        break;
+      case "text":
+        mentioned(event.text, at);
+        break;
+      case "tool_call": {
+        const command = (event.input as { command?: unknown } | null)?.command;
+        if (typeof command === "string") commands.set(event.id, { command, at, jobId: event.jobId });
+        break;
+      }
+      // 後の段で失敗しても、前の段の worktree と PR は出来ていることがあるので、失敗した結果も読む。
+      case "tool_result": {
+        const call = commands.get(event.id);
+        if (!call) break;
+        call.answered = at;
+        if (PR_CREATE.test(call.command)) for (const [url] of event.output.matchAll(PR_URL)) prs.set(url, at);
+        break;
+      }
+      case "job_started":
+        jobs.set(event.jobId, { label: `${event.botId}「${event.description}」`, top: event.parentJobId === undefined, at, done: false, endedOnce: false });
+        break;
+      // 失敗は、続きが done で終わるまで残す。
+      case "job_resumed": {
+        const job = jobs.get(event.jobId);
+        if (job) Object.assign(job, { done: false, at });
+        break;
+      }
+      case "job_finished": {
+        mentioned(event.reply, at);
+        const job = jobs.get(event.jobId);
+        if (!job) break;
+        job.done = true;
+        job.endedOnce = true;
+        job.failed = undefined;
+        // bot の下の bot は、上の bot が受け取って片付ける。
+        if (!job.top) break;
+        if (event.status === "done") finished = { at, text: `${job.label}が終わった`, jobId: event.jobId };
+        else job.failed = { at, text: `${job.label}が${FAILURE[event.status]}`, jobId: event.jobId };
+        break;
+      }
+      // 返事の失敗は、後の返事がうまくいっても消さない。失敗した依頼がやり直されたかは分からない。
+      case "run_finished":
+        if (event.status === "done") finished = { at, text: "返事が終わった" };
+        // それ以外の aborted は、持ち主が自分で止めた返事。
+        else if (event.status !== "aborted" || event.interrupted) {
+          const reason = event.detail?.split("\n")[0]?.slice(0, 160);
+          runFailures.push({ at, text: `CoS の返事が${FAILURE[event.status]}${reason ? `（${reason}）` : ""}` });
+        }
+        break;
+      default:
+        break;
+    }
+  }
+
+  const failed = [...jobs].flatMap(([jobId, job]) => {
+    if (job.top && !job.done && !isRunning(jobId)) return [{ at: job.at, text: `${job.label}が終わりを残さずに止まった`, jobId }];
+    return job.failed ? [job.failed] : [];
+  });
+  const adds = [...commands.values()].flatMap(({ command, at, jobId, answered }): Add[] => {
+    if (!/\bworktree\s+add\b/.test(command)) return [];
+    const job = jobId === undefined ? undefined : jobs.get(jobId);
+    const targets = [...command.matchAll(WORKTREE_ADD)].flatMap(([, args]) => targetOf(args!) ?? []);
+    // 作った bot が動いていて、まだ一度も終わっていない間だけ、作業の途中とみなす。
+    const working = job !== undefined && !job.endedOnce && isRunning(jobId!);
+    return [{ from: at, to: answered ?? new Date(Date.parse(at) + UNANSWERED_MS).toISOString(), working, targets }];
+  });
+  return {
+    failed: [...failed, ...runFailures].sort((a, b) => a.at.localeCompare(b.at)),
+    review: finished,
+    prs: [...prs].map(([value, at]) => ({ value, at })),
+    adds,
+  };
+}
