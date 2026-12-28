@@ -14,7 +14,7 @@ const typeOf = (name: string): ImageType => (Object.keys(IMAGE_TYPES) as ImageTy
 const isImageType = (type: string): type is ImageType => Object.hasOwn(IMAGE_TYPES, type);
 
 // 中身の先頭を見て、名乗った形式かを確かめる。合わない画像が記録に入ると、その会話は続きのたびに API に断られる。
-function looksLike(type: ImageType, bytes: Buffer): boolean {
+export function looksLike(type: ImageType, bytes: Buffer): boolean {
   const head = bytes.subarray(0, 12).toString("latin1");
   if (type === "image/png") return head.startsWith("\x89PNG\r\n\x1a\n");
   if (type === "image/jpeg") return head.startsWith("\xff\xd8\xff");

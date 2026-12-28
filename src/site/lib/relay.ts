@@ -3,7 +3,7 @@ import { SERVER_HEADER, UNREACHABLE_CODE } from "../../shared/protocol.ts";
 export type RelaySettings = { apiOrigin: string; clientId: string; clientSecret: string };
 
 const FORWARDED_REQUEST_HEADERS = ["accept", "content-type", "last-event-id", "origin"];
-const FORWARDED_RESPONSE_HEADERS = ["content-type", "x-accel-buffering"];
+const FORWARDED_RESPONSE_HEADERS = ["content-type", "content-security-policy", "cross-origin-resource-policy", "x-accel-buffering", "x-content-type-options"];
 
 function unreachable(reason: string): Response {
   console.warn(`relay unreachable: ${reason}`);
