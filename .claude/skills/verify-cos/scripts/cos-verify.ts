@@ -464,6 +464,42 @@ const BAR_LAYOUT = `(() => {
   const input = document.querySelector('[data-testid="composer-input"]').getBoundingClientRect();
   return { inside: bar.left >= 0 && bar.right <= innerWidth && bar.top >= 0 && bar.bottom <= innerHeight, clearOfComposer: bar.bottom <= input.top || bar.left >= input.right, overflow: document.documentElement.scrollWidth - innerWidth };
 })()`;
+// 低い画面や長い入力で、重ねたバーが入力欄にかからず、バーの中身は送って読めること。
+const LOW_SCREENS: Array<[number, number]> = [[844, 390], [667, 375], [390, 500]];
+const LOW_LAYOUT = `(() => {
+  const bar = document.querySelector('[data-part="bot-bar"]').getBoundingClientRect();
+  const input = document.querySelector('[data-testid="composer-input"]').getBoundingClientRect();
+  const scroll = document.querySelector('[data-part="bot-bar-scroll"]');
+  scroll.scrollTop = scroll.scrollHeight;
+  const last = [...scroll.querySelectorAll('[data-job-id]')].at(-1).getBoundingClientRect();
+  const view = scroll.getBoundingClientRect();
+  const scrolled = last.bottom <= view.bottom + 1;
+  scroll.scrollTop = 0;
+  return { covered: bar.left >= input.right ? 0 : Math.max(0, Math.round(bar.bottom - input.top)), view: Math.round(view.height), scrolled, lines: Math.round(input.height) };
+})()`;
+type LowLayout = { covered: number; view: number; scrolled: boolean; lines: number };
+
+async function checkLowScreens(run: Run): Promise<void> {
+  const { browser } = run;
+  const input = '[data-testid="composer-input"]';
+  for (const [width, height] of LOW_SCREENS) {
+    browser.viewport(width, height, 2);
+    for (const lines of [1, 4]) {
+      browser.fill(input, Array.from({ length: lines }, (_, i) => `${i + 1}行目`).join("\n"));
+      await sleep(400);
+      const low = browser.eval<LowLayout>(LOW_LAYOUT);
+      run.check(`${width}x${height}の${lines}行の入力で、バーが入力欄にかからず、中身を送って読める`, low.covered === 0 && low.view >= 40 && low.scrolled, JSON.stringify(low));
+      browser.screenshot(`06-low-${width}x${height}-${lines}`);
+    }
+    const header = '[data-part="job-list"] > [data-job-id] > [data-slot="task-card-header"] > button';
+    const expanded = `document.querySelector('${header}').getAttribute("aria-expanded")`;
+    browser.click(header);
+    run.same(`${width}x${height}でも、バーのカードを押して開ける`, browser.eval<string>(expanded), "true");
+    browser.click(header);
+  }
+  browser.fill(input, "");
+}
+
 // bot の稼働のカードは右のバーにだけある。
 const CARDS_IN_CHAT = `document.querySelectorAll('[data-conversation-id] :is([data-job-id], [data-slot="task-card"])').length`;
 const FOCUSED = (jobId: string) => `(() => { const card = document.getElementById(${JSON.stringify(`job-${jobId}`)}); const box = card?.getBoundingClientRect(); return { focused: card?.dataset.focused === "true", visible: box !== undefined && box.height > 0 && box.bottom > 0 && box.top < innerHeight, hash: location.hash }; })()`;
@@ -1377,6 +1413,12 @@ async function driveRunning(run: Run): Promise<void> {
   const finished = browser.eval<Rings>(RINGS);
   run.check("畳んだまま終わった会話は閉じたままで、開くボタンは残る", !finished.bar && finished.heading === 0, JSON.stringify(finished));
   browser.screenshot("06-finished");
+  // 時間がかかるので、bot が終わった後に見る。12枚のカードがあるので、バーは上限の高さまで伸びる。
+  browser.click(TOGGLE_BAR);
+  await checkLowScreens(run);
+  browser.viewport(1440, 900, 3);
+  await sleep(600);
+  browser.click(TOGGLE_BAR);
 
   await run.send("同時に2件頼む。文字数と逆順");
   const again = await browser.until<Rings>("0体に戻った会話でまた動く", RINGS, busy, 20_000);

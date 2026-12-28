@@ -75,7 +75,8 @@ export function BotBarToggle({ bar }: { bar: BotBarState }) {
   );
 }
 
-// 広い画面では右の列にする。狭い画面では入力欄を塞がないように、右上へ重ねる。
+// 広い画面では右の列にする。狭い画面では右上へ重ね、入力欄を塞がないように、高さを下の帯より上の空きに収める。
+// 3.5rem は上の位置（top-14）。長い入力で空きが無くなっても、見出しと中身の少しが見える 6rem は残す。
 export function BotBar({ bar }: { bar: BotBarState }) {
   // 閉じている間も中身は残す。開いたカードと読んでいた位置が変わらないようにするため。
   return (
@@ -85,7 +86,7 @@ export function BotBar({ bar }: { bar: BotBarState }) {
       aria-label="アクティビティ"
       hidden={!bar.open}
       className={cn(
-        "bg-sidebar text-sidebar-foreground border-sidebar-border absolute top-14 right-2 z-20 flex max-h-[50dvh] w-[min(24rem,calc(100%-1rem))] flex-col rounded-xl border shadow-lg lg:static lg:max-h-none lg:w-80 lg:shrink-0 lg:rounded-none lg:border-y-0 lg:border-r-0 lg:shadow-none xl:w-md",
+        "bg-sidebar text-sidebar-foreground border-sidebar-border absolute top-14 right-2 z-20 flex max-h-[max(6rem,min(50dvh,calc(100%-3.5rem-var(--composer-footer-height,0px))))] w-[min(24rem,calc(100%-1rem))] flex-col rounded-xl border shadow-lg lg:static lg:max-h-none lg:w-80 lg:shrink-0 lg:rounded-none lg:border-y-0 lg:border-r-0 lg:shadow-none xl:w-md",
         !bar.open && "hidden",
       )}
     >
