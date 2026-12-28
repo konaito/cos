@@ -199,6 +199,7 @@ const bash = (command: string, ms: number, output = "ok") =>
 
 const PLAIN = "どういたしまして。また何かあれば言って。\n\n- これは検証用の偽の返事\n- 文は少しずつ流れる";
 const SLOW = "ゆっくり書いている。".repeat(60);
+const LONG = Array.from({ length: 30 }, (_, i) => `段落${i + 1}。長い返事の確かめに使う文を、画面の高さを超えるまで続けて書いている。`).join("\n\n");
 const CROWD = 12;
 const SHORT_TOOLS = 3;
 const LONG_TOOLS = 25;
@@ -262,6 +263,11 @@ async function replyAsCos(letters: Letter[]): Promise<void> {
       for (const letter of added) await write(`途中で読んだ: ${letter.text}`);
     }
     return finish("調べ終わった。");
+  }
+  if (text.includes("長文")) {
+    await write(LONG, 12, 80);
+    out(result(LONG));
+    return;
   }
   if (text.includes("ゆっくり")) {
     await write(SLOW, 4, 250);
