@@ -18,7 +18,7 @@ CoS
     └── verifier      PRを別の目で確かめる（直さない）
 ```
 
-CoSとbotは、1体ずつ別のセッションです。サーバー（`src/server/`）は、その1体に文が届くたびにAgent SDKの`query()`を1回流します。SDKが流すメッセージを画面用のイベントに直し、`~/.cos/conversations/<会話>.jsonl`に追記します。画面はこのログをSSEで読みます。
+CoSとbotは、1体ずつ別のセッションです。サーバー（`src/server/`）は、その1体に文が届くたびにAgent SDKの`query()`を1回流します。SDKが流すメッセージを画面用のイベントに直し、`~/.cos/conversations/<会話>.jsonl`に追記します。画面はこのログをSSEで読みます。会話の記録の正本はClaude Codeの保存場所にあり、このログは画面用の控えです。
 
 ## CoSを待たせない
 
@@ -77,7 +77,51 @@ botが終わると、立てた側の受信箱に知らせが入ります。CoS�
 - 知らせで始まった返事が失敗したときも、持ち主が次に送るまで始めない
 - サーバーを立て直すと、動いていたbotは止まったものとして閉じ、途中だった返事には`interrupted`の印を付ける。待ちの文があればCoSが動き、無ければ次の1通で止まったことを伝える。`tell_bot`で続きを頼める。途中だった返事が受け取っていた知らせと、途中で足した文は、もう一度渡す
 - サーバーが落ちても、claudeのプロセスは動き続ける。サーバーは立てたclaudeのPIDと始まった時刻を`~/.cos/claude-processes/`に控え、終わるときと次に立てたときに止める（`src/server/processes.ts`）
-- セッションの正本はClaude Codeの保存場所にある。続きに使うIDは、会話ごとの`~/.cos/conversations/<会話>.json`に控える。CoSは`sessionId`、botは`bots[].sessionId`
+
+### 会話の記録の正本
+
+会話の記録の正本は、Claude Codeの保存場所（`~/.claude/projects/`）にあるセッションのファイルです。サーバーはこの記録を読むだけで、書くのはClaude Codeです。続きに使うIDは、会話ごとの`~/.cos/conversations/<会話>.json`に控えます。CoSのIDは`sessionId`、botのIDは`bots[].sessionId`です。
+
+会話を開くと、サーバーは次の順に動きます（`src/server/conversations.ts`）。
+
+1. 画面用の控え（`<会話>.jsonl`）が無いか、途中の行が読めなければ、正本から作り直す。読めない控えは`<会話>.jsonl.damaged-<時刻>`に名前を変えて残す
+2. 控えを先に画面へ出す
+3. 正本の大きさと更新時刻が前と違えば裏で読み、端末で続けた分を控えに足す。CoSの返事の途中では足さず、次に開いたときか、次の1通の前に足す
+
+端末で続けた分は、記録の`entrypoint`で見分けます。画面では、アカウントの名前の所に「端末」と出ます。
+
+正本に無い物は、`<会話>.json`に残します。
+
+| 物 | 正本から戻せるか | 残す場所 |
+| --- | --- | --- |
+| 持ち主の文、CoSとbotの文、道具の操作と結果、botへの依頼文と報告 | 戻せる | 正本 |
+| 端末で続けた分 | 戻せる | 正本 |
+| 返事の終わり方、エラーの詳細、利用上限の時刻、ターン数、使用量、所要時間、アカウント、読み込んだ定義の一覧 | 戻せない | `kept.runs` |
+| Claude Codeが始まる前に失敗した1通の文 | 戻せない | `kept.runs[].ask` |
+| まだ渡していない待ちの文 | 戻せない | `kept.waiting` |
+| 会話の題、立てたbotと、そのセッションのID、担当 | 戻せない | `title`、`bots`、`claims` |
+| 取り消した待ちの文 | 戻せない | 残さない |
+| サーバーが会話に書いた知らせ（担当を外せなかったなど） | 戻せない | 残さない |
+| 止まったbotを動かし直した区切りの印 | 戻せない | 残さない。追加の指示の文は戻る |
+
+`<会話>.json`も消えると、どのセッションがどの会話の物かが分からなくなり、作り直せません。
+
+正本が使えないときは、続きを始めません。新しいセッションに黙って替えることもしません。
+
+| 状態 | 画面 |
+| --- | --- |
+| 記録が無い | 送信を止め、理由とセッションのIDを出す。これまでの控えは残る。「新しい会話を始める」を押すと、書きかけの文を持って新しい会話へ移る |
+| 記録を読めない（権限など） | 送信を止め、理由を出す。読み直すボタンで確かめ直し、読めれば続けられる |
+
+記録の行を読む所は`src/server/transcript.ts`だけです。Agent SDKの`importSessionToStore`を使います。`getSessionMessages`は、会話を圧縮する前の分を返さないので使いません（2026-12-28、0.3.358）。`importSessionToStore`はalphaなので、SDKの版を`package.json`で固定しています。記録の形が変わると`test/transcript.test.ts`が落ちます。
+
+### 端末で続ける
+
+会話の入力欄の下と、終わった委譲のカードの中に、端末で続けるコマンドを写すボタンがあります。コマンドは、作業場所への`cd`と`claude --resume <ID>`です。
+
+- 端末で動かすClaude Codeには、サーバーの柵が掛からない。道具の許可は、端末の設定とその場の確認に従う
+- 同じセッションを画面と端末で同時に動かすと、記録が2つに枝分かれすることがある。片方が終わってから続ける。返事が動いている間は、写すボタンを出さない
+- 端末で会話を前の時点へ巻き戻しても、画面の控えには巻き戻す前の分が残る
 
 ### 組み込みのAgentを使わない理由
 
@@ -312,7 +356,7 @@ Claude Codeの`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`は使いません。上限�
 ### 全部のbotに掛かる柵
 
 - `guard.ts`は、publicのリポジトリの作成と、publicへの変更を止めます。publicへのpushは、`implement`のほかのbotでは止めます
-- 同じファイルのhookが、このリポジトリ、設定ファイル、会話の記録、`~/.cos/space`の`CLAUDE.md`と`.claude/`（記憶を除く）への書き込みを止めます
+- 同じファイルのhookが、このリポジトリ、設定ファイル、会話の記録（`~/.cos/conversations/`と、正本の`~/.claude/projects/`）、`~/.cos/space`の`CLAUDE.md`と`.claude/`（記憶を除く）への書き込みを止めます。`~/.claude/projects/`のうち、Claude Codeが長い出力を置く`tool-results/`は除きます。`write`、`implement`、`verify`のbotは、Bashでは読むコマンドでも正本を指せません。読むときは`Read`を使います。`read`と`manage`のbotは、読むコマンドの一覧にある形なら、Bashでも読めます
 - `approvals.ts`は、合格の控えと署名の鍵の置き場を指すBash、Read、Write、Edit、NotebookEdit、Grep、Globを止めます
 - `authority.ts`は、マージ、push、PR、新しいリポジトリの作成に条件を付けます
 - `trust.ts`は、持ち主でない人が書いた文を抜きます
@@ -478,7 +522,8 @@ CLIは、次の形で動く必要があります。
 | 標準のbotの定義 | `.claude/agents/` |
 | 追加のbotの定義 | `.claude/agents/local/` |
 | 設定 | `~/.cos/config.json`（`COS_CONFIG`で差し替えられる） |
-| 会話のログと、続きに使うセッションのID | `~/.cos/conversations/` |
+| 会話の記録の正本 | `~/.claude/projects/`（`CLAUDE_CONFIG_DIR`で差し替えられる） |
+| 会話の画面用の控えと、続きに使うセッションのID | `~/.cos/conversations/` |
 | verifierの合格の控えと署名の鍵 | `~/.cos/approvals/` |
 | botの記憶 | `~/.cos/space/.claude/agent-memory/<名前>/` |
 | 動いているbotの記憶の写し | `~/.cos/space/.claude/agent-memory/<名前>/.running/<ID>/` |
@@ -517,6 +562,7 @@ CLIは、次の形で動く必要があります。
 | `bun run check:parallel` | 同じbotを1つの会話で3体、別の会話で1体、同時に動かす。その間に話しかけると待たずに答え、会話ごとの分だけが見え、1体を止めても残りが終わること。botだけが動いている間のCoSのプロセスと、全部終わった後のプロセスが0であること |
 | `bun run check:restart` | botが動いている間にサーバーを落とすと、立て直した後にclaudeが残らず、続きを頼めること。返事の途中で渡した文が、直後に返事を止めても消えないこと |
 | `bun run check:pipeline` | 部品3つを1通で頼むと、先に出来た部品の検査が、遅い部品を待たずに始まること。待つだけのマネージャーがプロセスを残さないこと。`COS_SERVER_ROOT`に別のcheckoutを渡すと、変更の前後を比べられる |
+| `bun run check:resume` | 1通送ってサーバーを止め、立て直しても前の内容を答えること。控えを消しても作り直せること。端末の`claude -p --resume`の分が画面のログに出ること。記録を隠すと続きを始めないこと。終わった後にClaude Codeのプロセスが残らないこと |
 | `bun run check:isolation` | 2つの会話を同時に流し、同じ名前のbotが何体も同時に動いて、作業の置き場と結果が混ざらず、同名5体の記憶の追記が全部残ること。マネージャーの下のbotも含む |
 | `bun run check:queue` | 上限を2にして2つの会話から6件を頼むと、合計が上限を超えず、全部が終わり、記憶の追記が全部残ること |
 | `bun run check:worktree` | 同じPRの番号を受けた2体のverifierが別々の名前でworktreeを作り、終わると消えること |

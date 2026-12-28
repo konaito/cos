@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const FIXTURES = join(import.meta.dir, "../../../../test/fixtures");
@@ -22,7 +22,19 @@ function log(line: string): void {
   if (logPath) appendFileSync(logPath, `${new Date().toISOString()} ${line}\n`);
 }
 
+const PRINT = argOf("-p");
+const ENTRYPOINT = PRINT === undefined ? "sdk-ts" : "sdk-cli";
+const PROJECT = process.env.CLAUDE_CONFIG_DIR ? join(process.env.CLAUDE_CONFIG_DIR, "projects", process.cwd().replaceAll(/[^a-zA-Z0-9]/g, "-")) : undefined;
+
+// 本物と同じ置き場に、サーバーが読む項目だけの記録を残す。
+function record(entry: Message): void {
+  if (PROJECT === undefined) return;
+  mkdirSync(PROJECT, { recursive: true });
+  appendFileSync(join(PROJECT, `${SESSION}.jsonl`), `${JSON.stringify({ uuid: crypto.randomUUID(), timestamp: new Date().toISOString(), isSidechain: false, entrypoint: ENTRYPOINT, sessionId: SESSION, cwd: process.cwd(), ...entry })}\n`);
+}
+
 function out(message: Message): void {
+  if (message.type === "assistant" || message.type === "user") record({ type: message.type, message: message.message, uuid: message.uuid });
   process.stdout.write(`${JSON.stringify(message)}\n`);
 }
 
@@ -54,8 +66,11 @@ let unannounced: string[] = [];
 
 const pause = (ms: number) => sleep(ms / speed);
 
-function readInbox(): Letter[] {
+function readInbox(during = false): Letter[] {
   const letters = inbox.splice(0);
+  for (const { uuid, text } of letters) {
+    record(during ? { type: "attachment", attachment: { type: "queued_command", prompt: text, source_uuid: uuid, commandMode: "prompt" } } : { type: "user", uuid, message: { role: "user", content: text } });
+  }
   unannounced.push(...letters.map(({ uuid }) => uuid));
   return letters;
 }
@@ -171,7 +186,7 @@ async function use(name: string, input: Message, run: () => Promise<ToolResult>)
   await runHooks(done.isError ? "PostToolUseFailure" : "PostToolUse", name, input, id);
   await sleep(50);
   out(message({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: [{ type: "text", text: done.text }], is_error: done.isError }] } }));
-  return { ...done, letters: readInbox() };
+  return { ...done, letters: readInbox(true) };
 }
 
 const cos = (name: string, input: Message) => use(`mcp__cos__${name}`, input, () => callCos(name, input));
@@ -327,6 +342,13 @@ function receive(input: Message): void {
 }
 
 log(`${AGENT} argv ${JSON.stringify(args)}`);
+if (PRINT !== undefined) {
+  const reply = `端末で答えた: ${PRINT}`;
+  record({ type: "user", message: { role: "user", content: PRINT } });
+  record({ type: "assistant", message: { model: "fake-claude", role: "assistant", stop_reason: "end_turn", content: [{ type: "text", text: reply }] } });
+  console.log(reply);
+  process.exit(0);
+}
 agents = [...new Set(["cos", AGENT])];
 live().then(
   () => process.exit(0),

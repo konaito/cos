@@ -1,12 +1,15 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ConversationSummary, JobSummary, LimitInfo, StopScope } from "../shared/protocol.ts";
+import type { ConversationSessions, ConversationSummary, JobSummary, LimitInfo, StopScope } from "../shared/protocol.ts";
 import type { runTurn } from "./claude.ts";
 import type { Config } from "./config.ts";
 import { Crew, type CrewState } from "./crew.ts";
 import type { EventLog, EventLogs } from "./events.ts";
+import { keptOf } from "./kept.ts";
+import { blockedBy, linkOf } from "./links.ts";
+import { newsFrom, rebuild, type Seen } from "./records.ts";
 
-type ConversationRecord = Omit<ConversationSummary, "running" | "replying"> & CrewState;
+type ConversationRecord = Omit<ConversationSummary, "running" | "replying"> & CrewState & { seen?: Seen };
 
 export type SendResult = { accepted: true; messageId: string } | { accepted: false; reason: string };
 
@@ -15,6 +18,7 @@ export type RunListeners = {
   onLoaded?: (agents: string[]) => void;
   // 試験で Claude Code の代わりに入れる。
   turn?: typeof runTurn;
+  link?: typeof linkOf;
 };
 
 const NEW_TITLE = "新しい会話";
@@ -22,6 +26,10 @@ const MESSAGE_ID = /^[\w-]{1,64}$/;
 
 export class ConversationManager {
   readonly #crews = new Map<string, Crew>();
+  // 控えを確かめ終わった会話。控えが無く、記録も読めない会話は false になり、次に開いたときにもう一度試す。
+  readonly #opened = new Map<string, Promise<boolean>>();
+  readonly #releasing: Promise<void>[] = [];
+  readonly #catching = new Map<string, Promise<void>>();
   private readonly dir: string;
 
   constructor(
@@ -102,6 +110,14 @@ export class ConversationManager {
     return { accepted: true, messageId };
   }
 
+  // 外から届いた文を受ける。端末で続けた分を先に会話へ足し、続きを始められないときは、待ちに入れずに理由を返す。
+  async receive(id: string, text: string, messageId?: string): Promise<SendResult> {
+    if (!this.read(id)) return { accepted: false, reason: "会話が無い" };
+    await this.catchUp(id);
+    const blocked = blockedBy(await (this.listeners.link ?? linkOf)(this.config.space, this.read(id)?.sessionId));
+    return blocked ? { accepted: false, reason: blocked } : this.send(id, text, messageId);
+  }
+
   cancel(id: string, messageId: string): boolean {
     return this.read(id) !== undefined && this.#crew(id).cancel(messageId);
   }
@@ -118,13 +134,78 @@ export class ConversationManager {
     await this.#crews.get(id)?.settled();
   }
 
-  // 前のサーバーと一緒に止まった返事と bot を閉じ、残った担当を外し、待っている文があれば続きを始める。
-  async recover(): Promise<void> {
-    for (const { id } of this.list()) {
+  // 控えが使えることを確かめ、前のサーバーと一緒に止まった返事と bot を閉じ、残った担当を外し、待っている文があれば続きを始める。
+  open(id: string): Promise<boolean> {
+    const known = this.#opened.get(id);
+    if (known) return known;
+    const opening = this.#prepare(id).then((ready) => {
+      if (!ready) {
+        this.#opened.delete(id);
+        return false;
+      }
       const crew = this.#crew(id);
       crew.recover();
-      await crew.releaseLeftovers();
+      // 担当を外すのは GitHub との通信を待つので、画面を開くのを止めない。
+      this.#releasing.push(crew.releaseLeftovers().catch((error) => console.error(`残った担当を外せなかった: ${String(error)}`)));
+      return true;
+    });
+    this.#opened.set(id, opening);
+    return opening;
+  }
+
+  async recover(): Promise<void> {
+    for (const { id } of this.list()) await this.open(id).catch((error) => console.error(`会話 ${id} を開けなかった: ${String(error)}`));
+    await Promise.all(this.#releasing.splice(0));
+  }
+
+  async #prepare(id: string): Promise<boolean> {
+    const record = this.read(id);
+    if (!record) return false;
+    const log = this.log(id);
+    const empty = log.read().length === 0;
+    if (!log.damaged && !empty) {
+      if (!record.kept) this.save({ ...record, kept: keptOf(log.read()) });
+      return true;
     }
+    if (record.sessionId === undefined && !record.kept) return true;
+    const rebuilt = await rebuild(this.config.space, record);
+    if (rebuilt === "unreadable") return false;
+    if (rebuilt === "missing") {
+      if (log.damaged) log.replace(log.read().map(({ seq: _seq, at, ...body }) => ({ at, body })));
+      return true;
+    }
+    log.replace(rebuilt.events);
+    this.save({ ...this.read(id)!, seen: rebuilt.seen });
+    return true;
+  }
+
+  // 端末で続けた分を足す。返事の途中では、いまの返事が切れて見えるので足さない。
+  catchUp(id: string): Promise<void> {
+    const known = this.#catching.get(id);
+    if (known) return known;
+    const catching = this.#catchUp(id).finally(() => this.#catching.delete(id));
+    this.#catching.set(id, catching);
+    return catching;
+  }
+
+  async #catchUp(id: string): Promise<void> {
+    if (!(await this.open(id))) return;
+    const crew = this.#crew(id);
+    if (crew.replying) return;
+    const { events, seen } = await newsFrom(this.config.space, this.read(id)!);
+    if (Object.keys(seen).length === 0 || crew.replying) return;
+    crew.adopt(events);
+    const record = this.read(id)!;
+    this.save({ ...record, seen: { ...record.seen, ...seen }, ...(events.length > 0 ? { updatedAt: new Date().toISOString() } : {}) });
+  }
+
+  async sessions(id: string): Promise<ConversationSessions | undefined> {
+    const record = this.read(id);
+    if (!record) return undefined;
+    const link = this.listeners.link ?? linkOf;
+    const bots = (record.bots ?? []).filter((bot) => bot.sessionId !== undefined);
+    const [entrance, ...jobs] = await Promise.all([link(this.config.space, record.sessionId), ...bots.map((bot) => link(this.config.space, bot.sessionId))]);
+    return { entrance, jobs: Object.fromEntries(bots.map((bot, index) => [bot.id, jobs[index]!])) };
   }
 
   #crew(id: string): Crew {

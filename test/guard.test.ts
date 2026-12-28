@@ -3,6 +3,7 @@ import { mkdtempSync, mkdirSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { denyAgentsDirWrites, isInside, onlyPreparesWorktree, mentionsPath, publicPushViolation, publicRepoViolation, type Visibility } from "../src/server/guard.ts";
+import { projectsDir } from "../src/server/transcript.ts";
 import { policy } from "./support.ts";
 
 describe("public のリポジトリを作らせない", () => {
@@ -228,6 +229,16 @@ describe("Bash で定義とコードの置き場を指させない", () => {
   test("hook は置き場を指す Bash を止め、指さない Bash は通す", async () => {
     expect((await call("Bash", { command: `echo x > ${repo}/.claude/agents/new.md` })).hookSpecificOutput?.permissionDecision).toBe("deny");
     expect((await call("Bash", { command: "ls /tmp" })).hookSpecificOutput).toBeUndefined();
+  });
+
+  test("会話の記録の正本を書き換えさせない。長い出力の置き場は通す", async () => {
+    const session = join(projectsDir(), "-nowhere-space", crypto.randomUUID());
+    const denied = async (tool: string, input: Record<string, unknown>) => (await call(tool, input)).hookSpecificOutput?.permissionDecision === "deny";
+    expect(await denied("Bash", { command: `echo '{}' >> ${session}.jsonl` })).toBe(true);
+    expect(await denied("Write", { file_path: `${session}.jsonl`, content: "x" })).toBe(true);
+    expect(await denied("Edit", { file_path: `${session}/subagents/agent-a.jsonl` })).toBe(true);
+    expect(await denied("Write", { file_path: `${session}/tool-results/../subagents/agent-a.jsonl`, content: "x" })).toBe(true);
+    expect(await denied("Bash", { command: `head -5 ${session}/tool-results/a.txt` })).toBe(false);
   });
 
   test("hook は置き場への Write を止め、外への Write は通す", async () => {

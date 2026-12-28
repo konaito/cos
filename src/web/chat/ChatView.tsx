@@ -13,6 +13,7 @@ import { JobCard, StopJobContext, ToolStepView } from "./JobCard.tsx";
 import { LimitBanner } from "./LimitBanner.tsx";
 import { QueueActionsContext, QueuedMessages } from "./QueuedMessages.tsx";
 import { RunActivity, RunMeta, RunNotice } from "./RunFooter.tsx";
+import { CopyResumeCommand, JobSessionsContext, SessionNotice, useSessions } from "./SessionLink.tsx";
 import { StopButton } from "./StopButton.tsx";
 
 type QueueAdapter = NonNullable<ExternalStoreAdapter<Item>["queue"]>;
@@ -21,6 +22,8 @@ type Handoff = { draft: string; error?: string };
 
 // 会話の画面は会話ごとに作り直される。離れている間に戻ってきた文と、新しい会話で続きを書いている文を、次に開いた画面へ渡す。
 const handoffs = new Map<string, Handoff>();
+const NEW_CONVERSATION = "";
+const NO_JOBS = {};
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const isUnreachable = (reason: unknown) => connectionProblem(reason) === "unreachable";
@@ -100,6 +103,9 @@ export function ChatView({ id, serverLimit, bots, onActivity }: ChatViewProps) {
   const run = lastRun(timeline);
   const runningJobs = runningJobsOf(timeline);
   const [problem, setProblem] = useState<string>();
+  const { sessions, reload } = useSessions(id, `${status} ${runningJobs} ${problem ?? ""}`);
+  const link = sessions?.entrance;
+  const blocked = link?.state === "missing" || link?.state === "unreadable";
   const [unrecorded, setUnrecorded] = useState<readonly QueuedMessage[]>([]);
   const [leaving, setLeaving] = useState<ReadonlySet<string>>(new Set());
   const createdId = useRef(id);
@@ -226,6 +232,7 @@ export function ChatView({ id, serverLimit, bots, onActivity }: ChatViewProps) {
     convertMessage: convertItem,
     isRunning: status === "running",
     isDisabled: !snapshot.loaded,
+    isSendDisabled: blocked,
     queue,
     onNew: async (message) => send(message),
     onCancel: stopReply,
@@ -240,9 +247,10 @@ export function ChatView({ id, serverLimit, bots, onActivity }: ChatViewProps) {
 
   useEffect(() => {
     mounted.current = true;
-    const handoff = id === undefined ? undefined : handoffs.get(id);
-    if (id !== undefined && handoff) {
-      handoffs.delete(id);
+    const place = id ?? NEW_CONVERSATION;
+    const handoff = handoffs.get(place);
+    if (handoff) {
+      handoffs.delete(place);
       if (handoff.draft !== "") composer.current.write(handoff.draft);
       setProblem(handoff.error);
     }
@@ -250,6 +258,11 @@ export function ChatView({ id, serverLimit, bots, onActivity }: ChatViewProps) {
       mounted.current = false;
     };
   }, [id]);
+
+  const startNew = () => {
+    handoffs.set(NEW_CONVERSATION, { draft: composer.current.read() });
+    navigate(paths.home);
+  };
 
   useEffect(() => {
     if (status !== "idle") onActivity();
@@ -280,29 +293,38 @@ export function ChatView({ id, serverLimit, bots, onActivity }: ChatViewProps) {
     <AssistantRuntimeProvider runtime={runtime}>
       <QueueActionsContext value={queueActions}>
         <StopJobContext value={stopJob}>
+          <JobSessionsContext value={sessions?.jobs ?? NO_JOBS}>
           <Thread
             data-conversation-id={id ?? ""}
             data-run-status={status}
             data-running-jobs={runningJobs}
             data-loaded={String(snapshot.loaded)}
             data-connection={snapshot.connection}
+            data-session-state={link?.state}
             components={COMPONENTS}
             loading={!snapshot.loaded}
             scrollToBottomOnInitialize={!jobAnchor}
             welcome={<ThreadWelcome>何を進めますか？</ThreadWelcome>}
             welcomeFooter={<WelcomeBots bots={bots} />}
             composerQueue={<QueuedMessages />}
-            composerActions={runningJobs > 0 && <StopButton label="全部止める" data-testid="stop-all" onStop={stopAll} />}
+            composerActions={
+              <>
+                {runningJobs > 0 && <StopButton label="全部止める" data-testid="stop-all" onStop={stopAll} />}
+                {status !== "running" && <CopyResumeCommand link={link} target="cos" />}
+              </>
+            }
             composerHeader={
               <div className="flex flex-col gap-2 empty:hidden">
                 {snapshot.connection === "lost" && (
                   <Notice tone="error" role="alert" data-part="connection-lost" title="サーバーにつながりません。接続が戻ると続きを読み込みます。" />
                 )}
                 <LimitBanner serverLimit={serverLimit} run={run} />
-                {problem && <Notice tone="error" role="alert" data-part="send-error" title={problem} />}
+                <SessionNotice link={link} onStartNew={startNew} onReload={reload} />
+                {problem && !blocked && <Notice tone="error" role="alert" data-part="send-error" title={problem} />}
               </div>
             }
           />
+          </JobSessionsContext>
         </StopJobContext>
       </QueueActionsContext>
     </AssistantRuntimeProvider>
