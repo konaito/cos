@@ -217,6 +217,10 @@ async function replyAsCos(letters: Letter[]): Promise<void> {
     await replay("sdk-usage-limit.jsonl", resetsLater);
     return;
   }
+  if (text.includes("三段")) {
+    await startBot("deep-director", "三段の依頼", "長い三段の仕事を、下のマネージャーに渡す");
+    return finish("三段に任せた。");
+  }
   if (text.includes("マネージャー")) {
     await startBot("counter-manager", "文字数と逆順", "2件をワーカーに分けて調べる");
     return finish("マネージャーに任せた。");
@@ -281,6 +285,17 @@ async function replyAsBot(letters: Letter[]): Promise<void> {
   const text = letters.at(-1)!.text;
   await pause(300);
   if (text.startsWith("【サーバーからの知らせ】")) return finish("ワーカーの報告を受け取った。");
+  if (AGENT === "deep-director") {
+    await startBot("deep-manager", "中段の仕事", "長い中段の仕事を、下のワーカーに渡す");
+    return finish("中段に渡した。");
+  }
+  if (AGENT === "deep-manager") {
+    await startBot("deep-worker", "末端の仕事", "長い末端の仕事。控えのファイルを作ってから数える");
+    const { text: listing } = await cos("list_bots", {});
+    const id = /id=(b-[\w-]+)/.exec(listing)?.[1];
+    if (id) await cos("tell_bot", { id, text: "追加で、文字の種類も数える" });
+    return finish("末端に渡した。");
+  }
   if (AGENT === "counter-manager") {
     await startBot("count-worker", "文字数", "「こんにちは世界」の文字数を数える");
     await startBot("reverse-worker", "逆順", "abcdef を逆順にする");
@@ -295,6 +310,9 @@ async function replyAsBot(letters: Letter[]): Promise<void> {
   if (seconds) {
     await bash("printf 数える", Number(seconds[1]) * 1000);
     return finish("7文字");
+  }
+  if (text.includes("控えのファイル")) {
+    await use("Write", { file_path: "notes/count.md", content: "数えた結果の控え" }, async () => ({ text: "ok", isError: false }));
   }
   const count = text.includes("長い") ? LONG_TOOLS : SHORT_TOOLS;
   for (let nth = 1; nth <= count; nth++) {

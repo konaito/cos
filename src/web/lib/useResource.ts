@@ -1,36 +1,34 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Latest } from "./latest.ts";
 
 export type Resource<T> = { data?: T; error?: string; reason?: unknown; refresh: () => void };
 
 export function useResource<T>(load: (signal: AbortSignal) => Promise<T>, intervalMs: number): Resource<T> {
   const [data, setData] = useState<T>();
   const [reason, setReason] = useState<unknown>();
-  const [tick, setTick] = useState(0);
   const loadRef = useRef(load);
   loadRef.current = load;
-
-  const refresh = useCallback(() => setTick((value) => value + 1), []);
-
-  useEffect(() => {
-    const abort = new AbortController();
-    loadRef
-      .current(abort.signal)
-      .then((value) => {
+  const [latest] = useState(
+    () =>
+      new Latest<T>((value) => {
         setData(value);
         setReason(undefined);
-      })
-      .catch((failure: unknown) => {
-        if (!abort.signal.aborted) setReason(failure);
-      });
-    return () => abort.abort();
-  }, [tick]);
+      }, setReason),
+  );
+
+  const refresh = useCallback(() => latest.start(loadRef.current), [latest]);
+
+  useEffect(() => {
+    refresh();
+    return () => latest.stop();
+  }, [latest, refresh]);
 
   useEffect(() => {
     const timer = setInterval(() => {
-      if (document.visibilityState === "visible") refresh();
+      if (document.visibilityState === "visible") latest.poll(loadRef.current);
     }, intervalMs);
     return () => clearInterval(timer);
-  }, [intervalMs, refresh]);
+  }, [intervalMs, latest]);
 
   const error = reason === undefined ? undefined : reason instanceof Error ? reason.message : String(reason);
   return { data, error, reason, refresh };

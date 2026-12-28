@@ -34,7 +34,7 @@ caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts launch
 3. `home/`に検証用の会話9本とbotの記憶を作る。`test/fixtures/sdk-*.jsonl`を本物の`MessageReducer`に通して作るので、イベントの形はサーバーが保存するものと同じになる
 4. 本体のcheckoutに`artifacts/ui-fixture-home`があれば、その会話と記憶も写す。無くても進む
 5. `cam/bin/fake`に偽のclaudeの起動コマンドを置く。会話の記録は一時ディレクトリの`claude/projects/`に書き、サーバーもそこを読む
-6. `agents-root/.claude/agents/`に、リポジトリの標準のbotの定義（`local/`は除く）と検証用の定義7つを写す
+6. `agents-root/.claude/agents/`に、リポジトリの標準のbotの定義（`local/`は除く）と検証用の定義10個を写す
 7. 空いているポートを選び、`COS_HOME`、`COS_SPACE`、`COS_AGENTS_ROOT`、`CAM_HOME`、`COS_PROFILE=fake`を一時ディレクトリに向けてサーバーを起動する
 8. もう1つ空いているポートで`scripts/site-fixture.ts`を起動する。ビルドしたサイトのWorkerをworkerdで動かし、前に偽のCloudflare Access、後ろに偽のトンネルを置く
 
@@ -64,7 +64,7 @@ bun .claude/skills/verify-cos/scripts/cos-verify.ts doctor
 ## Drive
 
 ```sh
-caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|delegation|limits|bots|running|pipeline|records|scroll|site|all>
+caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|delegation|limits|bots|running|pipeline|records|open|scroll|site|all>
 ```
 
 ブラウザは`agent-browser`を、`launch`ごとに新しいセッション名で使う。判定は画面の文言ではなく、次のdata属性とAPIの返事、保存された記録（`home/conversations/<id>.jsonl`）を突き合わせて行う。
@@ -76,19 +76,22 @@ caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|de
 | 入力、送信、返事を止める、新しい会話 | `[data-testid="composer-input"]`、`composer-send`、`stop`、`new-conversation` |
 | 動いているbotの数 | 会話の根の`data-running-jobs`。`data-run-status`はCoSの返事だけの状態で、botが動いていても`done`になる |
 | 待ちの文 | `[data-queued-message="<messageId>"]`。中に`[data-testid="edit-queued"]`と`[data-testid="cancel-queued"]` |
-| botを止める | カードの`[data-testid="stop-job"]`、会話の`[data-testid="stop-all"]` |
+| botを止める | 右のバーのカードの`[data-testid="stop-job"]`、会話の`[data-testid="stop-all"]` |
 | botへの追加の指示 | 開いたカードの`[data-part="job-message"]` |
 | 端末で続けるコマンドを写す | `[data-testid="copy-resume"][data-resume-target][data-copied]`。`data-resume-target`は、会話が`cos`、カードがjobのID |
 | Claude Codeの記録の状態 | 会話の根の`data-session-state`。使えないときは`[data-part="session-notice"][data-session-state][data-session-id]`と、`[data-testid="start-new"]`か`[data-testid="reload-session"]` |
 | 送信、取り消し、停止の失敗 | `[data-part="send-error"]` |
 | 委譲のカード | `[data-job-id][data-bot-id][data-job-status][data-step-count]` |
+| 稼働のカードの置き場 | 右のバーの中の`[data-part="job-list"]`。新しい仕事が上。会話の中（`[data-conversation-id]`の下）には無い。閉じたバーの中身は`hidden`のまま残る |
 | 閉じたカードの中 | 動いている間は`[data-part="live"]` |
-| 右のbotのバーの開閉 | `[data-testid="toggle-bot-bar"][aria-expanded][data-running-count]`。開いている会話でbotが動いている間だけある |
-| 右のbotのバー | `[data-part="bot-bar"]`。中の`[data-bar-bot][data-running-jobs]`が、動いているbot |
+| アクティビティの開閉 | `[data-testid="toggle-bot-bar"][aria-expanded][data-running-count]`。開いている会話にbotの仕事があるときにある。動いていなければ数は0 |
+| アクティビティ（右のバー） | `[data-part="bot-bar"]`。閉じている間は`hidden`。中の`[data-bar-bot][data-running-jobs]`が、実行中のbotの行 |
 | 動いているbotの数の丸 | `[data-part="running-ring"][data-running-count]`。会話の一覧の行と、バーのbotの行の中に出る。0は、CoSだけが動いていることを表す |
 | 開いたカードの中 | `[data-part="prompt"]`、`[data-part="transcript"]`、`[data-part="reply"]`、`[data-tool-id]` |
 | 終わり方の表示 | `[data-part="run-notice"][data-status]`、途中で切れた記録は`data-interrupted="true"` |
 | サーバーとの切断 | 会話の外は`[data-part="connection-problem"][data-problem]`、会話の中は`[data-part="connection-lost"]`と会話の根の`data-connection` |
+| 会話が届くのを待つ表示 | `[data-part="waiting"][data-filled]`。`data-filled="true"`は、前の中身を出したまま続きを待っている |
+| 道具の全文の読み込み | `[data-tool-id][data-tool-detail]`（`ready`、`loading`、`failed`）。失敗すると`[data-testid="retry-tool-detail"]`が出る |
 | 利用上限 | `[data-testid="limit-banner"][data-resets-at][data-expired][data-source]` |
 | 会話の一覧 | `[data-conversation-link]` |
 | botの一覧の行 | `[data-bot-name][data-loadable][data-entrance][data-job-count][data-memory-file-count]` |
@@ -98,6 +101,7 @@ caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|de
 
 | 送る文に含む語 | 起きること |
 | --- | --- |
+| `三段` | 3段の入れ子（`deep-director`、`deep-manager`、`deep-worker`）を立てる。末端はファイルを作り、コマンドを25回打ち、追加の指示を受ける。約45秒動く |
 | `マネージャー` | マネージャーを立て、その下でワーカー2体が同時に動いて終わる |
 | `同時` | 別々のbotを2体立てる |
 | `3体` | `char-counter`を3体立てる。1体は約45秒動く |
@@ -149,6 +153,9 @@ bun .claude/skills/verify-cos/scripts/cos-verify.ts cleanup
 | `scripts/cos-verify.ts` | `launch`、`doctor`、`drive`、`cleanup`、`all`を持つ入口 |
 | `scripts/seed.ts` | 検証用の会話と記憶を作る。`cos-verify.ts`が呼ぶ |
 | `scripts/site-fixture.ts` | サイトのWorkerをworkerdで動かし、偽のAccessと偽のトンネルではさむ。`cos-verify.ts`が呼ぶ |
+| `scripts/heavy.ts` | 道具の出力が大半を占める、約1.2MBの作り物の会話 |
+| `scripts/slow-route.ts` | 帯域と遅延を絞り、返事を止める、遅らせる、落とす口。公開の経路の代わりに使う |
+| `scripts/measure-open.ts` | 会話を開く時間と受け取る量を、変更の前と後のcheckoutで交互に測る。使い方はファイルの先頭にある |
 | `scripts/fake-claude.ts` | 偽のclaude。CoSもbotも1体ごとに別のプロセスで立ち、`--agent`で役を決める。サーバーのMCPの道具とhookを、本物と同じ`control_request`で呼ぶ。会話の記録を本物と同じ形で書き、`-p`では端末での1通として答える |
 | `seed/agents/*.md` | 検証用のbotの定義。`no-description.md`は読み込まれない定義の見本 |
 | `scripts/tsconfig.json` | 台本の型検査に使う |
@@ -159,13 +166,14 @@ bun .claude/skills/verify-cos/scripts/cos-verify.ts cleanup
 bunx tsc --noEmit -p .claude/skills/verify-cos/scripts
 ```
 
-変えられる環境変数は次の4つ。
+変えられる環境変数は次の5つ。
 
 | 変数 | 既定 | 意味 |
 | --- | --- | --- |
 | `COS_VERIFY_RUN` | `/tmp/cos-verify/<ハッシュ>` | 一時ディレクトリ |
 | `COS_VERIFY_EVIDENCE` | 本体のcheckoutの`artifacts/verify` | 証拠の置き場 |
 | `COS_VERIFY_RECORDS` | 本体のcheckoutの`artifacts/ui-fixture-home` | 写す本物の記録 |
+| `COS_VERIFY_WEB` | 無し | `open`で配る画面のビルド。直す前の`dist/web`を渡すと、前の画面で同じ判定を流せる |
 | `FAKE_CLAUDE_SPEED` | `1` | 偽のclaudeが流す速さの倍率 |
 
 ## 気をつけること

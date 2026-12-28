@@ -40,7 +40,19 @@ const messageGroupBy = groupPartByType({
   "standalone-tool-call": [],
 });
 
-const ThreadHistorySkeleton: FC = () => (
+// 狭い画面で重ねるアクティビティが、入力欄のある下の帯にかからない高さを決められるようにする。
+const publishFooterHeight = (footer: HTMLElement | null) => {
+  if (!footer) return;
+  const { style } = document.documentElement;
+  const observer = new ResizeObserver(() => style.setProperty("--composer-footer-height", `${footer.offsetHeight}px`));
+  observer.observe(footer, { box: "border-box" });
+  return () => {
+    observer.disconnect();
+    style.removeProperty("--composer-footer-height");
+  };
+};
+
+const ThreadHistorySkeleton: FC<{ note: ReactNode }> = ({ note }) => (
   <div
     data-slot="aui_thread-history-skeleton"
     role="status"
@@ -53,12 +65,14 @@ const ThreadHistorySkeleton: FC = () => (
       <Skeleton className="h-4 w-4/5 motion-reduce:animate-none" />
       <Skeleton className="h-4 w-3/5 motion-reduce:animate-none" />
     </div>
+    {note}
   </div>
 );
 
 export type ThreadProps = Omit<ComponentProps<typeof ThreadPrimitive.Root>, "children"> & {
   components: ThreadComponents;
   loading: boolean;
+  loadingNote: ReactNode;
   scrollToBottomOnInitialize: boolean;
   welcome: ReactNode;
   composerHeader: ReactNode;
@@ -69,6 +83,7 @@ export type ThreadProps = Omit<ComponentProps<typeof ThreadPrimitive.Root>, "chi
 export const Thread: FC<ThreadProps> = ({
   components,
   loading,
+  loadingNote,
   scrollToBottomOnInitialize,
   welcome,
   composerHeader,
@@ -98,8 +113,7 @@ export const Thread: FC<ThreadProps> = ({
           scrollToBottomOnRunStart={false}
           scrollToBottomOnInitialize={scrollToBottomOnInitialize}
           data-slot="aui_thread-viewport"
-          // bot の実行中の行は、会話を開いた時点の分まで薄い状態から出るので、ここで動きを止める。
-          className="relative flex flex-1 flex-col overflow-x-auto overflow-y-scroll scroll-smooth [&_[data-part=live]>li]:animate-none"
+          className="relative flex flex-1 flex-col overflow-x-auto overflow-y-scroll scroll-smooth"
         >
           <div
             className={cn(
@@ -108,7 +122,7 @@ export const Thread: FC<ThreadProps> = ({
             )}
           >
             {isEmpty && welcome}
-            {hasNoMessages && loading && <ThreadHistorySkeleton />}
+            {hasNoMessages && loading && <ThreadHistorySkeleton note={loadingNote} />}
 
             <div data-slot="aui_message-group" className="mb-14 flex flex-col gap-y-6 empty:hidden">
               <ThreadPrimitive.Messages>{() => <ThreadMessage />}</ThreadPrimitive.Messages>
@@ -116,6 +130,7 @@ export const Thread: FC<ThreadProps> = ({
 
             {/* ViewportFooter は使わない。使うと、入力欄の高さぶん上を読んでいても末尾にいる扱いになる。 */}
             <div
+              ref={publishFooterHeight}
               className={cn(
                 "aui-thread-viewport-footer bg-background flex flex-col gap-4 overflow-visible pb-4 md:pb-6",
                 !isEmpty && "sticky bottom-0 mt-auto rounded-t-(--composer-radius)",
@@ -269,7 +284,7 @@ const AssistantMessage: FC = () => {
           {({ part, children }) => {
             switch (part.type) {
               case "group-tool":
-                return <div className="flex flex-col gap-2">{children}</div>;
+                return <div className="flex flex-col gap-2 empty:hidden">{children}</div>;
               case "text":
                 return <MarkdownText />;
               case "tool-call":

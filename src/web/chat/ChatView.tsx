@@ -1,5 +1,6 @@
 import { AssistantRuntimeProvider, useAuiState, useExternalStoreRuntime, type AttachmentAdapter, type ExternalStoreAdapter } from "@assistant-ui/react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
+import { createPortal } from "react-dom";
 import { Thread, ThreadWelcome, type ThreadComponents } from "@/components/assistant-ui/elements/thread.aui";
 import { MAX_IMAGES, type ServerState } from "../../shared/protocol.ts";
 import { Notice } from "../components/Notice.tsx";
@@ -10,14 +11,15 @@ import { drafts } from "../model/drafts.ts";
 import { joinDraft, Outbox, retrying } from "../model/outbox.ts";
 import { useConversation } from "../model/store.ts";
 import { convertItem, type DelegateArtifact, type RunMeta as RunMetaData, type ToolArtifact } from "../model/thread.ts";
-import { conversationStatus, lastRun, messageState, runningJobsOf, type Item, type QueuedMessage, type RunItem } from "../model/timeline.ts";
-import { JobCard, StopJobContext, ToolStepView } from "./JobCard.tsx";
+import { conversationStatus, lastRun, messageState, rootJobs, runningJobsOf, type Item, type QueuedMessage, type RunItem } from "../model/timeline.ts";
+import { JobList, StopJobContext, ToolStepView } from "./JobCard.tsx";
 import { LimitBanner } from "./LimitBanner.tsx";
 import { ModelPicker } from "./ModelPicker.tsx";
 import { QueueActionsContext, QueuedMessages } from "./QueuedMessages.tsx";
 import { RunActivity, RunMeta, RunNotice } from "./RunFooter.tsx";
 import { CopyResumeCommand, JobSessionsContext, SessionNotice, useSessions } from "./SessionLink.tsx";
 import { StopButton } from "./StopButton.tsx";
+import { WaitingNote } from "./WaitingNote.tsx";
 
 type QueueAdapter = NonNullable<ExternalStoreAdapter<Item>["queue"]>;
 type NewMessage = Parameters<QueueAdapter["enqueue"]>[0];
@@ -59,7 +61,7 @@ function useRun(): RunItem | undefined {
 
 function ToolPart({ artifact }: { artifact?: unknown }) {
   const data = artifact as DelegateArtifact | ToolArtifact | undefined;
-  if (data?.kind === "job") return <JobCard job={data.job} />;
+  // bot の稼働は会話の中に置かない。右のバーに出す。
   if (data?.kind === "tool") return <ToolStepView step={data.step} running={data.step.output === undefined && !data.step.abandoned} />;
   return null;
 }
@@ -86,9 +88,11 @@ export type ChatViewProps = {
   id: string | undefined;
   serverLimit: ServerState["limit"];
   onActivity: () => void;
+  // bot の稼働を出す右のバー。
+  botBar: { host: HTMLElement | null; request: number; report: (conversationId: string | undefined) => void };
 };
 
-export function ChatView({ id, serverLimit, onActivity }: ChatViewProps) {
+export function ChatView({ id, serverLimit, onActivity, botBar }: ChatViewProps) {
   const snapshot = useConversation(id);
   const { hash } = useLocation();
   const { timeline } = snapshot;
@@ -363,17 +367,14 @@ export function ChatView({ id, serverLimit, onActivity }: ChatViewProps) {
     if (status !== "idle") onActivity();
   }, [status, runningJobs, onActivity]);
 
-  const jobAnchor = hash.startsWith("#job-") ? hash.slice(1) : undefined;
+  const jobs = useMemo(() => rootJobs(timeline), [timeline]);
+  const hasJobs = jobs.length > 0;
+  const { report } = botBar;
   useEffect(() => {
-    if (!snapshot.loaded || !jobAnchor) return;
-    const timer = setTimeout(() => {
-      const target = document.getElementById(jobAnchor);
-      if (!target) return;
-      target.scrollIntoView({ block: "start", behavior: "instant" });
-      target.setAttribute("data-focused", "true");
-    }, 120);
-    return () => clearTimeout(timer);
-  }, [snapshot.loaded, jobAnchor]);
+    report(hasJobs ? id : undefined);
+    return () => report(undefined);
+  }, [id, hasJobs, report]);
+  const focusedJob = hash.startsWith("#job-") ? hash.slice("#job-".length) : undefined;
 
   if (snapshot.missing) {
     return (
@@ -401,7 +402,8 @@ export function ChatView({ id, serverLimit, onActivity }: ChatViewProps) {
             data-session-state={link?.state}
             components={COMPONENTS}
             loading={!snapshot.loaded}
-            scrollToBottomOnInitialize={!jobAnchor}
+            loadingNote={<WaitingNote waiting={snapshot.waiting} filled={false} />}
+            scrollToBottomOnInitialize
             welcome={<ThreadWelcome>何を進めますか？</ThreadWelcome>}
             composerQueue={<QueuedMessages />}
             composerActions={
@@ -413,6 +415,7 @@ export function ChatView({ id, serverLimit, onActivity }: ChatViewProps) {
             }
             composerHeader={
               <div className="flex flex-col gap-2 empty:hidden">
+                {snapshot.loaded && snapshot.connection !== "lost" && <WaitingNote waiting={snapshot.waiting} filled />}
                 {snapshot.connection === "lost" && (
                   <Notice tone="error" role="alert" data-part="connection-lost" title="サーバーにつながりません。接続が戻ると続きを読み込みます。" />
                 )}
@@ -422,6 +425,7 @@ export function ChatView({ id, serverLimit, onActivity }: ChatViewProps) {
               </div>
             }
           />
+          {botBar.host && createPortal(<JobList jobs={jobs} focus={{ jobId: focusedJob, request: botBar.request }} />, botBar.host)}
           </JobSessionsContext>
         </StopJobContext>
       </QueueActionsContext>

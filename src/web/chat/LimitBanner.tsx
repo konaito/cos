@@ -9,6 +9,8 @@ const LIMIT_TYPE_LABEL: Record<string, string> = {
   seven_day: "週の枠",
   seven_day_opus: "週の枠（Opus）",
   seven_day_sonnet: "週の枠（Sonnet）",
+  seven_day_overage_included: "週の枠（追加分を含む）",
+  overage: "追加の利用分",
 };
 
 function limitTypeLabel(limitType: string | undefined): string | undefined {

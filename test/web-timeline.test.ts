@@ -16,6 +16,7 @@ import {
   jobsOf,
   lastRun,
   messageState,
+  rootJobs,
   runningJobsOf,
   type Job,
   type RunItem,
@@ -497,5 +498,23 @@ describe("返事と別に動く bot", () => {
     const live = applyEvents(EMPTY_TIMELINE, events);
     const replayed = applyEvents(EMPTY_TIMELINE, events.filter((event) => event.kind !== "text_delta"));
     expect(replayed).toEqual(live);
+  });
+});
+
+test("次に送るまで待たせる返事は、その印を持つ", () => {
+  const timeline = applyEvents(EMPTY_TIMELINE, stamp([{ kind: "user", text: "頼む" }, { kind: "run_finished", status: "usage_limit", held: true, durationMs: 1 }]));
+  expect(lastRun(timeline)).toMatchObject({ status: "usage_limit", held: true });
+});
+
+describe("右のバーに並べる仕事", () => {
+  const job = (jobId: string, parentJobId?: string): EventBody => ({ kind: "job_started", jobId, botId: "researcher", description: "調査", prompt: "調べて", detached: true, parentJobId });
+
+  test("返事をまたいで CoS が立てた仕事を始まった順に出し、bot の下の仕事は親の中に残す", () => {
+    const timeline = applyEvents(
+      EMPTY_TIMELINE,
+      stamp([user("調べて"), started, job("manager"), job("worker", "manager"), finished("done"), user("もう1件"), started, job("second"), finished("done")]),
+    );
+    expect(rootJobs(timeline).map((item) => item.jobId)).toEqual(["manager", "second"]);
+    expect(rootJobs(EMPTY_TIMELINE)).toEqual([]);
   });
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { CheckIcon, ChevronRightIcon, XIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -23,6 +23,7 @@ export interface ToolCallProps
   query: string;
   request: string;
   result: string;
+  notice?: ReactNode;
   running: boolean;
   failed?: boolean;
   open: boolean;
@@ -36,6 +37,7 @@ export function ToolCall({
   query,
   request,
   result,
+  notice,
   running,
   failed = false,
   open,
@@ -87,6 +89,7 @@ export function ToolCall({
       </CollapsibleTrigger>
       <CollapsibleContent className={cn(collapsePanel, "outline-none")}>
         <div className={cn(field, "mt-2 overflow-hidden rounded-2xl text-xs")}>
+          {notice}
           <div className="px-3.5 pt-2.5 pb-2">
             <p className={cn(mono, "text-muted-foreground mb-1")}>渡した内容</p>
             <pre className="text-muted-foreground max-h-60 overflow-y-auto font-mono break-words whitespace-pre-wrap">

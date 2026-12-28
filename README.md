@@ -108,6 +108,26 @@ botは確認の画面を出さずに動きます。できることはサーバ�
 
 Cloudflare WorkersとCloudflare Tunnelで、自分だけがログインできるサイトを出せます。常駐のしかたと合わせて、`docs/setup-site.md`にあります。
 
+## macOSのアプリで開く
+
+CoSの画面だけを1つの窓に出すアプリを、`mac/`から作れます。タブやアドレスバーはありません。描画にはmacOSのWebKitを使うので、アプリは約0.2MBです。Xcodeのコマンドラインツール（`swiftc`）が要ります。
+
+```sh
+bun run build:mac            # dist/mac/CoS.app を作る
+bun run build:mac --install  # 作って /Applications に入れる
+```
+
+| 環境変数 | 意味 |
+| --- | --- |
+| `COS_APP_URL` | 開く先。既定は`http://127.0.0.1:4517`（ポートは`COS_PORT`に合わせる） |
+| `COS_APP_SIGN` | 署名に使う証明書の名前かハッシュ。無ければad-hocで署名する |
+
+入れた後に開く先を変えるときは、`defaults write local.cos.mac url https://cos.example.com`を打って、アプリを開き直します。`defaults delete local.cos.mac url`で元に戻ります。
+
+Cloudflare Accessのログイン画面は、窓の中で開きます。CoSの外へのリンクは、既定のブラウザで開きます。窓を閉じると、アプリも終わります。
+
+`mac/check.sh <URL>`は、送信、貼り付け、変換の確定、再読み込み、プロセスの停止からの復帰を、窓を前に出さずに確かめます。文を送るので、verify-cosの`launch`が立てた検証用のサーバーのURLを渡します。
+
 ## 確かめる
 
 ```sh
