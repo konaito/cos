@@ -1,5 +1,6 @@
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { AGENT_TOOL_NAMES, LEAD_TOOLS, type EventBody, type LimitInfo, type RunStatus, type RunUsage } from "../shared/protocol.ts";
+import { clip, usageOf, type ModelUsage } from "./display.ts";
 
 const SUBSCRIPTION_KEY_SOURCES = new Set(["none", "oauth"]);
 const NO_RETRY_ERRORS = new Set(["rate_limit", "overloaded"]);
@@ -14,7 +15,6 @@ const FATAL_ASSISTANT_ERRORS = new Set([
   "cloud_credential_error",
 ]);
 const MAX_TRANSIENT_RETRIES = 3;
-const TOOL_OUTPUT_LIMIT = 8000;
 const MAKES_ARTIFACT = /\bgh\s+(pr|issue)\s+create\b|\bgit\b.*\bworktree\s+add\b/;
 
 export type Outcome = {
@@ -25,27 +25,6 @@ export type Outcome = {
   turns?: number;
   usage?: RunUsage;
 };
-
-type ModelUsage = {
-  inputTokens?: number;
-  outputTokens?: number;
-  cacheReadInputTokens?: number;
-  cacheCreationInputTokens?: number;
-  costUSD?: number;
-};
-
-function usageOf(models: Record<string, ModelUsage> | undefined): RunUsage | undefined {
-  const entries = Object.values(models ?? {});
-  if (entries.length === 0) return undefined;
-  const sum = (pick: (model: ModelUsage) => number | undefined) => entries.reduce((total, model) => total + (pick(model) ?? 0), 0);
-  return {
-    costUsd: sum((model) => model.costUSD),
-    inputTokens: sum((model) => model.inputTokens),
-    outputTokens: sum((model) => model.outputTokens),
-    cacheReadTokens: sum((model) => model.cacheReadInputTokens),
-    cacheWriteTokens: sum((model) => model.cacheCreationInputTokens),
-  };
-}
 
 export type Reduced = { events: EventBody[]; stop: boolean };
 
@@ -60,12 +39,6 @@ function blockText(content: unknown): string {
   return content
     .map((block: ContentBlock) => (block.type === "text" ? String(block.text ?? "") : `[${block.type}]`))
     .join("\n");
-}
-
-function clip(text: string): string {
-  return text.length > TOOL_OUTPUT_LIMIT
-    ? `${text.slice(0, TOOL_OUTPUT_LIMIT)}\n…（${text.length - TOOL_OUTPUT_LIMIT}字を省いた）`
-    : text;
 }
 
 export class MessageReducer {

@@ -76,88 +76,15 @@ export type RunningJob = { jobId: string; conversationId: string; description: s
 export type BotOrigin = "default" | "local";
 export type BotAccess = "none" | "read" | "write" | "manage" | "implement" | "verify";
 
-export type BotSummary = {
-  name: string;
-  origin: BotOrigin;
-  access: BotAccess;
-  // 定義が求めているのに、設定で許されていない権限。
-  missingAccess?: "read" | "write";
-  clash?: string;
-  description: string;
-  file: string;
-  tools?: string[];
-  model?: string;
-  memoryScope?: MemoryScope;
-  maxTurns?: number;
-  loadable: boolean;
-  skipReason?: string;
-  loadedLastRun?: boolean;
-  entrance: boolean;
-  jobCount: number;
-  lastJobAt?: string;
-  runningJobs: RunningJob[];
-  memoryFileCount: number;
-};
-
 export type MemoryFile = { file: string; content: string; updatedAt: string };
 
-export type JobSummary = {
-  jobId: string;
-  botId: string;
-  conversationId: string;
-  description: string;
-  prompt: string;
-  status: RunStatus | "running";
-  reply: string;
-  startedAt: string;
-  endedAt?: string;
-};
-
-export type BotDetail = BotSummary & {
-  definition: string;
-  memoryDir?: string;
-  memory: MemoryFile[];
-  jobs: JobSummary[];
-};
-
-export type ConversationSummary = {
-  id: string;
-  title: string;
-  createdAt: string;
-  updatedAt: string;
-  // CoS の返事か、bot のどれかが動いている。
-  running: boolean;
-  // CoS が返事をしている。
-  replying: boolean;
-  lastStatus?: RunStatus;
-};
-
-// Claude Code の記録へのリンク。none は、まだ1度も動いていない。unreadable は、あるかもしれないが今は読めない。
-export type SessionLink =
-  | { state: "none" }
-  | { state: "present"; sessionId: string; command: string }
-  | { state: "missing"; sessionId: string }
-  | { state: "unreadable"; sessionId: string; reason: string };
-export type ConversationSessions = { entrance: SessionLink; jobs: Record<string, SessionLink> };
-
-export type ServerState = {
-  agentsDir: string;
-  settingsFile: string;
-  space: string;
-  limit?: LimitInfo & { profile: string };
-  limits: { maxTurns: number; timeoutMs: number };
-};
+// 画面に返すだけの形は views.ts にある。型だけなので、実行時には何も読み込まない。
+export type * from "./views.ts";
 
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 
 // 画面で選んだ CoS のモデルと effort。無い項目は、サーバーの設定のまま。
 export type ModelChoice = { model?: string; effort?: Effort };
-export type ModelSettings = {
-  models: { value: string; label: string; efforts: Effort[] }[];
-  // 選ばないときに使うもの。
-  fallback: { label: string; efforts: Effort[]; effort?: Effort };
-  choice: ModelChoice;
-};
 
 // messageId は画面が作る。同じ ID を2回送っても、1通として扱う。
 export type SendMessageRequest = { text: string; messageId?: string; images?: ImageUpload[] };

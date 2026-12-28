@@ -4,6 +4,7 @@ import { clashes, memoryDirOf, readMemory, type AgentFile } from "./agents.ts";
 import { currentPolicy } from "./claude.ts";
 import { loadConfig, type Config } from "./config.ts";
 import { ConversationManager } from "./conversations.ts";
+import { jobStatsOf } from "./display.ts";
 import { EventLogs } from "./events.ts";
 import { ModelChoices } from "./models.ts";
 
@@ -63,7 +64,8 @@ export class App {
 
   private summarize(agent: AgentFile, jobs: JobSummary[], policy: Policy): BotSummary {
     const clash = clashes(policy.agents).find((candidate) => candidate.name === agent.name);
-    const own = jobs.filter((job) => job.botId === agent.name);
+    // 画面用の計算の結果は、項目を名指しで取る。広げて混ぜると、権限の表示まで書き換えられる。
+    const { jobCount, lastJobAt, runningJobs } = jobStatsOf(jobs.filter((job) => job.botId === agent.name));
     return {
       name: agent.name,
       origin: agent.origin,
@@ -80,11 +82,9 @@ export class App {
       skipReason: agent.skipReason,
       loadedLastRun: this.loadedLastRun ? this.loadedLastRun.has(agent.name) : undefined,
       entrance: agent.entrance,
-      jobCount: own.length,
-      lastJobAt: own[0]?.startedAt,
-      runningJobs: own
-        .filter((job) => job.status === "running")
-        .map(({ jobId, conversationId, description, startedAt }) => ({ jobId, conversationId, description, startedAt })),
+      jobCount,
+      lastJobAt,
+      runningJobs,
       memoryFileCount: readMemory(memoryDirOf(this.config.space, agent)).length,
     };
   }

@@ -217,7 +217,7 @@ describe("定義とコードの repo のマージ", () => {
     expect(await own(screen, { checks: [{ name: "test", state: "failed" }] })).toContain("CI が通っていない");
   });
   const root = join(import.meta.dir, "..");
-  const serverSide = ["src/server/links.ts", "test/links.test.ts"];
+  const serverSide = ["src/server/display.ts", "src/server/links.ts", "src/shared/views.ts", "test/display.test.ts", "test/links.test.ts"];
 
   test("サーバー側だけの PR は、同じ条件を通れば通す", async () => {
     expect(await own(paths(...serverSide))).toBeUndefined();
@@ -229,7 +229,7 @@ describe("定義とコードの repo のマージ", () => {
   test.each([
     ...["access", "agents", "app", "approvals", "authority", "botmaker", "botruns", "claims", "claude", "config", "contract", "conversations", "crew", "delegation", "desk", "devguard", "env", "floor", "guard", "http", "index", "ledger", "memory", "processes", "profile", "readonly", "reducer", "settings", "space", "trackerguard", "transcript", "trust", "workplace"].map((name) => `src/server/${name}.ts`),
     ...["events", "images", "kept", "models", "notice", "records", "replay", "slots"].map((name) => `src/server/${name}.ts`),
-    "src/shared/protocol.ts", "src/server/sub/links.ts", "src/server/links.tsx", "test/images.test.ts", "test/models.test.ts", "test/records.test.ts", "test/replay.test.ts", "test/slots.test.ts", "test/support.ts", "test/transcript-fixture.ts",
+    "src/shared/protocol.ts", "test/boundary.test.ts", "src/server/sub/links.ts", "src/server/sub/display.ts", "src/shared/sub/views.ts", "src/server/links.tsx", "test/images.test.ts", "test/models.test.ts", "test/records.test.ts", "test/replay.test.ts", "test/slots.test.ts", "test/support.ts", "test/transcript-fixture.ts",
   ])("サーバー側でも止める: %s", async (path) => {
     expect(await own(paths(...serverSide, path))).toContain(path);
   });
@@ -240,7 +240,7 @@ describe("定義とコードの repo のマージ", () => {
     expect(await own([{ path: "src/server/crew.ts", previousPath: "src/server/links.ts" }])).toContain("src/server/crew.ts");
   });
 
-  test("いまの repo で通るサーバー側のファイルは、一覧の2件だけ", () => {
+  test("いまの repo で通るサーバー側のファイルは、一覧の5件だけ", () => {
     const tracked = ["src/server", "src/shared", "src/site", "scripts", ".claude/agents", "test"]
       .flatMap((dir) => [...new Bun.Glob(`${dir}/**/*`).scanSync({ cwd: root, dot: true })])
       .filter((path) => !path.startsWith("test/web-"));
