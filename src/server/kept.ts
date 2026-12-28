@@ -6,6 +6,7 @@ export type KeptRun = {
   endedAt: string;
   // Claude Code が始まる前に終わった1通の文。始まっていれば、文は記録の側にある。
   ask?: string;
+  askImages?: string[];
   profile?: string;
   model?: string;
   agents?: string[];
@@ -17,24 +18,24 @@ export type KeptRun = {
   usage?: RunUsage;
   durationMs: number;
 };
-export type KeptLetter = { messageId: string; text: string; at: string };
+export type KeptLetter = { messageId: string; text: string; images?: string[]; at: string };
 export type Kept = { runs: KeptRun[]; waiting: KeptLetter[] };
 
 export function keptOf(events: Iterable<LogEvent>): Kept {
   const runs: KeptRun[] = [];
   const waiting = new Map<string, KeptLetter>();
-  let open: { startedAt: string; ask?: string; started?: Extract<LogEvent, { kind: "run_started" }> } | undefined;
+  let open: { startedAt: string; ask?: string; askImages?: string[]; started?: Extract<LogEvent, { kind: "run_started" }> } | undefined;
   for (const event of events) {
     switch (event.kind) {
       case "user_queued":
-        waiting.set(event.messageId, { messageId: event.messageId, text: event.text, at: event.at });
+        waiting.set(event.messageId, { messageId: event.messageId, text: event.text, images: event.images, at: event.at });
         break;
       case "user_canceled":
         waiting.delete(event.messageId);
         break;
       case "user":
         if (event.messageId) waiting.delete(event.messageId);
-        if (!event.during) open = { startedAt: event.at, ask: event.text };
+        if (!event.during) open = { startedAt: event.at, ask: event.text, askImages: event.images };
         break;
       case "notices":
         if (!event.during) open = { startedAt: event.at };
@@ -48,7 +49,7 @@ export function keptOf(events: Iterable<LogEvent>): Kept {
         runs.push({
           startedAt: open?.startedAt ?? at,
           endedAt: at,
-          ...(started ? { profile: started.profile, model: started.model, agents: started.agents } : open?.ask === undefined ? {} : { ask: open.ask }),
+          ...(started ? { profile: started.profile, model: started.model, agents: started.agents } : open?.ask === undefined ? {} : { ask: open.ask, askImages: open.askImages }),
           status,
           interrupted,
           detail,

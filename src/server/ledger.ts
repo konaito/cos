@@ -1,17 +1,18 @@
 import type { LogEvent, PersistedBody, RunStatus } from "../shared/protocol.ts";
 
+export type Said = { text: string; images?: string[] };
 export type FinishedJob = { jobId: string; botId: string; title: string; status: RunStatus; reply: string; durationMs?: number };
 
 // 会話のログから読める、まだ片付いていない物。サーバーを立て直しても、ログを読み直せば同じになる。
 export class Ledger {
   // 送られたが、CoS に渡していない文。送った順に並ぶ。
-  readonly waiting = new Map<string, string>();
+  readonly waiting = new Map<string, Said>();
   readonly seen = new Set<string>();
   // 終わったが、CoS に知らせていない bot。
   readonly unreported = new Map<string, FinishedJob>();
   // 途中で終わった返事が受け取っていた知らせと、途中で足した文。次の返事で渡し直す。
-  again: string[] = [];
-  #during: string[] = [];
+  again: Said[] = [];
+  #during: Said[] = [];
   #reported: FinishedJob[] = [];
   // CoS の返事が始まったまま、終わりが書かれていない。
   replyOpen = false;
@@ -36,14 +37,14 @@ export class Ledger {
     switch (event.kind) {
       case "user_queued":
         this.seen.add(event.messageId);
-        this.waiting.set(event.messageId, event.text);
+        this.waiting.set(event.messageId, { text: event.text, images: event.images });
         break;
       case "user_canceled":
         this.waiting.delete(event.messageId);
         break;
       case "user":
         if (event.messageId) this.waiting.delete(event.messageId);
-        if (event.during) this.#during.push(event.text);
+        if (event.during) this.#during.push({ text: event.text, images: event.images });
         else this.#open();
         break;
       case "job_started": {

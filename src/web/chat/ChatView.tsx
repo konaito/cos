@@ -1,9 +1,10 @@
-import { AssistantRuntimeProvider, useAuiState, useExternalStoreRuntime, type ExternalStoreAdapter } from "@assistant-ui/react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AssistantRuntimeProvider, useAuiState, useExternalStoreRuntime, type AttachmentAdapter, type ExternalStoreAdapter } from "@assistant-ui/react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
 import { Thread, ThreadWelcome, type ThreadComponents } from "@/components/assistant-ui/elements/thread.aui";
-import type { ServerState } from "../../shared/protocol.ts";
+import { MAX_IMAGES, type ServerState } from "../../shared/protocol.ts";
 import { Notice } from "../components/Notice.tsx";
 import { api, connectionProblem } from "../lib/api.ts";
+import { ACCEPT, filePaths, pastedFiles, prepareImage, withPaths, type DraftImage } from "../lib/attach.ts";
 import { navigate, paths, useLocation } from "../lib/router.tsx";
 import { joinDraft, Outbox, retrying } from "../model/outbox.ts";
 import { useConversation } from "../model/store.ts";
@@ -18,7 +19,16 @@ import { StopButton } from "./StopButton.tsx";
 
 type QueueAdapter = NonNullable<ExternalStoreAdapter<Item>["queue"]>;
 type NewMessage = Parameters<QueueAdapter["enqueue"]>[0];
-type Handoff = { draft: string; error?: string };
+// 入力欄に書きかけの物。
+type Draft = { text: string; images: DraftImage[] };
+type Handoff = { draft: Draft; error?: string };
+const EMPTY_DRAFT: Draft = { text: "", images: [] };
+const restored = (images: string[]): DraftImage[] => images.map((src) => ({ name: "画像", src }));
+const joinDrafts = (back: Draft, draft: Draft): Draft => ({ text: joinDraft(back.text, draft.text), images: [...back.images, ...draft.images] });
+
+// 画像は貼り付けとドロップで読み込んでから添えるので、ファイルをそのまま受ける口は使わない。
+const unused = () => Promise.reject(new Error("画像は貼り付けかドロップで添える"));
+const ATTACHMENTS: AttachmentAdapter = { accept: ACCEPT, add: unused, send: unused, remove: () => Promise.resolve() };
 
 // 会話の画面は会話ごとに作り直される。離れている間に戻ってきた文と、新しい会話で続きを書いている文を、次に開いた画面へ渡す。
 const handoffs = new Map<string, Handoff>();
@@ -34,6 +44,10 @@ function textOf(message: NewMessage): string {
     .map((part) => (part.type === "text" ? part.text : ""))
     .join("")
     .trim();
+}
+
+function imagesOf(message: NewMessage): string[] {
+  return (message.attachments ?? []).flatMap((attachment) => attachment.content.flatMap((part) => (part.type === "image" ? [part.image] : [])));
 }
 
 function useRun(): RunItem | undefined {
@@ -89,26 +103,29 @@ export function ChatView({ id, serverLimit, onActivity }: ChatViewProps) {
   const failure = useRef<string>(undefined);
   const latest = useRef({ timeline, onActivity });
   latest.current = { timeline, onActivity };
-  const composer = useRef<{ read: () => string; write: (text: string) => void }>({ read: () => "", write: () => undefined });
+  const composer = useRef<{ read: () => Draft; write: (draft: Draft) => void; attach: (image: DraftImage) => void }>({ read: () => EMPTY_DRAFT, write: () => undefined, attach: () => undefined });
+  // 読み込みの途中の画像の数。0 になるまで送らせない。
+  const [preparing, setPreparing] = useState(0);
+  const attaching = useRef<Promise<void>>(Promise.resolve());
 
-  const giveBack = useCallback((text: string, error?: string) => {
+  const giveBack = useCallback((back: Draft, error?: string) => {
     if (mounted.current) {
-      composer.current.write(joinDraft(text, composer.current.read()));
+      composer.current.write(joinDrafts(back, composer.current.read()));
       setProblem(error);
       return;
     }
     if (createdId.current === undefined) return;
     const earlier = handoffs.get(createdId.current);
-    handoffs.set(createdId.current, { draft: joinDraft(text, earlier?.draft ?? ""), error });
+    handoffs.set(createdId.current, { draft: joinDrafts(back, earlier?.draft ?? EMPTY_DRAFT), error });
   }, []);
 
   const [outbox] = useState(
     () =>
       new Outbox({
         createId: () => crypto.randomUUID(),
-        send: async ({ messageId, text }) => {
+        send: async ({ messageId, text, images }) => {
           createdId.current ??= (await api.createConversation()).id;
-          await api.send(createdId.current, messageId, text);
+          await api.send(createdId.current, messageId, text, images);
         },
         isRetryable: isUnreachable,
         isRecorded: (messageId) => messageState(latest.current.timeline, messageId) !== undefined,
@@ -121,9 +138,9 @@ export function ChatView({ id, serverLimit, onActivity }: ChatViewProps) {
           handoffs.set(created, { draft: composer.current.read(), error: failure.current });
           navigate(paths.conversation(created));
         },
-        onFailed: (text, reason) => {
+        onFailed: (text, reason, images) => {
           failure.current = `送信できませんでした（${reasonText(reason)}）`;
-          giveBack(text, failure.current);
+          giveBack({ text, images: restored(images) }, failure.current);
         },
       }),
   );
@@ -131,18 +148,19 @@ export function ChatView({ id, serverLimit, onActivity }: ChatViewProps) {
   const send = useCallback(
     (message: NewMessage) => {
       const text = textOf(message);
-      if (text === "") return;
+      const images = imagesOf(message);
+      if (text === "" && images.length === 0) return;
       setProblem(undefined);
       failure.current = undefined;
-      outbox.enqueue(text);
+      outbox.enqueue(text, images);
     },
     [outbox],
   );
 
   const takeBack = useCallback(
     async (messageId: string, restore: boolean) => {
-      const text = [...latest.current.timeline.queued, ...unrecorded].find((message) => message.messageId === messageId)?.text;
-      if (text === undefined) return;
+      const found = [...latest.current.timeline.queued, ...unrecorded].find((message) => message.messageId === messageId);
+      if (found === undefined) return;
       setProblem(undefined);
       setLeaving((ids) => new Set(ids).add(messageId));
       const keep = (error: string) => {
@@ -156,7 +174,10 @@ export function ChatView({ id, serverLimit, onActivity }: ChatViewProps) {
           (target() !== undefined && (await retrying(() => api.cancelMessage(target()!, messageId), isUnreachable, wait))) ||
           messageState(latest.current.timeline, messageId) === "canceled";
         if (!canceled) keep("この文は、もうCoSに渡っています");
-        else if (restore) giveBack(text);
+        else if (restore) {
+          const images = await Promise.all((found.images ?? []).map((src) => api.image(src))).catch(() => undefined);
+          giveBack({ text: found.text, images: restored(images ?? []) }, images ? undefined : "画像は読み直せなかったので、文だけを戻しました");
+        }
       } catch (reason) {
         keep(`取り消せませんでした（${reasonText(reason)}）`);
       }
@@ -187,7 +208,10 @@ export function ChatView({ id, serverLimit, onActivity }: ChatViewProps) {
   const holding = status === "running" || queued.length > 0;
   const queueItems = useMemo(() => {
     const sending = holding ? unrecorded.filter((message) => messageState(timeline, message.messageId) === undefined) : [];
-    return [...queued, ...sending].map(({ messageId, text }) => ({ id: messageId, prompt: text, parts: [{ type: "text" as const, text }] }));
+    return [...queued, ...sending].map(({ messageId, text, images }) => {
+      const shown = images ? `${text}（画像${images.length}枚）` : text;
+      return { id: messageId, prompt: shown, parts: [{ type: "text" as const, text: shown }] };
+    });
   }, [timeline, queued, holding, unrecorded]);
   const queue = useMemo<QueueAdapter>(
     () => ({
@@ -208,17 +232,90 @@ export function ChatView({ id, serverLimit, onActivity }: ChatViewProps) {
     convertMessage: convertItem,
     isRunning: status === "running",
     isDisabled: !snapshot.loaded,
-    isSendDisabled: blocked,
+    isSendDisabled: blocked || preparing > 0,
+    adapters: { attachments: ATTACHMENTS },
     queue,
     onNew: async (message) => send(message),
     onCancel: stopReply,
   });
+  const attach = ({ name, src }: DraftImage) =>
+    void runtime.thread.composer.addAttachment({ id: crypto.randomUUID(), type: "image", name, contentType: src.slice("data:".length, src.indexOf(";")), content: [{ type: "image", image: src }] });
   composer.current = {
-    read: () => runtime.thread.composer.getState().text,
-    write: (text) => {
+    read: () => {
+      const { text, attachments } = runtime.thread.composer.getState();
+      return { text, images: attachments.flatMap(({ name, content }) => (content ?? []).flatMap((part) => (part.type === "image" ? [{ name, src: part.image }] : []))) };
+    },
+    write: ({ text, images }) => {
       runtime.thread.composer.setText(text);
+      if (runtime.thread.composer.getState().attachments.length > 0) void runtime.thread.composer.clearAttachments();
+      images.forEach(attach);
       document.querySelector<HTMLTextAreaElement>('[data-testid="composer-input"]')?.focus();
     },
+    attach,
+  };
+
+  // 画面を作った直後の入力欄は、添えた画像を落とす。会話を読み終えてから添える。
+  const [arriving, setArriving] = useState<readonly DraftImage[]>([]);
+  useEffect(() => {
+    if (!snapshot.loaded || arriving.length === 0) return;
+    arriving.forEach((image) => composer.current.attach(image));
+    setArriving([]);
+  }, [snapshot.loaded, arriving]);
+
+  const addFiles = useCallback((files: File[]) => {
+    if (files.length === 0) return;
+    setProblem(undefined);
+    setPreparing((count) => count + 1);
+    // 枚数を数え間違えないよう、順に読み込む。
+    attaching.current = attaching.current.then(async () => {
+      const failures: string[] = [];
+      for (const file of files) {
+        if (composer.current.read().images.length >= MAX_IMAGES) {
+          failures.push(`画像は1通に${MAX_IMAGES}枚までです。超えた分は添えていません`);
+          break;
+        }
+        try {
+          const image = await prepareImage(file);
+          if (mounted.current) composer.current.attach(image);
+          else giveBack({ text: "", images: [image] });
+        } catch (reason) {
+          failures.push(reasonText(reason));
+        }
+      }
+      if (failures.length > 0) setProblem(failures.join("。"));
+      setPreparing((count) => count - 1);
+    });
+  }, [giveBack]);
+
+  const paste = (event: ClipboardEvent) => {
+    if (!(event.target instanceof HTMLTextAreaElement)) return;
+    const files = pastedFiles([...event.clipboardData.files], event.clipboardData.getData("text/plain"));
+    if (!files) return;
+    event.preventDefault();
+    addFiles(files);
+  };
+  // ファイルを受けないと、ブラウザはそのファイルを開いて画面を離れる。
+  const dragOver = (event: DragEvent) => {
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+  };
+  const drop = (event: DragEvent) => {
+    const paths = filePaths(event.dataTransfer.getData("text/uri-list"));
+    if (paths.length === 0 && !event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    const files = [...event.dataTransfer.files];
+    const images = files.filter((file) => file.type.startsWith("image/"));
+    const others = files.filter((file) => !file.type.startsWith("image/"));
+    const pictured = new Set(images.map((file) => file.name));
+    const wanted = paths.filter((path) => !pictured.has(path.split("/").filter(Boolean).at(-1) ?? ""));
+    addFiles(images);
+    if (wanted.length > 0) {
+      const { text, images: kept } = composer.current.read();
+      composer.current.write({ text: withPaths(text, wanted), images: kept });
+    } else if (others.length > 0) {
+      setProblem(`${others.map((file) => `「${file.name}」`).join("")}のパスは入れられません。ブラウザは、ドロップしたファイルの場所を画面に渡しません。Finder で選んで option+command+C を押すとパス名を写せるので、ここに貼ってください`);
+    }
   };
 
   useEffect(() => {
@@ -227,7 +324,8 @@ export function ChatView({ id, serverLimit, onActivity }: ChatViewProps) {
     const handoff = handoffs.get(place);
     if (handoff) {
       handoffs.delete(place);
-      if (handoff.draft !== "") composer.current.write(handoff.draft);
+      if (handoff.draft.text !== "") composer.current.write({ text: handoff.draft.text, images: [] });
+      setArriving(handoff.draft.images);
       setProblem(handoff.error);
     }
     return () => {
@@ -271,6 +369,9 @@ export function ChatView({ id, serverLimit, onActivity }: ChatViewProps) {
         <StopJobContext value={stopJob}>
           <JobSessionsContext value={sessions?.jobs ?? NO_JOBS}>
           <Thread
+            onPaste={paste}
+            onDragOver={dragOver}
+            onDrop={drop}
             data-conversation-id={id ?? ""}
             data-run-status={status}
             data-running-jobs={runningJobs}

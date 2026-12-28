@@ -2,6 +2,7 @@ import { existsSync, statSync } from "node:fs";
 import { join, normalize, sep } from "node:path";
 import { SERVER_HEADER, type CancelMessageResponse, type SendMessageRequest, type SendMessageResponse, type StopRequest, type StopResponse, type StreamEvent } from "../shared/protocol.ts";
 import type { App } from "./app.ts";
+import { imageFile } from "./images.ts";
 
 const HEARTBEAT_MS = 15_000;
 
@@ -107,6 +108,11 @@ function createHandler(app: App, webRoot: string) {
         const bot = app.bot(decodeURIComponent(id));
         return bot ? json(bot) : json({ error: "bot が無い" }, 404);
       }
+      if (resource === "images" && id && !action) {
+        const image = imageFile(app.config.home, id);
+        if (!image) return json({ error: "画像が無い" }, 404);
+        return new Response(Bun.file(image.path), { headers: { "content-type": image.type, "x-content-type-options": "nosniff", "cache-control": "private, max-age=31536000, immutable" } });
+      }
       if (resource === "conversations" && !id) return json(app.conversations.list());
       if (resource === "conversations" && id && !action) {
         const conversation = app.conversations.get(id);
@@ -146,11 +152,15 @@ function createHandler(app: App, webRoot: string) {
         const response: StopResponse = { stopped: app.conversations.stopBot(id, target) };
         return json(response);
       }
-      if (resource === "conversations" && id && action === "messages" && !target) {
+      if (resource === "conversations" && id && action === "messages" && (!target || (target === "images" && !targetAction))) {
         const body = (await request.json().catch(() => undefined)) as SendMessageRequest | undefined;
         if (!body || typeof body.text !== "string") return json({ error: "text が無い" }, 400);
         if (body.messageId !== undefined && typeof body.messageId !== "string") return json({ error: "messageId が文字列でない" }, 400);
-        const response: SendMessageResponse = await app.conversations.receive(id, body.text, body.messageId);
+        const images: unknown = body.images ?? [];
+        if (!Array.isArray(images) || !images.every((image) => typeof image?.mediaType === "string" && typeof image?.data === "string")) {
+          return json({ error: "images の形が違う" }, 400);
+        }
+        const response: SendMessageResponse = await app.conversations.receive(id, body.text, body.messageId, images);
         return json(response, response.accepted ? 202 : 409);
       }
       if (resource === "conversations" && id && action === "stop") {

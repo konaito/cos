@@ -7,6 +7,7 @@ type Part = Exclude<ThreadMessageLike["content"], string>[number];
 type JsonObject = Extract<Part, { type: "tool-call" }>["args"];
 
 export type RunMeta = { run: RunItem };
+export type UserMeta = { images?: string[] };
 export type DelegateArtifact = { kind: "job"; job: Job };
 export type ToolArtifact = { kind: "tool"; step: ToolStep };
 
@@ -50,7 +51,9 @@ function toolPart(step: ToolStep): Part {
 
 export function convertItem(item: Item): ThreadMessageLike {
   if (item.kind === "user") {
-    return { role: "user", id: item.id, createdAt: new Date(item.at), content: [{ type: "text", text: item.text }] };
+    // 画像は content に入れない。assistant-ui は、相対の URL の画像を捨てる。
+    const custom: UserMeta = { images: item.images };
+    return { role: "user", id: item.id, createdAt: new Date(item.at), content: item.text === "" ? [] : [{ type: "text", text: item.text }], metadata: { custom } };
   }
   const content: Part[] = item.parts.map((part) => {
     if (part.kind === "text") return { type: "text", text: part.text };

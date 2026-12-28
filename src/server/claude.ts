@@ -10,6 +10,7 @@ import { denyDevWorker } from "./devguard.ts";
 import { sessionEnv } from "./env.ts";
 import { floorOf } from "./floor.ts";
 import { denyAgentsDirWrites, denyPublicRepo } from "./guard.ts";
+import { imageBlock } from "./images.ts";
 import { guardMemory } from "./memory.ts";
 import { denyReadOnlyWrites } from "./readonly.ts";
 import { MessageReducer, type Outcome } from "./reducer.ts";
@@ -18,8 +19,16 @@ import { guardTracker } from "./trackerguard.ts";
 import { withholdOutsiders } from "./trust.ts";
 
 // 受信箱の1件。持ち主の文、bot への依頼、bot が終わった知らせのどれか。
-export type Letter = { id: string; text: string };
-export const letter = (text: string): Letter => ({ id: crypto.randomUUID(), text });
+export type Letter = { id: string; text: string; images?: string[] };
+export const letter = (text: string, images?: string[]): Letter => ({ id: crypto.randomUUID(), text, ...(images?.length ? { images } : {}) });
+
+// 画像は文の前に置く。画像だけの1通には、文の block を足さない（空の文は API が断る）。
+export function contentOf(home: string, letters: Letter[]) {
+  return letters.flatMap(({ text, images = [] }) => [
+    ...images.map((name) => imageBlock(home, name) ?? { type: "text" as const, text: `（添えた画像 ${name} が手元に無く、渡せなかった）` }),
+    ...(text === "" ? [] : [{ type: "text" as const, text }]),
+  ]);
+}
 
 export type Who = {
   // 定義の name。
@@ -115,6 +124,8 @@ class Mail implements AsyncIterable<SDKUserMessage> {
   #closed = false;
   #wake = () => {};
 
+  constructor(private readonly home: string) {}
+
   // 同時に渡す文は1つのメッセージにまとめる。分けると、1つめだけを読んで返事を始めることがある。
   add(letters: Letter[]): void {
     if (letters.length === 0) return;
@@ -132,7 +143,7 @@ class Mail implements AsyncIterable<SDKUserMessage> {
   async *[Symbol.asyncIterator](): AsyncGenerator<SDKUserMessage> {
     for (;;) {
       const next = this.#waiting.shift();
-      if (next) yield { type: "user", uuid: next.uuid, message: { role: "user", content: next.letters.map(({ text }) => ({ type: "text", text })) }, parent_tool_use_id: null } as SDKUserMessage;
+      if (next) yield { type: "user", uuid: next.uuid, message: { role: "user", content: contentOf(this.home, next.letters) }, parent_tool_use_id: null } as SDKUserMessage;
       else if (this.#closed) return;
       else await new Promise<void>((resolve) => { this.#wake = resolve; });
     }
@@ -151,7 +162,7 @@ export async function runTurn(config: Config, request: TurnRequest): Promise<Tur
   if (signal.aborted) onStop();
   signal.addEventListener("abort", onStop, { once: true });
 
-  const mail = new Mail();
+  const mail = new Mail(config.home);
   mail.add(request.letters);
   const takeMore: HookCallback = async () => {
     if (more && !signal.aborted) mail.add(more());
