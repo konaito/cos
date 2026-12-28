@@ -1,0 +1,172 @@
+import type { HookCallback } from "@anthropic-ai/claude-agent-sdk";
+import { Database } from "bun:sqlite";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { z } from "zod";
+import { looseCommands } from "./devguard.ts";
+import { findPath, isInside, mentionsPath } from "./guard.ts";
+
+// repo#番号 → 合格した head。後に控えたものほど後ろに並ぶ。
+export type Heads = Map<string, string>;
+
+const MAX_APPROVALS = 200;
+const LOCK_WAIT_MS = 2000;
+const KEY = /^[0-9a-f]{64}$/;
+const Entries = z.array(z.tuple([z.string().regex(/^[\w.-]+\/[\w.-]+#\d+$/), z.string().regex(/^[0-9a-f]{40}$/)]));
+
+export const approvalsDir = (home: string) => join(home, "approvals");
+
+type Row = { body: string; mac: string };
+
+// 控えの全体に1つの署名を付ける。1件ずつ署名すると、取り消した合格の古い行だけを戻せる。
+export class SealedHeads {
+  readonly #db: string;
+  readonly #key: string;
+  #distrusted = false;
+  problem?: string;
+
+  constructor(private readonly dir: string) {
+    this.#db = join(dir, "heads.sqlite");
+    this.#key = join(dir, "key");
+  }
+
+  read(): Heads {
+    if (this.#distrusted || !existsSync(this.#db)) return new Map();
+    try {
+      const heads = this.#open((db) => this.#verified(db));
+      this.problem = undefined;
+      return heads;
+    } catch (error) {
+      this.#report("合格の控えを読めない", error);
+      return new Map();
+    }
+  }
+
+  // 書けなかったときは、前の控えごと捨てる。取り消しだけが書けずに、前の合格が残ることを避ける。
+  update(change: (heads: Heads) => void): void {
+    try {
+      this.#write(change);
+    } catch (first) {
+      this.#report("合格の控えに書けないので、控えを捨てる", first);
+      try {
+        this.#discard();
+        this.#write(change);
+      } catch (second) {
+        this.#report("合格の控えを作り直せない", second);
+        return;
+      }
+    }
+    this.#distrusted = false;
+    this.problem = undefined;
+  }
+
+  #write(change: (heads: Heads) => void): void {
+    mkdirSync(this.dir, { recursive: true, mode: 0o700 });
+    chmodSync(this.dir, 0o700);
+    this.#open((db) =>
+      db
+        .transaction(() => {
+          db.run("CREATE TABLE IF NOT EXISTS sealed (id INTEGER PRIMARY KEY CHECK (id = 1), body TEXT NOT NULL, mac TEXT NOT NULL)");
+          const heads: Heads = this.#distrusted ? new Map() : this.#verified(db);
+          change(heads);
+          const body = JSON.stringify([...heads].slice(-MAX_APPROVALS));
+          const mac = this.#seal(this.#readKey() ?? this.#createKey(), body).toString("hex");
+          db.run("INSERT OR REPLACE INTO sealed (id, body, mac) VALUES (1, ?, ?)", [body, mac]);
+        })
+        .immediate(),
+    );
+  }
+
+  #open<T>(use: (db: Database) => T): T {
+    const db = new Database(this.#db, { create: true, strict: true });
+    try {
+      db.run(`PRAGMA busy_timeout = ${LOCK_WAIT_MS}`);
+      db.run("PRAGMA fullfsync = 1");
+      return use(db);
+    } finally {
+      db.close();
+    }
+  }
+
+  #verified(db: Database): Heads {
+    if (!db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sealed'").get()) return new Map();
+    const row = db.query<Row, []>("SELECT body, mac FROM sealed WHERE id = 1").get();
+    if (!row) return new Map();
+    const key = this.#readKey();
+    const given = Buffer.from(String(row.mac), "hex");
+    const expected = key && this.#seal(key, String(row.body));
+    if (!expected || given.length !== expected.length || !timingSafeEqual(given, expected)) {
+      console.error("合格の控えの署名が合わないので、どの合格も使わない");
+      return new Map();
+    }
+    return new Map(Entries.parse(JSON.parse(row.body)));
+  }
+
+  #seal(key: string, body: string): Buffer {
+    return createHmac("sha256", Buffer.from(key, "hex")).update(`cos-approvals-v1\n${body}`).digest();
+  }
+
+  #readKey(): string | undefined {
+    if (!existsSync(this.#key)) return undefined;
+    const key = readFileSync(this.#key, "utf8").trim();
+    return KEY.test(key) ? key : undefined;
+  }
+
+  #createKey(): string {
+    const key = randomBytes(32).toString("hex");
+    const draft = `${this.#key}.${process.pid}.tmp`;
+    writeFileSync(draft, key, { mode: 0o600 });
+    renameSync(draft, this.#key);
+    return key;
+  }
+
+  #discard(): void {
+    this.#distrusted = true;
+    // 鍵か控えのどちらかを消せれば、前の合格は立て直した後も署名が合わない。
+    const failures = [this.#key, this.#db, `${this.#db}-journal`].flatMap((path) => {
+      try {
+        rmSync(path, { force: true });
+        return [];
+      } catch (error) {
+        return [error];
+      }
+    });
+    if (existsSync(this.#key) && existsSync(this.#db)) throw failures[0];
+  }
+
+  #report(what: string, error: unknown): void {
+    this.problem = `${what}（${String(error).slice(0, 160)}）`;
+    console.error(this.problem);
+  }
+}
+
+// 相対パスと ~ も見る。bot の cwd は COS_HOME の中にあり、../approvals で届く。
+function pointsInside(command: string, dir: string, cwd: string): boolean {
+  if (mentionsPath(command, dir) || findPath(command, cwd, (path) => isInside(dir, path, "/")) !== undefined) return true;
+  // findPath は変数を含む語を飛ばすので、../approvals/$F の形をここで見る。
+  return looseCommands(command)
+    .flat()
+    .flatMap((word) => word.split(/[=<>]/))
+    .filter((word) => word.includes("approvals"))
+    .some((word) => isInside(dir, word.replace(/^(~|\$HOME|\$\{HOME\})(?=\/)/, homedir()), cwd));
+}
+
+export function denyApprovalsAccess(home: string): HookCallback {
+  const dir = approvalsDir(home);
+  return async (input) => {
+    if (input.hook_event_name !== "PreToolUse") return {};
+    const { command, file_path, notebook_path, path } = input.tool_input as Record<string, unknown>;
+    const target = String(file_path ?? notebook_path ?? path ?? "");
+    const touches = input.tool_name === "Bash" ? pointsInside(String(command ?? ""), dir, input.cwd) : target !== "" && isInside(dir, target, input.cwd);
+    if (!touches) return {};
+    return {
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        permissionDecision: "deny",
+        permissionDecisionReason: `CoS の決まりで止めた: ${dir} は verifier の合格の控えと署名の鍵の置き場。読み書きするのはサーバーだけで、bot は触らない。別の書き方で回避せず、できなかったこととして報告する`,
+      },
+    };
+  };
+}

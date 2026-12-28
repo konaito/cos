@@ -79,13 +79,14 @@ function world(setup: Setup): World {
   };
 }
 
+const newApprovals = () => new Approvals(join(mkdtempSync(join(tmpdir(), "cos-approvals-")), "approvals"));
 const signal = { signal: new AbortController().signal };
 type Decision = { hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string } };
 
 const passed = (repo = "alice/closed", head = HEAD) => `判定: 合格 ${repo}#3 ${head}\n\n完了の条件は満たした`;
 
 async function reasonFor(bot: string | undefined, command: string, setup: Setup = {}): Promise<string | undefined> {
-  const approvals = new Approvals();
+  const approvals = newApprovals();
   if (setup.verdict !== undefined) {
     await recordVerdict(policy, approvals)({ hook_event_name: "SubagentStop", agent_type: VERIFIER, last_assistant_message: setup.verdict } as never, undefined, signal);
   }
@@ -149,13 +150,13 @@ describe("マージ", () => {
   });
 
   test("verifier でない bot の合格は控えない", async () => {
-    const approvals = new Approvals();
+    const approvals = newApprovals();
     await recordVerdict(policy, approvals)({ hook_event_name: "SubagentStop", agent_type: BUILDER, last_assistant_message: passed() } as never, undefined, signal);
     expect(approvals.head("alice/closed", 3)).toBeUndefined();
   });
   test("後から来た不合格と、読めない報告は、前の合格を取り消す", () => {
     for (const later of [`判定: 不合格 alice/closed#3 ${HEAD}`, "判定: 不合格。alice/closed#3 は落ちた", `${passed()}\n${passed("alice/closed", MOVED)}`]) {
-      const approvals = new Approvals();
+      const approvals = newApprovals();
       approvals.record(passed());
       expect(approvals.head("alice/closed", 3)).toBe(HEAD);
       approvals.record(later);
@@ -164,7 +165,7 @@ describe("マージ", () => {
   });
   test("飾りの付いた判定も読む", () => {
     for (const report of [`**判定: 合格** \`alice/closed#3 ${HEAD}\``, `1. 判定: 合格 alice/closed#3 ${HEAD}`]) {
-      const approvals = new Approvals();
+      const approvals = newApprovals();
       approvals.record(report);
       expect(approvals.head("alice/closed", 3)).toBe(HEAD);
     }

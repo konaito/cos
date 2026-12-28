@@ -211,16 +211,20 @@ export function isProtected(path: string, { agentsRoot, home, space, settingsFil
 }
 
 // 相対パスと cd でたどった先も見る。変数やスクリプトの中のパスまでは見ない。
-export function protectedPathIn(command: string, cwd: string, places: Places): string | undefined {
+export function findPath(command: string, cwd: string, wanted: (path: string) => boolean): string | undefined {
   const home = process.env.HOME ?? "";
   const dirs = new Set(candidateDirs(command, cwd));
   const words = looseCommands(command).flat().flatMap((word) => [word, ...word.split(/[=<>,:]+/)]);
   for (const word of new Set(words)) {
     const path = word.replace(/^(~|\$HOME|\$\{HOME\})(?=$|\/)/, home);
     if (path === "" || path.startsWith("-") || /[\s$`]/.test(path)) continue;
-    for (const dir of isAbsolute(path) ? ["/"] : dirs) if (isProtected(resolve(dir, path), places)) return resolve(dir, path);
+    for (const dir of isAbsolute(path) ? ["/"] : dirs) if (wanted(resolve(dir, path))) return resolve(dir, path);
   }
   return undefined;
+}
+
+export function protectedPathIn(command: string, cwd: string, places: Places): string | undefined {
+  return findPath(command, cwd, (path) => isProtected(path, places));
 }
 
 export function denyAgentsDirWrites(policy: Policy, places: Places): HookCallback {

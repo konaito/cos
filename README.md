@@ -40,7 +40,7 @@ bun run start
 | `bots.<名前>.access` | 追加したbotに許す権限。`read`か`write` |
 | `bots.<名前>.notes` | そのbotにだけ渡す追記 |
 | `bots.<名前>.scripts` | 読むだけのbotに動かしてよいスクリプトの絶対パス |
-| `cam` | 複数のアカウントを使い分ける[cam](https://github.com/konaito/cam)の置き場 |
+| `cam` | 複数のアカウントを使い分ける[cam](https://github.com/konaito/ClaudeAccountManager)の置き場 |
 | `tracker` | issueの担当を取るCLI。`docs/design.md`の「仕事の担当」 |
 | `bashGuard` | 自分のPreToolUse hookをbotのBashにも掛けるときの、スクリプトのパス |
 | `service` | 常駐とトンネル。`docs/setup-site.md` |
