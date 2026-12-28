@@ -12,6 +12,9 @@ export class Ledger {
   readonly unreported = new Map<string, FinishedJob>();
   // 途中で終わった返事が受け取っていた知らせと、途中で足した文。次の返事で渡し直す。
   again: Said[] = [];
+  // 終わった返事が読まずに残した文。次の返事が始まると空になる。
+  left: Said[] = [];
+  #inherited: Said[] = [];
   #during: Said[] = [];
   #reported: FinishedJob[] = [];
   // CoS の返事が始まったまま、終わりが書かれていない。
@@ -78,8 +81,11 @@ export class Ledger {
         break;
       case "run_finished":
         this.replyOpen = false;
-        if (!event.interrupted) break;
-        this.again = this.#during;
+        if (!event.interrupted) {
+          this.left = event.carried ?? [];
+          break;
+        }
+        this.again = [...this.#inherited, ...this.#during];
         for (const job of this.#reported) if (!this.openJobs.has(job.jobId)) this.unreported.set(job.jobId, job);
         break;
       default:
@@ -89,6 +95,8 @@ export class Ledger {
 
   #open(): void {
     this.replyOpen = true;
+    this.#inherited = this.left;
+    this.left = [];
     this.again = [];
     this.#during = [];
     this.#reported = [];

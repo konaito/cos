@@ -1,9 +1,10 @@
-import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { SDKMessage, TerminalReason } from "@anthropic-ai/claude-agent-sdk";
 import { AGENT_TOOL_NAMES, LEAD_TOOLS, type EventBody, type LimitInfo, type RunStatus, type RunUsage } from "../shared/protocol.ts";
 import { clip, usageOf, type ModelUsage } from "./display.ts";
 
 const SUBSCRIPTION_KEY_SOURCES = new Set(["none", "oauth"]);
-const NO_RETRY_ERRORS = new Set(["rate_limit", "overloaded"]);
+// 利用上限は再試行を待たずに止める。過負荷（529）は利用枠と関係が無いので、ほかの一時的なエラーと同じに扱う。
+const NO_RETRY_ERRORS = new Set(["rate_limit"]);
 const FATAL_ASSISTANT_ERRORS = new Set([
   "authentication_failed",
   "oauth_org_not_allowed",
@@ -13,8 +14,58 @@ const FATAL_ASSISTANT_ERRORS = new Set([
   "invalid_request",
   "model_not_found",
   "cloud_credential_error",
+  "overloaded",
 ]);
 const MAX_TRANSIENT_RETRIES = 3;
+// 持ち主が次にできること。ここに無い種類は、API の文をそのまま出す。
+const ERROR_HINTS: Partial<Record<string, string>> = {
+  authentication_failed: "ログインが切れているか、使えない。動かしたアカウントでログインし直す",
+  oauth_org_not_allowed: "このアカウントの組織では使えない",
+  account_on_hold: "アカウントが保留になっている。claude.ai で確かめる",
+  verification_required: "アカウントの確認が要る。claude.ai で確かめる",
+  billing_error: "支払いの状態を確かめる",
+  invalid_request: "API が依頼を受け付けなかった。くり返すときは、新しい会話で頼み直す",
+  model_not_found: "モデルを使えない。選んだモデルと設定を確かめる",
+  cloud_credential_error: "クラウドの認証情報を確かめる",
+  overloaded: "API が混み合っている（利用上限ではない）。少し待ってから送り直す",
+  server_error: "API の側のエラー。少し待ってから送り直す",
+  max_output_tokens: "返事が出力の上限を超えた。分けて頼む",
+};
+
+const CONTEXT_HINT = "会話が長くなりすぎて、続けられない。新しい会話で頼み直す";
+
+// result が success でも、ここに当たる終わり方は、仕事を終えていない。
+const UNFINISHED: Partial<Record<TerminalReason, string>> = {
+  blocking_limit: CONTEXT_HINT,
+  rapid_refill_breaker: "圧縮してもすぐに文脈が埋まるので止まった。大きいファイルや出力を分けて頼む",
+  prompt_too_long: CONTEXT_HINT,
+  image_error: "画像を処理できずに止まった",
+  model_error: "モデルの呼び出しに失敗して止まった",
+  api_error: "API のエラーで止まった",
+  malformed_tool_use_exhausted: "道具の呼び出しを組み立てられずに止まった",
+  stop_hook_prevented: "hook が止めた",
+  hook_stopped: "hook が止めた",
+  tool_deferred: "道具の実行が保留されて止まった",
+  tool_deferred_unavailable: "保留した道具が無くなって止まった",
+  conversation_ended: "モデルが会話を打ち切った",
+  budget_exhausted: "予算の上限に達した",
+  five_hour_line_reached: "5時間枠の線に達して止まった",
+  structured_output_retry_exhausted: "決まった形の出力を作れずに止まった",
+  turn_setup_failed: "返事の準備に失敗した",
+};
+
+const CUT_SHORT: Partial<Record<string, string>> = {
+  refusal: "モデルが依頼を断った",
+  max_tokens: "出力の上限に達して、返事が途中で切れた",
+  model_context_window_exceeded: "文脈の上限に達して、返事が途中で切れた",
+};
+
+const ERROR_RESULTS: Partial<Record<string, string>> = {
+  error_during_execution: "実行中にエラーが起きた",
+  error_max_budget_usd: "予算の上限に達した",
+  error_max_structured_output_retries: "決まった形の出力を作れなかった",
+};
+
 const MAKES_ARTIFACT = /\bgh\s+(pr|issue)\s+create\b|\bgit\b.*\bworktree\s+add\b/;
 
 export type Outcome = {
@@ -58,6 +109,10 @@ export class MessageReducer {
   private rateLimit?: { limitType?: string; resetsAt?: number };
   private jobs = new Map<string, OpenJob>();
   private making = new Map<string, string>();
+  // 流れている途中で、まだ発言として届いていない文。CoS の分は鍵が空。
+  private drafts = new Map<string, string>();
+  private compactError?: string;
+  private writesLost?: string;
   private artifacts = new Set<string>();
 
   constructor(private readonly now: () => number = Date.now) {}
@@ -79,6 +134,35 @@ export class MessageReducer {
         return this.result(message);
       default:
         return NOTHING;
+    }
+  }
+
+  // 途中で止まると発言として届かない、流れた分の文。呼んだ側が記録に残す。
+  flushDrafts(): EventBody[] {
+    const events: EventBody[] = [];
+    for (const [jobId, text] of this.drafts) {
+      if (text.trim() === "") continue;
+      if (jobId === "") {
+        this.lastText = text;
+        if (this.outcome) this.outcome.text = text;
+      }
+      events.push({ kind: "text", text, ...(jobId ? { jobId } : {}) });
+    }
+    this.drafts.clear();
+    return events;
+  }
+
+  // 返事が終わった後に、結果へ足す。続きに効くので、成功で終わった返事でも知らせる。
+  settle(): void {
+    if (this.writesLost !== undefined) {
+      const lost = `Claude Code が会話の記録を書けなかった（${this.writesLost}）。ディスクの空きを確かめる。続きでは、この返事の一部が抜けることがある`;
+      if (this.outcome?.status === "done") this.outcome = { ...this.outcome, status: "error", detail: lost };
+      else if (this.outcome) this.outcome.detail = [this.outcome.detail, lost].filter(Boolean).join("\n");
+      this.writesLost = undefined;
+    }
+    if (this.compactError !== undefined && this.outcome && this.outcome.status !== "done") {
+      this.outcome.detail = [this.outcome.detail, `会話の圧縮に失敗した: ${this.compactError}`].filter(Boolean).join("\n");
+      this.compactError = undefined;
     }
   }
 
@@ -120,6 +204,28 @@ export class MessageReducer {
         );
         return { events: [], stop: true };
       }
+      // CoS の道具（bot を立てる物）が使えないまま動くと、頼めたように見える返事になる。
+      const broken = (message.mcp_servers ?? []).filter((server) => server.status === "failed" || server.status === "needs-auth" || server.status === "disabled");
+      if (broken.length > 0) {
+        this.fail("error", `道具の接続（MCP）に失敗したので止めた: ${broken.map((server) => `${server.name}（${server.status}）`).join("、")}`);
+        return { events: [], stop: true };
+      }
+      return NOTHING;
+    }
+    if (message.subtype === "status") {
+      if (message.compact_result === "failed") this.compactError = message.compact_error ?? "理由は届いていない";
+      return NOTHING;
+    }
+    if (message.subtype === "compact_boundary") {
+      this.compactError = undefined;
+      return NOTHING;
+    }
+    if (message.subtype === "session_writes_lost") {
+      this.writesLost = message.error_code;
+      return NOTHING;
+    }
+    if (message.subtype === "model_refusal_no_fallback") {
+      this.fail("error", `モデルが依頼を断った: ${message.content}`);
       return NOTHING;
     }
     if (message.subtype === "api_retry") {
@@ -131,7 +237,8 @@ export class MessageReducer {
         return { events: [], stop: true };
       }
       if (message.attempt > MAX_TRANSIENT_RETRIES) {
-        this.fail("error", `一時的なエラー（${message.error}）が${MAX_TRANSIENT_RETRIES}回続いたので止めた`);
+        const hint = message.error === "overloaded" ? "。API が混み合っている（利用上限ではない）。少し待ってから送り直す" : "";
+        this.fail("error", `一時的なエラー（${message.error}）が${MAX_TRANSIENT_RETRIES}回続いたので止めた${hint}`);
         return { events: [], stop: true };
       }
       return NOTHING;
@@ -160,8 +267,11 @@ export class MessageReducer {
 
   private partial(message: Extract<SDKMessage, { type: "stream_event" }>): Reduced {
     const event = message.event;
-    if (event.type !== "content_block_delta" || event.delta.type !== "text_delta") return NOTHING;
     const jobId = message.parent_tool_use_id ?? undefined;
+    // 始め直した返事は、前の流れかけを捨てる。
+    if (event.type === "message_start") this.drafts.delete(jobId ?? "");
+    if (event.type !== "content_block_delta" || event.delta.type !== "text_delta") return NOTHING;
+    this.drafts.set(jobId ?? "", (this.drafts.get(jobId ?? "") ?? "") + event.delta.text);
     return { events: [{ kind: "text_delta", delta: event.delta.text, ...(jobId ? { jobId } : {}) }], stop: false };
   }
 
@@ -174,7 +284,8 @@ export class MessageReducer {
         return { events: [], stop: true };
       }
       if (FATAL_ASSISTANT_ERRORS.has(message.error)) {
-        this.fail("error", `${message.error}: ${text}`);
+        const hint = ERROR_HINTS[message.error];
+        this.fail("error", `${message.error}: ${text}${hint ? `\n${hint}` : ""}`);
         return { events: [], stop: true };
       }
       return NOTHING;
@@ -189,6 +300,7 @@ export class MessageReducer {
     const events: EventBody[] = [];
     for (const block of content) {
       if (block.type === "text" && typeof block.text === "string" && block.text.length > 0) {
+        this.drafts.delete(jobId ?? "");
         if (jobId) {
           const job = this.jobs.get(jobId);
           if (job) job.lastText = block.text;
@@ -266,6 +378,10 @@ export class MessageReducer {
     for (const path of command.match(/[^\s"']+\.wt\/[^\s"';&|]+/g) ?? []) this.artifacts.add(path);
   }
 
+  private outOfTurns(turns: number, text: string): Outcome {
+    return { status: "max_turns", detail: `ターン数の上限（${turns}）に達した`, text, turns: this.turns };
+  }
+
   private result(message: Extract<SDKMessage, { type: "result" }>): Reduced {
     const usage = usageOf((message as { modelUsage?: Record<string, ModelUsage> }).modelUsage);
     // 返事の途中で足した文が道具の区切りに間に合わないと、1回の起動の中で返事が2回になる。
@@ -275,27 +391,30 @@ export class MessageReducer {
       this.outcome.usage = usage;
       return NOTHING;
     }
+    const text = message.subtype === "success" ? message.result || this.lastText : this.lastText;
+    const reason = message.terminal_reason;
     if (message.subtype === "success" && !message.is_error) {
-      this.outcome = { status: "done", text: message.result || this.lastText, turns: this.turns };
+      const unfinished = (reason ? UNFINISHED[reason] : undefined) ?? CUT_SHORT[message.stop_reason ?? ""];
+      if (reason === "max_turns") this.outcome = this.outOfTurns(message.num_turns, text);
+      else if (unfinished) this.outcome = { status: "error", detail: `${unfinished}（${reason && UNFINISHED[reason] ? reason : message.stop_reason}）`, text, turns: this.turns };
+      else this.outcome = { status: "done", text, turns: this.turns };
     } else if (message.subtype === "success") {
-      const apiStatus = (message as { api_error_status?: number }).api_error_status;
-      if (apiStatus === 429) this.limited(message.result);
-      else this.fail("error", message.result);
+      const apiStatus = message.api_error_status;
+      const detail = [message.result || `API のエラーで終わった（${apiStatus ?? "応答なし"}）`, reason ? UNFINISHED[reason] : undefined].filter(Boolean).join("\n");
+      if (apiStatus === 429) this.limited(detail);
+      else this.fail("error", detail);
       this.outcome!.turns = this.turns;
     } else if (message.subtype === "error_max_turns") {
-      this.outcome = {
-        status: "max_turns",
-        detail: `ターン数の上限（${message.num_turns}）に達した`,
-        text: this.lastText,
-        turns: this.turns,
-      };
+      this.outcome = this.outOfTurns(message.num_turns, text);
     } else {
-      this.outcome = {
-        status: "error",
-        detail: `${message.subtype}: ${message.errors.join(" / ")}`,
-        text: this.lastText,
-        turns: this.turns,
-      };
+      const startup = message.startup_failure_reason;
+      const detail = [
+        `${ERROR_RESULTS[message.subtype] ?? "エラーで終わった"}（${message.subtype}）`,
+        startup ? `Claude Code を始められなかった（${startup}）` : undefined,
+        reason ? UNFINISHED[reason] : undefined,
+        (message.errors ?? []).join(" / "),
+      ];
+      this.outcome = { status: "error", detail: detail.filter(Boolean).join("\n"), text, turns: this.turns };
     }
     this.outcome!.usage = usage;
     return NOTHING;

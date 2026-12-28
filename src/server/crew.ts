@@ -121,8 +121,18 @@ export class Crew {
   // 前のサーバーと一緒に止まった bot を、止まったと分かる形で閉じる。続きは tell_bot で頼める。
   recover(): void {
     if (this.#ledger.replyOpen && !this.replying) this.#append({ kind: "run_finished", status: "aborted", interrupted: true, detail: "サーバーが止まったので、返事が途中で終わった", durationMs: 0 });
-    this.#carried = this.#ledger.again.map(({ text, images }) => letter(text, images));
-    this.#noticesWanted ||= this.#carried.length > 0;
+    // 途中だった返事の分はすぐ渡し直す。終わった返事が残した分は、持ち主が次に送るときに一緒に渡す。
+    const restored = (said: typeof this.#ledger.again) => said.map(({ text, images }) => letter(text, images));
+    if (!this.replying) this.#carried = [...restored(this.#ledger.again), ...restored(this.#ledger.left)];
+    this.#noticesWanted ||= this.#ledger.again.length > 0;
+    let stale = false;
+    for (const { record, life } of this.#members.values()) {
+      // job_finished を書いた後、控えを保存する前に落ちた bot。
+      if (!life && record.status === "running") {
+        record.status = "aborted";
+        stale = true;
+      }
+    }
     const lost = [...this.#ledger.openJobs].filter(([jobId]) => !this.isRunning(jobId));
     for (const [jobId, { botId }] of lost) {
       const member = this.#members.get(jobId);
@@ -137,7 +147,7 @@ export class Crew {
         durationMs: this.#ledger.ranMs.get(jobId),
       });
     }
-    if (lost.length > 0) this.#saveBots();
+    if (lost.length > 0 || stale) this.#saveBots();
     this.#pump();
   }
 
@@ -247,10 +257,21 @@ export class Crew {
     const next = this.#nextTurn();
     if (!next) return;
     const abort = new AbortController();
-    const done = this.#replyTo(next, abort).finally(() => {
-      this.#reply = undefined;
-      this.#pump();
-    });
+    const done = this.#replyTo(next, abort)
+      // 記録を書けないときなど。ここで落とすと、サーバーごと落ちる。続けて始めると同じ失敗をくり返すので、待つ。
+      .catch((error) => {
+        console.error(`返事の後始末に失敗した: ${String(error)}`);
+        this.#held = true;
+        try {
+          if (this.#ledger.replyOpen) this.#append({ kind: "run_finished", status: "error", detail: `返事の後始末に失敗した: ${String(error)}`, durationMs: 0 });
+        } catch (again) {
+          console.error(`返事の失敗を記録できなかった: ${String(again)}`);
+        }
+      })
+      .finally(() => {
+        this.#reply = undefined;
+        this.#pump();
+      });
     this.#reply = { abort, done };
   }
 
@@ -362,7 +383,19 @@ export class Crew {
     if (this.#carried.some((unread) => owned.has(unread.id))) this.#noticesWanted = true;
     // 失敗をくり返さないよう、知らせで始まった返事が失敗したら、持ち主が次に送るまで始めない。
     if (status === "usage_limit" || (kind !== "user" && status !== "done" && status !== "aborted" && this.#ledger.waiting.size === 0)) this.#held = true;
-    this.#append({ kind: "run_finished", status, detail, limit, turns, usage, durationMs: Date.now() - started });
+    const pending = this.#carried.length > 0 || this.#ledger.waiting.size > 0 || this.#ledger.unreported.size > 0;
+    const carried = this.#carried.map(({ text, images }) => ({ text, ...(images ? { images } : {}) }));
+    this.#append({
+      kind: "run_finished",
+      status,
+      detail,
+      limit,
+      turns,
+      usage,
+      durationMs: Date.now() - started,
+      ...(this.#held && pending ? { held: true } : {}),
+      ...(carried.length > 0 ? { carried } : {}),
+    });
     this.ports.save({ lastStatus: status });
   }
 
@@ -484,11 +517,27 @@ export class Crew {
     member.quiet = false;
     member.record.status = "running";
     const ended = Promise.withResolvers<void>();
-    const claims = this.#claimsFor(member);
-    const life: Life = { abort: new AbortController(), policy: currentPolicy(this.config), claims, startedAt: Date.now(), wake: () => {}, ended: ended.promise };
+    let life: Life;
+    try {
+      const claims = this.#claimsFor(member);
+      life = { abort: new AbortController(), policy: currentPolicy(this.config), claims, startedAt: Date.now(), wake: () => {}, ended: ended.promise };
+    } catch (error) {
+      // 定義や設定を読めないとき。始まったと書いたままにすると、動いているように見え続ける。
+      member.record.status = "error";
+      member.inbox = [];
+      this.#append({ kind: "job_finished", jobId: member.record.id, botId: member.record.bot, status: "error", reply: `bot を始められなかった: ${String(error)}`, durationMs: 0 });
+      this.#saveBots();
+      if (member.record.parentId === undefined) this.#noticesWanted = true;
+      return;
+    }
     member.life = life;
     this.#saveBots();
-    void this.#live(member, life).finally(ended.resolve);
+    void this.#live(member, life)
+      .catch((error) => console.error(`bot ${member.record.id} の後始末に失敗した: ${String(error)}`))
+      .finally(() => {
+        member.life = undefined;
+        ended.resolve();
+      });
   }
 
   // bot 1体の始まりから終わりまで。受信箱が空で、下の bot も動いていなければ終わる。
@@ -520,12 +569,13 @@ export class Crew {
         turnsLeft -= result.rounds;
         record.made = [...new Set([...record.made, ...result.made])];
         if (result.text !== "") reply = result.text;
+        // 読まれなかった文は、続くなら次の回に渡し、止まるなら届いていないと数える。
+        member.inbox.unshift(...result.unread);
         if (result.status !== "done") {
           status = result.status;
           detail = result.detail ?? "";
           break;
         }
-        member.inbox.unshift(...result.unread);
       }
     } catch (error) {
       status = signal.aborted ? (signal.reason === "timeout" ? "timeout" : "aborted") : "error";
@@ -590,16 +640,27 @@ export class Crew {
   async #retire(member: Member, life: Life, status: RunStatus, detail: string, lastText: string): Promise<void> {
     const { record } = member;
     const top = record.parentId === undefined;
-    await Promise.all(this.#children(record.id).filter((child) => child.life).map((child) => this.#stopMember(child, true)));
-    if (life.policy.is(record.bot, "verify")) this.#floor.approvals.record(status === "done" ? lastText : lastText.replaceAll("判定", "途中"));
-    await this.#floor.runs.end(record.id);
-    life.claims.botEnded(record.id);
-    const left = top ? await life.claims.releaseAll() : [];
-    if (left.length > 0) this.#append({ kind: "text", text: `issue の担当を外せなかった: ${left.join("、")}。次にこの会話で bot を立てたときか、サーバーを立てたときに、もう一度外す`, jobId: record.id });
+    // 片付けが1つ失敗しても、残りと job_finished は続ける。ここで抜けると、bot が終わらないままになる。
+    const failures: string[] = [];
+    const tidy = async (what: string, run: () => unknown) => {
+      try {
+        await run();
+      } catch (error) {
+        failures.push(`${what}に失敗した: ${String(error)}`);
+      }
+    };
+    await tidy("下の bot を止めるの", () => Promise.all(this.#children(record.id).filter((child) => child.life).map((child) => this.#stopMember(child, true))));
+    if (life.policy.is(record.bot, "verify")) await tidy("合格の控えの記録", () => this.#floor.approvals.record(status === "done" ? lastText : lastText.replaceAll("判定", "途中")));
+    await tidy("後片付け", () => this.#floor.runs.end(record.id));
+    await tidy("issue の担当の片付け", async () => {
+      life.claims.botEnded(record.id);
+      const left = top ? await life.claims.releaseAll() : [];
+      if (left.length > 0) this.#append({ kind: "text", text: `issue の担当を外せなかった: ${left.join("、")}。次にこの会話で bot を立てたときか、サーバーを立てたときに、もう一度外す`, jobId: record.id });
+    });
 
     const made = status === "done" ? "" : record.made.map((item) => `- 作った物: ${item}`).join("\n");
     const undelivered = status !== "done" && member.inbox.length > 0 ? `読む前に終わったので、届いていない文が${member.inbox.length}件ある` : "";
-    const reply = [status === "done" ? "" : detail, lastText, made, undelivered].filter((part) => part !== "").join("\n\n");
+    const reply = [status === "done" ? "" : detail, lastText, ...failures, made, undelivered].filter((part) => part !== "").join("\n\n");
     const durationMs = Date.now() - life.startedAt;
     record.status = status;
     member.life = undefined;
