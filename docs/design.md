@@ -161,7 +161,7 @@ Voidで動かします。コードは`src/site/`、設定は`void.config.ts`と`
 - `global_fetch_strictly_public`を付けています。付けないと、同じゾーンにあるサーバーの入口へのfetchがAccessを通りません（[Compatibility flags](https://developers.cloudflare.com/workers/configuration/compatibility-flags/)）
 - `workers.dev`とプレビューのURLは出しません
 
-本番のデプロイは、mainへのマージでCloudflare Workers Buildsが`scripts/deploy-workers-builds.sh`を流します。手元からの`void deploy`と、GitHub Actionsのデプロイ用workflowは使いません。`src/web/`だけのPRはdev-managerがマージできるので、そのマージでもサイトの画面が変わります。`src/site/`と`void.config.ts`は範囲の外なので、botはマージできません。
+本番のデプロイは、mainへのマージでCloudflare Workers Buildsが`scripts/deploy-workers-builds.sh`を流します。手元からの`void deploy`と、GitHub Actionsのデプロイ用workflowは使いません。`src/web/`だけのPRはdev-managerがマージできるので、そのマージでもサイトの画面が変わります。`src/site/`と`void.config.ts`は範囲の外なので、botはマージできません。botがマージできるサーバーのコードは、サイトに入りません。ただし、そのマージでもWorkers Buildsは動き、型検査が落ちればデプロイは止まります。
 
 Workerのsecret`COS_API_CLIENT_SECRET`は、デプロイでは変わりません。`void secret put`はVoidのログインを求めて止まりました（2026-12-28、Void 1.21.1）。
 
@@ -459,6 +459,20 @@ botの定義とサーバーのコードがあるリポジトリです。checkout
 | `src/web/`の下 | TypeScript、CSS、HTML、Markdown、画像、フォント |
 | `.claude/skills/verify-cos/`の下 | MarkdownとTypeScript |
 | `test/web-*.test.ts`、`test/web-*.test.tsx` | 画面の試験 |
+| `src/server/`の`events.ts`、`kept.ts`、`links.ts`、`notice.ts`、`records.ts`、`replay.ts`、`slots.ts` | 画面の控えと記録の読み直し、同時に動く数の枠 |
+| `test/`の`links.test.ts`、`replay.test.ts`、`slots.test.ts` | 上のコードの試験 |
+
+サーバーのコードは、名前を挙げたファイルだけを通します。次のファイルは持ち主がマージします。
+
+| 持ち主がマージする理由 | `src/server/`のファイル |
+| --- | --- |
+| 許可と拒否を決める | `access.ts`、`approvals.ts`、`authority.ts`、`devguard.ts`、`guard.ts`、`memory.ts`、`readonly.ts`、`trackerguard.ts`、`trust.ts` |
+| 上のファイルが読み込む | `agents.ts`、`claims.ts`、`config.ts`、`settings.ts`、`transcript.ts`、`workplace.ts`、`src/shared/protocol.ts` |
+| hookの登録、claudeの起動と環境変数、起動するアカウント | `claude.ts`、`env.ts`、`processes.ts`、`profile.ts`、`reducer.ts`（API鍵での起動を止める） |
+| HTTPの入口と、設定を配る | `http.ts`、`index.ts`、`app.ts`、`conversations.ts` |
+| 権限、合格の控え、botへの指示、後片付けを扱う | `botmaker.ts`、`botruns.ts`、`contract.ts`、`crew.ts`、`delegation.ts`、`desk.ts`、`floor.ts`、`ledger.ts`、`space.ts` |
+
+`test/`の残りは持ち主がマージします。柵の試験と、そうしたコードも読み込む共通の部品があるためです。
 
 - 正本は`src/server/authority.ts`の`mergeableInOwnRepo`です。一覧に無いファイルは止めます
 - 範囲の中でも、`CLAUDE.md`、`AGENTS.md`、`.`で始まる名前、`*.config.*`は止めます。Claude Codeが指示として読むか、viteがビルドのときに動かすからです
@@ -468,8 +482,10 @@ botの定義とサーバーのコードがあるリポジトリです。checkout
 
 mainに入った変更は、本体のcheckoutでpullしてサーバーを立て直すまで、動いているCoSには効きません。pullと立て直しはbotがしません。
 
-ファイルの名前だけでは防げないことが2つあります。どちらも、verifierが差分を読んで見つけることに頼っています。
+ファイルの名前だけでは防げないことが4つあります。どれも、verifierが差分を読んで見つけることに頼っています。
 
+- 通る側のサーバーのコードは、柵と同じプロセスで動きます。そこに柵のコードを読み込む行や、`gh`を動かす行を足せば、柵を外せます。範囲の制限は、サンドボックスではありません
+- `events.ts`、`kept.ts`、`records.ts`、`replay.ts`は、持ち主の文を控えに持ち、読み直します。ここを書き換えると、持ち主が打っていない文を、持ち主の文としてCoSに渡せます
 - `src/web/`のCSSに`@plugin`か`@config`と書くと、そこで指したTypeScriptがビルドのときに手元で動きます。マージすると、デプロイ用のトークンを持つWorkers Buildsの中でも動きます
 - `.claude/skills/verify-cos/`は、`implementer`と`verifier`が読んで従う台本です。ここの判定を緩めると、その後の検証も緩みます
 

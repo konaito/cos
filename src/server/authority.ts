@@ -11,7 +11,11 @@ import { parseSimpleCommands, singleGh } from "./readonly.ts";
 import { workRoot } from "./workplace.ts";
 
 // bot の定義とサーバーのコードがある repo（github.ownRepos）では、どの PR もマージできると、bot が自分の柵を外せる。
+// サーバーのコードは、ファイルごとに中身を見て足す。次のものは足さない。許可と拒否を決めるコード、それが import する先、
+// hook の登録、claude の起動、HTTP の入口、設定と権限と持ち主の文を渡す側。
 const OWN_REPO_MERGEABLE = [
+  /^src\/server\/(events|kept|links|notice|records|replay|slots)\.ts$/,
+  /^test\/(links|replay|slots)\.test\.ts$/,
   /^README\.md$/,
   /^docs\/.+\.(md|png|jpe?g|webp|gif|svg)$/,
   /^src\/web\/.+\.(tsx?|css|html|md|svg|png|jpe?g|webp|ico|woff2)$/,
@@ -178,7 +182,7 @@ async function ownRepoMergeViolation(repo: string, number: number, pr: PrFacts, 
   const outside = [...new Set(paths)].filter((path) => !mergeableInOwnRepo(path));
   if (outside.length === 0) return undefined;
   const more = outside.length > SHOWN_FILES ? ` ほか${outside.length - SHOWN_FILES}件` : "";
-  return `${repo}#${number} は、bot がマージしてよい画面と文書の範囲の外に触っている（${outside.slice(0, SHOWN_FILES).join("、")}${more}）。PR はこのまま残し、マージは持ち主がする`;
+  return `${repo}#${number} は、bot がマージしてよい範囲の外に触っている（${outside.slice(0, SHOWN_FILES).join("、")}${more}）。PR はこのまま残し、マージは持ち主がする`;
 }
 
 export function mergeForm({ owner, commitEmail }: Github): string {
