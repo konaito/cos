@@ -6,6 +6,7 @@ import { Notice } from "../components/Notice.tsx";
 import { api, connectionProblem } from "../lib/api.ts";
 import { ACCEPT, filePaths, pastedFiles, prepareImage, withPaths, type DraftImage } from "../lib/attach.ts";
 import { navigate, paths, useLocation } from "../lib/router.tsx";
+import { drafts } from "../model/drafts.ts";
 import { joinDraft, Outbox, retrying } from "../model/outbox.ts";
 import { useConversation } from "../model/store.ts";
 import { convertItem, type DelegateArtifact, type RunMeta as RunMetaData, type ToolArtifact } from "../model/thread.ts";
@@ -32,6 +33,7 @@ const unused = () => Promise.reject(new Error("画像は貼り付けかドロッ
 const ATTACHMENTS: AttachmentAdapter = { accept: ACCEPT, add: unused, send: unused, remove: () => Promise.resolve() };
 
 // 会話の画面は会話ごとに作り直される。離れている間に戻ってきた文と、新しい会話で続きを書いている文を、次に開いた画面へ渡す。
+// 入力欄の文は drafts にも残り、渡された文はその前に足す。
 const handoffs = new Map<string, Handoff>();
 const NEW_CONVERSATION = "";
 const NO_JOBS = {};
@@ -137,6 +139,8 @@ export function ChatView({ id, serverLimit, onActivity }: ChatViewProps) {
           const created = createdId.current;
           if (id !== undefined || created === undefined || !mounted.current) return;
           handoffs.set(created, { draft: composer.current.read(), error: failure.current });
+          // 書きかけは出来た会話へ移すので、新しい会話の側には残さない。
+          drafts.write(NEW_CONVERSATION, "");
           navigate(paths.conversation(created));
         },
         onFailed: (text, reason, images) => {
@@ -322,20 +326,36 @@ export function ChatView({ id, serverLimit, onActivity }: ChatViewProps) {
   useEffect(() => {
     mounted.current = true;
     const place = id ?? NEW_CONVERSATION;
+    drafts.prune();
+    let saved = drafts.read(place);
     const handoff = handoffs.get(place);
+    const text = joinDraft(handoff?.draft.text ?? "", saved);
+    if (text !== "") composer.current.write({ text, images: [] });
     if (handoff) {
       handoffs.delete(place);
-      if (handoff.draft.text !== "") composer.current.write({ text: handoff.draft.text, images: [] });
       setArriving(handoff.draft.images);
       setProblem(handoff.error);
     }
+    const input = runtime.thread.composer;
+    const save = () => {
+      const next = input.getState().text;
+      // 文が変わらない知らせでは、期限を延ばさない。
+      if (next === saved) return;
+      saved = next;
+      drafts.write(place, next);
+    };
+    save();
+    const unsubscribe = input.subscribe(save);
     return () => {
       mounted.current = false;
+      unsubscribe();
     };
-  }, [id]);
+  }, [id, runtime]);
 
   const startNew = () => {
     handoffs.set(NEW_CONVERSATION, { draft: composer.current.read() });
+    // 書きかけは新しい会話へ移すので、この会話の側には残さない。
+    if (id !== undefined) drafts.write(id, "");
     navigate(paths.home);
   };
 
