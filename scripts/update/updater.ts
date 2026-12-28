@@ -211,9 +211,13 @@ export async function tick(options: Updater): Promise<void> {
 
   // 版まで含めて、起動できたか。画面も配れることを見る。
   async function healthy(version: string, id: string): Promise<boolean> {
-    const deadline = now() + healthTimeoutMs;
+    // Mac が眠っていた間は、待った時間に数えない。
+    let spent = 0;
+    let last = now();
     let since: { pid: number; at: number } | undefined;
-    while (now() < deadline) {
+    while (spent < healthTimeoutMs) {
+      spent += Math.min(now() - last, 5000);
+      last = now();
       hold(id, "drain");
       const status = server();
       const answered =

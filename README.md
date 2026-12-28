@@ -31,7 +31,7 @@ bun run start
 
 - 画像は、入力欄への貼り付けか、会話の画面へのドロップで添えます。PNG、JPEG、GIF、WebPで、1通に5枚までです。長い辺が2000pxか3.75MBを超える画像は、画面が縮めてから送ります（GIFは縮めずに断ります）
 - ファイルやディレクトリのパスは、ドロップでは入りません。ブラウザが、ドロップしたファイルの場所を画面に渡さないためです。Finderで選んで`option+command+C`を押すとパス名を写せるので、入力欄に貼ります
-- 画面だけが新しくサーバーが古いときは、画像つきの送信を止めて理由を出します。文と画像は入力欄に残るので、サーバーを更新して立て直してから送り直します
+- 画面だけが新しくサーバーが古いときは、画像つきの送信を止めて理由を出します。文と画像は入力欄に残るので、サーバーが更新されてから送り直します
 - 添えた画像が届くのはCoSだけです。botへの依頼は文だけなので、画像の中身はCoSが文にして渡します
 
 ## 設定
@@ -54,7 +54,7 @@ bun run start
 | `cam` | 複数のアカウントを使い分ける[cam](https://github.com/konaito/ClaudeAccountManager)の置き場 |
 | `tracker` | issueの担当を取るCLI。`docs/design.md`の「仕事の担当」 |
 | `bashGuard` | 自分のPreToolUse hookをbotのBashにも掛けるときの、スクリプトのパス |
-| `service` | 常駐とトンネル。`docs/setup-site.md` |
+| `service` | 常駐、トンネル、自動の更新。`docs/setup-site.md` |
 
 ## モデルとeffortを選ぶ
 
@@ -101,7 +101,18 @@ botは確認の画面を出さずに動きます。できることはサーバ�
 
 ## 更新を反映する
 
-画面（`src/web`）だけの変更なら、`git pull`と`bun run build`をして、ページを再読み込みします。サーバー（`src/server`、`src/shared`）の変更は、立て直しが要ります。
+macOSの常駐で動かすと、mainにマージされた版が自動で反映されます。動いている返事とbotは止まりません。最初に一度だけ、checkoutで次を打ちます。サーバーを入れ直すので、botが動いていないときに打ちます。`bun run start`で動かしていれば、先にCtrl+Cで止めます。
+
+```sh
+git pull && bun install && bun run build && bun run service install server && bun run service install update
+```
+
+- 更新役は1分ごとに`origin/main`を見ます。別の場所で依存の導入、型検査、試験、ビルドを通してから、checkoutを早送りし、手が空いたところで起こし直します。起動できなければ前の版に戻します
+- 30分待っても空かなければ、新しい依頼の開始だけを後に回します。待つ長さは設定の`service.drainAfterMinutes`で変えられます
+- botの柵と権限、更新の仕組み、新しいファイルなどに触る版は、自動では反映しません。画面に出るコマンド（`bun run updater approve <コミット>`）を端末で打つと反映します。何が自動かは`docs/design.md`の「自動の更新」にあります
+- checkoutに未コミットの変更がある、mainでない、早送りできないときは、何も変えずに画面で知らせます。checkoutはmainのまま、変更を置かずに使います
+- `bun run start`で手で立てたサーバーは、自動では更新しません。画面（`src/web`）だけの変更なら`git pull`と`bun run build`をしてページを再読み込みし、サーバー（`src/server`、`src/shared`）の変更は立て直します
+- 開いたままの画面は、ページを再読み込みするまで前の版です
 
 ## 外から使う
 

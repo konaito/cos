@@ -57,14 +57,8 @@ const launchd: Launcher = {
   },
 };
 
-const alive = (pid: number) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};
+// PID は再起動をまたいで使い回されるので、始まった時刻と組にして持ち主を見分ける。
+const startOf = (pid: number) => Bun.spawnSync(["ps", "-o", "lstart=", "-p", String(pid)], { env: { ...process.env, LC_ALL: "C" }, stdout: "pipe", stderr: "ignore" }).stdout.toString().trim();
 
 // 手で打った tick と LaunchAgent の tick が重ならないようにする。
 function lock(): (() => void) | undefined {
@@ -73,12 +67,12 @@ function lock(): (() => void) | undefined {
   for (let i = 0; i < 2; i++) {
     try {
       const file = openSync(path, "wx");
-      writeFileSync(file, String(process.pid));
+      writeFileSync(file, `${process.pid} ${startOf(process.pid)}`);
       closeSync(file);
       return () => rmSync(path, { force: true });
     } catch {
-      const owner = Number(readFileSync(path, "utf8"));
-      if (owner > 0 && alive(owner)) return undefined;
+      const [pid = "", ...started] = readFileSync(path, "utf8").split(" ");
+      if (Number(pid) > 0 && startOf(Number(pid)) === started.join(" ")) return undefined;
       rmSync(path, { force: true });
     }
   }
