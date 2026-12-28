@@ -11,12 +11,10 @@ import { parseSimpleCommands, singleGh } from "./readonly.ts";
 import { workRoot } from "./workplace.ts";
 
 // bot の定義とサーバーのコードがある repo（github.ownRepos）では、どの PR もマージできると、bot が自分の柵を外せる。
-// サーバーのコードは、ファイルごとに中身を見て足す。画面に出すためだけの計算と型は、別のファイルに分けて通す。次のものは足さない。許可と拒否を決めるコード、それが import する先、
-// hook の登録、claude の起動、HTTP の入口、設定と権限と持ち主の文を渡す側、何が持ち主の文かを決める材料、同時に動く数の上限。
+// サーバーが読み込むコードは、画面に出すためだけの計算でも足さない。見張りと同じプロセスで動くので、書き換えると見張りを外せる。
+// views.ts は型だけで、実行時に読み込まれない。test/boundary.test.ts が確かめる。
 const OWN_REPO_MERGEABLE = [
-  /^src\/server\/(display|links)\.ts$/,
   /^src\/shared\/views\.ts$/,
-  /^test\/(display|links)\.test\.ts$/,
   /^README\.md$/,
   /^docs\/.+\.(md|png|jpe?g|webp|gif|svg)$/,
   /^src\/web\/.+\.(tsx?|css|html|md|svg|png|jpe?g|webp|ico|woff2)$/,
