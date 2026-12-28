@@ -1,4 +1,5 @@
 import { AssistantRuntimeProvider, useAuiState, useExternalStoreRuntime, type ExternalStoreAdapter } from "@assistant-ui/react";
+import { ChevronRightIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Thread, ThreadWelcome, type ThreadComponents } from "@/components/assistant-ui/elements/thread.aui";
 import type { BotSummary, ServerState } from "../../shared/protocol.ts";
@@ -69,22 +70,28 @@ function WelcomeBots({ bots }: { bots: BotSummary[] | undefined }) {
   const callable = (bots ?? []).filter((bot) => bot.loadable && !bot.entrance);
   if (callable.length === 0) return null;
   return (
-    <section data-part="welcome-bots" className="flex flex-col">
-      <h2 className="text-muted-foreground px-2 pb-1 text-xs font-medium">CoSが内容に合うbotを選んで任せます</h2>
-      <ul>
+    <details data-part="welcome-bots" className="group/bots text-muted-foreground text-xs">
+      <summary className="hover:text-foreground/90 focus-visible:ring-ring/50 flex w-fit cursor-pointer list-none items-center gap-1 rounded-md px-2 py-1 transition-colors outline-none focus-visible:ring-1">
+        <ChevronRightIcon
+          aria-hidden
+          className="size-3 shrink-0 opacity-60 transition-transform duration-200 group-open/bots:rotate-90 motion-reduce:transition-none"
+        />
+        botの一覧
+      </summary>
+      <ul className="pt-1">
         {callable.map((bot) => (
           <li key={bot.name} data-welcome-bot={bot.name}>
             <Link
               href={paths.bot(bot.name)}
-              className="group hover:bg-foreground/[0.03] focus-visible:ring-ring/50 flex w-full items-baseline gap-2.5 rounded-md px-2 py-2 text-sm transition-colors outline-none focus-visible:ring-1"
+              className="hover:bg-foreground/[0.03] hover:text-foreground/90 focus-visible:ring-ring/50 flex w-full items-baseline gap-2.5 rounded-md px-2 py-1 transition-colors outline-none focus-visible:ring-1"
             >
-              <span className="w-32 shrink-0 truncate font-medium">{bot.name}</span>
-              <span className="text-muted-foreground line-clamp-2 min-w-0 flex-1">{bot.description}</span>
+              <span className="w-28 shrink-0 truncate">{bot.name}</span>
+              <span className="min-w-0 flex-1 truncate opacity-70">{bot.description}</span>
             </Link>
           </li>
         ))}
       </ul>
-    </section>
+    </details>
   );
 }
 

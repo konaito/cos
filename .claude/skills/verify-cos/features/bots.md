@@ -41,11 +41,11 @@ Preconditions:
 - **読み込まれない定義。** `data-loadable="false"`の行があり、どれも`[data-part="skip-reason"]`に理由を持つ
 - **詳細。** 仕事と記憶の両方があるbotの名前を押す。`[data-part="definition"]`の文が`GET /api/bots/<名前>`の`definition`と同じになる。`[data-memory-file]`の並びと、`[data-part="jobs"] [data-job-id]`の並びもAPIと同じになる
 - **仕事から会話へ。** 過去の仕事の1件目を押す。URLが`/c/<会話のID>#job-<jobのID>`になり、その会話が読み込まれ、`#job-<jobのID>`のカードが画面の中にあって`data-focused="true"`が付く
-- **使った後の並び。** `/`を開く。`[data-welcome-bot]`の並びが最後に使った順になる。`マネージャー`を含む文を送り、終わったら、読み込み直さずに`[data-sidebar-bot]`の上に`count-worker`、`counter-manager`、`reverse-worker`が並ぶ
+- **使った後の並び。** `/`を開く。`[data-welcome-bot]`の並びが最後に使った順になる。一覧（`[data-part="welcome-bots"]`）は閉じて出て、見出しにフォーカスしてEnterを押すと開き、Tabで最初のbotのリンクへ移れる。`マネージャー`を含む文を送り、終わったら、読み込み直さずに`[data-sidebar-bot]`の上に`count-worker`、`counter-manager`、`reverse-worker`が並ぶ
 - **名前の重なり。** `local/`に`char-counter`と同じ`name`の定義を置いて`/bots`を開く。`[data-clash="true"]`の行が2つ出て、`[data-part="clash"]`に理由が出る。1通送ると、`run_finished`が`error`で終わり、`detail`にファイルの名前がある。終わったら定義を消す
 - **通信の宛先。** ページが読み込んだURLが、すべて検証のサーバーである
 
-証拠は`bots-09-clash.png`と、`bots-01-list.png`、`bots-02-detail.png`、`bots-03-jump.png`、`bots-04-sidebar-closed.png`、`bots-05-sidebar-open.png`、`bots-06-sidebar-low.png`、`bots-07-welcome-order.png`、`bots-08-sidebar-updated.png`に残る。
+証拠は`bots-09-clash.png`と、`bots-01-list.png`、`bots-02-detail.png`、`bots-03-jump.png`、`bots-04-sidebar-closed.png`、`bots-05-sidebar-open.png`、`bots-06-sidebar-low.png`、`bots-07-welcome-order.png`、`bots-07-welcome-open.png`、`bots-08-sidebar-updated.png`に残る。
 
 ## Gotchas
 
