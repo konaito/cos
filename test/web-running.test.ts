@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { RunningJob } from "../src/shared/protocol.ts";
-import { countRunning, runningJobsIn } from "../src/web/lib/running.ts";
+import { countRunning, runningJobsIn, stillCollapsed } from "../src/web/lib/running.ts";
 
 const job = (conversationId: string, jobId: string): RunningJob => ({ conversationId, jobId, description: "", startedAt: "2026-12-28T09:00:00.000Z" });
 const bot = (...runningJobs: RunningJob[]) => ({ runningJobs });
@@ -72,5 +72,23 @@ describe("bot の行に出す仕事", () => {
     const busy = bot(job("a", "1"), job("b", "1"));
     expect(runningJobsIn(undefined, both, busy)).toEqual([]);
     expect(countRunning(undefined, both, [busy])).toBe(0);
+  });
+});
+
+describe("畳んだ右のバー", () => {
+  const both = [
+    { id: "a", running: true },
+    { id: "b", running: true },
+  ];
+  const collapsed: ReadonlySet<string> = new Set(["a"]);
+
+  test("bot が動いている間は、増えても畳んだまま", () => {
+    expect(stillCollapsed(collapsed, both, [bot(job("a", "1"))])).toBe(collapsed);
+    expect(stillCollapsed(collapsed, both, [bot(job("a", "1"), job("a", "2"))])).toBe(collapsed);
+  });
+
+  test("その会話の bot が 0 になったら忘れる", () => {
+    expect([...stillCollapsed(collapsed, both, [bot(job("b", "3"))])]).toEqual([]);
+    expect([...stillCollapsed(collapsed, [{ id: "a", running: false }], [bot(job("a", "1"))])]).toEqual([]);
   });
 });

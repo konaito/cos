@@ -83,10 +83,10 @@ caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|de
 | 送信、取り消し、停止の失敗 | `[data-part="send-error"]` |
 | 委譲のカード | `[data-job-id][data-bot-id][data-job-status][data-step-count]` |
 | 閉じたカードの中 | 動いている間は`[data-part="live"]` |
-| サイドバーのbot欄の開閉 | `[data-testid="toggle-bots"][aria-expanded]`。読み込み直すと閉じる |
-| サイドバーのbot | `[data-sidebar-bot][data-running-jobs]`。bot欄を開いている間だけある。数は、いま開いている会話の分だけになる |
-| 動いているbotの数の丸 | `[data-part="running-ring"][data-running-count]`。会話の一覧の行、bot欄の見出し、動いているbotの行の中に出る。0は、CoSだけが動いていることを表す |
-| botの一覧へのリンク | `[data-testid="nav-bots"]`。bot欄を開いている間だけある |
+| 右のbotのバーの開閉 | `[data-testid="toggle-bot-bar"][aria-expanded][data-running-count]`。開いている会話でbotが動いている間だけある |
+| 右のbotのバー | `[data-part="bot-bar"]`。中の`[data-bar-bot][data-running-jobs]`が、動いているbot |
+| 動いているbotの数の丸 | `[data-part="running-ring"][data-running-count]`。会話の一覧の行と、バーのbotの行の中に出る。0は、CoSだけが動いていることを表す |
+| botの一覧へのリンク | `[data-testid="nav-bots"]`。左のサイドバーの一番下にいつもある |
 | 開いたカードの中 | `[data-part="prompt"]`、`[data-part="transcript"]`、`[data-part="reply"]`、`[data-tool-id]` |
 | 終わり方の表示 | `[data-part="run-notice"][data-status]`、途中で切れた記録は`data-interrupted="true"` |
 | サーバーとの切断 | 会話の外は`[data-part="connection-problem"][data-problem]`、会話の中は`[data-part="connection-lost"]`と会話の根の`data-connection` |
