@@ -151,6 +151,8 @@ async function readAll(url: string, end: string): Promise<number> {
 async function splitCause(target: string): Promise<void> {
   const route = startSlowRoute({ target, kbps: 12_000, delayMs: DELAY_MS });
   const events = (brief: boolean) => `${route.url}/api/conversations/c-heavy/events?after=0${brief ? "&brief=1" : ""}`;
+  // 番号が控えに無いと、サーバーは始めから流す。最後の番号を渡して、中身の無い接続にする。
+  const atEnd = heavyConversation("c-heavy", "重い会話").events.length;
   const cases = [
     { name: "全文を1本", brief: false, others: 0, idle: 0 },
     { name: "省いた形を1本", brief: true, others: 0, idle: 0 },
@@ -161,7 +163,7 @@ async function splitCause(target: string): Promise<void> {
   for (let run = 0; run < RUNS; run++) {
     for (const one of cases) {
       const idle = new AbortController();
-      await Promise.all(Array.from({ length: one.idle }, () => fetch(`${route.url}/api/conversations/c-heavy/events?after=999999`, { signal: idle.signal })));
+      await Promise.all(Array.from({ length: one.idle }, () => fetch(`${route.url}/api/conversations/c-heavy/events?after=${atEnd}`, { signal: idle.signal })));
       const all = await Promise.all(Array.from({ length: one.others + 1 }, () => readAll(events(one.brief), '"run_finished"')));
       one.ms.push(Math.max(...all));
       idle.abort();
