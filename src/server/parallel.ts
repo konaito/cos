@@ -55,7 +55,11 @@ export class InProcessBots {
   };
 
   readonly free: HookCallback = async (input) => {
-    if (input.hook_event_name === "PostToolUse" || input.hook_event_name === "PostToolUseFailure") this.#free(input.tool_use_id);
+    if (input.hook_event_name !== "PostToolUse" && input.hook_event_name !== "PostToolUseFailure") return {};
+    // ターンの上限で止まった bot では、SubagentStop が来ない。
+    const ended = input.hook_event_name === "PostToolUse" ? (input.tool_response as { agentId?: unknown } | undefined)?.agentId : undefined;
+    if (typeof ended === "string") await this.#end(ended);
+    this.#free(input.tool_use_id);
     return {};
   };
 

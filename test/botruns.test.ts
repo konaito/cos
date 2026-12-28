@@ -200,6 +200,16 @@ describe("query() の中の bot の順番待ち", () => {
     expect(await third).toEqual({});
   });
 
+  // ターンの上限で止まった bot では SubagentStop が来ず、Agent の結果だけが届く（2026-12-28、2.1.358）。
+  test("ターンの上限で止まった bot の担当も、次の bot が引き継げる", async () => {
+    const claims = new Claims("cos:c-1:t", async () => ({ code: 0, text: "取った" }), () => {}, [], 0);
+    const bots = new InProcessBots({ slots: new Slots(2), runs: new BotRuns(places), board: new Map() }, policy, claims);
+    bots.begin("i1", "implementer");
+    await claims.claim("alice/x", 3, "i1");
+    await bots.free({ hook_event_name: "PostToolUse", tool_name: "Agent", tool_use_id: "t1", tool_response: { status: "completed", agentId: "i1" } } as never, "t1", signal);
+    expect((await claims.claim("alice/x", 3, "i2")).code).toBe(0);
+  });
+
   test("止める呼び出しには空きを渡さない", async () => {
     const { parallel, wait } = make();
     expect(((await wait("t1", "implementer")) as HookOutput).hookSpecificOutput?.permissionDecision).toBe("deny");
