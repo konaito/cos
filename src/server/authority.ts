@@ -3,6 +3,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import type { Policy } from "./access.ts";
+import { SealedHeads } from "./approvals.ts";
 import type { Config, Github } from "./config.ts";
 import { looseCommands } from "./devguard.ts";
 import { isInside, type Visibility } from "./guard.ts";
@@ -71,29 +72,39 @@ export type World = {
 };
 
 export class Approvals {
-  // ファイルに置くと、Bash を持つ bot が合格を書き足せる。サーバーを立て直すと消え、検証からやり直しになる。
-  readonly #heads = new Map<string, string>();
+  readonly #sealed: SealedHeads;
+
+  constructor(dir: string) {
+    this.#sealed = new SealedHeads(dir);
+  }
 
   static key(repo: string, number: number): string {
     return `${repo.toLowerCase()}#${number}`;
   }
 
+  get problem(): string | undefined {
+    return this.#sealed.problem;
+  }
+
   head(repo: string, number: number): string | undefined {
-    return this.#heads.get(Approvals.key(repo, number));
+    return this.#sealed.read().get(Approvals.key(repo, number));
   }
 
   record(report: string): void {
     const verdicts = [...report.matchAll(/^[\s*#`>-]*(?:1\.\s*)?判定[:：][\s*`]*(合格|不合格|判定できない)[\s*`]+([\w.-]+\/[\w.-]+)#(\d+)\s+([0-9a-f]{40})\b/gm)];
-    if (verdicts.length !== 1) {
-      // どの PR の判定か読めない報告は、番号が出てくる PR の前の合格も取り消す。
-      for (const key of [...this.#heads.keys()]) {
-        if (new RegExp(`(#|pull/)${key.split("#")[1]}(?!\\d)`).test(report)) this.#heads.delete(key);
+    this.#sealed.update((heads) => {
+      if (verdicts.length !== 1) {
+        // どの PR の判定か読めない報告は、番号が出てくる PR の前の合格も取り消す。
+        for (const key of [...heads.keys()]) {
+          if (new RegExp(`(#|pull/)${key.split("#")[1]}(?!\\d)`).test(report)) heads.delete(key);
+        }
+        return;
       }
-      return;
-    }
-    const [, verdict, repo, number, head] = verdicts[0]!;
-    if (verdict === "合格") this.#heads.set(Approvals.key(repo!, Number(number)), head!);
-    else this.#heads.delete(Approvals.key(repo!, Number(number)));
+      const [, verdict, repo, number, head] = verdicts[0]!;
+      const key = Approvals.key(repo!, Number(number));
+      heads.delete(key);
+      if (verdict === "合格") heads.set(key, head!);
+    });
   }
 }
 
@@ -196,6 +207,7 @@ export async function mergeViolation(command: string, approvals: Approvals, worl
   const wrong = ownedRepo(flags.values.get("repo"), github);
   if (wrong) return wrong;
   const approved = approvals.head(repo, Number(number));
+  if (!approved && approvals.problem) return `${approvals.problem}。verifier にもう一度だけ検証を頼み、それでも同じなら ${github.owner} に返す`;
   if (!approved) return `${repo}#${number} に verifier の合格の控えが無い。verifier に検証を頼む`;
   if (approved !== head) return `verifier が合格にした head は ${approved} で、${head} ではない`;
 

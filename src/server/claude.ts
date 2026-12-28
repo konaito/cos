@@ -2,6 +2,7 @@ import { query, type Options } from "@anthropic-ai/claude-agent-sdk";
 import { ENTRANCE_AGENT, type EventBody, type RunStatus } from "../shared/protocol.ts";
 import { gateTools, Policy } from "./access.ts";
 import { readAgents } from "./agents.ts";
+import { approvalsDir, denyApprovalsAccess } from "./approvals.ts";
 import { Approvals, guardAuthority, realWorld, recordVerdict } from "./authority.ts";
 import { botMaker, ownerAsked } from "./botmaker.ts";
 import type { Claims } from "./claims.ts";
@@ -33,7 +34,14 @@ export type RunResult = Outcome & { sessionId?: string; durationMs: number; prog
 
 const STDERR_TAIL = 2000;
 
-const approvals = new Approvals();
+// 控えを捨てられなかったことを次の1通でも覚えておくため、同じ置き場には同じ実体を使う。
+const approvalsByHome = new Map<string, Approvals>();
+
+function approvalsOf(home: string): Approvals {
+  const approvals = approvalsByHome.get(home) ?? new Approvals(approvalsDir(home));
+  approvalsByHome.set(home, approvals);
+  return approvals;
+}
 
 export function currentPolicy(config: Config): Policy {
   return new Policy(readAgents(config.agentsDir), readSettings(config.settingsFile).bots, config.space);
@@ -42,6 +50,7 @@ export function currentPolicy(config: Config): Policy {
 export function sessionOptions(config: Config, launcher: string | undefined, claims?: Claims, asked = false): Options {
   const policy = currentPolicy(config);
   const world = realWorld(config);
+  const approvals = approvalsOf(config.home);
   return {
     cwd: config.space,
     additionalDirectories: [config.agentsRoot],
@@ -67,6 +76,7 @@ export function sessionOptions(config: Config, launcher: string | undefined, cla
     hooks: {
       PreToolUse: [
         { hooks: [gateTools(policy)], onFailure: "block" },
+        { matcher: "Bash|Read|Write|Edit|NotebookEdit|Grep|Glob", hooks: [denyApprovalsAccess(config.home)], onFailure: "block" },
         { matcher: "Bash", hooks: [denyPublicRepo(policy, config.github)], timeout: 120, onFailure: "block" },
         { matcher: "Bash", hooks: [guardAuthority(policy, config.space, approvals, world)], timeout: 120, onFailure: "block" },
         { matcher: "Bash|WebFetch", hooks: [withholdOutsiders(world)], timeout: 120, onFailure: "block" },

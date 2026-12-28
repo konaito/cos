@@ -19,6 +19,7 @@
     "check:add-bot": "bun run scripts/check-add-bot.ts",
     "check:guard": "bun run scripts/check-guard.ts",
     "check:limits": "bun run scripts/check-limits.ts",
+    "check:approvals": "bun run scripts/check-approvals.ts",
     "check:parallel": "bun run scripts/check-parallel.ts",
     "check:isolation": "bun run scripts/check-isolation.ts"
   },
