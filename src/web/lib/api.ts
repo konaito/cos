@@ -1,3 +1,4 @@
+import type { AckRequest, AttentionState } from "../../shared/attention.ts";
 import {
   eventsPath,
   messagesPath,
@@ -104,6 +105,8 @@ export const api = {
   sessions: (id: string, signal?: AbortSignal) => get<ConversationSessions>(`/api/conversations/${id}/sessions`, signal),
 
   models: (signal?: AbortSignal) => get<ModelSettings>("/api/models", signal),
+  attention: (signal?: AbortSignal) => get<AttentionState>("/api/attention", signal),
+  ack: (body: AckRequest) => postJson<AttentionState>("/api/attention/ack", body),
   chooseModel: (choice: ModelChoice) => postJson<ModelSettings>("/api/models", choice),
 
   createConversation: () => postJson<ConversationSummary>("/api/conversations", {}),

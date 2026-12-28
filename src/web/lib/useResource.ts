@@ -3,7 +3,8 @@ import { Latest } from "./latest.ts";
 
 export type Resource<T> = { data?: T; error?: string; reason?: unknown; refresh: () => void };
 
-export function useResource<T>(load: (signal: AbortSignal) => Promise<T>, intervalMs: number): Resource<T> {
+// whileHidden は、裏のタブでも読み続ける。
+export function useResource<T>(load: (signal: AbortSignal) => Promise<T>, intervalMs: number, whileHidden = false): Resource<T> {
   const [data, setData] = useState<T>();
   const [reason, setReason] = useState<unknown>();
   const loadRef = useRef(load);
@@ -25,10 +26,10 @@ export function useResource<T>(load: (signal: AbortSignal) => Promise<T>, interv
 
   useEffect(() => {
     const timer = setInterval(() => {
-      if (document.visibilityState === "visible") latest.poll(loadRef.current);
+      if (whileHidden || document.visibilityState === "visible") latest.poll(loadRef.current);
     }, intervalMs);
     return () => clearInterval(timer);
-  }, [intervalMs, latest]);
+  }, [intervalMs, latest, whileHidden]);
 
   const error = reason === undefined ? undefined : reason instanceof Error ? reason.message : String(reason);
   return { data, error, reason, refresh };
