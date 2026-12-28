@@ -912,7 +912,7 @@ async function driveLimits(run: Run): Promise<void> {
     [[String(serverAfter.limit?.resetsAt), "false"]],
   );
   browser.screenshot("04-usage-limit-live");
-  browser.click('[data-testid="nav-bots"]');
+  browser.open("/bots");
   const onBots = await browser.until<Counts>("bot の画面の利用上限", COUNTS, (value) => value.banners.length === 1);
   run.same("会話の外でも利用上限が出る", onBots.banners[0]?.source, "server");
   run.noErrors();
@@ -953,7 +953,8 @@ async function driveBotOrderUpdate(run: Run): Promise<void> {
   const used = ["count-worker", "counter-manager", "reverse-worker"];
   run.same("使った bot の最後の仕事が、送った後の時刻になる", bots.filter((bot) => (bot.lastJobAt ?? "") >= sentAt).map((bot) => bot.name).sort(), used);
   const after = await callableOrder(state);
-  browser.click('[data-testid="nav-bots"]');
+  // 読み込み直すと並びの更新を確かめられないので、戻る・進むと同じ popstate で画面の中のまま移る。
+  browser.eval(`(history.pushState(null, "", "/bots"), dispatchEvent(new PopStateEvent("popstate")), true)`);
   await browser.until<string[]>("一覧の並びの更新", LIST_NAMES, (names) => JSON.stringify(names) === JSON.stringify(after), 25_000);
   run.same("使った後、一覧の上に使った bot が並ぶ", browser.eval<string[]>(LIST_NAMES).slice(0, used.length).sort(), used);
   run.check("並びの変化", true, `前 ${before.join(", ")} / 後 ${after.join(", ")}`);
@@ -965,28 +966,26 @@ type Row = { name: string; loadable: string; entrance: string; jobs: string; mem
 async function driveSidebar(run: Run): Promise<void> {
   const { browser } = run;
   const look = () =>
-    browser.eval<{ bots: number; navVisible: boolean; belowConversations: boolean }>(`(() => {
-      const nav = document.querySelector('[data-testid="nav-bots"]');
-      const box = nav.getBoundingClientRect();
-      const conversations = document.querySelector('[data-sidebar="content"]').getBoundingClientRect();
-      return { bots: document.querySelectorAll('[data-slot="sidebar"] [data-bot-name], [data-bar-bot]').length, navVisible: box.height > 0 && box.bottom <= innerHeight, belowConversations: box.top >= conversations.bottom };
+    browser.eval<{ bots: number; links: number; footers: number; gap: number }>(`(() => {
+      const content = document.querySelector('[data-sidebar="content"]');
+      const sidebar = content.closest('[data-sidebar="sidebar"]');
+      return { bots: document.querySelectorAll('[data-slot="sidebar"] [data-bot-name], [data-bar-bot]').length, links: sidebar.querySelectorAll('a[href^="/bots"]').length, footers: sidebar.querySelectorAll('[data-sidebar="footer"]').length, gap: Math.round(sidebar.getBoundingClientRect().bottom - content.getBoundingClientRect().bottom) };
     })()`);
+  const bare = (seen: ReturnType<typeof look>) => seen.bots === 0 && seen.links === 0 && seen.footers === 0 && seen.gap === 0;
   browser.open("/");
   await browser.until<number>("会話の一覧", `document.querySelectorAll("[data-conversation-link]").length`, (count) => count > 0);
   const tall = look();
-  run.check("左のサイドバーに bot の一覧は無く、会話の下に「bot の一覧」がある", tall.bots === 0 && tall.navVisible && tall.belowConversations, JSON.stringify(tall));
+  run.check("左のサイドバーに bot の一覧もリンクも無く、会話の一覧が下端まで届く", bare(tall), JSON.stringify(tall));
   run.same("動いている bot がいないときは、右のバーも開くボタンも出ない", browser.eval<Bar>(BAR), { count: null, expanded: null, open: false, bots: {} });
   browser.screenshot("04-sidebar");
 
   browser.viewport(1440, 480);
   const low = look();
-  run.check("低い画面でも「bot の一覧」が見える", low.navVisible && low.belowConversations, JSON.stringify(low));
+  run.check("低い画面でも、会話の一覧が下端まで届く", bare(low), JSON.stringify(low));
   browser.screenshot("06-sidebar-low");
   browser.viewport(1440, 900);
 
-  browser.click('[data-testid="nav-bots"]');
-  await browser.until<string>("「bot の一覧」から移る", "location.pathname", (path) => path === "/bots");
-  run.check("「bot の一覧」から移る", true);
+  browser.open("/bots");
 }
 
 async function driveClash(run: Run): Promise<void> {

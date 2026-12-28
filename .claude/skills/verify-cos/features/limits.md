@@ -33,7 +33,7 @@ Preconditions:
 - **記録の利用上限。** `/c/c-seed-usage-limit`を開く。`[data-testid="limit-banner"]`が1つだけあり、`data-resets-at`が記録の`limit.resetsAt`と同じで、`data-source="conversation"`である。`data-expired`は、その時刻を過ぎていれば`true`になる
 - **何も出ない会話。** `/c/c-seed-plain`を開く。`run-notice`も`limit-banner`も無い
 - **送って当たる。** 新しい会話で「上限に当たる依頼」を送る。`data-run-status="usage_limit"`になり、`limit-banner`の`data-resets-at`が`GET /api/state`の`limit.resetsAt`と同じで、`data-expired="false"`である
-- **会話の外。** `[data-testid="nav-bots"]`を押す。botの一覧にも`limit-banner`が1つ出て、`data-source="server"`である
+- **会話の外。** `/bots`を開く。botの一覧にも`limit-banner`が1つ出て、`data-source="server"`である
 - **通信の宛先。** ページが読み込んだURLが、すべて検証のサーバーである
 
 証拠は`limits-01-<終わり方>.png`、`limits-02-interrupted.png`、`limits-03-usage-limit-record.png`、`limits-04-usage-limit-live.png`に残る。
