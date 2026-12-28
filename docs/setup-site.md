@@ -68,6 +68,8 @@ bun run service status update
 
 `bun run build`の後に`bun run service install all`を打つと、サーバー、トンネル、更新役が入ります。LaunchAgentの名前は`<label>.cos.server`と`<label>.cos.tunnel`です。`label`を変えるときは、先に古い名前のまま`uninstall`します。
 
+トンネルはHTTP/2（TCP）でつなぎます。`cloudflared`の既定のQUIC（UDP）は、回線によっては接続の1本が返事をしなくなり、サイトからの送信がときどき返りません。
+
 `bun run start`で立てたサーバーは、公開のHostを受け付けません。
 
 ## サイトのデプロイ
