@@ -1,3 +1,4 @@
+import { ADD_BOT_TOOL, LIST_BOTS_TOOL, START_BOT_TOOL, STOP_BOT_TOOL, TELL_BOT_TOOL } from "../../shared/protocol.ts";
 import type { JobStatus } from "../model/timeline.ts";
 
 const dateTime = new Intl.DateTimeFormat("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -56,6 +57,11 @@ const TOOL_LABEL: Record<string, string> = {
   Glob: "ファイルの検索",
   Grep: "文字列の検索",
   Skill: "スキルの読み込み",
+  [START_BOT_TOOL]: "botの開始",
+  [LIST_BOTS_TOOL]: "botの確認",
+  [TELL_BOT_TOOL]: "botへの追加の指示",
+  [STOP_BOT_TOOL]: "botの停止",
+  [ADD_BOT_TOOL]: "botの追加",
 };
 
 export function toolLabel(name: string): string {

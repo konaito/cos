@@ -15,6 +15,9 @@ import {
   hasOpenRun,
   jobsOf,
   lastRun,
+  messageState,
+  runningJobsOf,
+  type Job,
   type RunItem,
   type Timeline,
 } from "../src/web/model/timeline.ts";
@@ -255,6 +258,12 @@ describe("途中で終わった記録", () => {
     expect(hasOpenRun(cut)).toBe(true);
   });
 
+  test("サーバーが立て直しのときに閉じた返事は、持ち主が止めた返事と見分けが付く", () => {
+    const recovered = applyEvents(cut, stamp([{ kind: "run_finished", status: "aborted", interrupted: true, durationMs: 0 }], 5));
+    expect(runOf(recovered)).toMatchObject({ status: "aborted", interrupted: true });
+    expect(runOf(applyEvents(cut, stamp([finished("aborted")], 5))).interrupted).toBeUndefined();
+  });
+
   test("閉じた記録にはそのまま返す", () => {
     const closed = applyEvents(cut, stamp([finished("done")], 5));
     expect(closeInterrupted(closed)).toBe(closed);
@@ -293,5 +302,200 @@ describe("マネージャーの下で動くワーカー", () => {
     const firstFinish = stream.findIndex((event) => event.kind === "job_finished");
     const cut = applyEvents(EMPTY_TIMELINE, [...stream.slice(0, firstFinish), ...stamp([finished("timeout")], 900)]);
     expect(jobsOf(runOf(cut)).map((job) => job.status)).toEqual(["timeout", "timeout", "timeout"]);
+  });
+});
+
+describe("待ちの文", () => {
+  const queued = (messageId: string, text: string): EventBody => ({ kind: "user_queued", messageId, text });
+  const handed = (messageId: string, text: string): EventBody => ({ kind: "user", messageId, text });
+  const waiting = (timeline: Timeline) => timeline.queued.map((message) => [message.messageId, message.text]);
+
+  test("送った順に並び、渡ると消えて発言になる", () => {
+    const events = stamp([handed("m0", "調べて"), started, queued("m1", "1通目"), queued("m2", "2通目"), queued("m1", "1通目")]);
+    const both = applyEvents(EMPTY_TIMELINE, events);
+    expect(waiting(both)).toEqual([["m1", "1通目"], ["m2", "2通目"]]);
+    expect(both.items).toHaveLength(2);
+    const next = applyEvents(both, stamp([finished("done"), handed("m1", "1通目")], 6));
+    expect(waiting(next)).toEqual([["m2", "2通目"]]);
+    expect(next.items.map((item) => (item.kind === "user" ? item.text : item.status))).toEqual(["調べて", "done", "1通目", "running"]);
+  });
+
+  test("取り消すと、発言にならずに消え、取り消した ID が残る", () => {
+    const timeline = applyEvents(EMPTY_TIMELINE, stamp([queued("m1", "やめる"), queued("m2", "残す"), { kind: "user_canceled", messageId: "m1" }]));
+    expect(waiting(timeline)).toEqual([["m2", "残す"]]);
+    expect(timeline.items).toEqual([]);
+    expect(messageState(timeline, "m1")).toBe("canceled");
+    expect(messageState(timeline, "m2")).toBe("queued");
+    expect(messageState(timeline, "m3")).toBeUndefined();
+    expect(messageState(applyEvents(timeline, stamp([handed("m2", "残す")], 4)), "m2")).toBe("handed");
+  });
+
+  test("待ちが変わらないイベントでは、待ちの配列は同じオブジェクトのまま", () => {
+    const before = applyEvents(EMPTY_TIMELINE, stamp([handed("m0", "調べて"), started, queued("m1", "次")]));
+    expect(applyEvents(before, stamp([{ kind: "text", text: "調べた" }], 4)).queued).toBe(before.queued);
+  });
+});
+
+describe("返事の途中に渡した文", () => {
+  const during: EventBody = { kind: "user", messageId: "m1", text: "ついでに", during: true };
+  const before = [user("調べて"), started, { kind: "text", text: "調べ始めた" } as EventBody, { kind: "tool_call", id: "t1", name: "mcp__cos__list_bots", input: {} } as EventBody];
+
+  test("その位置に出て、前の部分は中断にならず、続きが下に付く", () => {
+    const timeline = applyEvents(
+      EMPTY_TIMELINE,
+      stamp([...before, during, { kind: "tool_result", id: "t1", output: "[]", isError: false }, { kind: "text", text: "続き" }]),
+    );
+    expect(timeline.items.map((item) => item.kind)).toEqual(["user", "run", "user", "run"]);
+    const [first, second] = timeline.items.filter((item): item is RunItem => item.kind === "run");
+    expect(first).toMatchObject({ status: "done", continued: true });
+    expect(first!.interrupted).toBeUndefined();
+    expect(first!.parts.map((part) => part.kind)).toEqual(["text", "tool"]);
+    expect(first!.parts[1]).toMatchObject({ id: "t1", output: "[]" });
+    expect(second).toMatchObject({ status: "running", profile: "cto", runId: first!.runId });
+    expect(second!.id).not.toBe(first!.id);
+    expect(second!.parts).toMatchObject([{ kind: "text", text: "続き" }]);
+    expect(conversationStatus(timeline)).toBe("running");
+    expect(conversationStatus(applyEvents(timeline, stamp([finished("done")], 8)))).toBe("done");
+  });
+
+  test("まだ何も出ていない返事は割らず、文を返事の上に置く", () => {
+    const timeline = applyEvents(EMPTY_TIMELINE, stamp([user("調べて"), started, during]));
+    expect(timeline.items.map((item) => (item.kind === "user" ? item.text : item.status))).toEqual(["調べて", "ついでに", "running"]);
+  });
+
+  test("書きかけの文は続きの側へ移る", () => {
+    const writing = applyEvents(EMPTY_TIMELINE, stamp([...before, { kind: "text_delta", delta: "書きか" }]));
+    const split = applyEvents(writing, stamp([during], 5));
+    const [first, second] = split.items.filter((item): item is RunItem => item.kind === "run");
+    expect([first!.draft, second!.draft]).toEqual(["", "書きか"]);
+  });
+
+  test("止めると、結果の来なかった操作は、前の部分にあっても実行中のまま残らない", () => {
+    const timeline = applyEvents(EMPTY_TIMELINE, stamp([...before, during, finished("aborted")]));
+    const first = timeline.items[1] as RunItem;
+    expect(first.status).toBe("done");
+    expect(first.parts[1]).toMatchObject({ id: "t1", abandoned: true });
+  });
+});
+
+describe("返事と別に動く bot", () => {
+  const start = (jobId: string, botId: string, parentJobId?: string): EventBody => ({
+    kind: "job_started",
+    jobId,
+    botId,
+    description: botId,
+    prompt: "頼む",
+    detached: true,
+    ...(parentJobId && { parentJobId }),
+  });
+  const end = (jobId: string, status: RunStatus = "done", reply = "終わった"): EventBody => ({ kind: "job_finished", jobId, botId: "researcher", status, reply });
+  const base = [user("調べて"), started, start("a", "researcher"), start("m", "dev-manager"), { kind: "text", text: "任せた" } as EventBody];
+  const statuses = (timeline: Timeline) => runsOf(timeline).flatMap(jobsOf).map((job) => [job.jobId, job.status]);
+  const runsOf = (timeline: Timeline) => timeline.items.filter((item): item is RunItem => item.kind === "run");
+  const find = (timeline: Timeline, jobId: string): Job => runsOf(timeline).flatMap(jobsOf).find((job) => job.jobId === jobId)!;
+
+  for (const status of ["done", "aborted", "timeout"] as const) {
+    test(`返事が ${status} で終わっても動き続け、job_finished だけで終わる`, () => {
+      const replied = applyEvents(EMPTY_TIMELINE, stamp([...base, finished(status)]));
+      expect(conversationStatus(replied)).toBe(status);
+      expect(statuses(replied)).toEqual([["a", "running"], ["m", "running"]]);
+      expect(runningJobsOf(replied)).toBe(2);
+      const one = applyEvents(replied, stamp([end("a")], 7));
+      expect(statuses(one)).toEqual([["a", "done"], ["m", "running"]]);
+      expect(runningJobsOf(one)).toBe(1);
+      expect(conversationStatus(one)).toBe(status);
+    });
+  }
+
+  test("返事が途中で切れた記録でも、切り離した bot は閉じない", () => {
+    const cut = applyEvents(EMPTY_TIMELINE, stamp(base));
+    expect(statuses(closeInterrupted(cut)).map(([, status]) => status)).toEqual(["running", "running"]);
+    expect(statuses(applyEvents(cut, stamp([user("次")], 6))).map(([, status]) => status)).toEqual(["running", "running"]);
+  });
+
+  test("返事が終わった後も、書きかけ、発言、操作がカードに届き、返事は始まらない", () => {
+    const replied = applyEvents(EMPTY_TIMELINE, stamp([...base, finished("done")]));
+    const writing = applyEvents(replied, stamp([{ kind: "text_delta", delta: "調べ", jobId: "a" }]));
+    expect(find(writing, "a").draft).toBe("調べ");
+    const worked = applyEvents(
+      writing,
+      stamp([{ kind: "text", text: "調べた", jobId: "a" }, { kind: "tool_call", id: "t", name: "Bash", input: {}, jobId: "a" }, { kind: "tool_result", id: "t", output: "ok", isError: false, jobId: "a" }], 7),
+    );
+    expect(find(worked, "a").steps).toMatchObject([{ kind: "text", text: "調べた" }, { kind: "tool", output: "ok" }]);
+    expect(conversationStatus(worked)).toBe("done");
+  });
+
+  test("マネージャーが後の返事の間に立てたワーカーも、親のカードの中に入る", () => {
+    const later = applyEvents(EMPTY_TIMELINE, stamp([...base, finished("done"), user("別件"), started, start("w", "implementer", "m")]));
+    expect(childJobs(find(later, "m")).map((job) => job.jobId)).toEqual(["w"]);
+    expect(runsOf(later)[1]!.parts).toEqual([]);
+    const after = applyEvents(later, stamp([finished("done"), start("w2", "verifier", "m"), end("m", "aborted")], 10));
+    expect(childJobs(find(after, "m")).map((job) => [job.jobId, job.status])).toEqual([["w", "running"], ["w2", "running"]]);
+    expect(conversationStatus(after)).toBe("done");
+  });
+
+  test("返事が閉じた直後に記録された bot は、その返事に付き、返事を開き直さない", () => {
+    const timeline = applyEvents(EMPTY_TIMELINE, stamp([user("調べて"), started, finished("aborted"), start("a", "researcher")]));
+    expect(conversationStatus(timeline)).toBe("aborted");
+    expect(statuses(timeline)).toEqual([["a", "running"]]);
+  });
+
+  test("結果が届くと、持ち主の文が無くても新しい返事が始まる", () => {
+    const woken = applyEvents(EMPTY_TIMELINE, stamp([...base, finished("done"), end("a"), { kind: "notices", jobIds: ["a"] }]));
+    expect(woken.items.map((item) => item.kind)).toEqual(["user", "run", "run"]);
+    expect(runOf(woken)).toMatchObject({ status: "running", fromNotices: true, parts: [] });
+    const done = applyEvents(woken, stamp([started, { kind: "text", text: "まとめ" }, finished("done")], 9));
+    expect(done.items).toHaveLength(3);
+    expect(conversationStatus(done)).toBe("done");
+  });
+
+  test("空の知らせは、渡し直した文で始まる、ただの返事として扱う", () => {
+    const timeline = applyEvents(EMPTY_TIMELINE, stamp([...base, finished("done"), { kind: "notices", jobIds: [] }]));
+    expect(conversationStatus(timeline)).toBe("running");
+    expect(runOf(timeline).fromNotices).toBeUndefined();
+  });
+
+  test("返事の途中に届いた結果は、返事を割らない", () => {
+    const timeline = applyEvents(EMPTY_TIMELINE, stamp([...base, end("a"), { kind: "notices", jobIds: ["a"], during: true }]));
+    expect(timeline.items).toHaveLength(2);
+    expect(conversationStatus(timeline)).toBe("running");
+  });
+
+  test("追加の指示は bot の発言と別の種類で入り、終わった bot は実行中に戻って、もう一度終わる", () => {
+    const again = applyEvents(
+      EMPTY_TIMELINE,
+      stamp([...base, finished("done"), end("a", "done", "1回目"), { kind: "job_message", jobId: "a", text: "もう少し" }, { kind: "job_resumed", jobId: "a" }]),
+    );
+    expect(find(again, "a").steps).toMatchObject([{ kind: "message", text: "もう少し" }]);
+    expect(find(again, "a")).toMatchObject({ status: "running", reply: "" });
+    expect(find(again, "a").endedAt).toBeUndefined();
+    const finishedAgain = applyEvents(again, stamp([end("a", "done", "2回目")], 10));
+    expect(find(finishedAgain, "a")).toMatchObject({ status: "done", reply: "2回目" });
+  });
+
+  test("CoS の返事が終わっていれば、bot が動いていても assistant-ui には終わった発言として渡す", () => {
+    const replied = applyEvents(EMPTY_TIMELINE, stamp([...base, finished("done")]));
+    expect(convertItem(runOf(replied)).status).toEqual({ type: "complete", reason: "stop" });
+  });
+
+  test("記録を頭から読み直しても、届くたびに足した画面と同じになる", () => {
+    const events = stamp([
+      ...base,
+      { kind: "user_queued", messageId: "m1", text: "ついでに" },
+      { kind: "user", messageId: "m1", text: "ついでに", during: true },
+      { kind: "text_delta", delta: "はい" },
+      { kind: "text", text: "はい" },
+      { kind: "user_queued", messageId: "m2", text: "次" },
+      finished("done"),
+      start("w", "implementer", "m"),
+      { kind: "text_delta", delta: "作業", jobId: "w" },
+      { kind: "text", text: "作業した", jobId: "w" },
+      end("w"),
+      end("m"),
+      { kind: "notices", jobIds: ["m"] },
+    ]);
+    const live = applyEvents(EMPTY_TIMELINE, events);
+    const replayed = applyEvents(EMPTY_TIMELINE, events.filter((event) => event.kind !== "text_delta"));
+    expect(replayed).toEqual(live);
   });
 });

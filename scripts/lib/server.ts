@@ -3,9 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { copyDefaults } from "../../src/server/agents.ts";
 import { readSettings } from "../../src/server/settings.ts";
-import type { BotSummary, ConversationSummary, LogEvent } from "../../src/shared/protocol.ts";
+import type { BotSummary, ConversationSummary, LogEvent, StopScope } from "../../src/shared/protocol.ts";
 
 export const repoRoot = join(import.meta.dir, "..", "..");
+
+// 変更の前と後を同じ台本で比べるとき、別の checkout のサーバーを立てる。
+const serverRoot = process.env.COS_SERVER_ROOT ?? repoRoot;
 
 export type TestServer = {
   base: string;
@@ -16,7 +19,11 @@ export type TestServer = {
   newConversation: () => Promise<ConversationSummary>;
   post: (conversationId: string, text: string) => Promise<number>;
   log: (conversationId: string, after?: number) => Promise<LogEvent[]>;
-  stop: (conversationId: string) => Promise<boolean>;
+  stop: (conversationId: string, scope?: StopScope) => Promise<boolean>;
+  stopBot: (conversationId: string, jobId: string) => Promise<boolean>;
+  get: (conversationId: string) => Promise<ConversationSummary>;
+  // CoS の返事も bot も終わるまで待つ。
+  settled: (conversationId: string) => Promise<void>;
   send: (conversationId: string, text: string) => Promise<LogEvent[]>;
   bots: () => Promise<BotSummary[]>;
 };
@@ -41,7 +48,7 @@ export async function withTestServer<T>(
   const agentsDir = join(defs, ".claude", "agents");
   const home = join(root, "home");
   mkdirSync(agentsDir, { recursive: true });
-  copyDefaults(join(repoRoot, ".claude", "agents"), agentsDir);
+  copyDefaults(join(serverRoot, ".claude", "agents"), agentsDir);
   mkdirSync(home, { recursive: true });
   const settingsFile = join(home, "config.json");
   writeFileSync(settingsFile, JSON.stringify(settings));
@@ -49,7 +56,7 @@ export async function withTestServer<T>(
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
   const child = Bun.spawn(["bun", "run", "src/server/index.ts"], {
-    cwd: repoRoot,
+    cwd: serverRoot,
     env: {
       ...process.env,
       COS_HOME: home,
@@ -89,6 +96,16 @@ export async function withTestServer<T>(
       return response.status;
     };
 
+    const get = (conversationId: string) => api<ConversationSummary>(`/api/conversations/${conversationId}`);
+    const settled = async (conversationId: string) => {
+      for (let i = 0; i < 2400; i++) {
+        if (!(await get(conversationId)).running) return;
+        await Bun.sleep(500);
+      }
+      throw new Error("20分たっても、返事か bot が動いている");
+    };
+    const stopAt = async (path: string, body: object) => (await api<{ stopped: boolean }>(path, { method: "POST", headers, body: JSON.stringify(body) })).stopped;
+
     return await run({
       base,
       pid: child.pid,
@@ -99,17 +116,16 @@ export async function withTestServer<T>(
       bots: () => api<BotSummary[]>("/api/bots"),
       post,
       log,
-      stop: async (conversationId) => (await api<{ stopped: boolean }>(`/api/conversations/${conversationId}/stop`, { method: "POST", headers, body: "{}" })).stopped,
+      get,
+      settled,
+      stop: (conversationId, scope = "all") => stopAt(`/api/conversations/${conversationId}/stop`, { scope }),
+      stopBot: (conversationId, jobId) => stopAt(`/api/conversations/${conversationId}/jobs/${jobId}/stop`, {}),
       send: async (conversationId, text) => {
         const before = (await log(conversationId)).length;
         const status = await post(conversationId, text);
         if (status !== 202) throw new Error(`送信が ${status} で断られた`);
-        for (let i = 0; i < 600; i++) {
-          await Bun.sleep(1000);
-          const events = await log(conversationId, before);
-          if (events.some((event) => event.kind === "run_finished")) return events;
-        }
-        throw new Error("1通が10分で終わらなかった");
+        await settled(conversationId);
+        return log(conversationId, before);
       },
     });
   } finally {
@@ -117,6 +133,23 @@ export async function withTestServer<T>(
     await child.exited;
   }
 }
+
+// サーバーの下で動いている claude。
+export async function claudePids(serverPid: number): Promise<number[]> {
+  const proc = Bun.spawn(["ps", "-axww", "-o", "pid=,ppid=,command="], { stdout: "pipe" });
+  const rows = (await new Response(proc.stdout).text()).split("\n").flatMap((line) => {
+    const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
+    return match ? [{ pid: Number(match[1]), parent: Number(match[2]), command: match[3]! }] : [];
+  });
+  const under = new Set([serverPid]);
+  for (let size = 0; size !== under.size; ) {
+    size = under.size;
+    for (const row of rows) if (under.has(row.parent)) under.add(row.pid);
+  }
+  return rows.filter(({ pid, command }) => pid !== serverPid && under.has(pid) && command.includes("--output-format stream-json")).map(({ pid }) => pid);
+}
+
+export const claudesUnder = async (serverPid: number) => (await claudePids(serverPid)).length;
 
 export const jobsOf = (events: LogEvent[]) => events.flatMap((event) => (event.kind === "job_started" ? [event.botId] : []));
 export const finishOf = (events: LogEvent[]) => events.findLast((event) => event.kind === "run_finished");

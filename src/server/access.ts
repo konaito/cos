@@ -1,5 +1,5 @@
 import type { HookCallback } from "@anthropic-ai/claude-agent-sdk";
-import { ADD_BOT_TOOL, ENTRANCE_AGENT, type BotAccess } from "../shared/protocol.ts";
+import { ADD_BOT_TOOL, ENTRANCE_AGENT, LEAD_TOOLS, type BotAccess } from "../shared/protocol.ts";
 import { clashes, memoryDirOf, type AgentFile } from "./agents.ts";
 import { isInside } from "./guard.ts";
 import type { BotSettings } from "./settings.ts";
@@ -9,6 +9,7 @@ const LOCAL_READS: ReadonlySet<string> = new Set(["Read", "Grep", "Glob"]);
 const WEB_READS: ReadonlySet<string> = new Set(["WebSearch", "WebFetch"]);
 const FILE_WRITES: ReadonlySet<string> = new Set(["Write", "Edit", "NotebookEdit"]);
 const DELEGATION: ReadonlySet<string> = new Set(["Agent", "Task"]);
+const LEADING: ReadonlySet<string> = new Set(LEAD_TOOLS);
 const READER_TOOLS: ReadonlySet<string> = new Set([...LOCAL_READS, ...WEB_READS, "Bash", "Skill", "ToolSearch"]);
 
 export type Grant = {
@@ -78,10 +79,11 @@ export class Policy {
 }
 
 export function toolViolation(tool: string, input: unknown, cwd: string, bot: string | undefined, isMain: boolean, policy: Policy): string | undefined {
-  if (bot === ENTRANCE_AGENT && isMain) return DELEGATION.has(tool) || tool === ADD_BOT_TOOL ? undefined : `入口の CoS は ${tool} を使わない`;
+  if (DELEGATION.has(tool)) return `組み込みの ${tool} は使わない。bot を立てるのは start_bot`;
+  if (bot === ENTRANCE_AGENT && isMain) return LEADING.has(tool) || tool === ADD_BOT_TOOL ? undefined : `入口の CoS は ${tool} を使わない`;
   if (tool === ADD_BOT_TOOL) return "bot を足せるのは入口の CoS だけ";
   const { access, tools, memoryDir } = policy.of(bot);
-  if (DELEGATION.has(tool)) return access === "manage" ? undefined : `${bot ?? "この bot"} は、ほかの bot を呼べない`;
+  if (LEADING.has(tool)) return access === "manage" ? undefined : `${bot ?? "この bot"} は、ほかの bot を呼べない`;
   if (access === "write" || access === "implement" || access === "verify") return undefined;
   if (access === "none") {
     if (LOCAL_READS.has(tool)) return undefined;

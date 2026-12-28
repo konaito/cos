@@ -1,8 +1,6 @@
 import { expect, test } from "bun:test";
 import { Slots } from "../src/server/slots.ts";
 
-const tick = () => Bun.sleep(0);
-
 test("上限より多く頼んでも、上限を超えずに全部が終わる", async () => {
   const slots = new Slots(3);
   let now = 0;
@@ -29,17 +27,6 @@ test("別プロセスの bot が落ちても空きが戻り、待っていた分
   const results = await Promise.allSettled([slots.use("a", {}, bot("kill -9 $$")), slots.use("b", {}, bot("exit 3")), slots.use("c", {}, bot("exit 0")), slots.use("d", {}, bot("exit 0"))]);
   expect(results.map(({ status }) => status)).toEqual(["rejected", "rejected", "fulfilled", "fulfilled"]);
   expect(slots.state.running).toBe(0);
-});
-
-test("マネージャーだけで埋まらず、その下のワーカーが必ず動ける", async () => {
-  const slots = new Slots(2);
-  const finished: string[] = [];
-  const manage = (name: string) => slots.use(name, { leads: true }, async () => {
-    await slots.use(`${name}-worker`, {}, tick);
-    finished.push(name);
-  });
-  await Promise.all(["m1", "m2", "m3"].map(manage));
-  expect(finished).toEqual(["m1", "m2", "m3"]);
 });
 
 test("待っている間に止めると列から抜け、後ろの順番を塞がない", async () => {

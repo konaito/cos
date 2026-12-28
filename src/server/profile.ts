@@ -7,7 +7,9 @@ export type ProfileChoice =
   | { ok: true; profile: string; launcher?: string }
   | { ok: false; limit: LimitInfo };
 
+type CamAccount = { name: string; status: string; five_hour: number | null; seven_day: number | null };
 type CamUsage = {
+  accounts?: CamAccount[];
   best: string | null;
   choice: string;
   next_available: number | null;
@@ -23,7 +25,20 @@ export function parseCamUsage(json: string): { best?: string; nextAvailable?: nu
   };
 }
 
-export async function chooseProfile(config: Config): Promise<ProfileChoice> {
+// 使用率は bot が動いた後にしか上がらない。同時に立てた bot が1つのアカウントに集まらないよう、いま動いている数を足して比べる。
+const PER_BOT_PERCENT = 10;
+const WEEKLY_CEILING = 90;
+
+export function leastBusy(json: string, load: ReadonlyMap<string, number>): string | undefined {
+  const { best } = parseCamUsage(json);
+  if (!best) return undefined;
+  const accounts = (JSON.parse(json) as CamUsage).accounts ?? [];
+  const cost = (account: CamAccount) => (account.five_hour ?? 100) + (load.get(account.name) ?? 0) * PER_BOT_PERCENT;
+  const usable = accounts.filter((account) => account.name === best || (account.status === "ok" && cost(account) < 100 && (account.seven_day ?? 100) < WEEKLY_CEILING));
+  return usable.sort((a, b) => cost(a) - cost(b))[0]?.name ?? best;
+}
+
+export async function chooseProfile(config: Config, load: ReadonlyMap<string, number> = new Map()): Promise<ProfileChoice> {
   // cam を使わないときは、PATH の claude のログインをそのまま使う。無ければ SDK に入っている物が動く。
   if (!config.camHome) return { ok: true, profile: "claude", launcher: config.claude ?? Bun.which("claude") ?? undefined };
   if (config.fixedProfile) return launcherOf(config.camHome, config.fixedProfile);
@@ -46,7 +61,7 @@ export async function chooseProfile(config: Config): Promise<ProfileChoice> {
       },
     };
   }
-  return launcherOf(config.camHome, usage.best);
+  return launcherOf(config.camHome, leastBusy(out, load) ?? usage.best);
 }
 
 function launcherOf(camHome: string, profile: string): ProfileChoice {

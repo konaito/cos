@@ -10,17 +10,28 @@ export type LimitInfo = {
 };
 
 export type EventBody =
-  | { kind: "user"; text: string }
+  // 送った文は、まず待ちに入る（user_queued）。CoS に渡ると user、渡る前に取り消すと user_canceled が続く。
+  | { kind: "user_queued"; messageId: string; text: string }
+  | { kind: "user_canceled"; messageId: string }
+  // during は、CoS の返事の途中で渡したことを示す。
+  | { kind: "user"; text: string; messageId?: string; during?: true }
+  // 終わった bot の結果を CoS に渡した。持ち主の文が無くても、ここから CoS の返事が始まる。
+  | { kind: "notices"; jobIds: string[]; during?: true }
   | { kind: "run_started"; profile: string; model?: string; sessionId?: string; agents: string[] }
   | { kind: "text"; text: string; jobId?: string }
   | { kind: "text_delta"; delta: string; jobId?: string }
   | { kind: "tool_call"; id: string; name: string; input: unknown; jobId?: string }
   | { kind: "tool_result"; id: string; output: string; isError: boolean; jobId?: string }
-  | { kind: "job_started"; jobId: string; botId: string; description: string; prompt: string; parentJobId?: string }
+  | { kind: "job_started"; jobId: string; botId: string; description: string; prompt: string; parentJobId?: string; detached?: true }
+  // detached の仕事は CoS の返事（run）が終わっても動き続け、job_finished だけで終わる。無印は、run と一緒に終わる古い記録。
+  | { kind: "job_message"; jobId: string; text: string }
+  | { kind: "job_resumed"; jobId: string }
   | { kind: "job_finished"; jobId: string; botId: string; status: RunStatus; reply: string; durationMs?: number }
   | {
       kind: "run_finished";
       status: RunStatus;
+      // サーバーが止まって途中で終わった返事。立て直したときに書く。
+      interrupted?: true;
       detail?: string;
       limit?: LimitInfo;
       turns?: number;
@@ -98,7 +109,10 @@ export type ConversationSummary = {
   title: string;
   createdAt: string;
   updatedAt: string;
+  // CoS の返事か、bot のどれかが動いている。
   running: boolean;
+  // CoS が返事をしている。
+  replying: boolean;
   lastStatus?: RunStatus;
 };
 
@@ -110,9 +124,20 @@ export type ServerState = {
   limits: { maxTurns: number; timeoutMs: number };
 };
 
-export type SendMessageRequest = { text: string };
-export type SendMessageResponse = { accepted: true } | { accepted: false; reason: string };
+// messageId は画面が作る。同じ ID を2回送っても、1通として扱う。
+export type SendMessageRequest = { text: string; messageId?: string };
+export type SendMessageResponse = { accepted: true; messageId: string } | { accepted: false; reason: string };
+export type CancelMessageResponse = { canceled: boolean };
+// reply は CoS のいまの返事だけ、all は会話の bot も全部止める。
+export type StopScope = "reply" | "all";
+export type StopRequest = { scope?: StopScope };
+export type StopResponse = { stopped: boolean };
 
 export const ENTRANCE_AGENT = "cos";
 export const AGENT_TOOL_NAMES = ["Agent", "Task"];
+export const START_BOT_TOOL = "mcp__cos__start_bot";
+export const LIST_BOTS_TOOL = "mcp__cos__list_bots";
+export const TELL_BOT_TOOL = "mcp__cos__tell_bot";
+export const STOP_BOT_TOOL = "mcp__cos__stop_bot";
+export const LEAD_TOOLS = [START_BOT_TOOL, LIST_BOTS_TOOL, TELL_BOT_TOOL, STOP_BOT_TOOL];
 export const ADD_BOT_TOOL = "mcp__cos__add_bot";

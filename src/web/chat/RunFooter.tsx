@@ -6,11 +6,11 @@ import { jobsOf, type RunItem } from "../model/timeline.ts";
 type EndStatus = Exclude<RunItem["status"], "running" | "done">;
 
 function activityOf(run: RunItem): string | undefined {
-  const waiting = jobsOf(run).filter((job) => job.status === "running");
-  if (waiting.length > 0) return undefined;
+  const attached = jobsOf(run).filter((job) => !job.detached);
+  if (attached.some((job) => job.status === "running")) return undefined;
   if (run.draft !== "") return undefined;
   if (run.profile === undefined) return "起動しています";
-  return jobsOf(run).length > 0 ? "報告をまとめています" : "考えています";
+  return run.fromNotices || attached.length > 0 ? "報告をまとめています" : "考えています";
 }
 
 export function RunActivity({ run }: { run: RunItem }) {
@@ -61,7 +61,7 @@ export function RunNotice({ run }: { run: RunItem }) {
 }
 
 export function RunMeta({ run }: { run: RunItem }) {
-  if (run.status === "running") return null;
+  if (run.status === "running" || run.continued) return null;
   const facts = [
     run.durationMs !== undefined ? formatDuration(run.durationMs) : undefined,
     run.turns !== undefined ? `${run.turns}ターン` : undefined,

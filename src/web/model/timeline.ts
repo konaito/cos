@@ -10,9 +10,11 @@ export type ToolStep = {
   input: unknown;
   output?: string;
   isError?: boolean;
+  abandoned?: true;
 };
+export type MessageStep = { kind: "message"; seq: number; at: string; text: string };
 export type JobStep = { kind: "job"; seq: number; at: string; job: Job };
-export type Step = TextStep | ToolStep | JobStep;
+export type Step = TextStep | ToolStep | MessageStep | JobStep;
 
 export type JobStatus = RunStatus | "running";
 
@@ -28,9 +30,11 @@ export type Job = {
   durationMs?: number;
   steps: Step[];
   draft: string;
+  detached?: true;
 };
 
 function closeJob(job: Job, status: RunStatus, endedAt?: string): Job {
+  if (job.detached) return job;
   const steps = job.steps.map((step) => (step.kind === "job" ? { ...step, job: closeJob(step.job, status, endedAt) } : step));
   return job.status === "running" ? { ...job, steps, status, draft: "", endedAt } : { ...job, steps };
 }
@@ -41,7 +45,10 @@ export type RunPart = TextStep | ToolStep | JobPart;
 export type RunItem = {
   kind: "run";
   id: string;
+  runId: string;
   startedAt: string;
+  fromNotices?: true;
+  continued?: true;
   profile?: string;
   model?: string;
   agents?: string[];
@@ -56,14 +63,16 @@ export type RunItem = {
   interrupted?: boolean;
 };
 
-export type UserItem = { kind: "user"; id: string; seq: number; at: string; text: string };
+export type UserItem = { kind: "user"; id: string; seq: number; at: string; text: string; messageId?: string };
 export type Item = UserItem | RunItem;
 
-export type Timeline = { items: Item[]; lastSeq: number };
+export type QueuedMessage = { messageId: string; text: string };
+
+export type Timeline = { items: Item[]; queued: readonly QueuedMessage[]; canceled: readonly string[]; lastSeq: number };
 
 export type ConversationStatus = "idle" | JobStatus;
 
-export const EMPTY_TIMELINE: Timeline = { items: [], lastSeq: 0 };
+export const EMPTY_TIMELINE: Timeline = { items: [], queued: [], canceled: [], lastSeq: 0 };
 
 function openRunIndex(items: Item[]): number {
   const last = items.length - 1;
@@ -83,10 +92,46 @@ function closeRun(run: RunItem, status: RunStatus, extra: Partial<RunItem>): Run
     ...extra,
     status,
     draft: "",
-    parts: run.parts.map((part) =>
+    parts: abandonTools(run.parts).map((part) =>
       part.kind === "job" ? { kind: "job", job: closeJob(part.job, status, extra.endedAt) } : part,
     ),
   };
+}
+
+function abandonTools(parts: RunPart[]): RunPart[] {
+  if (!parts.some((part) => part.kind === "tool" && part.output === undefined)) return parts;
+  return parts.map((part) => (part.kind === "tool" && part.output === undefined ? { ...part, abandoned: true } : part));
+}
+
+function closeOpenRun(items: Item[], status: RunStatus, extra: Partial<RunItem>): Item[] {
+  const index = openRunIndex(items);
+  if (index < 0) return items;
+  const open = items[index] as RunItem;
+  return items.map((item, i) => {
+    if (i === index) return closeRun(open, status, extra);
+    if (item.kind !== "run" || item.runId !== open.runId) return item;
+    const parts = abandonTools(item.parts);
+    return parts === item.parts ? item : { ...item, parts };
+  });
+}
+
+function newRun(seq: number, at: string): RunItem {
+  return { kind: "run", id: `run-${seq}`, runId: `run-${seq}`, startedAt: at, parts: [], draft: "", status: "running" };
+}
+
+function beginRun(timeline: Timeline, seq: number, at: string, before: UserItem[], extra: Partial<RunItem> = {}): Timeline {
+  const items = closeOpenRun(timeline.items, "aborted", { interrupted: true, endedAt: at });
+  return { ...timeline, items: [...items, ...before, { ...newRun(seq, at), ...extra }] };
+}
+
+function insertDuring(timeline: Timeline, user: UserItem): Timeline {
+  const index = openRunIndex(timeline.items);
+  if (index < 0) return beginRun(timeline, user.seq, user.at, [user]);
+  const open = timeline.items[index] as RunItem;
+  const before = timeline.items.slice(0, index);
+  if (open.parts.length === 0) return { ...timeline, items: [...before, user, open] };
+  const rest: RunItem = { ...open, id: `run-${user.seq}`, startedAt: user.at, parts: [], fromNotices: undefined };
+  return { ...timeline, items: [...before, { ...open, status: "done", continued: true, draft: "" }, user, rest] };
 }
 
 function withOpenRun(timeline: Timeline, at: string, update: (run: RunItem) => RunItem): Timeline {
@@ -94,15 +139,7 @@ function withOpenRun(timeline: Timeline, at: string, update: (run: RunItem) => R
   if (index >= 0) {
     return { ...timeline, items: replaceAt(timeline.items, index, update(timeline.items[index] as RunItem)) };
   }
-  const run: RunItem = {
-    kind: "run",
-    id: `run-${timeline.lastSeq + 1}`,
-    startedAt: at,
-    parts: [],
-    draft: "",
-    status: "running",
-  };
-  return { ...timeline, items: [...timeline.items, update(run)] };
+  return { ...timeline, items: [...timeline.items, update(newRun(timeline.lastSeq + 1, at))] };
 }
 
 function hasJob(job: Job, jobId: string): boolean {
@@ -130,17 +167,44 @@ function withJob(timeline: Timeline, jobId: string, update: (job: Job) => Job): 
   return timeline;
 }
 
-function settleTool(steps: Step[], id: string, output: string, isError: boolean): Step[] {
+function withLastRun(timeline: Timeline, at: string, update: (run: RunItem) => RunItem): Timeline {
+  const index = timeline.items.findLastIndex((item) => item.kind === "run");
+  if (index < 0) return withOpenRun(timeline, at, update);
+  return { ...timeline, items: replaceAt(timeline.items, index, update(timeline.items[index] as RunItem)) };
+}
+
+function settleRunTool(timeline: Timeline, id: string, output: string, isError: boolean): Timeline {
+  const index = timeline.items.findLastIndex(
+    (item) => item.kind === "run" && item.parts.some((part) => part.kind === "tool" && part.id === id),
+  );
+  if (index < 0) return timeline;
+  const run = timeline.items[index] as RunItem;
+  return { ...timeline, items: replaceAt(timeline.items, index, { ...run, parts: settleTool(run.parts, id, output, isError) }) };
+}
+
+function settleTool<T extends Step | RunPart>(steps: T[], id: string, output: string, isError: boolean): T[] {
   const index = steps.findIndex((step) => step.kind === "tool" && step.id === id);
   if (index < 0) return steps;
-  return replaceAt(steps, index, { ...(steps[index] as ToolStep), output, isError });
+  return replaceAt(steps, index, { ...steps[index]!, output, isError });
+}
+
+function withoutMessage(queued: readonly QueuedMessage[], messageId: string): readonly QueuedMessage[] {
+  return queued.some((message) => message.messageId === messageId) ? queued.filter((message) => message.messageId !== messageId) : queued;
+}
+
+export type MessageState = "queued" | "handed" | "canceled";
+
+export function messageState(timeline: Timeline, messageId: string): MessageState | undefined {
+  if (timeline.queued.some((message) => message.messageId === messageId)) return "queued";
+  if (timeline.canceled.includes(messageId)) return "canceled";
+  return timeline.items.some((item) => item.kind === "user" && item.messageId === messageId) ? "handed" : undefined;
 }
 
 export function applyEvent(timeline: Timeline, event: StreamEvent): Timeline {
   if (event.kind === "text_delta") {
-    if (openRunIndex(timeline.items) < 0) return timeline;
     const { jobId, delta } = event;
     if (jobId) return withJob(timeline, jobId, (job) => (job.status === "running" ? { ...job, draft: job.draft + delta } : job));
+    if (openRunIndex(timeline.items) < 0) return timeline;
     return withOpenRun(timeline, "", (run) => ({ ...run, draft: run.draft + delta }));
   }
 
@@ -149,15 +213,20 @@ export function applyEvent(timeline: Timeline, event: StreamEvent): Timeline {
   const { seq, at } = event;
 
   switch (event.kind) {
-    case "user": {
-      const index = openRunIndex(next.items);
-      const items =
-        index >= 0
-          ? replaceAt(next.items, index, closeRun(next.items[index] as RunItem, "aborted", { interrupted: true, endedAt: at }))
-          : next.items;
-      const run: RunItem = { kind: "run", id: `run-${seq}`, startedAt: at, parts: [], draft: "", status: "running" };
-      return { ...next, items: [...items, { kind: "user", id: `user-${seq}`, seq, at, text: event.text }, run] };
+    case "user_queued": {
+      const { messageId, text } = event;
+      return messageState(next, messageId) ? next : { ...next, queued: [...next.queued, { messageId, text }] };
     }
+    case "user_canceled":
+      return { ...next, queued: withoutMessage(next.queued, event.messageId), canceled: [...next.canceled, event.messageId] };
+    case "user": {
+      const { messageId, text } = event;
+      const user: UserItem = { kind: "user", id: `user-${seq}`, seq, at, text, messageId };
+      const dequeued = messageId === undefined ? next : { ...next, queued: withoutMessage(next.queued, messageId) };
+      return event.during ? insertDuring(dequeued, user) : beginRun(dequeued, seq, at, [user]);
+    }
+    case "notices":
+      return event.during ? next : beginRun(next, seq, at, [], event.jobIds.length > 0 ? { fromNotices: true } : {});
     case "run_started":
       return withOpenRun(next, at, (run) => ({ ...run, profile: event.profile, model: event.model, agents: event.agents }));
     case "text": {
@@ -173,7 +242,7 @@ export function applyEvent(timeline: Timeline, event: StreamEvent): Timeline {
     case "tool_result": {
       const { id, output, isError } = event;
       if (event.jobId) return withJob(next, event.jobId, (job) => ({ ...job, steps: settleTool(job.steps, id, output, isError) }));
-      return withOpenRun(next, at, (run) => ({ ...run, parts: settleTool(run.parts as Step[], id, output, isError) }));
+      return settleRunTool(next, id, output, isError);
     }
     case "job_started": {
       const job: Job = {
@@ -186,14 +255,21 @@ export function applyEvent(timeline: Timeline, event: StreamEvent): Timeline {
         startedAt: at,
         steps: [],
         draft: "",
+        detached: event.detached,
       };
       const { parentJobId } = event;
-      const run = lastRun(next);
-      if (parentJobId && run?.parts.some((part) => part.kind === "job" && hasJob(part.job, parentJobId))) {
+      if (parentJobId && findJob(next, parentJobId)) {
         return withJob(next, parentJobId, (parent) => ({ ...parent, steps: [...parent.steps, { kind: "job", seq, at, job }] }));
       }
-      return withOpenRun(next, at, (open) => ({ ...open, parts: [...open.parts, { kind: "job", job }] }));
+      const attach = event.detached ? withLastRun : withOpenRun;
+      return attach(next, at, (run) => ({ ...run, parts: [...run.parts, { kind: "job", job }] }));
     }
+    case "job_message": {
+      const step: MessageStep = { kind: "message", seq, at, text: event.text };
+      return withJob(next, event.jobId, (job) => ({ ...job, steps: [...job.steps, step] }));
+    }
+    case "job_resumed":
+      return withJob(next, event.jobId, (job) => ({ ...job, status: "running", reply: "", startedAt: at, endedAt: undefined, durationMs: undefined }));
     case "job_finished":
       return withJob(next, event.jobId, (job) => ({
         ...job,
@@ -204,15 +280,17 @@ export function applyEvent(timeline: Timeline, event: StreamEvent): Timeline {
         draft: "",
       }));
     case "run_finished":
-      return withOpenRun(next, at, (run) =>
-        closeRun(run, event.status, {
+      return {
+        ...next,
+        items: closeOpenRun(withOpenRun(next, at, (run) => run).items, event.status, {
           detail: event.detail,
           limit: event.limit,
           turns: event.turns,
           durationMs: event.durationMs,
           endedAt: at,
+          interrupted: event.interrupted,
         }),
-      );
+      };
   }
 }
 
@@ -225,10 +303,8 @@ export function hasOpenRun(timeline: Timeline): boolean {
 }
 
 export function closeInterrupted(timeline: Timeline): Timeline {
-  const index = openRunIndex(timeline.items);
-  if (index < 0) return timeline;
-  const run = closeRun(timeline.items[index] as RunItem, "aborted", { interrupted: true });
-  return { ...timeline, items: replaceAt(timeline.items, index, run) };
+  if (!hasOpenRun(timeline)) return timeline;
+  return { ...timeline, items: closeOpenRun(timeline.items, "aborted", { interrupted: true }) };
 }
 
 export function lastRun(timeline: Timeline): RunItem | undefined {
@@ -250,4 +326,16 @@ export function childJobs(job: Job): Job[] {
 export function jobsOf(run: RunItem): Job[] {
   const withChildren = (job: Job): Job[] => [job, ...childJobs(job).flatMap(withChildren)];
   return run.parts.flatMap((part) => (part.kind === "job" ? withChildren(part.job) : []));
+}
+
+function allJobs(timeline: Timeline): Job[] {
+  return timeline.items.flatMap((item) => (item.kind === "run" ? jobsOf(item) : []));
+}
+
+export function findJob(timeline: Timeline, jobId: string): Job | undefined {
+  return allJobs(timeline).find((job) => job.jobId === jobId);
+}
+
+export function runningJobsOf(timeline: Timeline): number {
+  return allJobs(timeline).filter((job) => job.status === "running").length;
 }

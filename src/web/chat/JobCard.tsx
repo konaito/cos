@@ -1,5 +1,5 @@
 import { ChevronRightIcon, FileTextIcon, GlobeIcon, SearchIcon, TerminalIcon, WrenchIcon, type LucideIcon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 import { mono, ShimmerLabel } from "@/components/assistant-ui/elements/surfaces";
 import { TaskCard, type TaskCardState } from "@/components/assistant-ui/elements/task-card";
 import { ToolCall } from "@/components/assistant-ui/elements/tool-call";
@@ -9,6 +9,10 @@ import { Link, paths } from "../lib/router.tsx";
 import { useNow } from "../lib/useResource.ts";
 import { childJobs, type Job, type JobStatus, type JobStep, type Step, type ToolStep } from "../model/timeline.ts";
 import { Markdown } from "./Markdown.tsx";
+import { StopButton } from "./StopButton.tsx";
+
+export const StopJobContext = createContext<(jobId: string) => Promise<boolean>>(() => Promise.resolve(false));
+
 
 const CARD_STATE: Record<JobStatus, TaskCardState> = {
   running: "working",
@@ -80,6 +84,7 @@ type OwnStep = Exclude<Step, JobStep>;
 
 function LiveStep({ step, active }: { step: OwnStep; active: boolean }) {
   if (step.kind === "text") return <p className="truncate">{firstLine(step.text, 160)}</p>;
+  if (step.kind === "message") return <p className="truncate">追加の指示 {firstLine(step.text, 160)}</p>;
   const Icon = TOOL_ICON[step.name] ?? WrenchIcon;
   return (
     <div className="flex items-center gap-2">
@@ -129,6 +134,15 @@ function LiveActivity({ job }: { job: Job }) {
   );
 }
 
+function JobMessage({ text }: { text: string }) {
+  return (
+    <div data-part="job-message" className="bg-muted ms-auto w-fit max-w-[85%] rounded-xl px-3 py-2">
+      <p className="text-muted-foreground text-xs">追加の指示</p>
+      <p className="break-words whitespace-pre-wrap">{text}</p>
+    </div>
+  );
+}
+
 function Transcript({ job, running }: { job: Job; running: boolean }) {
   if (job.steps.length === 0 && job.draft === "") {
     return <p className="text-muted-foreground text-sm">{running ? "まだ何も届いていません" : "記録はありません"}</p>;
@@ -141,6 +155,8 @@ function Transcript({ job, running }: { job: Job; running: boolean }) {
             <ToolStepView step={step} running={running} />
           ) : step.kind === "job" ? (
             <JobCard job={step.job} />
+          ) : step.kind === "message" ? (
+            <JobMessage text={step.text} />
           ) : (
             <Markdown text={step.text} />
           )}
@@ -163,6 +179,7 @@ function elapsedOf(job: Job, now: number): number | undefined {
 }
 
 export function JobCard({ job }: { job: Job }) {
+  const stopJob = useContext(StopJobContext);
   const running = job.status === "running";
   const failed = !running && job.status !== "done";
   const [chosenOpen, setChosenOpen] = useState<boolean>();
@@ -200,6 +217,11 @@ export function JobCard({ job }: { job: Job }) {
       }
       meta={failed ? STATUS_LABEL[job.status] : undefined}
       elapsed={elapsed === undefined ? undefined : formatDuration(elapsed)}
+      headerAction={
+        running && job.detached ? (
+          <StopButton label="止める" aria-label={`${job.botId}を止める`} data-testid="stop-job" onStop={() => stopJob(job.jobId)} />
+        ) : undefined
+      }
       result={open ? undefined : collapsedBody}
       open={open}
       onOpenChange={setChosenOpen}

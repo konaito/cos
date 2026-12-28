@@ -2,10 +2,14 @@ import {
   UNREACHABLE_CODE,
   type BotDetail,
   type BotSummary,
+  type CancelMessageResponse,
   type ConversationSummary,
   type SendMessageRequest,
   type SendMessageResponse,
   type ServerState,
+  type StopRequest,
+  type StopResponse,
+  type StopScope,
 } from "../../shared/protocol.ts";
 import { byRecentUse } from "./bots.ts";
 
@@ -60,6 +64,12 @@ async function post(path: string, body: unknown): Promise<Response> {
   });
 }
 
+async function postJson<T>(path: string, body: unknown): Promise<T> {
+  const response = await post(path, body);
+  if (!response.ok) throw await toApiError(response);
+  return (await response.json()) as T;
+}
+
 export const api = {
   state: (signal?: AbortSignal) => get<ServerState>("/api/state", signal),
   bots: async (signal?: AbortSignal) => byRecentUse(await get<BotSummary[]>("/api/bots", signal)),
@@ -67,24 +77,26 @@ export const api = {
   conversations: (signal?: AbortSignal) => get<ConversationSummary[]>("/api/conversations", signal),
   conversation: (id: string, signal?: AbortSignal) => get<ConversationSummary>(`/api/conversations/${id}`, signal),
 
-  async createConversation(): Promise<ConversationSummary> {
-    const response = await post("/api/conversations", {});
-    if (!response.ok) throw await toApiError(response);
-    return (await response.json()) as ConversationSummary;
-  },
+  createConversation: () => postJson<ConversationSummary>("/api/conversations", {}),
 
-  async send(id: string, text: string): Promise<SendMessageResponse> {
-    const body: SendMessageRequest = { text };
+  async send(id: string, messageId: string, text: string): Promise<void> {
+    const body: SendMessageRequest = { text, messageId };
     const response = await post(`/api/conversations/${id}/messages`, body);
-    if (response.status === 202 || response.status === 409) return (await response.json()) as SendMessageResponse;
-    return { accepted: false, reason: (await toApiError(response)).message };
+    if (!response.ok && response.status !== 409) throw await toApiError(response);
+    const result = (await response.json()) as SendMessageResponse;
+    if (!result.accepted) throw new Error(result.reason);
   },
 
-  async stop(id: string): Promise<boolean> {
-    const response = await post(`/api/conversations/${id}/stop`, {});
-    if (!response.ok) throw await toApiError(response);
-    return ((await response.json()) as { stopped: boolean }).stopped;
+  cancelMessage: async (id: string, messageId: string) =>
+    (await postJson<CancelMessageResponse>(`/api/conversations/${id}/messages/${messageId}/cancel`, {})).canceled,
+
+  async stop(id: string, scope: StopScope): Promise<boolean> {
+    const body: StopRequest = { scope };
+    return (await postJson<StopResponse>(`/api/conversations/${id}/stop`, body)).stopped;
   },
+
+  stopJob: async (id: string, jobId: string) =>
+    (await postJson<StopResponse>(`/api/conversations/${id}/jobs/${encodeURIComponent(jobId)}/stop`, {})).stopped,
 
   eventsUrl: (id: string) => `/api/conversations/${id}/events?after=0`,
 };

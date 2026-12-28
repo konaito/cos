@@ -21,6 +21,8 @@
     "check:limits": "bun run scripts/check-limits.ts",
     "check:approvals": "bun run scripts/check-approvals.ts",
     "check:parallel": "bun run scripts/check-parallel.ts",
+    "check:restart": "bun run scripts/check-restart.ts",
+    "check:pipeline": "bun run scripts/check-pipeline.ts",
     "check:worktree": "bun run scripts/check-worktree.ts",
     "check:queue": "bun run scripts/check-queue.ts",
     "check:isolation": "bun run scripts/check-isolation.ts"

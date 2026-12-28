@@ -158,7 +158,7 @@ export class ConversationStore {
 
   private flush(): void {
     const run = lastRun(this.raw);
-    const dead = run?.status === "running" && run.id === this.deadRunId;
+    const dead = run?.status === "running" && run.runId === this.deadRunId;
     this.snapshot = {
       id: this.id,
       timeline: dead ? closeInterrupted(this.raw) : this.raw,
@@ -170,28 +170,34 @@ export class ConversationStore {
     this.verifyOpenRun();
   }
 
+  // サーバーが次の返事の始まりを記録してから replying に変えるまでの間に読むことがあるので、間を空けて2回確かめる。
+  private async confirmDead(generation: number, runId: string): Promise<void> {
+    for (const last of [false, true]) {
+      const summary = await api.conversation(this.id);
+      if (generation !== this.generation) return;
+      const current = lastRun(this.raw);
+      if (current?.runId !== runId || current.status !== "running") return;
+      if (summary.replying) {
+        this.liveRunId = runId;
+        return;
+      }
+      if (last) break;
+      await new Promise<void>((resolve) => {
+        this.confirmTimer = setTimeout(resolve, DEAD_CONFIRM_MS);
+      });
+    }
+    this.deadRunId = runId;
+    this.flush();
+  }
+
   private verifyOpenRun(): void {
     const run = lastRun(this.raw);
     if (run?.status !== "running" || this.connection !== "open") return;
-    const runId = run.id;
+    const { runId } = run;
     if (runId === this.liveRunId || runId === this.deadRunId || runId === this.checkingRunId) return;
     this.checkingRunId = runId;
     const generation = this.generation;
-    api
-      .conversation(this.id)
-      .then((summary) => {
-        if (generation !== this.generation) return;
-        if (summary.running) {
-          this.liveRunId = runId;
-          return;
-        }
-        this.confirmTimer = setTimeout(() => {
-          const current = lastRun(this.raw);
-          if (current?.id !== runId || current.status !== "running") return;
-          this.deadRunId = runId;
-          this.flush();
-        }, DEAD_CONFIRM_MS);
-      })
+    this.confirmDead(generation, runId)
       .catch(() => {
         if (generation !== this.generation) return;
         clearTimeout(this.verifyRetryTimer);
@@ -210,8 +216,20 @@ const getDraft = () => DRAFT;
 export function useConversation(id: string | undefined): ConversationSnapshot {
   const store = useMemo(() => (id === undefined ? undefined : new ConversationStore(id)), [id]);
   useEffect(() => {
-    store?.start();
-    return () => store?.stop();
+    if (!store) return;
+    // 離れたページをブラウザが戻る操作のために残すと、EventSource の接続も残り、同じ宛先への上限（6本）を使い切る。
+    const pause = () => store.stop();
+    const resume = (event: PageTransitionEvent) => {
+      if (event.persisted) store.start();
+    };
+    store.start();
+    addEventListener("pagehide", pause);
+    addEventListener("pageshow", resume);
+    return () => {
+      removeEventListener("pagehide", pause);
+      removeEventListener("pageshow", resume);
+      store.stop();
+    };
   }, [store]);
   return useSyncExternalStore(store?.subscribe ?? subscribeNothing, store?.getSnapshot ?? getDraft);
 }

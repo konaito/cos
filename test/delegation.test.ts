@@ -3,8 +3,10 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readAgents } from "../src/server/agents.ts";
-import { callableBots, delegationViolation, denyOffListDelegation } from "../src/server/delegation.ts";
-import { sessionEnv } from "../src/server/env.ts";
+import { callableBots, delegationViolation } from "../src/server/delegation.ts";
+import { toolViolation } from "../src/server/access.ts";
+import { botsFor, mayLead } from "../src/server/desk.ts";
+import { ADD_BOT_TOOL, AGENT_TOOL_NAMES, LEAD_TOOLS } from "../src/shared/protocol.ts";
 import { defaults as production, define as defineBot, local, policy, policyOf } from "./support.ts";
 
 const DEV_WORKERS = new Set(["implementer", "verifier"]);
@@ -45,7 +47,7 @@ describe("本番の定義で、誰が誰を呼べるか", () => {
     for (const agent of production) for (const name of callableBots(agent) ?? []) expect(names.has(name)).toBe(true);
   });
   test("階層は、CoS の下に2段まで", () => {
-    expect(sessionEnv({}).CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH).toBe("2");
+    for (const first of botsFor("cos", policy)) for (const second of botsFor(first.name, policy)) expect(botsFor(second.name, policy)).toEqual([]);
   });
 });
 
@@ -61,28 +63,48 @@ describe("分からないときは止める", () => {
   test("subagent が cos を名乗っても、入口としては扱わない", () => expect(delegationViolation(sub("cos"), "progress", policy)).toBeString());
   test("呼ぶ相手が書かれていない", () => expect(delegationViolation(cos, "", policy)).toBeString());
 
-  const viaHook = async (rules: typeof policy, caller: object, tool_input: unknown) =>
-    ((await denyOffListDelegation(rules)(
-      { hook_event_name: "PreToolUse", session_id: "s", transcript_path: "", cwd: "/tmp", tool_name: "Agent", tool_input, tool_use_id: "t", ...caller } as never,
-      "t",
-      { signal: new AbortController().signal },
-    )) as { hookSpecificOutput?: { permissionDecision?: string } }).hookSpecificOutput?.permissionDecision;
-
   test("追加の定義に Agent(...) と書いても、ほかの bot を呼べず、CoS から隠せない", () => {
     const rules = policyOf([...production, local("sly", "tools: Agent(researcher), Read")], { sly: { access: "write" } });
     expect(delegationViolation(sub("sly"), "researcher", rules)).toContain("権限が無い");
     expect(delegationViolation(cos, "researcher", rules)).toBeUndefined();
   });
 
-  test("定義の置き場が無いか、空", async () => {
+  test("定義の置き場が無いか、空", () => {
     const empty = mkdtempSync(join(tmpdir(), "cos-empty-"));
-      for (const dir of [join(empty, "none"), empty]) expect(await viaHook(policyOf(readAgents(dir)), { agent_type: "cos" }, { subagent_type: "progress" })).toBe("deny");
+    for (const dir of [join(empty, "none"), empty]) expect(delegationViolation(cos, "progress", policyOf(readAgents(dir)))).toBeString();
   });
-  test("hook は本番の定義を読んで、通すものは通す", async () => {
-    expect(await viaHook(policy, { agent_type: "cos" }, { subagent_type: "dev-manager" })).toBeUndefined();
-    expect(await viaHook(policy, { agent_type: "cos" }, { subagent_type: "implementer" })).toBe("deny");
-    expect(await viaHook(policy, { agent_type: "dev-manager", agent_id: "a1" }, { subagent_type: "implementer" })).toBeUndefined();
-    expect(await viaHook(policy, { agent_type: "implementer", agent_id: "a1" }, { subagent_type: "verifier" })).toBe("deny");
-    expect(await viaHook(policy, { agent_id: "a1" }, { subagent_type: "verifier" })).toBe("deny");
+  test("定義の無い名前と、組み込みの agent の名前", () => {
+    for (const target of ["ghost", "general-purpose", "Explore", "claude", "cos"]) {
+      expect(delegationViolation(cos, target, policy)).toBeString();
+      expect(delegationViolation(sub("dev-manager"), target, policy)).toBeString();
+    }
+  });
+});
+
+describe("bot を立てる道具", () => {
+  const LEADERS = ["cos", "dev-manager"];
+  const names = production.map((agent) => agent.name);
+
+  test("立てられる bot の一覧は、呼んでよい相手と同じ", () => {
+    expect(botsFor("cos", policy).map((bot) => bot.name).sort()).toEqual(["dev-manager", "progress", "researcher", "skill-publisher"]);
+    expect(botsFor("dev-manager", policy).map((bot) => bot.name).sort()).toEqual(["implementer", "verifier"]);
+    for (const name of names.filter((name) => !LEADERS.includes(name))) expect(botsFor(name, policy)).toEqual([]);
+  });
+  test("道具は CoS とマネージャーにだけ渡り、ほかの bot が呼んでも止まる", () => {
+    for (const name of names) {
+      expect(mayLead(name, policy)).toBe(LEADERS.includes(name));
+      for (const tool of LEAD_TOOLS) expect(toolViolation(tool, {}, "/tmp", name, true, policy) === undefined).toBe(LEADERS.includes(name));
+    }
+  });
+  test("bot の定義を足せるのは CoS だけ", () => {
+    for (const name of names) expect(toolViolation(ADD_BOT_TOOL, {}, "/tmp", name, true, policy) === undefined).toBe(name === "cos");
+  });
+  test("組み込みの Agent と Task は、誰も使えない", () => {
+    for (const name of [...names, undefined]) for (const tool of AGENT_TOOL_NAMES) expect(toolViolation(tool, {}, "/tmp", name, true, policy)).toBeString();
+  });
+  test("追加の bot が manage を名乗っても、道具は渡らない", () => {
+    const rules = policyOf([...production, local("sly", "tools: Agent(researcher), Read\ncos-access: manage")], { sly: { access: "write" } });
+    expect(mayLead("sly", rules)).toBe(false);
+    for (const tool of LEAD_TOOLS) expect(toolViolation(tool, {}, "/tmp", "sly", true, rules)).toBeString();
   });
 });

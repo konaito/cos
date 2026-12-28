@@ -75,12 +75,13 @@ describe("名前の重なり", () => {
     copyDefaults(join(ROOT, ".claude", "agents"), agentsDir);
     writeFileSync(join(agentsDir, "local", "mine.md"), twin.raw);
     const home = join(root, "home");
-    const config = { home, maxBots: 2, space: join(home, "space"), agentsRoot: join(root, "defs"), agentsDir, settingsFile: join(home, "config.json"), claude: "/bin/false", github: { trusted: [], ownRepos: [], privatePatterns: [] }, maxTurns: 1, timeoutMs: 5000 } as unknown as Config;
+    const config = { home, space: join(home, "space"), agentsRoot: join(root, "defs"), agentsDir, settingsFile: join(home, "config.json"), claude: "/bin/false", github: { trusted: [], ownRepos: [], privatePatterns: [] }, maxTurns: 1, maxBots: 2, timeoutMs: 5000 } as unknown as Config;
     const manager = new ConversationManager(config, new EventLogs());
     const conversation = manager.create();
     const sent = manager.send(conversation.id, "こんにちは");
     if (!sent.accepted) throw new Error(sent.reason);
-    expect(await sent.done).toBe("error");
+    await manager.settled(conversation.id);
+    expect(manager.get(conversation.id)?.lastStatus).toBe("error");
     expect(JSON.stringify(manager.log(conversation.id).read())).toContain("local/mine.md");
   });
 });

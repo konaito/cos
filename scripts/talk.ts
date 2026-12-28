@@ -62,7 +62,8 @@ for (const text of args) {
     exitCode = 1;
     break;
   }
-  const status = await sent.done;
+  await app.conversations.settled(conversation.id);
+  const status = app.conversations.get(conversation.id)?.lastStatus;
   if (status !== "done") {
     exitCode = 1;
     break;

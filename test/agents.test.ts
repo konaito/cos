@@ -126,14 +126,13 @@ describe("claude に渡す環境変数", () => {
   });
 
   test("CoS のセッションの決まりを足す", () => {
-    const env = sessionEnv({ PATH: "/bin", CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH: "3" }, "haiku");
+    const env = sessionEnv({ PATH: "/bin", CLAUDE_CODE_FORK_SUBAGENT: "1", CLAUDE_CODE_SUBAGENT_MODEL: "haiku" });
     expect(env).toMatchObject({
       CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS: "1",
       CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1",
-      CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH: "2",
-      CLAUDE_CODE_SUBAGENT_MODEL: "haiku",
+      CLAUDE_CODE_FORK_SUBAGENT: "0",
     });
-    expect(sessionEnv({}).CLAUDE_CODE_SUBAGENT_MODEL).toBeUndefined();
+    expect(env.CLAUDE_CODE_SUBAGENT_MODEL).toBeUndefined();
   });
 });
 

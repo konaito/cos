@@ -1,4 +1,4 @@
-import { createSdkMcpServer, tool, type McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
+import { tool } from "@anthropic-ai/claude-agent-sdk";
 import { existsSync, lstatSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
@@ -75,21 +75,15 @@ export function addBot(bot: NewBot, config: Pick<Config, "agentsDir" | "settings
   return { ok: true, text: `足した: ${file}。次の1通から呼べる（この1通では呼べない）。${permission}${kept === "no-git" ? "git が無いので履歴は残していない。" : ""}` };
 }
 
-export function botMaker(config: Config, asked: boolean): McpSdkServerConfigWithInstance {
+export function addBotTool(config: Config, asked: () => boolean) {
   let added = 0;
-  return createSdkMcpServer({
-    name: "cos",
-    alwaysLoad: true,
-    tools: [
-      tool("add_bot", "新しい bot の定義を足す。持ち主が、この1通で bot を作るよう頼んだときだけ使える。既にある bot の上書きと削除はできない", shape, async (bot) => {
-        const result = !asked
-          ? { ok: false, text: "足していない。持ち主がこの1通で bot を作るよう頼んだと、サーバーが確かめられない。案を見せて「作って」と言ってもらう" }
-          : added >= MAX_PER_RUN
-            ? { ok: false, text: `足していない。1通で足せるのは${MAX_PER_RUN}体まで` }
-            : addBot(bot, config);
-        if (result.ok) added++;
-        return { content: [{ type: "text", text: result.text }], isError: !result.ok };
-      }),
-    ],
+  return tool("add_bot", "新しい bot の定義を足す。持ち主が、この1通で bot を作るよう頼んだときだけ使える。既にある bot の上書きと削除はできない", shape, async (bot) => {
+    const result = !asked()
+      ? { ok: false, text: "足していない。持ち主がこの1通で bot を作るよう頼んだと、サーバーが確かめられない。案を見せて「作って」と言ってもらう" }
+      : added >= MAX_PER_RUN
+        ? { ok: false, text: `足していない。1通で足せるのは${MAX_PER_RUN}体まで` }
+        : addBot(bot, config);
+    if (result.ok) added++;
+    return { content: [{ type: "text" as const, text: result.text }], isError: !result.ok };
   });
 }

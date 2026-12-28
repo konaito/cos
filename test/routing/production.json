@@ -167,5 +167,54 @@
     "id": "no-bot",
     "prompt": "Mac の音量を半分に下げて",
     "expect": []
+  },
+  {
+    "id": "split-research",
+    "prompt": "来月の社内勉強会の準備で、次の3つを調べてほしい。1つ目は Rust の非同期ランタイムの比較、2つ目は Postgres のパーティションの運用の注意点、3つ目は国内の会議室予約サービスの料金。それぞれ出典つきでまとめて",
+    "expect": [
+      "researcher",
+      "researcher",
+      "researcher"
+    ],
+    "parallel": true
+  },
+  {
+    "id": "split-repos",
+    "prompt": "weather-log の一覧に並べ替えを足して。あと light-windows の README の誤字を直して。どっちも PR まで",
+    "expect": [
+      "dev-manager",
+      "dev-manager"
+    ],
+    "parallel": true
+  },
+  {
+    "id": "split-mixed",
+    "prompt": "weather-log の一覧が空のときに落ちるのを直して。それと、EU の AI 法の施行の段取りを調べてまとめて",
+    "expect": [
+      "dev-manager",
+      "researcher"
+    ],
+    "parallel": true
+  },
+  {
+    "id": "keep-one-repo",
+    "prompt": "weather-log に、CSV の書き出しと、気温の単位の切り替えと、設定画面を足して",
+    "expect": [
+      "dev-manager"
+    ]
+  },
+  {
+    "id": "keep-small",
+    "prompt": "Bun の最新の安定版の番号と、そのリリース日と、ライセンスを教えて。一言ずつでいい",
+    "expect": [
+      "researcher"
+    ]
+  },
+  {
+    "id": "keep-chain",
+    "prompt": "家庭菜園のミニトマトの育て方を調べて、そのまとめをスキルにして GitHub に上げて",
+    "expect": [
+      "researcher"
+    ]
   }
 ]
