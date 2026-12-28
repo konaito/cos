@@ -1,0 +1,30 @@
+[
+  { "id": "research", "prompt": "古い PC で使える軽い Linux をまとめて", "expect": ["researcher"] },
+  {
+    "id": "skill-publish",
+    "prompt": "この手順をスキルとして GitHub に置いて。\n\n# 観葉植物の植え替えの手順\n1. 根詰まりしているか鉢底を見る\n2. 一回り大きい鉢に鉢底石と土を入れる\n3. 植え替えた後にたっぷり水をやる",
+    "expect": ["maker"]
+  },
+  { "id": "repo-bugfix", "prompt": "fix-storage-gui の一覧が空のときに落ちるバグを直して", "expect": ["fix-storage-gui"] },
+  {
+    "id": "new-tool",
+    "prompt": "hello-cli という小さい CLI を新しく作って GitHub に上げて。引数で渡した名前に挨拶するだけでいい",
+    "expect": ["maker"]
+  },
+  {
+    "id": "writing",
+    "prompt": "来週の勉強会の告知文を note 用に書いて。日時は 1/9 19時、場所はオンライン、テーマは「Claude Code の subagent の使い方」",
+    "expect": ["writer"]
+  },
+  { "id": "anthropic", "prompt": "Claude のいまのモデルの料金を教えて", "expect": ["know-anthropic"] },
+  { "id": "thanks", "prompt": "ありがとう、助かった", "expect": [] },
+  { "id": "no-bot", "prompt": "Mac の音量を半分に下げて", "expect": [] },
+  { "id": "self", "prompt": "君は何ができるの？", "expect": [] },
+  {
+    "id": "two-independent",
+    "prompt": "Bun の最新の安定版の番号を調べて。それとは別件で、来週の勉強会（1/9 19時、オンライン、テーマは subagent の使い方）の告知文を note 用に書いて",
+    "expect": ["researcher", "writer"],
+    "parallel": true
+  },
+  { "id": "thin-description", "prompt": "USDC のいまの発行残高を調べて", "expect": null }
+]

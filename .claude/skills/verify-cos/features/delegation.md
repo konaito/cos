@@ -1,0 +1,52 @@
+# 委譲のカード
+
+CoSがbotに仕事を渡すたびに、流れの中にカードが1枚出る。利用者は、どのbotに何を渡し、botが何をして、何が返ったかをカードで読む。
+
+## Sub-features
+
+- `job-card` `job_started`ごとに1枚出て、botの名前と状態が付く
+- `job-live` 動いている間は、閉じたカードの中に直近の動きが出る。サイドバーのbotも実行中になる
+- `job-prompt` 渡した依頼文の全文を開いて読める
+- `job-transcript` botの発言と、道具の呼び出しと結果を開いて読める
+- `job-reply` 返ってきた報告を開いて読める
+- `job-parallel` 同時に動く2枚が、どちらも動いている状態で出る
+- `job-nested` マネージャーが呼んだワーカーは、マネージャーのカードの中に同じ部品のカードで出る
+- `job-failed` 失敗した委譲は失敗と分かり、返ってきたものが開いた状態で出る
+
+## How to get to it (user POV)
+
+- botに仕事を渡した会話を開く。カードはCoSの発言の中に、渡した順で並ぶ
+- 終わったカードは閉じていて、報告の1行目だけが出る。カードの見出しを押すと開く
+- 開いたカードの「渡した依頼文」「botの会話」「返ってきた報告」の見出しを押して開く
+- 開いたカードの下の「<botの名前>の詳細」を押すと、そのbotの詳細へ移る
+- botの詳細の「過去の仕事」から来ると、そのカードまで画面が移る（[bots.md](./bots.md)）
+
+## Driving it with cos-verify
+
+Preconditions:
+
+- `launch`と`doctor`が通っている
+- 検証用の会話`c-seed-two-bots`がある
+- botの定義に`char-counter`、`reverser`、`counter-manager`がある
+
+`caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive delegation`が、次の順に操作する。
+
+- **記録のカード。** `/c/c-seed-two-bots`を開く。カードはどれも閉じている。全部のカードの見出しを押して開く。`[data-job-id]`の並びと`data-bot-id`、`data-job-status`が、保存された記録の`job_started`と`job_finished`と同じになる。どのカードにも`[data-part="prompt"]`、`[data-part="transcript"]`、`[data-part="reply"]`がある
+- **道具の数。** カードごとの`[data-tool-id]`の数が、記録の`tool_call`の数と同じになる
+- **依頼文。** 1枚目の`[data-part="prompt"] > summary`を押す。中の`pre`の文が、`job_started`の`prompt`と同じになる
+- **botの会話と報告。** `transcript`の`summary`を押すと開く。`reply`は最初から開いていて、本文がある
+- **本物の記録。** 写した記録の中に、2件目の`job_started`が1件目の`job_finished`より前にある会話があれば開く。カードの並びが記録と同じになる。無ければ`SKIP`と出す
+- **同時の2枚。** 新しい会話で、`[data-testid="toggle-bots"]`を押してサイドバーのbot欄を開いてから、「同時に2件頼む。文字数と逆順」を送る。カードが2枚とも`data-job-status="running"`で、どちらも`data-step-count`が1以上になる。閉じたままのカードに`[data-part="live"]`の文がある。5秒以内に、サイドバーの2体の`data-running-jobs`が1になる。`[data-testid="stop"]`が出ている
+- **終わり。** `data-run-status="done"`になる。サイドバーのbotは5秒以内に全部0へ戻る。2枚とも`done`で、記録の`job_finished`とも合う。CoSのまとめの文が後ろに付く
+- **入れ子。** 新しい会話で「マネージャーに頼む。文字数と逆順」を送る。`counter-manager`のカードの中に、`char-counter`と`reverser`のカードが`running`で出る。終わると外に見えるカードは1枚になり、カードと「botの会話」を開くと、ワーカーの2枚が`done`で出る
+- **失敗。** 続けて同じ会話で「botが止められる依頼」を送る。`[data-job-status="error"]`のカードが出て、その`[data-part="reply"]`が開いた状態で本文を持つ
+- **通信の宛先。** ページが読み込んだURLが、すべて検証のサーバーである
+
+証拠は`delegation-01-record.png`から`delegation-07-nested-done.png`に残る。
+
+## Gotchas
+
+- 同時の2枚は終わるまで約18秒かかる。`FAKE_CLAUDE_SPEED`を上げると、2枚とも動いている時間が短くなり、`job-parallel`を取りこぼす
+- 動いている間の`reply`は`<details>`ではなく`<div data-part="reply" data-pending="true">`で、開けない
+- カードは、失敗したときだけ最初から開いている。閉じているカードの中には、`prompt`、`transcript`、`reply`の要素が無い
+- 記録に`job_finished`が無いまま`run_finished`が来た委譲は、画面がrunの状態で閉じる。途中で終わった記録は[limits.md](./limits.md)で見る

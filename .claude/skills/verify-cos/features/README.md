@@ -1,0 +1,45 @@
+# CoSの画面の確認の地図
+
+CoSのWebチャットで、利用者から見える動きを確かめるための正本。操作の前にこの索引を読み、当たる機能のファイルを手順として使う。
+
+## Baseline preconditions
+
+- `bun .claude/skills/verify-cos/scripts/cos-verify.ts launch`で立てたサーバーだけを操作する。ほかのセッションが立てたサーバーと、本物の記録（`~/.cos`）は操作しない
+- `doctor`が終了コード0を返している
+- 記録は一時ディレクトリの`home/`にある。検証用の会話はIDが`c-seed-`で始まる
+
+| 会話のID | 中身 |
+| --- | --- |
+| `c-seed-two-bots` | 2体のbotへ同時に委譲して、両方が終わった |
+| `c-seed-denied` | 委譲がhookに止められて失敗した |
+| `c-seed-usage-limit` | 利用上限で終わった |
+| `c-seed-timeout` | 委譲が2件動いている途中で時間切れになった |
+| `c-seed-max-turns` | ターン数の上限で終わった |
+| `c-seed-error` | エラーで終わった。詳細は複数行ある |
+| `c-seed-aborted` | 委譲が2件動いている途中で止められた |
+| `c-seed-interrupted` | 記録が途中で終わっている。`run_finished`が無い |
+| `c-seed-plain` | botを呼ばずに終わった |
+
+- botの定義は、リポジトリの3体に検証用の3つを足してある。`char-counter`（記憶はproject）、`reverser`（記憶はlocal）、`no-description`（読み込まれない）
+
+## Driving conventions
+
+- 操作は`cos-verify.ts drive <機能>`で行う。手で追うときは、`state.json`の`session`を`agent-browser --session <名前>`に渡す
+- 判定はdata属性、APIの返事、保存された記録で行う。画面の文言では判定しない
+- 本物の記録の会話はIDを決め打ちしない。記録の中身（同時に動いた委譲があるか、など）で選ぶ
+- 送信は偽のclaudeにだけ届く。送る文に含める語は`SKILL.md`のDriveにある
+
+## Proof and skip reporting
+
+- 操作と、その結果の状態の両方を残す
+- 送信と停止は、画面に加えて保存された記録とAPIでも確かめる
+- 前提が足りなくて通れない手順は、`SKIP`と理由を出す。別の道で通ったことにしない
+- 画面のスクリーンショットと`report.json`は`artifacts/verify/<日時>/`に残る
+
+## Features
+
+- [会話](./chat.md) 会話の一覧、新しい会話、送信、流れてくる文、止める
+- [委譲のカード](./delegation.md) botに渡した依頼文、botの会話、返ってきた報告、同時の2枚、失敗
+- [終わり方と利用上限](./limits.md) 利用上限の戻る時刻、時間切れ、ターン上限、エラー、中断、途中で終わった記録
+- [botの一覧](./bots.md) 一覧、読み込まれない定義の理由、定義の原文、記憶、過去の仕事から元の会話へ
+- [サイトからの利用](./site.md) サイトのWorkerを通した送信、切断の表示、復帰

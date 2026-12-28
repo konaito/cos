@@ -1,0 +1,47 @@
+# 会話
+
+利用者は画面を開いてすぐ、入力欄からCoSに頼む。過去の会話は左の一覧から選ぶ。CoSの文は書いている途中から出る。動いている間は止められる。
+
+## Sub-features
+
+- `chat-list` 会話の一覧が、サーバーの持つ会話と同じ順で出る
+- `chat-new` 最初の画面が新しい会話で、開いてすぐ入力欄にカーソルがある。会話は最初の送信で作られる
+- `chat-ime` 日本語の変換中のEnterでは送信されない
+- `chat-send` 送った文と、CoSの返事が1往復ぶん出る
+- `chat-stream` CoSの文が、終わる前から少しずつ伸びる
+- `chat-stop` 動いている間だけ止めるボタンが出て、押すと中断で終わる
+
+## How to get to it (user POV)
+
+- `/`を開く。新しい会話の画面が出る
+- 左の一覧の会話を選ぶ。URLは`/c/<会話のID>`になる
+- 左上の「新しい会話」を押す
+- 入力欄に書いて、Enterか送信のボタンで送る。Shift+Enterは改行になる
+
+## Driving it with cos-verify
+
+Preconditions:
+
+- `launch`と`doctor`が通っている
+- サーバーのclaudeの起動コマンドが偽物である。`drive`は送信の前にこれを確かめる
+
+`caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive chat`が、次の順に操作する。
+
+- **最初の画面。** `/`を開く。会話の根の`data-conversation-id`が空で、`[data-testid="composer-input"]`にカーソルがある
+- **一覧。** `[data-conversation-link]`の並びが、`GET /api/conversations`のIDの並びと同じになる
+- **新しい会話。** 過去の会話を1つ開いてから`[data-testid="new-conversation"]`を押す。3秒以内に`/`へ移り、入力欄にカーソルがある。`GET /api/conversations`の件数は増えない
+- **変換中のEnter。** 入力欄に`compositionstart`と、`isComposing: true`のEnterを送る。`[data-role="user"]`は増えず、入力した文も残る
+- **送信。** `composer-input`に「ありがとう」を入れ、Enterを押す。会話の根に新しいIDが付き、URLが`/c/<会話のID>`になり、`GET /api/conversations`にも同じIDがある
+- **流れる文。** `data-run-status="running"`の間、最後の`[data-role="assistant"]`の文の長さを、ページに入れたMutationObserverで記録する。長さが3回以上、増える向きにだけ変わる
+- **終わり。** `data-run-status="done"`になる。`[data-role="user"]`と`[data-role="assistant"]`が1つずつあり、`[data-testid="stop"]`は無い。保存された記録が`user`、`run_started`、`text`、`run_finished`の4件で、`run_started`の`profile`が`fake`である
+- **止める。** 「ゆっくり書いて」を送る。`[data-testid="stop"]`が出て文が流れ始めたら押す。`data-run-status="aborted"`になり、`[data-part="run-notice"][data-status="aborted"]`が出て、止めるボタンが消える。`GET /api/conversations/<ID>`が`running: false`、`lastStatus: "aborted"`を返す
+- **エラー。** ページのエラーと、コンソールのエラーと警告が無い。`site`のほかの機能の最後に確かめる
+- **通信の宛先。** ページが読み込んだURLが、すべて検証のサーバーである
+
+証拠は`chat-01-new.png`、`chat-02-replied.png`、`chat-03-streaming.png`、`chat-04-stopped.png`に残る。
+
+## Gotchas
+
+- 記録が空の会話でもすぐヘッダが届くよう、サーバーはSSEの最初に`: open`を1行書く。無いと、最初のkeep-alive（15秒おき）まで届かない。画面も`GET /api/conversations/<ID>`で会話があることを確かめて、先に入力できるようにしている。`chat-new`が3秒で通らなくなったら、ここを疑う
+- 流れる文は数百ミリ秒で終わる。外から`eval`を繰り返して長さを読む方法では取りこぼすので、ページの中で記録している
+- 動いている会話にもう1通送ると、サーバーは409を返す。画面は`[data-part="send-error"]`に理由を出し、入力を戻す。この道は台本に入っていない

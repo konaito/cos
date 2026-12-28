@@ -1,0 +1,1174 @@
+#!/usr/bin/env bun
+import { createHash } from "node:crypto";
+import { chmodSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createServer, type AddressInfo } from "node:net";
+import { dirname, join, resolve } from "node:path";
+import { copyDefaults } from "../../../../src/server/agents.ts";
+import type { BotDetail, BotSummary, ConversationSummary, LogEvent, ServerState } from "../../../../src/shared/protocol.ts";
+import { seedHome } from "./seed.ts";
+
+const SCRIPTS = import.meta.dir;
+const REPO = resolve(SCRIPTS, "../../../..");
+const FIXTURES = join(REPO, "test", "fixtures");
+const RUN_DIR = process.env.COS_VERIFY_RUN ?? join("/tmp", "cos-verify", createHash("sha1").update(REPO).digest("hex").slice(0, 8));
+const STATE_FILE = join(RUN_DIR, "state.json");
+const PROFILE = "fake";
+const NEW_CONVERSATION_READY_MS = 3000;
+// Mac のネットワークのインターフェースが増減すると、Chrome は 127.0.0.1 への通信も落とす。
+// 仮想マシンが vmenet と bridge を作り直す数秒のあいだ続く（2026-12-27、ほかのセッションの
+// 仮想マシンが bridge103 を消した時刻に、台本の読み込みが net::ERR_NETWORK_CHANGED で3回続けて落ちた）。
+const TRANSIENT_BROWSER_FAILURE = /no response came back|ERR_NETWORK_CHANGED|page_wedged|stopped responding/;
+const BROWSER_ATTEMPTS = 6;
+const FEATURE_ATTEMPTS = 2;
+const FEATURES = ["chat", "delegation", "limits", "bots", "site"] as const;
+const PUBLIC_HOST = "cos-api.verify";
+type Feature = (typeof FEATURES)[number];
+
+type State = {
+  pid: number;
+  port: number;
+  url: string;
+  runDir: string;
+  home: string;
+  camHome: string;
+  launcher: string;
+  agentsRoot: string;
+  session: string;
+  evidenceDir: string;
+  startedAt: string;
+  copiedRecords: number;
+  sitePid: number;
+  siteUrl: string;
+};
+
+type Check = { feature: string; step: string; ok: boolean; detail: string };
+
+const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+
+function sh(cmd: string[], options: { cwd?: string; timeoutMs?: number } = {}): { code: number; stdout: string; stderr: string } {
+  const result = Bun.spawnSync(cmd, { cwd: options.cwd, timeout: options.timeoutMs ?? 120_000, stdout: "pipe", stderr: "pipe" });
+  return { code: result.exitCode ?? 1, stdout: result.stdout.toString().trim(), stderr: result.stderr.toString().trim() };
+}
+
+function die(message: string): never {
+  console.error(`verify-cos: ${message}`);
+  process.exit(1);
+}
+
+function mainCheckout(): string {
+  const common = sh(["git", "-C", REPO, "rev-parse", "--path-format=absolute", "--git-common-dir"]);
+  if (common.code !== 0 || common.stdout === "") die(`git の共通ディレクトリが分からない: ${common.stderr}`);
+  return dirname(common.stdout);
+}
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function commandOf(pid: number): string {
+  return sh(["ps", "-p", String(pid), "-o", "command="]).stdout;
+}
+
+function listenersOn(port: number): number[] {
+  return sh(["lsof", "-nP", `-iTCP:${port}`, "-sTCP:LISTEN", "-t"])
+    .stdout.split("\n")
+    .filter((line) => line !== "")
+    .map(Number);
+}
+
+function freePort(): Promise<number> {
+  return new Promise((done, fail) => {
+    const probe = createServer();
+    probe.on("error", fail);
+    probe.listen(0, "127.0.0.1", () => {
+      const { port } = probe.address() as AddressInfo;
+      probe.close(() => done(port));
+    });
+  });
+}
+
+function environmentOf(pid: number): string {
+  return sh(["ps", "eww", "-p", String(pid), "-o", "command="]).stdout;
+}
+
+function usesFakeClaude(state: State): boolean {
+  const environment = environmentOf(state.pid);
+  return (
+    state.launcher.startsWith(`${state.runDir}/`) &&
+    environment.includes(`CAM_HOME=${state.camHome}`) &&
+    environment.includes(`COS_PROFILE=${PROFILE}`) &&
+    existsSync(state.launcher) &&
+    readFileSync(state.launcher, "utf8").includes("fake-claude.ts")
+  );
+}
+
+function guard(state: State): void {
+  if (!alive(state.pid)) die(`サーバー（pid ${state.pid}）が動いていない。launch からやり直す`);
+  if (!listenersOn(state.port).includes(state.pid)) die(`port ${state.port} を聞いているのが自分の pid ${state.pid} ではない。送信しない`);
+  if (!usesFakeClaude(state)) die("サーバーの claude の起動コマンドが一時ディレクトリの偽物だと確かめられない。送信しない");
+}
+
+function readState(): State {
+  if (!existsSync(STATE_FILE)) die(`起動していない（${STATE_FILE} が無い）。先に launch を流す`);
+  return JSON.parse(readFileSync(STATE_FILE, "utf8")) as State;
+}
+
+async function api<T>(state: State, path: string): Promise<T> {
+  const response = await fetch(`${state.url}${path}`);
+  if (!response.ok) throw new Error(`${path} が ${response.status} を返した`);
+  return (await response.json()) as T;
+}
+
+function jobStatuses(log: LogEvent[]): Map<string, string> {
+  const statuses = new Map<string, string>();
+  for (const event of log) if (event.kind === "job_finished") statuses.set(event.jobId, event.status);
+  return statuses;
+}
+
+function readLog(state: State, id: string): LogEvent[] {
+  return readFileSync(join(state.home, "conversations", `${id}.jsonl`), "utf8")
+    .split("\n")
+    .filter((line) => line !== "")
+    .map((line) => JSON.parse(line) as LogEvent);
+}
+
+function stamp(): string {
+  const now = new Date();
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+}
+
+function serverEnvironment(state: Pick<State, "home" | "agentsRoot" | "camHome" | "port" | "siteUrl">): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value !== undefined && !key.startsWith("COS_")) env[key] = value;
+  }
+  return {
+    ...env,
+    COS_HOME: state.home,
+    COS_SPACE: join(state.home, "space"),
+    COS_AGENTS_ROOT: state.agentsRoot,
+    COS_PORT: String(state.port),
+    COS_PUBLIC_HOSTS: PUBLIC_HOST,
+    COS_ALLOWED_ORIGINS: state.siteUrl,
+    COS_PROFILE: PROFILE,
+    COS_BASH_GUARD: "",
+    CAM_HOME: state.camHome,
+    FAKE_CLAUDE_LOG: join(RUN_DIR, "fake-claude.log"),
+    FAKE_CLAUDE_SPEED: process.env.FAKE_CLAUDE_SPEED ?? "1",
+  };
+}
+
+function startServer(state: Pick<State, "home" | "agentsRoot" | "camHome" | "port" | "siteUrl">): number {
+  const log = openSync(join(RUN_DIR, "server.log"), "a");
+  const server = Bun.spawn(["bun", "run", "src/server/index.ts"], { cwd: REPO, env: serverEnvironment(state), stdin: "ignore", stdout: log, stderr: log });
+  server.unref();
+  Bun.spawn(["caffeinate", "-i", "-w", String(server.pid)], { stdin: "ignore", stdout: "ignore", stderr: "ignore" }).unref();
+  return server.pid;
+}
+
+async function waitForServer(state: State): Promise<void> {
+  const deadline = Date.now() + 15_000;
+  for (;;) {
+    const ready = await api<ServerState>(state, "/api/state").then(
+      (serverState) => serverState.space.startsWith(RUN_DIR),
+      () => false,
+    );
+    if (ready) return;
+    if (!alive(state.pid) || Date.now() > deadline) {
+      die(`サーバーが使える状態にならなかった。ログ: ${join(RUN_DIR, "server.log")}\n${readFileSync(join(RUN_DIR, "server.log"), "utf8")}`);
+    }
+    await sleep(200);
+  }
+}
+
+async function stopProcess(pid: number, command: string): Promise<void> {
+  if (!alive(pid)) return;
+  if (!commandOf(pid).includes(command)) die(`pid ${pid} はこの検証のプロセスではないので、止めない: ${commandOf(pid)}`);
+  process.kill(pid, "SIGTERM");
+  const deadline = Date.now() + 5000;
+  while (alive(pid) && Date.now() < deadline) await sleep(100);
+  if (alive(pid)) process.kill(pid, "SIGKILL");
+}
+
+async function launch(): Promise<State> {
+  if (existsSync(STATE_FILE)) {
+    const previous = JSON.parse(readFileSync(STATE_FILE, "utf8")) as State;
+    if (alive(previous.pid)) die(`前の検証のサーバー（pid ${previous.pid}）がまだ動いている。先に cleanup を流す`);
+  }
+  rmSync(RUN_DIR, { recursive: true, force: true });
+  mkdirSync(RUN_DIR, { recursive: true });
+
+  const build = sh(["bun", "run", "build"], { cwd: REPO });
+  if (build.code !== 0) die(`bun run build が失敗した\n${build.stdout}\n${build.stderr}`);
+  const siteBuild = sh(["bun", "run", "build:site"], { cwd: REPO });
+  if (siteBuild.code !== 0) die(`bun run build:site が失敗した\n${siteBuild.stdout}\n${siteBuild.stderr}`);
+
+  const records = process.env.COS_VERIFY_RECORDS ?? join(mainCheckout(), "artifacts", "ui-fixture-home");
+  const home = join(RUN_DIR, "home");
+  const seeded = seedHome({ home, fixturesDir: FIXTURES, records: existsSync(records) ? records : undefined });
+
+  const camHome = join(RUN_DIR, "cam");
+  const launcher = join(camHome, "bin", PROFILE);
+  mkdirSync(dirname(launcher), { recursive: true });
+  writeFileSync(launcher, `#!/bin/bash\nexec bun ${JSON.stringify(join(SCRIPTS, "fake-claude.ts"))} "$@"\n`);
+  chmodSync(launcher, 0o755);
+
+  const agentsRoot = join(RUN_DIR, "agents-root");
+  const agentsDir = join(agentsRoot, ".claude", "agents");
+  mkdirSync(agentsDir, { recursive: true });
+  copyDefaults(join(REPO, ".claude", "agents"), agentsDir);
+  cpSync(join(SCRIPTS, "..", "seed", "agents"), agentsDir, { recursive: true });
+
+  const port = await freePort();
+  const sitePort = await freePort();
+  const siteUrl = `http://127.0.0.1:${sitePort}`;
+  const pid = startServer({ home, agentsRoot, camHome, port, siteUrl });
+  const siteLogFile = join(RUN_DIR, "site.log");
+  const site = Bun.spawn(["bun", join(SCRIPTS, "site-fixture.ts"), String(sitePort), String(port), PUBLIC_HOST], {
+    cwd: REPO,
+    stdin: "ignore",
+    stdout: Bun.file(siteLogFile),
+    stderr: Bun.file(siteLogFile),
+  });
+  site.unref();
+
+  const state: State = {
+    pid,
+    port,
+    url: `http://127.0.0.1:${port}`,
+    runDir: RUN_DIR,
+    home,
+    camHome,
+    launcher,
+    agentsRoot,
+    session: `cos-verify-${stamp()}`,
+    evidenceDir: join(process.env.COS_VERIFY_EVIDENCE ?? join(mainCheckout(), "artifacts", "verify"), stamp()),
+    startedAt: new Date().toISOString(),
+    copiedRecords: seeded.copied,
+    sitePid: site.pid,
+    siteUrl,
+  };
+  writeFileSync(STATE_FILE, JSON.stringify(state, null, 2));
+  mkdirSync(state.evidenceDir, { recursive: true });
+
+  await waitForServer(state);
+  await waitForServer({ ...state, url: siteUrl });
+
+  console.log(`launch: ${state.url}（pid ${state.pid}）`);
+  console.log(`  サイト ${siteUrl}（pid ${site.pid}）`);
+  console.log(`  記録 ${home}（seed ${seeded.seeded.length}本、写した本物の記録 ${seeded.copied}本）`);
+  console.log(`  起動コマンド ${launcher}`);
+  console.log(`  証拠 ${state.evidenceDir}`);
+  return state;
+}
+
+async function doctor(): Promise<boolean> {
+  const state = readState();
+  const results: Array<[string, boolean, string]> = [];
+  const add = (name: string, ok: boolean, detail = "") => results.push([name, ok, detail]);
+
+  add("サーバーの pid が生きている", alive(state.pid), `pid ${state.pid}`);
+  add("pid がこの検証の起動したサーバー", commandOf(state.pid).includes("src/server/index.ts"), commandOf(state.pid));
+  const owners = listenersOn(state.port);
+  add("ポートを聞いているのが自分の pid", owners.includes(state.pid), `port ${state.port} → ${owners.join(",") || "なし"}`);
+
+  const serverState = await api<ServerState>(state, "/api/state").catch(() => undefined);
+  add("/api/state が返る", serverState !== undefined);
+  const throughSite = await fetch(`${state.siteUrl}/api/state`).then((response) => response.status, () => 0);
+  const nobody = await fetch(`${state.siteUrl}/api/state?as=nobody`).then((response) => response.status, () => 0);
+  add("サイトの Worker を通ってサーバーに届き、JWT が無ければ止まる", throughSite === 200 && nobody === 401, `${throughSite} と ${nobody}`);
+  add("作業場所が一時ディレクトリの中", serverState?.space.startsWith(state.runDir) === true, serverState?.space ?? "");
+  add("bot の定義の置き場が一時ディレクトリの中", serverState?.agentsDir.startsWith(state.runDir) === true, serverState?.agentsDir ?? "");
+
+  const listing = sh(["ls", "-l", state.launcher]);
+  const launcherBody = existsSync(state.launcher) ? readFileSync(state.launcher, "utf8") : "";
+  add(
+    "claude の起動コマンドが一時ディレクトリの偽物",
+    listing.code === 0 && state.launcher.startsWith(state.runDir) && launcherBody.includes("fake-claude.ts"),
+    listing.stdout || listing.stderr,
+  );
+  add("サーバーの環境が、その起動コマンドを指している", usesFakeClaude(state), `CAM_HOME=${state.camHome} COS_PROFILE=${PROFILE}`);
+
+  const page = await fetch(`${state.url}/`).then(
+    (response) => response.text(),
+    () => "",
+  );
+  const built = join(REPO, "dist", "web", "index.html");
+  add("画面がこの checkout のビルド", existsSync(built) && page === readFileSync(built, "utf8"), built);
+
+  const conversations = await api<ConversationSummary[]>(state, "/api/conversations").catch(() => []);
+  add("seed の会話が入っている", conversations.some((conversation) => conversation.id === "c-seed-two-bots"), `${conversations.length}本`);
+  const browser = sh(["agent-browser", "--version"]);
+  add("agent-browser が使える", browser.code === 0, browser.stdout);
+
+  for (const [name, ok, detail] of results) console.log(`${ok ? "ok  " : "NG  "} ${name}${detail ? `（${detail}）` : ""}`);
+  return results.every(([, ok]) => ok);
+}
+
+class NetworkWatch {
+  private last = interfaces();
+  private changes = 0;
+  private readonly timer = setInterval(() => this.sample(), 400);
+
+  private sample(): void {
+    const now = interfaces();
+    if (now !== this.last) this.changes++;
+    this.last = now;
+  }
+
+  stop(): number {
+    clearInterval(this.timer);
+    this.sample();
+    return this.changes;
+  }
+}
+
+function interfaces(): string {
+  return sh(["ifconfig", "-a"])
+    .stdout.split("\n")
+    .filter((line) => /^[a-z0-9]+: |^\s+inet6? /.test(line))
+    .map((line) => line.trim().split(/\s+/).slice(0, 2).join(" "))
+    .join("\n");
+}
+
+class Browser {
+  networkErrors = 0;
+
+  constructor(
+    private readonly state: State,
+    private readonly feature: string,
+  ) {}
+
+  private ab(args: string[], repeatable = false): string {
+    for (let attempt = 1; ; attempt++) {
+      const result = sh(["agent-browser", "--session", this.state.session, ...args], { timeoutMs: 60_000 });
+      if (result.code === 0) return result.stdout;
+      const message = result.stderr || result.stdout;
+      if (message.includes("ERR_NETWORK_CHANGED")) this.networkErrors++;
+      if (!repeatable || attempt >= BROWSER_ATTEMPTS || !TRANSIENT_BROWSER_FAILURE.test(message)) {
+        throw new Error(`agent-browser ${args.join(" ")} が失敗した（${attempt}回目）: ${message}`);
+      }
+      console.log(`RETRY ${this.feature} / agent-browser ${args[0]}（${attempt}回目）— ${message.split("\n")[0]}`);
+      Bun.sleepSync(1000 * attempt);
+    }
+  }
+
+  open(path: string): void {
+    this.ab(["open", `${this.state.url}${path}`], true);
+  }
+
+  click(selector: string): void {
+    this.ab(["click", selector]);
+  }
+
+  focus(selector: string): void {
+    this.ab(["focus", selector]);
+  }
+
+  fill(selector: string, text: string): void {
+    this.ab(["fill", selector, text]);
+  }
+
+  abortRequests(path: string): void {
+    this.ab(["network", "route", `${this.state.url}${path}`, "--abort"]);
+  }
+
+  restoreRequests(): void {
+    this.ab(["network", "unroute"], true);
+  }
+
+  viewport(width: number, height: number): void {
+    this.ab(["set", "viewport", String(width), String(height)]);
+  }
+
+  press(key: string): void {
+    this.ab(["press", key]);
+  }
+
+  errors(): string[] {
+    const lines = [this.ab(["errors"], true), ...this.ab(["console"], true).split("\n").filter((line) => /^\s*\[(error|warning)\]/i.test(line))];
+    return lines.filter((line) => line.trim() !== "" && !/ERR_NETWORK_CHANGED|ERR_FAILED|no (page )?errors/i.test(line));
+  }
+
+  eval<T>(expression: string): T {
+    const output = this.ab(["eval", `JSON.stringify(${expression})`], true);
+    return JSON.parse(JSON.parse(output) as string) as T;
+  }
+
+  async until<T>(what: string, expression: string, accept: (value: T) => boolean, timeoutMs = 15_000): Promise<T> {
+    const deadline = Date.now() + timeoutMs;
+    let last: T | undefined;
+    for (;;) {
+      last = this.eval<T>(expression);
+      if (accept(last)) return last;
+      if (Date.now() > deadline) throw new Error(`${what} を待ったが、${timeoutMs}ms で成り立たなかった。最後の値: ${JSON.stringify(last)}`);
+      await sleep(250);
+    }
+  }
+
+  screenshot(name: string): string {
+    const path = join(this.state.evidenceDir, `${this.feature}-${name}.png`);
+    this.ab(["screenshot", path], true);
+    return path;
+  }
+
+  close(): void {
+    sh(["agent-browser", "--session", this.state.session, "close"], { timeoutMs: 20_000 });
+  }
+}
+
+type Root = { id: string; status: string; loaded: string } | null;
+type BotsPanel = {
+  expanded: string | null;
+  bots: string[];
+  toggleVisible: boolean;
+  navVisible: boolean;
+  belowConversations: boolean;
+  conversationsHeight: number;
+  scroll: { top: number; client: number; full: number } | null;
+};
+type Card = { id: string; bot: string; status: string; parts: string[]; live: number; tools: number; steps: number };
+
+const COS_TEXT = `[data-slot="aui_assistant-message-content"] > .aui-md`;
+const CLOSED_CARD = `[data-job-id] > button[aria-expanded="false"]`;
+const SIDEBAR_BOTS = `[...document.querySelectorAll("[data-sidebar-bot]")].map((e) => [e.dataset.sidebarBot, Number(e.dataset.runningJobs)])`;
+const TOGGLE_BOTS = '[data-testid="toggle-bots"]';
+const BOTS_PANEL = `(() => {
+  const toggle = document.querySelector('${TOGGLE_BOTS}');
+  const nav = document.querySelector('[data-testid="nav-bots"]');
+  const scroll = document.querySelector('[data-part="sidebar-bots-scroll"]');
+  const conversations = document.querySelector('[data-sidebar="content"]');
+  const inside = (e) => { const box = e?.getBoundingClientRect(); return box !== undefined && box.height > 0 && box.top >= 0 && box.bottom <= innerHeight; };
+  return {
+    expanded: toggle?.getAttribute("aria-expanded") ?? null,
+    bots: [...document.querySelectorAll("[data-sidebar-bot]")].map((e) => e.dataset.sidebarBot),
+    toggleVisible: inside(toggle),
+    navVisible: inside(nav),
+    belowConversations: toggle !== null && conversations !== null && toggle.getBoundingClientRect().top >= conversations.getBoundingClientRect().bottom,
+    conversationsHeight: conversations?.clientHeight ?? 0,
+    scroll: scroll && { top: scroll.scrollTop, client: scroll.clientHeight, full: scroll.scrollHeight },
+  };
+})()`;
+const COMPOSER_READY = `(() => { const input = document.querySelector('[data-testid="composer-input"]'); return input !== null && !input.disabled && document.activeElement === input; })()`;
+const COMPOSING_ENTER = `(() => { const input = document.querySelector('[data-testid="composer-input"]'); input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); return input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, isComposing: true })) && input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })); })()`;
+const ROOT = `(() => { const r = document.querySelector("[data-conversation-id]"); return r ? { id: r.dataset.conversationId, status: r.dataset.runStatus, loaded: r.dataset.loaded } : null; })()`;
+const CARDS = `[...document.querySelectorAll("[data-job-id]")].map((e) => ({ id: e.dataset.jobId, bot: e.dataset.botId, status: e.dataset.jobStatus, parts: [...e.querySelectorAll('[data-slot="task-card-transcript"] > [data-part]')].map((p) => p.dataset.part), live: e.querySelector('[data-part="live"]')?.textContent.length ?? 0, tools: e.querySelectorAll("[data-tool-id]").length, steps: Number(e.dataset.stepCount) }))`;
+const COUNTS = `({ users: document.querySelectorAll('[data-role="user"]').length, cos: document.querySelectorAll('[data-role="assistant"]').length, stop: document.querySelector('[data-testid="stop"]') !== null, notices: [...document.querySelectorAll('[data-part="run-notice"]')].map((e) => ({ status: e.dataset.status, interrupted: e.dataset.interrupted ?? "" })), banners: [...document.querySelectorAll('[data-testid="limit-banner"]')].map((e) => ({ resetsAt: e.dataset.resetsAt, expired: e.dataset.expired, source: e.dataset.source })) })`;
+const WATCH_STREAM = `(() => { window.__cosLengths = []; new MutationObserver(() => { const root = document.querySelector("[data-conversation-id]"); if (root?.dataset.runStatus !== "running") return; const all = document.querySelectorAll('[data-role="assistant"]'); const length = all[all.length - 1]?.querySelector('${COS_TEXT}')?.textContent.length ?? 0; const seen = window.__cosLengths; if (length > 0 && seen[seen.length - 1] !== length) seen.push(length); }).observe(document.body, { subtree: true, childList: true, characterData: true }); return true; })()`;
+const PAGE_DIAGNOSTICS = `({ href: location.href, sinceLoadMs: Math.round(performance.now()), root: { ...document.querySelector("[data-conversation-id]")?.dataset }, requests: performance.getEntriesByType("resource").filter((entry) => entry.name.includes("/api/")).slice(-14).map((entry) => [entry.name.replace(location.origin, ""), Math.round(entry.startTime), Math.round(entry.duration), entry.responseStatus]) })`;
+const LAST_COS_LENGTH = `(() => { const all = document.querySelectorAll('[data-role="assistant"]'); const last = all[all.length - 1]; return { status: document.querySelector("[data-conversation-id]")?.dataset.runStatus ?? "", length: last?.querySelector('${COS_TEXT}')?.textContent.length ?? 0 }; })()`;
+
+type Counts = {
+  users: number;
+  cos: number;
+  stop: boolean;
+  notices: Array<{ status: string; interrupted: string }>;
+  banners: Array<{ resetsAt: string; expired: string; source: string }>;
+};
+
+class Run {
+  readonly browser: Browser;
+
+  constructor(
+    readonly state: State,
+    readonly feature: Feature,
+    readonly checks: Check[] = [],
+  ) {
+    this.browser = new Browser(state, feature);
+  }
+
+  check(step: string, ok: boolean, detail = ""): void {
+    this.checks.push({ feature: this.feature, step, ok, detail });
+    console.log(`${ok ? "PASS" : "FAIL"} ${this.feature} / ${step}${detail ? ` — ${detail}` : ""}`);
+  }
+
+  same(step: string, actual: unknown, expected: unknown): void {
+    const a = JSON.stringify(actual);
+    const e = JSON.stringify(expected);
+    this.check(step, a === e, a === e ? "" : `画面 ${a.slice(0, 300)} / 期待 ${e.slice(0, 300)}`);
+  }
+
+  async openConversation(id: string): Promise<void> {
+    this.browser.open(`/c/${id}`);
+    await this.browser.until<Root>(`会話 ${id} の読み込み`, ROOT, (root) => root?.id === id && root.loaded === "true");
+    await sleep(400);
+  }
+
+  async newConversation(): Promise<void> {
+    this.browser.click('[data-testid="new-conversation"]');
+    await this.browser.until<Root>(
+      "新しい会話がすぐ使える",
+      ROOT,
+      (value) => value !== null && value.id === "" && value.status === "idle" && value.loaded === "true",
+      NEW_CONVERSATION_READY_MS,
+    );
+    await this.browser.until<boolean>("新しい会話の入力欄にカーソルがある", COMPOSER_READY, (ready) => ready, NEW_CONVERSATION_READY_MS);
+  }
+
+  async createdId(): Promise<string> {
+    const root = await this.browser.until<Root>("送信で会話が作られる", ROOT, (value) => value !== null && value.id !== "" && value.loaded === "true");
+    return root!.id;
+  }
+
+  openCards(): void {
+    for (let count = this.browser.eval<number>(`document.querySelectorAll('${CLOSED_CARD}').length`); count > 0; count--) {
+      this.browser.click(CLOSED_CARD);
+    }
+  }
+
+  async openSidebarBots(): Promise<void> {
+    if (this.browser.eval<BotsPanel>(BOTS_PANEL).expanded === "false") this.browser.click(TOGGLE_BOTS);
+    await this.browser.until<BotsPanel>("サイドバーの bot 欄が開く", BOTS_PANEL, (panel) => panel.expanded === "true" && panel.bots.length > 0);
+    await sleep(400);
+  }
+
+  async send(text: string): Promise<void> {
+    for (let attempt = 1; ; attempt++) {
+      this.browser.fill('[data-testid="composer-input"]', text);
+      this.browser.click('[data-testid="composer-send"]');
+      await sleep(600);
+      const error = this.browser.eval<string | null>(`document.querySelector('[data-part="send-error"]')?.textContent ?? null`);
+      if (error === null) return;
+      if (attempt >= 3 || !error.includes("Failed to fetch")) throw new Error(`送信が断られた（${attempt}回目）: ${error}`);
+      console.log(`RETRY ${this.feature} / 送信（${attempt}回目）— ${error}`);
+      await sleep(2000 * attempt);
+    }
+  }
+
+  async sendWithEnter(text: string): Promise<void> {
+    this.browser.fill('[data-testid="composer-input"]', text);
+    this.browser.press("Enter");
+  }
+
+  async status(expected: string, timeoutMs = 30_000): Promise<void> {
+    await this.browser.until<Root>(`data-run-status=${expected}`, ROOT, (root) => root?.status === expected, timeoutMs);
+    await sleep(300);
+  }
+
+  noErrors(): void {
+    const errors = this.browser.errors();
+    this.check("ページのエラーが出ていない", errors.length === 0, errors.join(" / ").slice(0, 400));
+  }
+
+  offline(): void {
+    const urls = this.browser.eval<string[]>(`[location.href, ...performance.getEntriesByType("resource").map((entry) => entry.name)]`);
+    const outside = urls.filter((url) => !url.startsWith(this.state.url) && !url.startsWith("data:"));
+    this.check("外へ通信していない", outside.length === 0, outside.length === 0 ? `${urls.length}件すべて ${this.state.url}` : outside.join(", "));
+  }
+}
+
+async function driveChat(run: Run): Promise<void> {
+  const { browser, state } = run;
+  browser.open("/");
+  await browser.until<Root>("最初の画面が新しい会話で開く", ROOT, (root) => root?.id === "" && root.loaded === "true");
+  await browser.until<boolean>("最初の画面の入力欄", COMPOSER_READY, (ready) => ready);
+  run.check("開いてすぐ入力欄にカーソルがある", true);
+  await browser.until<number>("会話の一覧", `document.querySelectorAll("[data-conversation-link]").length`, (count) => count > 0);
+  const listed = await api<ConversationSummary[]>(state, "/api/conversations");
+  const links = browser.eval<string[]>(`[...document.querySelectorAll("[data-conversation-link]")].map((e) => e.dataset.conversationLink)`);
+  run.same("会話の一覧が API と同じ", links, listed.map((conversation) => conversation.id));
+
+  await run.openConversation(listed[0]!.id);
+  run.same("一覧から過去の会話が開く", browser.eval<Root>(ROOT)?.id, listed[0]!.id);
+  await run.newConversation();
+  run.same("新しい会話が idle で開く", browser.eval<string>("location.pathname"), "/");
+  run.same("送信の前は、空の会話を作らない", (await api<ConversationSummary[]>(state, "/api/conversations")).length, listed.length);
+  browser.screenshot("01-new");
+
+  browser.fill('[data-testid="composer-input"]', "へんかん");
+  browser.eval<boolean>(COMPOSING_ENTER);
+  await sleep(600);
+  const composing = browser.eval<{ users: number; value: string }>(
+    `({ users: document.querySelectorAll('[data-role="user"]').length, value: document.querySelector('[data-testid="composer-input"]').value })`,
+  );
+  run.same("変換中の Enter では送信されない", composing, { users: 0, value: "へんかん" });
+  browser.fill('[data-testid="composer-input"]', "");
+
+  browser.eval<boolean>(WATCH_STREAM);
+  await run.sendWithEnter("ありがとう");
+  const id = await run.createdId();
+  run.check("送信すると会話がサーバーに出来る", (await api<ConversationSummary[]>(state, "/api/conversations")).some((conversation) => conversation.id === id), id);
+  run.same("URL が会話のものになる", browser.eval<string>("location.pathname"), `/c/${id}`);
+  await run.status("done");
+  const lengths = browser.eval<number[]>("window.__cosLengths");
+  const growing = lengths.every((length, index) => index === 0 || length > lengths[index - 1]!);
+  run.check("CoS の文が流れてくる途中も出る", lengths.length >= 3 && growing, `動いている間の文字数 ${lengths.join(" → ")}`);
+  const counts = browser.eval<Counts>(COUNTS);
+  run.same("発言が1往復ぶん出る", { users: counts.users, cos: counts.cos, stop: counts.stop }, { users: 1, cos: 1, stop: false });
+  const log = readLog(state, id);
+  run.same("記録に1通ぶんが残る", log.map((event) => event.kind), ["user", "run_started", "text", "run_finished"]);
+  const startedRun = log.find((event) => event.kind === "run_started");
+  run.same("答えたのは偽の claude", startedRun?.kind === "run_started" ? startedRun.profile : undefined, PROFILE);
+  browser.screenshot("02-replied");
+
+  await run.send("ゆっくり書いて");
+  await browser.until<Counts>("止めるボタン", COUNTS, (value) => value.stop);
+  await browser.until<{ status: string; length: number }>("流れ始める", LAST_COS_LENGTH, (value) => value.length > 0);
+  browser.screenshot("03-streaming");
+  browser.click('[data-testid="stop"]');
+  await run.status("aborted");
+  const stopped = browser.eval<Counts>(COUNTS);
+  run.check(
+    "止めると aborted になり、止めるボタンが消える",
+    !stopped.stop && stopped.notices.some((notice) => notice.status === "aborted" && notice.interrupted === ""),
+    JSON.stringify(stopped.notices),
+  );
+  const after = await api<ConversationSummary>(state, `/api/conversations/${id}`);
+  run.same("サーバーでも止まっている", { running: after.running, lastStatus: after.lastStatus }, { running: false, lastStatus: "aborted" });
+  browser.screenshot("04-stopped");
+  run.noErrors();
+  run.offline();
+}
+
+async function driveDelegation(run: Run): Promise<void> {
+  const { browser, state } = run;
+  const seed = "c-seed-two-bots";
+  await run.openConversation(seed);
+  const log = readLog(state, seed);
+  const started = log.filter((event) => event.kind === "job_started");
+  run.same("終わったカードは閉じて短くまとまる", browser.eval<string[][]>(`[...document.querySelectorAll("[data-job-id]")].map((e) => [...e.querySelectorAll("[data-part]")].map((p) => p.dataset.part))`), started.map(() => []));
+  run.openCards();
+  const cards = browser.eval<Card[]>(CARDS);
+  const recorded = jobStatuses(log);
+  run.same(
+    "job_started ごとに1枚のカード",
+    cards.map((card) => [card.id, card.bot, card.status]),
+    started.map((event) => [event.jobId, event.botId, recorded.get(event.jobId)]),
+  );
+  run.check(
+    "カードに依頼文、bot の会話、報告がある",
+    cards.every((card) => JSON.stringify(card.parts) === JSON.stringify(["prompt", "transcript", "reply"])),
+    JSON.stringify(cards.map((card) => card.parts)),
+  );
+  run.same(
+    "道具の呼び出しの数が記録と同じ",
+    cards.map((card) => card.tools),
+    started.map((job) => log.filter((event) => event.kind === "tool_call" && event.jobId === job.jobId).length),
+  );
+  const first = started[0]!;
+  browser.click(`[data-job-id="${first.jobId}"] [data-part="prompt"] > summary`);
+  const prompt = browser.eval<string>(`document.querySelector('[data-job-id="${first.jobId}"] [data-part="prompt"] pre').textContent`);
+  run.same("開いた依頼文が、渡した全文と同じ", prompt, first.prompt);
+  browser.click(`[data-job-id="${first.jobId}"] [data-part="transcript"] > summary`);
+  const opened = browser.eval<{ transcript: boolean; reply: number }>(
+    `({ transcript: document.querySelector('[data-job-id="${first.jobId}"] [data-part="transcript"]').open, reply: document.querySelector('[data-job-id="${first.jobId}"] [data-part="reply"][open] .aui-md')?.textContent.length ?? 0 })`,
+  );
+  run.check("bot の会話と報告が開ける", opened.transcript && opened.reply > 0, JSON.stringify(opened));
+  browser.screenshot("01-record");
+
+  const listed = await api<ConversationSummary[]>(state, "/api/conversations");
+  const real = listed.find((conversation) => {
+    if (conversation.id.startsWith("c-seed-")) return false;
+    const events = readLog(state, conversation.id);
+    if (events.some((event) => event.kind === "job_started" && event.parentJobId)) return false;
+    const secondStart = events.filter((event) => event.kind === "job_started")[1];
+    const firstFinish = events.find((event) => event.kind === "job_finished");
+    return secondStart !== undefined && firstFinish !== undefined && secondStart.seq < firstFinish.seq;
+  });
+  if (real) {
+    await run.openConversation(real.id);
+    const realJobs = readLog(state, real.id).filter((event) => event.kind === "job_started");
+    run.same(
+      "本物の記録でも、同時の委譲が1枚ずつ出る",
+      browser.eval<Card[]>(CARDS).map((card) => [card.id, card.bot]),
+      realJobs.map((event) => [event.jobId, event.botId]),
+    );
+    browser.screenshot("02-real-record");
+  } else {
+    console.log("SKIP delegation / 本物の記録（同時の委譲がある会話が写しに無い）");
+  }
+
+  await run.newConversation();
+  await run.openSidebarBots();
+  await run.send("同時に2件頼む。文字数と逆順");
+  const both = await browser.until<Card[]>(
+    "2枚とも動いていて、どちらにも bot の動きが届く",
+    CARDS,
+    (value) => value.length === 2 && value.every((card) => card.status === "running" && card.steps > 0),
+    30_000,
+  );
+  const id = await run.createdId();
+  run.check("同時の2枚が、両方とも running のまま動く", true, JSON.stringify(both.map((card) => [card.bot, card.status, card.steps])));
+  run.check("閉じたままのカードに、bot がいましていることが出る", both.every((card) => card.live > 0), JSON.stringify(both.map((card) => [card.bot, card.live])));
+  const working = await browser.until<Array<[string, number]>>(
+    "サイドバーの bot が実行中になる",
+    SIDEBAR_BOTS,
+    (value) => both.every((card) => value.some(([name, jobs]) => name === card.bot && jobs === 1)),
+    5000,
+  );
+  run.check("サイドバーで、動いている bot が分かる", true, JSON.stringify(working));
+  const liveCounts = browser.eval<Counts>(COUNTS);
+  run.check("動いている間は止めるボタンが出る", liveCounts.stop);
+  browser.screenshot("03-two-running");
+  await run.status("done", 60_000);
+  await browser.until<Array<[string, number]>>("サイドバーの bot が待機中に戻る", SIDEBAR_BOTS, (value) => value.length > 0 && value.every(([, jobs]) => jobs === 0), 5000);
+  run.check("終わると、サイドバーの bot が待機中に戻る", true);
+  const finished = browser.eval<Card[]>(CARDS);
+  const liveStatuses = jobStatuses(readLog(state, id));
+  run.same(
+    "終わると2枚とも done",
+    finished.map((card) => [card.id, card.status, liveStatuses.get(card.id)]),
+    both.map((card) => [card.id, "done", "done"]),
+  );
+  run.check("CoS のまとめが後ろに付く", browser.eval<{ length: number }>(LAST_COS_LENGTH).length > 0);
+  browser.screenshot("04-two-done");
+
+  await run.newConversation();
+  await run.send("マネージャーに頼む。文字数と逆順");
+  const NESTED = `[...document.querySelectorAll("[data-job-id] [data-job-id]")].map((e) => [e.dataset.botId, e.dataset.jobStatus, e.parentElement.closest("[data-job-id]").dataset.botId])`;
+  const nested = await browser.until<string[][]>("ワーカーが2体とも動く", NESTED, (value) => value.length === 2 && value.every(([, status]) => status === "running"), 30_000);
+  run.same("動いているワーカーが、マネージャーのカードの中に出る", nested.map(([bot, , parent]) => [bot, parent]), [["char-counter", "counter-manager"], ["reverser", "counter-manager"]]);
+  run.same("ワーカーのカードは、マネージャーと同じ部品", browser.eval<string[]>(`[...document.querySelectorAll("[data-job-id]")].map((e) => e.dataset.slot)`), ["task-card", "task-card", "task-card"]);
+  browser.screenshot("06-nested-running");
+  await run.status("done", 60_000);
+  run.same("終わると、外に出るカードはマネージャーの1枚", browser.eval<string[]>(`[...document.querySelectorAll("[data-job-id]")].map((e) => e.dataset.botId)`), ["counter-manager"]);
+  run.openCards();
+  browser.click('[data-bot-id="counter-manager"] > [data-slot="task-card-transcript"] > [data-part="transcript"] > summary');
+  run.same("開くと、bot の会話の中にワーカーのカードがある", browser.eval<string[][]>(NESTED), [["char-counter", "done", "counter-manager"], ["reverser", "done", "counter-manager"]]);
+  browser.screenshot("07-nested-done");
+
+  await run.send("bot が止められる依頼");
+  await browser.until<Card[]>("失敗したカード", CARDS, (value) => value.some((card) => card.status === "error"), 30_000);
+  await run.status("done", 30_000);
+  const failed = browser.eval<{ open: boolean; length: number }>(
+    `(() => { const reply = document.querySelector('[data-job-status="error"] [data-part="reply"]'); return { open: reply?.open === true, length: reply?.querySelector(".aui-md")?.textContent.length ?? 0 }; })()`,
+  );
+  run.check("失敗した委譲は error で、返ってきたものが開いて見える", failed.open && failed.length > 0, JSON.stringify(failed));
+  browser.screenshot("05-failed");
+  run.noErrors();
+  run.offline();
+}
+
+async function driveLimits(run: Run): Promise<void> {
+  const { browser, state } = run;
+  const serverBefore = await api<ServerState>(state, "/api/state");
+
+  for (const status of ["timeout", "max_turns", "error", "aborted"] as const) {
+    await run.openConversation(`c-seed-${status.replace("_", "-")}`);
+    const root = browser.eval<Root>(ROOT);
+    const counts = browser.eval<Counts>(COUNTS);
+    run.same(`${status} が状態と表示に出る`, { status: root?.status, notice: counts.notices.at(-1)?.status }, { status, notice: status });
+    const stopped = jobStatuses(readLog(state, `c-seed-${status.replace("_", "-")}`));
+    if (stopped.size > 0) {
+      run.same(
+        `${status} で閉じた委譲のカードも同じ状態`,
+        browser.eval<Card[]>(CARDS).map((card) => [card.id, card.status]),
+        [...stopped.entries()],
+      );
+    }
+    browser.screenshot(`01-${status}`);
+  }
+
+  await run.openConversation("c-seed-interrupted");
+  await browser.until<Root>("途中で終わった記録が aborted になる", ROOT, (root) => root?.status === "aborted", 30_000);
+  const cut = browser.eval<Counts>(COUNTS);
+  const cutCards = browser.eval<Card[]>(CARDS);
+  run.check(
+    "途中で終わった記録は aborted で、止めるボタンを出さない",
+    !cut.stop && cut.notices.at(-1)?.interrupted === "true" && cutCards.every((card) => card.status === "aborted"),
+    JSON.stringify({ notices: cut.notices, cards: cutCards.map((card) => card.status) }),
+  );
+  browser.screenshot("02-interrupted");
+
+  const summaryPath = "/api/conversations/c-seed-interrupted";
+  browser.abortRequests(summaryPath);
+  try {
+    await run.openConversation("c-seed-interrupted");
+    await sleep(1500);
+    run.same("動いているかの確認が届かない間は、中断と決めつけない", browser.eval<Root>(ROOT)?.status, "running");
+  } finally {
+    browser.restoreRequests();
+  }
+  const recovered = await browser.until<Root>("確認が届くと中断になる", ROOT, (root) => root?.status === "aborted", 30_000);
+  run.same("確認の通信が1回落ちても、届いた後に中断になる", recovered?.status, "aborted");
+
+  await run.openConversation("c-seed-usage-limit");
+  const seedLimit = readLog(state, "c-seed-usage-limit").find((event) => event.kind === "run_finished");
+  const limited = browser.eval<Counts>(COUNTS);
+  const seedResets = seedLimit?.kind === "run_finished" ? seedLimit.limit?.resetsAt : undefined;
+  run.same(
+    "記録の利用上限が、戻る時刻つきで1つ出る",
+    limited.banners.map((banner) => [banner.resetsAt, banner.expired, banner.source]),
+    [[String(seedResets), String(seedResets !== undefined && seedResets * 1000 <= Date.now()), "conversation"]],
+  );
+  run.same("利用上限の状態", browser.eval<Root>(ROOT)?.status, "usage_limit");
+  browser.screenshot("03-usage-limit-record");
+
+  if (serverBefore.limit === undefined) {
+    await run.openConversation("c-seed-plain");
+    const plain = browser.eval<Counts>(COUNTS);
+    run.same("普通に終わった会話には何も出ない", { notices: plain.notices.length, banners: plain.banners.length }, { notices: 0, banners: 0 });
+  } else {
+    console.log("SKIP limits / 普通に終わった会話（このサーバーは前の drive で利用上限に当たっている）");
+  }
+
+  await run.newConversation();
+  await run.send("上限に当たる依頼");
+  await run.status("usage_limit");
+  const serverAfter = await api<ServerState>(state, "/api/state");
+  const live = browser.eval<Counts>(COUNTS);
+  run.same(
+    "送って利用上限に当たると、サーバーの戻る時刻が出る",
+    live.banners.map((banner) => [banner.resetsAt, banner.expired]),
+    [[String(serverAfter.limit?.resetsAt), "false"]],
+  );
+  browser.screenshot("04-usage-limit-live");
+  await run.openSidebarBots();
+  browser.click('[data-testid="nav-bots"]');
+  const onBots = await browser.until<Counts>("bot の画面の利用上限", COUNTS, (value) => value.banners.length === 1);
+  run.same("会話の外でも利用上限が出る", onBots.banners[0]?.source, "server");
+  run.noErrors();
+  run.offline();
+}
+
+// 画面の並びの期待。画面の並べ替えの関数は読まずに、ここで別に書く。
+function expectedOrder(bots: BotSummary[]): BotSummary[] {
+  const byName = (a: BotSummary, b: BotSummary) => a.name.localeCompare(b.name);
+  const others = bots.filter((bot) => !bot.entrance);
+  const used = others.filter((bot) => bot.loadable && bot.lastJobAt);
+  return [
+    ...bots.filter((bot) => bot.entrance).sort(byName),
+    ...used.sort((a, b) => b.lastJobAt!.localeCompare(a.lastJobAt!) || byName(a, b)),
+    ...others.filter((bot) => !used.includes(bot)).sort(byName),
+  ];
+}
+
+const callableOrder = async (state: State) =>
+  expectedOrder(await api<BotSummary[]>(state, "/api/bots"))
+    .filter((bot) => bot.loadable && !bot.entrance)
+    .map((bot) => bot.name);
+const WELCOME_BOTS = `[...document.querySelectorAll("[data-welcome-bot]")].map((e) => e.dataset.welcomeBot)`;
+const SIDEBAR_NAMES = `[...document.querySelectorAll("[data-sidebar-bot]")].map((e) => e.dataset.sidebarBot)`;
+
+// 画面を読み込み直さずに、使った bot が上へ移ることを見る。
+async function driveBotOrderUpdate(run: Run): Promise<void> {
+  const { browser, state } = run;
+  browser.open("/");
+  await browser.until<Root>("新しい会話の画面", ROOT, (root) => root?.id === "" && root.loaded === "true");
+  await run.openSidebarBots();
+  const before = await callableOrder(state);
+  await browser.until<string[]>("新しい会話の bot の並び", WELCOME_BOTS, (names) => names.length > 0);
+  run.same("新しい会話の画面の bot が、最近使った順に並ぶ", browser.eval<string[]>(WELCOME_BOTS), before);
+  browser.screenshot("07-welcome-order");
+
+  const sentAt = new Date().toISOString();
+  await run.send("マネージャーに任せて、文字数と逆順を調べて");
+  await run.createdId();
+  await run.status("done", 60_000);
+  const bots = await api<BotSummary[]>(state, "/api/bots");
+  const used = ["char-counter", "counter-manager", "reverser"];
+  run.same("使った bot の最後の仕事が、送った後の時刻になる", bots.filter((bot) => (bot.lastJobAt ?? "") >= sentAt).map((bot) => bot.name).sort(), used);
+  const after = await callableOrder(state);
+  await browser.until<string[]>("サイドバーの並びの更新", SIDEBAR_NAMES, (names) => JSON.stringify(names) === JSON.stringify(after), 25_000);
+  run.same("使った後、サイドバーの上に使った bot が並ぶ", browser.eval<string[]>(SIDEBAR_NAMES).slice(0, used.length).sort(), used);
+  run.check("並びの変化", true, `前 ${before.join(", ")} / 後 ${after.join(", ")}`);
+  browser.screenshot("08-sidebar-updated");
+}
+
+type Row = { name: string; loadable: string; entrance: string; jobs: string; memory: string; reason: number };
+
+async function driveSidebarBots(run: Run): Promise<void> {
+  const { browser, state } = run;
+  const callable = await callableOrder(state);
+  browser.open("/");
+  await browser.until<number>("会話の一覧", `document.querySelectorAll("[data-conversation-link]").length`, (count) => count > 0);
+  const closed = browser.eval<BotsPanel>(BOTS_PANEL);
+  run.check(
+    "サイドバーの bot 欄は、会話の下に閉じて出る",
+    closed.expanded === "false" && closed.bots.length === 0 && closed.toggleVisible && closed.belowConversations,
+    JSON.stringify(closed),
+  );
+  browser.screenshot("04-sidebar-closed");
+
+  browser.focus(TOGGLE_BOTS);
+  browser.press("Enter");
+  await browser.until<BotsPanel>("Enter で bot 欄が開く", BOTS_PANEL, (panel) => panel.expanded === "true" && panel.bots.length > 0);
+  await sleep(400);
+  const opened = browser.eval<BotsPanel>(BOTS_PANEL);
+  run.same("Enter で開くと、呼べる bot が最近使った順に並ぶ", opened.bots, callable);
+  run.check("開いても、見出しと「一覧」が会話の下に見える", opened.toggleVisible && opened.navVisible && opened.belowConversations, JSON.stringify(opened));
+  browser.screenshot("05-sidebar-open");
+  browser.press("Space");
+  await browser.until<BotsPanel>("Space で bot 欄が閉じる", BOTS_PANEL, (panel) => panel.expanded === "false" && panel.bots.length === 0);
+  run.check("Space で閉じる", true);
+
+  browser.viewport(1440, 480);
+  await run.openSidebarBots();
+  browser.eval<null>(`(document.querySelector('[data-part="sidebar-bots-scroll"]').scrollTop = 9999, null)`);
+  const low = browser.eval<BotsPanel>(BOTS_PANEL);
+  run.check(
+    "低い画面では、bot 欄の中がスクロールし、会話の一覧も残る",
+    low.scroll !== null && low.scroll.full > low.scroll.client && low.scroll.top > 0 && low.toggleVisible && low.navVisible && low.conversationsHeight > 0,
+    JSON.stringify(low),
+  );
+  browser.screenshot("06-sidebar-low");
+  browser.viewport(1440, 900);
+
+  browser.click('[data-testid="nav-bots"]');
+  await browser.until<string>("「一覧」から bot の一覧へ移る", "location.pathname", (path) => path === "/bots");
+  run.check("「一覧」から bot の一覧へ移る", true);
+}
+
+async function driveClash(run: Run): Promise<void> {
+  const { browser, state } = run;
+  const twin = join(state.agentsRoot, ".claude", "agents", "local", "twin.md");
+  writeFileSync(twin, "---\nname: char-counter\ndescription: 標準の bot と名前が重なる、検証用の定義\ntools: Read\n---\n");
+  try {
+    browser.open("/bots");
+    const rows = await browser.until<{ name: string; reason: number }[]>(
+      "名前の重なりが一覧に出る",
+      `[...document.querySelectorAll('[data-clash="true"]')].map((e) => ({ name: e.dataset.botName, reason: e.querySelector('[data-part="clash"]')?.textContent.length ?? 0 }))`,
+      (found) => found.length > 0,
+    );
+    run.check("重なった2つの定義に理由が出る", rows.length === 2 && rows.every((row) => row.name === "char-counter" && row.reason > 0), JSON.stringify(rows));
+    browser.screenshot("09-clash");
+    await run.newConversation();
+    await run.send("重なったままの依頼");
+    const id = await run.createdId();
+    await browser.until<Root>("重なったままの1通が終わる", ROOT, (root) => root !== null && root.status !== "running" && root.status !== null);
+    const last = readLog(state, id).findLast((event) => event.kind === "run_finished");
+    run.check("重なっている間は、依頼を始めずにファイルの名前を出す", last?.kind === "run_finished" && last.status === "error" && (last.detail ?? "").includes("local/twin.md"), JSON.stringify(last));
+  } finally {
+    rmSync(twin);
+  }
+}
+
+async function driveBots(run: Run): Promise<void> {
+  const { browser, state } = run;
+  await driveSidebarBots(run);
+  await browser.until<number>("bot の一覧", `document.querySelectorAll("[data-bot-name]").length`, (count) => count > 0);
+  await sleep(400);
+  const bots = await api<BotSummary[]>(state, "/api/bots");
+  const rows = browser.eval<Row[]>(
+    `[...document.querySelectorAll("[data-bot-name]")].map((e) => ({ name: e.dataset.botName, loadable: e.dataset.loadable, entrance: e.dataset.entrance, jobs: e.dataset.jobCount, memory: e.dataset.memoryFileCount, reason: e.querySelector('[data-part="skip-reason"]')?.textContent.length ?? 0, origin: e.dataset.origin, access: e.dataset.access, missing: e.dataset.missingAccess ?? null, clash: e.dataset.clash ?? null, notice: e.querySelector('[data-part="missing-access"]')?.textContent ?? "" }))`,
+  );
+  run.same(
+    "一覧の行が API と同じで、最近使った順に並ぶ",
+    rows.map((row) => [row.name, row.loadable, row.entrance, row.jobs, row.memory]),
+    expectedOrder(bots).map((bot) => [bot.name, String(bot.loadable), String(bot.entrance), String(bot.jobCount), String(bot.memoryFileCount)]),
+  );
+  run.same("入口は1体", rows.filter((row) => row.entrance === "true").map((row) => row.name), ["cos"]);
+  const skipped = rows.filter((row) => row.loadable === "false");
+  run.check("読み込まれない定義に理由が出る", skipped.length > 0 && skipped.every((row) => row.reason > 0), JSON.stringify(skipped));
+  run.same(
+    "標準と追加の印と権限が API と同じ",
+    rows.map((row) => [row.name, row.origin, row.access, row.missing]),
+    expectedOrder(bots).map((bot) => [bot.name, bot.origin, bot.access, bot.missingAccess ?? null]),
+  );
+  const extra = rows.find((row) => row.origin === "local");
+  run.check("許していない追加の bot に、要る権限が出る", extra?.access === "none" && extra.missing === "write" && extra.notice.includes(`bots.${extra.name}.access`), JSON.stringify(extra));
+  browser.screenshot("01-list");
+
+  const target = bots.find((bot) => bot.jobCount > 0 && bot.memoryFileCount > 0);
+  if (!target) {
+    run.check("仕事と記憶のある bot がいる", false, "seed の前提が崩れている");
+    return;
+  }
+  browser.click(`[data-bot-name="${target.name}"] a`);
+  await browser.until<boolean>("bot の詳細", `document.querySelector('[data-part="definition"]') !== null`, (found) => found);
+  const detail = await api<BotDetail>(state, `/api/bots/${encodeURIComponent(target.name)}`);
+  const shown = browser.eval<{ definition: string; memory: string[]; jobs: string[] }>(
+    `({ definition: document.querySelector('[data-part="definition"]').textContent, memory: [...document.querySelectorAll("[data-memory-file]")].map((e) => e.dataset.memoryFile), jobs: [...document.querySelectorAll('[data-part="jobs"] [data-job-id]')].map((e) => e.dataset.jobId) })`,
+  );
+  run.same("定義の原文が API と同じ", shown.definition, detail.definition);
+  run.same("記憶のファイルが API と同じ", shown.memory, detail.memory.map((file) => file.file));
+  run.same("過去の仕事が API と同じ", shown.jobs, detail.jobs.map((job) => job.jobId));
+  await sleep(700);
+  browser.screenshot("02-detail");
+
+  const job = detail.jobs[0]!;
+  browser.click(`[data-part="jobs"] [data-job-id="${job.jobId}"] a`);
+  await browser.until<Root>("元の会話", ROOT, (root) => root?.id === job.conversationId && root.loaded === "true");
+  const landed = await browser.until<{ focused: boolean; visible: boolean; hash: string }>(
+    "仕事のカードへ移る",
+    `(() => { const card = document.getElementById(${JSON.stringify(`job-${job.jobId}`)}); const box = card?.getBoundingClientRect(); return { focused: card?.dataset.focused === "true", visible: box !== undefined && box.bottom > 0 && box.top < innerHeight, hash: location.hash }; })()`,
+    (value) => value.focused,
+  );
+  run.same("仕事から元の会話のカードへ飛べる", landed, { focused: true, visible: true, hash: `#job-${job.jobId}` });
+  browser.screenshot("03-jump");
+  await driveBotOrderUpdate(run);
+  await driveClash(run);
+  run.noErrors();
+  run.offline();
+}
+
+const PROBLEM = `document.querySelector('[data-part="connection-problem"]')?.dataset.problem ?? null`;
+const CONNECTION = `({ state: document.querySelector("[data-conversation-id]")?.dataset.connection ?? null, notice: document.querySelector('[data-part="connection-lost"]') !== null })`;
+type Connection = { state: string | null; notice: boolean };
+
+async function setTunnel(state: State, up: boolean): Promise<void> {
+  const response = await fetch(`${state.siteUrl}/__fixture/tunnel?up=${up ? 1 : 0}`, { method: "POST" });
+  if (!response.ok) throw new Error(`偽のトンネルを切り替えられなかった: ${response.status}`);
+}
+
+async function driveSite(direct: Run): Promise<void> {
+  const local = direct.state;
+  const state: State = { ...local, url: local.siteUrl };
+  const run = new Run(state, "site", direct.checks);
+  const { browser } = run;
+
+  browser.open("/");
+  await browser.until<number>("会話の一覧", `document.querySelectorAll("[data-conversation-link]").length`, (count) => count > 0);
+  run.same("つながっている間は、切断の表示が無い", browser.eval<string | null>(PROBLEM), null);
+  await run.newConversation();
+  browser.eval<boolean>(WATCH_STREAM);
+  await run.send("サイトからのあいさつ");
+  const id = await run.createdId();
+  await run.status("done");
+  const lengths = browser.eval<number[]>("window.__cosLengths");
+  run.check("サイトを通しても、文が途中から流れてくる", lengths.length >= 3, `長さの変化 ${lengths.join(",").slice(0, 200)}`);
+  browser.screenshot("01-streamed");
+
+  await run.newConversation();
+  await run.send("ゆっくり書いて");
+  const slowId = await run.createdId();
+  await browser.until<{ length: number }>("流れ始める", LAST_COS_LENGTH, (value) => value.length > 0);
+  await setTunnel(local, false);
+  await browser.until<Connection>("途中で切れると会話に表示が出る", CONNECTION, (value) => value.notice, 20_000);
+  browser.screenshot("02-cut-while-running");
+  const cutLength = browser.eval<{ length: number }>(LAST_COS_LENGTH).length;
+  await setTunnel(local, true);
+  const resumed = await browser.until<{ length: number }>("戻ると続きが出る", LAST_COS_LENGTH, (value) => value.length > cutLength, 20_000);
+  run.check("途中で切れて戻ると、続きから出る", true, `${cutLength}字から${resumed.length}字`);
+  await browser.until<Connection>("戻ると会話の表示が消える", CONNECTION, (value) => value.state === "open" && !value.notice, 20_000);
+  run.same("つなぎ直しても、送った文は1つのまま", browser.eval<Counts>(COUNTS).users, 1);
+  if (browser.eval<Counts>(COUNTS).stop) browser.click('[data-testid="stop"]');
+  await browser.until<Root>("1通が終わる", ROOT, (root) => root !== null && root.status !== "running", 60_000);
+  run.check("サーバーの記録も終わっている", readLog(local, slowId).some((event) => event.kind === "run_finished"));
+
+  await stopProcess(local.pid, "src/server/index.ts");
+  browser.open("/");
+  await browser.until<string | null>("サーバーを止めると、開いたままの画面に出る", PROBLEM, (value) => value === "unreachable", 25_000);
+  run.check("サーバーが止まっていても画面は開き、つながらないと出る", browser.eval<boolean>(`document.querySelector('[data-testid="composer-input"]') !== null`));
+  browser.screenshot("03-server-down");
+  browser.open(`/c/${id}`);
+  await browser.until<Connection>("会話の画面にも出る", CONNECTION, (value) => value.notice, 20_000);
+  browser.screenshot("04-server-down-conversation");
+
+  local.pid = startServer(local);
+  writeFileSync(STATE_FILE, JSON.stringify(local, null, 2));
+  await waitForServer(local);
+  await browser.until<Root>("サーバーを戻すと、読み込み直さずに会話が読める", ROOT, (root) => root?.id === id && root.status === "done" && root.loaded === "true", 25_000);
+  await browser.until<Connection>("会話の表示が消える", CONNECTION, (value) => value.state === "open" && !value.notice, 20_000);
+  run.check("サーバーを戻すと、読み込み直さずに復帰する", true);
+  browser.screenshot("05-recovered");
+  await run.send("戻った後のあいさつ");
+  await browser.until<Counts>("2通目が送れる", COUNTS, (value) => value.users === 2);
+  await run.status("done");
+  run.check("復帰の後に送れる", true);
+  run.offline();
+}
+
+const DRIVERS: Record<Feature, (run: Run) => Promise<void>> = {
+  chat: driveChat,
+  delegation: driveDelegation,
+  limits: driveLimits,
+  bots: driveBots,
+  site: driveSite,
+};
+
+async function drive(names: string[]): Promise<boolean> {
+  const state = readState();
+  guard(state);
+  const features = names.length === 0 || names.includes("all") ? [...FEATURES] : names;
+  const unknown = features.filter((name) => !(FEATURES as readonly string[]).includes(name));
+  if (unknown.length > 0) die(`知らない機能: ${unknown.join(", ")}（使えるのは ${FEATURES.join(", ")}, all）`);
+
+  const checks: Check[] = [];
+  const retried: Array<{ feature: string; interfaceChanges: number; failedSteps: string[] }> = [];
+  for (const feature of features as Feature[]) {
+    for (let attempt = 1; ; attempt++) {
+      const watch = new NetworkWatch();
+      const run = new Run(state, feature);
+      try {
+        run.browser.viewport(1440, 900);
+        await DRIVERS[feature](run);
+      } catch (error) {
+        run.check("最後まで通す", false, String(error));
+        try {
+          run.browser.screenshot("99-failed");
+          run.check("外れたときのページの通信（診断）", false, JSON.stringify(run.browser.eval<unknown>(PAGE_DIAGNOSTICS)));
+        } catch {
+          console.log(`失敗した画面を撮れなかった（${feature}）`);
+        }
+      }
+      const interfaceChanges = watch.stop();
+      const failedSteps = run.checks.filter((check) => !check.ok).map((check) => check.step);
+      const networkMoved = interfaceChanges > 0 || run.browser.networkErrors > 0;
+      if (failedSteps.length > 0 && networkMoved && attempt < FEATURE_ATTEMPTS) {
+        console.log(`RETRY ${feature} / ネットワークのインターフェースが変わった間に外れたので、この機能を最初からやり直す（変化${interfaceChanges}回）`);
+        retried.push({ feature, interfaceChanges, failedSteps });
+        continue;
+      }
+      checks.push(...run.checks);
+      break;
+    }
+  }
+
+  const reportFile = join(state.evidenceDir, "report.json");
+  const earlier = existsSync(reportFile) ? (JSON.parse(readFileSync(reportFile, "utf8")) as { checks: Check[] }).checks : [];
+  const merged = [...earlier.filter((check) => !features.includes(check.feature)), ...checks];
+  const earlierRetried = existsSync(reportFile) ? ((JSON.parse(readFileSync(reportFile, "utf8")) as { retried?: typeof retried }).retried ?? []) : [];
+  writeFileSync(
+    reportFile,
+    JSON.stringify({ url: state.url, startedAt: state.startedAt, writtenAt: new Date().toISOString(), retried: [...earlierRetried, ...retried], checks: merged }, null, 2),
+  );
+  const failed = checks.filter((check) => !check.ok);
+  console.log(`drive: ${checks.length - failed.length}/${checks.length} が通った。証拠 ${state.evidenceDir}`);
+  return failed.length === 0;
+}
+
+async function cleanup(): Promise<void> {
+  if (!existsSync(STATE_FILE)) {
+    console.log("cleanup: 片付けるものが無い");
+    return;
+  }
+  const state = JSON.parse(readFileSync(STATE_FILE, "utf8")) as State;
+  sh(["agent-browser", "--session", state.session, "close"], { timeoutMs: 20_000 });
+  await stopProcess(state.pid, "src/server/index.ts");
+  await stopProcess(state.sitePid, "site-fixture.ts");
+  for (const file of ["server.log", "site.log", "fake-claude.log"]) {
+    if (existsSync(join(state.runDir, file)) && existsSync(state.evidenceDir)) cpSync(join(state.runDir, file), join(state.evidenceDir, file));
+  }
+  rmSync(state.runDir, { recursive: true, force: true });
+  const kept = existsSync(state.evidenceDir) ? readdirSync(state.evidenceDir).filter((file) => statSync(join(state.evidenceDir, file)).size > 0) : [];
+  console.log(`cleanup: サーバー（pid ${state.pid}）と ${state.runDir} を片付けた`);
+  console.log(`  証拠は残っている: ${state.evidenceDir}（${kept.length}ファイル）`);
+  if (kept.length === 0) die("証拠が残っていない");
+}
+
+const [command, ...rest] = process.argv.slice(2);
+switch (command) {
+  case "launch":
+    await launch();
+    break;
+  case "doctor":
+    process.exit((await doctor()) ? 0 : 1);
+    break;
+  case "drive":
+    process.exit((await drive(rest)) ? 0 : 1);
+    break;
+  case "cleanup":
+    await cleanup();
+    break;
+  case "all": {
+    await launch();
+    let ok = false;
+    try {
+      ok = (await doctor()) && (await drive(rest));
+    } finally {
+      await cleanup();
+    }
+    process.exit(ok ? 0 : 1);
+    break;
+  }
+  default:
+    console.error(`使い方: bun ${join(".claude", "skills", "verify-cos", "scripts", "cos-verify.ts")} <launch|doctor|drive [${FEATURES.join("|")}|all]|cleanup|all>`);
+    process.exit(2);
+}

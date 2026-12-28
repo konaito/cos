@@ -1,0 +1,161 @@
+---
+name: verify-cos
+description: CoS（Chief of Staff）のWebチャットの画面を、ブラウザで実際に操作して確かめる。src/web、src/shared/protocol.ts、画面が読むAPIを変えたとき、会話、委譲のカード、利用上限の表示、botの一覧の動きを証拠つきで示したいときに使う。本物のclaudeは呼ばず、一時ディレクトリの記録と偽のclaudeで通す。
+---
+
+# verify-cos
+
+CoSの画面を、利用者と同じ操作で通して証拠を残す台本。サーバーは本物（`src/server/index.ts`）を動かし、claudeの起動コマンドだけを偽物に差し替える。利用枠は使わない。
+
+確かめる範囲は画面までにしている。本物のbotを動かす受け入れの確認は、この台本には入っていない。
+
+操作はすべて1本のスクリプトで行う。リポジトリのルートで打つ。
+
+```sh
+V=.claude/skills/verify-cos/scripts/cos-verify.ts
+caffeinate -i bun $V launch
+bun $V doctor
+caffeinate -i bun $V drive bots
+bun $V cleanup
+```
+
+ふだんは、変えた所に当たる機能だけを`drive`に渡す。機能の一覧と手順は[features/README.md](features/README.md)にある。全部を流す`drive all`と`all`は、PRを出す前の1回にする。
+
+## Launch
+
+```sh
+caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts launch
+```
+
+`launch`は次の順に進む。
+
+1. `bun run build`で画面を`dist/web`に、`bun run build:site`でサイトのWorkerを`dist/ssr`と`dist/client`に出す
+2. 一時ディレクトリ`/tmp/cos-verify/<checkoutのパスのハッシュ>/`を作り直す
+3. `home/`に検証用の会話9本とbotの記憶を作る。`test/fixtures/sdk-*.jsonl`を本物の`MessageReducer`に通して作るので、イベントの形はサーバーが保存するものと同じになる
+4. 本体のcheckoutに`artifacts/ui-fixture-home`があれば、その会話と記憶も写す。無くても進む
+5. `cam/bin/fake`に偽のclaudeの起動コマンドを置く
+6. `agents-root/.claude/agents/`に、リポジトリの標準のbotの定義（`local/`は除く）と検証用の定義5つを写す
+7. 空いているポートを選び、`COS_HOME`、`COS_SPACE`、`COS_AGENTS_ROOT`、`CAM_HOME`、`COS_PROFILE=fake`を一時ディレクトリに向けてサーバーを起動する
+8. もう1つ空いているポートで`scripts/site-fixture.ts`を起動する。ビルドしたサイトのWorkerをworkerdで動かし、前に偽のCloudflare Access、後ろに偽のトンネルを置く
+
+使える状態の判定は、`GET /api/state`の`space`が一時ディレクトリを指すことで行う。URL、pid、証拠の置き場は標準出力と`state.json`に出る。
+
+同じcheckoutで前の検証のサーバーが動いている間は、`launch`は断る。先に`cleanup`を流す。別のworktreeの検証とは、一時ディレクトリもポートも分かれるので同時に動かせる。
+
+## Doctor
+
+```sh
+bun .claude/skills/verify-cos/scripts/cos-verify.ts doctor
+```
+
+読むだけの確認で、1つでも外れると終了コード1を返す。動きがおかしいときは最初にこれを流す。
+
+- サーバーのpidが生きていて、コマンドが`src/server/index.ts`である
+- ポートを聞いているのが、そのpidである
+- `/api/state`の作業場所とbotの定義の置き場が、一時ディレクトリの中である
+- claudeの起動コマンドが一時ディレクトリの偽物で、サーバーの環境（`ps eww`で読む`CAM_HOME`と`COS_PROFILE`）がそれを指している
+- 配っている`index.html`が、このcheckoutの`dist/web/index.html`と同じである
+- サイトのWorkerを通して`/api/state`に届き、JWTの無い要求は401になる
+- 検証用の会話が入っている
+- `agent-browser`が使える
+
+`drive`も、送信の前に上の3つ（pid、ポート、偽の起動コマンド）を確かめ、確かめられなければ何も送らずに止まる。
+
+## Drive
+
+```sh
+caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|delegation|limits|bots|site|all>
+```
+
+ブラウザは`agent-browser`を、`launch`ごとに新しいセッション名で使う。判定は画面の文言ではなく、次のdata属性とAPIの返事、保存された記録（`home/conversations/<id>.jsonl`）を突き合わせて行う。
+
+| 見るもの | セレクタ |
+| --- | --- |
+| 会話の根と状態 | `[data-conversation-id][data-run-status][data-loaded]` |
+| 発言 | `[data-role="user"]`、`[data-role="assistant"]`。CoSの文は`[data-slot="aui_assistant-message-content"] > .aui-md` |
+| 入力、送信、止める、新しい会話 | `[data-testid="composer-input"]`、`composer-send`、`stop`、`new-conversation` |
+| 委譲のカード | `[data-job-id][data-bot-id][data-job-status][data-step-count]` |
+| 閉じたカードの中 | 動いている間は`[data-part="live"]` |
+| サイドバーのbot欄の開閉 | `[data-testid="toggle-bots"][aria-expanded]`。読み込み直すと閉じる |
+| サイドバーのbot | `[data-sidebar-bot][data-running-jobs]`。bot欄を開いている間だけある |
+| botの一覧へのリンク | `[data-testid="nav-bots"]`。bot欄を開いている間だけある |
+| 開いたカードの中 | `[data-part="prompt"]`、`[data-part="transcript"]`、`[data-part="reply"]`、`[data-tool-id]` |
+| 終わり方の表示 | `[data-part="run-notice"][data-status]`、途中で切れた記録は`data-interrupted="true"` |
+| サーバーとの切断 | 会話の外は`[data-part="connection-problem"][data-problem]`、会話の中は`[data-part="connection-lost"]`と会話の根の`data-connection` |
+| 利用上限 | `[data-testid="limit-banner"][data-resets-at][data-expired][data-source]` |
+| 会話の一覧 | `[data-conversation-link]` |
+| botの一覧の行 | `[data-bot-name][data-loadable][data-entrance][data-job-count][data-memory-file-count]` |
+| botの詳細 | `[data-part="definition"]`、`[data-memory-file]`、`[data-part="jobs"] [data-job-id]` |
+
+偽のclaude（`scripts/fake-claude.ts`）は、送った文に含まれる語で返事を変える。
+
+| 送る文に含む語 | 起きること |
+| --- | --- |
+| `マネージャー` | マネージャーに委譲し、その中でワーカー2体が同時に動いて終わる（約15秒） |
+| `同時` | 2体のbotへ同時に委譲し、両方が動いてから終わる（約18秒） |
+| `止められる` | 委譲がhookに止められ、失敗したカードが1枚出る |
+| `上限` | 利用上限で終わる。戻る時刻は送信の37分後になる |
+| `ゆっくり` | 長い文を少しずつ書く。止めるボタンの確認に使う |
+| 上のどれも含まない | 短い文を少しずつ書いて終わる |
+
+1件でも外れると`drive`は終了コード1を返し、外れた機能の画面を`<機能>-99-failed.png`に撮る。
+
+## Evidence
+
+証拠は本体のcheckoutの`artifacts/verify/<launchの日時>/`に置く。worktreeを消しても残る。
+
+- `<機能>-<番号>-<名前>.png` 操作の途中と終わりの画面
+- `report.json` 判定の一覧。機能、手順、通ったか、画面の値と期待した値を持つ
+- `server.log`、`site.log`、`fake-claude.log` `cleanup`のときに一時ディレクトリから写す
+
+証拠として数えるのは次のものにする。
+
+- 利用者と同じ道で操作したもの。画面のボタンと入力欄を使い、APIを直接叩いて状態を作らない。記録を先に置くのは、過去の会話を読む確認だけにする
+- 操作と、その結果の状態の両方。送信なら、流れている途中の画面と、終わった後の画面を残す
+- 画面の外の結果。送信と停止は、保存された記録とAPIの返事でも確かめる
+- 通信の宛先。各機能の最後に、ページが読み込んだURLがすべて検証のサーバーであることを確かめる
+
+偽物に差し替えているのはclaudeの起動コマンドと、`site`で使うCloudflare Accessとトンネルだけである。サーバー、記録の保存、SSE、画面、サイトのWorkerは本物を通る。本物のAccessとトンネルは`bun run check:public`で確かめる。
+
+## Cleanup
+
+```sh
+bun .claude/skills/verify-cos/scripts/cos-verify.ts cleanup
+```
+
+`launch`が記録した2つのpid（サーバーとサイト）のコマンドを確かめてから、そのpidだけを止める。ブラウザのセッションを閉じ、一時ディレクトリを消す。プロセス名やポートで止めることはしない。証拠の置き場は消さず、残ったファイルの数を出す。
+
+`drive`が外れたときも`cleanup`を流す。`all`は外れても最後に`cleanup`まで進む。
+
+## Helpers
+
+| ファイル | 役目 |
+| --- | --- |
+| `scripts/cos-verify.ts` | `launch`、`doctor`、`drive`、`cleanup`、`all`を持つ入口 |
+| `scripts/seed.ts` | 検証用の会話と記憶を作る。`cos-verify.ts`が呼ぶ |
+| `scripts/site-fixture.ts` | サイトのWorkerをworkerdで動かし、偽のAccessと偽のトンネルではさむ。`cos-verify.ts`が呼ぶ |
+| `scripts/fake-claude.ts` | 偽のclaude。SDKが送る初期化に答え、fixtureを時間どおりに流す |
+| `seed/agents/*.md` | 検証用のbotの定義。`no-description.md`は読み込まれない定義の見本 |
+| `scripts/tsconfig.json` | 台本の型検査に使う |
+
+台本を直したら型検査を通す。
+
+```sh
+bunx tsc --noEmit -p .claude/skills/verify-cos/scripts
+```
+
+変えられる環境変数は次の4つ。
+
+| 変数 | 既定 | 意味 |
+| --- | --- | --- |
+| `COS_VERIFY_RUN` | `/tmp/cos-verify/<ハッシュ>` | 一時ディレクトリ |
+| `COS_VERIFY_EVIDENCE` | 本体のcheckoutの`artifacts/verify` | 証拠の置き場 |
+| `COS_VERIFY_RECORDS` | 本体のcheckoutの`artifacts/ui-fixture-home` | 写す本物の記録 |
+| `FAKE_CLAUDE_SPEED` | `1` | 偽のclaudeが流す速さの倍率 |
+
+## 気をつけること
+
+- 時間のかかる`launch`、`drive`、`all`は`caffeinate -i`で包む。Macがスリープをまたぐと結果が狂う。変な結果が出たら`pmset -g log | grep -E "\s(Sleep|Wake|DarkWake)\s" | tail`を先に見る
+- Macのネットワークのインターフェースが増減すると、Chromeは127.0.0.1への通信も`net::ERR_NETWORK_CHANGED`で落とし、その後しばらく通信が詰まることがある。ほかのセッションの仮想マシンが`vmenet`と`bridge`を作るたびに起きる。台本は2段で備えている。ページの読み込み、読み取り、撮影は6回まで間隔を伸ばして試し直す。機能が外れ、その間に`ifconfig -a`のインターフェースかアドレスが変わっていたときは、その機能だけを最初から1回やり直す。どちらも`RETRY`と出し、やり直した機能と外れた手順は`report.json`の`retried`に残る。インターフェースが変わっていないのに外れたときは、やり直さない
+- `limits`を流すと、サーバーが利用上限を覚える。その`launch`の間は、どの画面にも利用上限の表示が出る。表示が無いことを見たいときは`cleanup`して立て直す
+- 本物の`~/.cos`と`~/.claude`には何も置かない。偽の起動コマンドは一時ディレクトリの中にだけ作る

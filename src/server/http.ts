@@ -1,0 +1,157 @@
+import { existsSync, statSync } from "node:fs";
+import { join, normalize, sep } from "node:path";
+import { SERVER_HEADER, type SendMessageRequest, type SendMessageResponse, type StreamEvent } from "../shared/protocol.ts";
+import type { App } from "./app.ts";
+
+const HEARTBEAT_MS = 15_000;
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+  });
+}
+
+export function hostAllowed(host: string | null, port: number, publicHosts: string[] = []): boolean {
+  if (host === null) return false;
+  return host === `127.0.0.1:${port}` || host === `localhost:${port}` || publicHosts.includes(host);
+}
+
+export function originAllowed(origin: string | null, method: string, allowed: string[]): boolean {
+  if (origin === null) return method === "GET" || method === "HEAD";
+  return allowed.includes(origin);
+}
+
+function sse(app: App, conversationId: string, after: number, signal: AbortSignal): Response {
+  const log = app.conversations.log(conversationId);
+  const encoder = new TextEncoder();
+  let cleanup = () => {};
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      const send = (event: StreamEvent) => {
+        const id = event.seq === null ? "" : `id: ${event.seq}\n`;
+        controller.enqueue(encoder.encode(`${id}data: ${JSON.stringify(event)}\n\n`));
+      };
+      // Bun は最初のチャンクまで応答のヘッダを送らないので、記録が空の会話でもすぐ1行書く
+      controller.enqueue(encoder.encode(": open\n\n"));
+      let lastSeq = after;
+      const unsubscribe = log.subscribe((event) => {
+        if (event.seq !== null) {
+          if (event.seq <= lastSeq) return;
+          lastSeq = event.seq;
+        }
+        send(event);
+      });
+      for (const event of log.read(after)) {
+        if (event.seq <= lastSeq) continue;
+        lastSeq = event.seq;
+        send(event);
+      }
+      const heartbeat = setInterval(() => controller.enqueue(encoder.encode(": keep-alive\n\n")), HEARTBEAT_MS);
+      cleanup = () => {
+        clearInterval(heartbeat);
+        unsubscribe();
+      };
+      signal.addEventListener("abort", () => {
+        cleanup();
+        try {
+          controller.close();
+        } catch {
+          // 既に閉じている
+        }
+      });
+    },
+    cancel() {
+      cleanup();
+    },
+  });
+  return new Response(stream, {
+    headers: {
+      "content-type": "text/event-stream; charset=utf-8",
+      "cache-control": "no-store",
+      "x-accel-buffering": "no",
+    },
+  });
+}
+
+function staticFile(webRoot: string, pathname: string): Response | undefined {
+  const relative = normalize(decodeURIComponent(pathname)).replace(/^(\.\.(\/|\\|$))+/, "");
+  const candidate = join(webRoot, relative);
+  if (candidate !== webRoot && !candidate.startsWith(webRoot + sep)) return undefined;
+  if (existsSync(candidate) && statSync(candidate).isFile()) return new Response(Bun.file(candidate));
+  const index = join(webRoot, "index.html");
+  if (!pathname.startsWith("/api/") && existsSync(index)) return new Response(Bun.file(index));
+  return undefined;
+}
+
+function createHandler(app: App, webRoot: string) {
+  return async (request: Request): Promise<Response> => {
+    const url = new URL(request.url);
+    const { port, allowedOrigins, publicHosts } = app.config;
+    if (!hostAllowed(request.headers.get("host"), port, publicHosts)) return json({ error: "この Host では受け付けない" }, 403);
+    if (!originAllowed(request.headers.get("origin"), request.method, allowedOrigins)) {
+      return json({ error: "この Origin からは受け付けない" }, 403);
+    }
+
+    const path = url.pathname.split("/").filter((part) => part !== "");
+    if (path[0] !== "api") {
+      if (request.method !== "GET" && request.method !== "HEAD") return json({ error: "not found" }, 404);
+      return staticFile(webRoot, url.pathname) ?? json({ error: "画面がまだビルドされていない（bun run build）" }, 404);
+    }
+
+    const [, resource, id, action] = path;
+    if (request.method === "GET") {
+      if (resource === "state" && !id) return json(app.state());
+      if (resource === "bots" && !id) return json(app.bots());
+      if (resource === "bots" && id && !action) {
+        const bot = app.bot(decodeURIComponent(id));
+        return bot ? json(bot) : json({ error: "bot が無い" }, 404);
+      }
+      if (resource === "conversations" && !id) return json(app.conversations.list());
+      if (resource === "conversations" && id && !action) {
+        const conversation = app.conversations.get(id);
+        return conversation ? json(conversation) : json({ error: "会話が無い" }, 404);
+      }
+      if (resource === "conversations" && id && action === "log") {
+        if (!app.conversations.get(id)) return json({ error: "会話が無い" }, 404);
+        const after = Number(url.searchParams.get("after") ?? 0);
+        return json(app.conversations.log(id).read(Number.isFinite(after) ? after : 0));
+      }
+      if (resource === "conversations" && id && action === "events") {
+        if (!app.conversations.get(id)) return json({ error: "会話が無い" }, 404);
+        const after = Number(request.headers.get("last-event-id") ?? url.searchParams.get("after") ?? 0);
+        return sse(app, id, Number.isFinite(after) ? after : 0, request.signal);
+      }
+      return json({ error: "not found" }, 404);
+    }
+
+    if (request.method === "POST") {
+      if (!(request.headers.get("content-type") ?? "").startsWith("application/json")) {
+        return json({ error: "content-type は application/json にする" }, 415);
+      }
+      if (resource === "conversations" && !id) return json(app.conversations.create(), 201);
+      if (resource === "conversations" && id && action === "messages") {
+        const body = (await request.json().catch(() => undefined)) as SendMessageRequest | undefined;
+        if (!body || typeof body.text !== "string") return json({ error: "text が無い" }, 400);
+        const sent = app.conversations.send(id, body.text);
+        const response: SendMessageResponse = sent.accepted ? { accepted: true } : { accepted: false, reason: sent.reason };
+        return json(response, sent.accepted ? 202 : 409);
+      }
+      if (resource === "conversations" && id && action === "stop") {
+        return json({ stopped: app.conversations.stop(id) });
+      }
+      return json({ error: "not found" }, 404);
+    }
+
+    return json({ error: "method not allowed" }, 405);
+  };
+}
+
+export function createFetch(app: App, webRoot: string) {
+  const handle = createHandler(app, webRoot);
+  return async (request: Request): Promise<Response> => {
+    const response = await handle(request);
+    response.headers.set(SERVER_HEADER, "1");
+    return response;
+  };
+}

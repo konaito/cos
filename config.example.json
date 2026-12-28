@@ -1,0 +1,13 @@
+{
+  "github": {
+    "owner": "your-login",
+    "commitEmail": "12345678+your-login@users.noreply.github.com",
+    "trusted": [],
+    "ownRepos": ["your-login/cos"],
+    "privatePatterns": ["[\\w.+-]+@example\\.com"]
+  },
+  "projectsDir": "~/projects",
+  "bots": {
+    "progress": { "notes": "この bot に足したい事情を書く" }
+  }
+}

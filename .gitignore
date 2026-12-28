@@ -1,0 +1,13 @@
+artifacts/
+node_modules/
+dist/
+.env
+.env.*
+*.log
+.DS_Store
+.void/
+.void-wrangler.jsonc
+.cloudflare/
+
+# 追加の bot の定義。README の「bot を足す」
+.claude/agents/local/

@@ -1,0 +1,75 @@
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+import { z } from "zod";
+
+const path = z.string().min(1).transform((value) => resolve(value.replace(/^~(?=$|\/)/, homedir())));
+const login = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]*(\[bot\])?$/, "GitHub のログイン名で書く");
+const repo = z.string().regex(/^[\w-]+\/[\w.-]+$/, "<持ち主>/<名前> で書く");
+const pattern = z.string().min(1).transform((value) => new RegExp(value, "i"));
+
+const schema = z.strictObject({
+  github: z
+    .strictObject({
+      owner: login.optional(),
+      commitEmail: z.string().regex(/@users\.noreply\.github\.com$/, "GitHub の noreply のメールアドレスで書く").optional(),
+      trusted: z.array(login).default([]),
+      ownRepos: z.array(repo).default([]),
+      privatePatterns: z.array(pattern).default([]),
+    })
+    .default({ trusted: [], ownRepos: [], privatePatterns: [] }),
+  projectsDir: path.optional(),
+  cam: path.optional(),
+  tracker: z
+    .strictObject({
+      script: path,
+      aliases: z.array(z.string().regex(/^[\w-]+\.ts$/)).default([]),
+      reads: z.array(z.string().regex(/^[a-z]+$/)).default([]),
+    })
+    .optional(),
+  bashGuard: path.optional(),
+  bots: z
+    .record(
+      z.string(),
+      z.strictObject({ access: z.enum(["read", "write"]).optional(), notes: z.string().optional(), scripts: z.array(path).default([]) }),
+    )
+    .default({}),
+  service: z
+    .strictObject({
+      label: z.string().regex(/^[a-z0-9.-]+$/).optional(),
+      notify: z.array(z.string()).min(1).optional(),
+      siteOrigin: z.url().optional(),
+      apiHost: z.string().optional(),
+      accessTeam: z.string().optional(),
+      apiAccessAud: z.string().optional(),
+      tunnelId: z.string().optional(),
+    })
+    .default({}),
+});
+
+export type Settings = z.output<typeof schema>;
+export type BotSettings = Settings["bots"][string];
+export type Tracker = NonNullable<Settings["tracker"]>;
+
+export function parseSettings(raw: unknown): Settings {
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) throw new Error(parsed.error.issues.map((issue) => `${issue.path.join(".") || "全体"}: ${issue.message}`).join("、"));
+  return parsed.data;
+}
+
+export function cosHome(): string {
+  return process.env.COS_HOME ?? join(homedir(), ".cos");
+}
+
+export function settingsPath(home = cosHome()): string {
+  return process.env.COS_CONFIG || join(home, "config.json");
+}
+
+export function readSettings(file = settingsPath()): Settings {
+  if (!existsSync(file)) return parseSettings({});
+  try {
+    return parseSettings(JSON.parse(readFileSync(file, "utf8")));
+  } catch (error) {
+    throw new Error(`設定 ${file} が読めない（${error instanceof Error ? error.message : String(error)}）`);
+  }
+}

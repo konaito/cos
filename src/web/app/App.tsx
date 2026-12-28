@@ -1,0 +1,113 @@
+import { useCallback, useEffect } from "react";
+import { Separator } from "@/components/ui/separator";
+import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import type { ConversationSummary } from "../../shared/protocol.ts";
+import { BotDetailPage, BotsPage } from "../bots/BotsPage.tsx";
+import { ChatView } from "../chat/ChatView.tsx";
+import { LimitBanner } from "../chat/LimitBanner.tsx";
+import { Notice } from "../components/Notice.tsx";
+import { api, connectionProblem, type ConnectionProblem } from "../lib/api.ts";
+import { Link, parseRoute, paths, useLocation, type Route } from "../lib/router.tsx";
+import { useResource, useSteady } from "../lib/useResource.ts";
+import { AppSidebar } from "./AppSidebar.tsx";
+
+const BOTS_IDLE_MS = 20_000;
+const BOTS_RUNNING_MS = 2000;
+const PROBLEM_GRACE_MS = 5000;
+
+const PROBLEM_TEXT: Record<ConnectionProblem, string> = {
+  unreachable: "サーバーにつながりません。Macのスリープか、サーバーの停止が考えられます。戻ると自動でつなぎ直します。",
+  session_expired: "ログインの期限が切れました。ページを読み込み直してください。",
+};
+
+function titleOf(route: Route, conversations: ConversationSummary[] | undefined): string {
+  switch (route.name) {
+    case "home":
+      return "新しい会話";
+    case "conversation":
+      return conversations?.find((conversation) => conversation.id === route.id)?.title ?? "会話";
+    case "bots":
+      return "botの一覧";
+    case "bot":
+      return route.botName;
+    case "unknown":
+      return "ページが見つかりません";
+  }
+}
+
+export function App() {
+  const { pathname } = useLocation();
+  const route = parseRoute(pathname);
+  const conversations = useResource(api.conversations, 4000);
+  const anyRunning = conversations.data?.some((conversation) => conversation.running) ?? false;
+  const state = useResource(api.state, 15_000);
+  const bots = useResource(api.bots, anyRunning ? BOTS_RUNNING_MS : BOTS_IDLE_MS);
+  const title = titleOf(route, conversations.data);
+  const problem = useSteady(connectionProblem(conversations.reason), PROBLEM_GRACE_MS);
+  // 会話の画面では、ChatView が会話の接続の切れを出す
+  const shownProblem = problem === "unreachable" && route.name === "conversation" ? undefined : problem;
+
+  const refreshConversations = conversations.refresh;
+  const refreshState = state.refresh;
+  const refreshBots = bots.refresh;
+  const onActivity = useCallback(() => {
+    refreshConversations();
+    refreshState();
+    refreshBots();
+  }, [refreshConversations, refreshState, refreshBots]);
+
+  useEffect(() => refreshBots(), [route.name, anyRunning, refreshBots]);
+  useEffect(() => {
+    document.title = `${title} | CoS`;
+  }, [title]);
+
+  return (
+    <TooltipProvider>
+      <SidebarProvider className="h-dvh" data-route={route.name}>
+        <AppSidebar route={route} conversations={conversations} bots={bots.data} />
+        <SidebarInset className="min-w-0 overflow-hidden">
+          <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
+            <SidebarTrigger aria-label="サイドバーの開閉" />
+            <Separator orientation="vertical" className="mr-2 h-4 self-center!" />
+            <p className="truncate text-sm" data-part="page-title">
+              {title}
+            </p>
+          </header>
+          {shownProblem && (
+            <div className="px-4 pt-3">
+              <Notice tone="error" role="alert" data-part="connection-problem" data-problem={shownProblem} title={PROBLEM_TEXT[shownProblem]} />
+            </div>
+          )}
+          <div className="min-h-0 flex-1">
+            {route.name === "home" || route.name === "conversation" ? (
+              <ChatView
+                key={route.name === "conversation" ? route.id : "new"}
+                id={route.name === "conversation" ? route.id : undefined}
+                serverLimit={state.data?.limit}
+                bots={bots.data}
+                onActivity={onActivity}
+              />
+            ) : (
+              <div className="h-full overflow-y-auto">
+                <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-6 py-8">
+                  <LimitBanner serverLimit={state.data?.limit} />
+                  {route.name === "bots" && <BotsPage bots={bots} agentsDir={state.data?.agentsDir} settingsFile={state.data?.settingsFile} />}
+                  {route.name === "bot" && <BotDetailPage key={route.botName} name={route.botName} />}
+                  {route.name === "unknown" && (
+                    <div className="flex flex-col gap-2" data-page="unknown">
+                      <h1 className="text-2xl font-medium tracking-tight">ページが見つかりません</h1>
+                      <Link href={paths.home} className="text-sm underline underline-offset-2">
+                        新しい会話へ
+                      </Link>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </SidebarInset>
+      </SidebarProvider>
+    </TooltipProvider>
+  );
+}

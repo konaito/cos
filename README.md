@@ -1,0 +1,112 @@
+# cos
+
+Claude CodeベースのChief of Staff（CoS）です。Webのチャットで入口の1体に頼むと、CoSが定義済みのbotから合う1体を選んで仕事を渡し、結果をまとめて返します。botの名前を言う必要はありません。合うbotがいなければ、チャットで「〇〇するbotを作って」と頼むと増やせます。
+
+サーバーは自分のMacで動き、手元のClaude Codeを使います。会話、botの記憶、追加したbotの定義は手元にだけ残ります。
+
+## 動かす
+
+要る物は次の3つです。
+
+- [Bun](https://bun.sh)（1.4.4で確かめた）
+- ログインしたClaude Code（2.1.358とAgent SDK 0.3.358で確かめた）。サブスクリプションで動かします。API鍵では動かしません
+- GitHubにログインした`gh`と`git`（GitHubを扱うbotだけが使う）
+
+```sh
+git clone https://github.com/konaito/cos.git
+cd cos
+bun install
+bun run start
+```
+
+`http://127.0.0.1:4517`を開きます。止めるときはCtrl+Cを押します。待ち受けは127.0.0.1だけです。ポートは`COS_PORT`で変えられます。
+
+確かめたのはmacOSだけです。
+
+## 設定
+
+設定が無くても、会話と、読むだけのbotは動きます。GitHubに書き込むbotは、持ち主が誰かを設定に書くまで止まります。
+
+`config.example.json`を`~/.cos/config.json`に写して直します。このファイルはbotからは書けません。次の1通から効くのは`bots`だけで、ほかの項目はサーバーを立て直すと効きます。
+
+| 項目 | 意味 |
+| --- | --- |
+| `github.owner` | 自分のGitHubのログイン名。botが書き込む相手を、この持ち主のリポジトリに絞る |
+| `github.commitEmail` | コミットとマージの名義にする、GitHubのnoreplyのメールアドレス |
+| `github.trusted` | 自分のほかに、issueやPRの文をbotに読ませてよい人 |
+| `github.ownRepos` | このCoS自身のリポジトリ。書かなければcheckoutのoriginから引く |
+| `github.privatePatterns` | publicのリポジトリに出してはいけない文字列の正規表現 |
+| `projectsDir` | リポジトリの置き場。既定は`~/.cos/projects` |
+| `bots.<名前>.access` | 追加したbotに許す権限。`read`か`write` |
+| `bots.<名前>.notes` | そのbotにだけ渡す追記 |
+| `bots.<名前>.scripts` | 読むだけのbotに動かしてよいスクリプトの絶対パス |
+| `cam` | 複数のアカウントを使い分ける[cam](https://github.com/konaito/cam)の置き場 |
+| `tracker` | issueの担当を取るCLI。`docs/design.md`の「仕事の担当」 |
+| `bashGuard` | 自分のPreToolUse hookをbotのBashにも掛けるときの、スクリプトのパス |
+| `service` | 常駐とトンネル。`docs/setup-site.md` |
+
+## botを足す
+
+botの定義は、Claude Codeの[subagent](https://code.claude.com/docs/en/sub-agents.md)のファイルです。置き場は2つあります。
+
+| 置き場 | 中身 |
+| --- | --- |
+| `.claude/agents/*.md` | 標準のbot。このリポジトリのgitで管理する |
+| `.claude/agents/local/*.md` | 自分で足したbot。このリポジトリのgitには入らない |
+
+足し方は2つです。どちらも、次の1通から呼べます。サーバーの立て直しは要りません。
+
+- チャットで「俳句を書くbotを作って」と頼む
+- `.claude/agents/local/<名前>.md`を自分で置く
+
+足したbotにできるのは、読むだけです。ファイルを書く、Bashを使う、手元のファイルとWebの両方を読むといった道具は、定義に書いても止まります。要る権限は画面のbotの一覧に出ます。許すときは、`~/.cos/config.json`の`bots.<名前>.access`に書きます。
+
+標準のbotと同じ`name`のbotは足せません。手で置くと、CoSは依頼を始めずに、重なっているファイルを画面に出します。
+
+`local/`の変更は、サーバーが手元のgit（remoteなし）に残します。`.claude/agents/local/`で`git log`を打つと読めます。
+
+`git clean -fdx`では、`local/`は消えません。中に別のgitがあるためです。`-ffdx`と、`f`を2つ重ねると消えます。gitが無い環境では履歴が残らず、`-fdx`でも消えます。
+
+## 標準のbot
+
+| bot | 仕事 |
+| --- | --- |
+| dev-manager | 自分のリポジトリの修正や追加と、新しいプロジェクトの立ち上げを受け持つ。コードは下の2体に渡し、検証に通ったPRをマージする |
+| implementer | worktreeでコードを書き、試験を流し、PRを出す |
+| verifier | PRの差分を読み、試験を自分で流して、合格か不合格かを返す |
+| progress | 自分のプロジェクトと仕事の進み具合を、手元とGitHubから読んで答える |
+| researcher | Webを調べて、出典つきのまとめを返す |
+| skill-publisher | 渡された本文をAgent Skillにして、privateのGitHubリポジトリに上げる |
+
+implementerとverifierは、CoSからではなくdev-managerから呼ばれます。PRで止める依頼ならマージしません。CoS自身のリポジトリのPRは、画面と文書だけの変更をマージし、ほかはPRまでで返します。
+
+## 知っておくこと
+
+botは確認の画面を出さずに動きます。できることはサーバーのhookで絞っていますが、全部は防げません。持ち主でない人がissueやPRに書いた文は、botに渡す前に抜きます。Webページの文は抜けません。防げる範囲と防げない範囲は、`docs/design.md`の「柵」にあります。
+
+## 更新を反映する
+
+画面（`src/web`）だけの変更なら、`git pull`と`bun run build`をして、ページを再読み込みします。サーバー（`src/server`、`src/shared`）の変更は、立て直しが要ります。
+
+## 外から使う
+
+Cloudflare WorkersとCloudflare Tunnelで、自分だけがログインできるサイトを出せます。常駐のしかたと合わせて、`docs/setup-site.md`にあります。
+
+## 確かめる
+
+```sh
+bun run typecheck
+bun test
+bun run talk "BunのSQLiteの使い方を調べて"
+bun run routing production
+```
+
+`talk`は画面なしで会話を流します。`routing production`は、CoSが依頼ごとにどのbotを選ぶかを見ます。この2つはClaude Codeを呼ぶので、利用枠を使います。ほかの確かめ方は`docs/design.md`にあります。
+
+## 文書
+
+- 決まり: `CLAUDE.md`
+- 設計: `docs/design.md`
+- サイトと常駐: `docs/setup-site.md`
+
+ライセンスはMITです。`src/web/components`には、ほかのMITの部品を写したものがあります。元の表示は、同じ場所の`LICENSE`にあります。

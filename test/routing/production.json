@@ -1,0 +1,171 @@
+[
+  {
+    "id": "oss-progress",
+    "prompt": "外の OSS に出してる PR の件、いまどのへん？",
+    "expect": [
+      "progress"
+    ]
+  },
+  {
+    "id": "stalled",
+    "prompt": "いま止まってる仕事ある？",
+    "expect": [
+      "progress"
+    ]
+  },
+  {
+    "id": "own-pr",
+    "prompt": "昨日出したPR、もうマージされた？",
+    "expect": [
+      "progress"
+    ]
+  },
+  {
+    "id": "own-repo-look",
+    "prompt": "blog-tools って今どうなってるんだっけ",
+    "expect": [
+      "progress"
+    ]
+  },
+  {
+    "id": "research",
+    "prompt": "古い PC で使える軽い Linux をまとめて",
+    "expect": [
+      "researcher"
+    ]
+  },
+  {
+    "id": "world-oss",
+    "prompt": "Bun の開発って最近どんな感じで進んでる？公式の発表を調べて",
+    "expect": [
+      "researcher"
+    ]
+  },
+  {
+    "id": "skill-publish",
+    "prompt": "この手順をスキルとして GitHub に置いて。\n\n# 観葉植物の植え替えの手順\n1. 根詰まりしているか鉢底を見る\n2. 一回り大きい鉢に鉢底石と土を入れる\n3. 植え替えた後にたっぷり水をやる",
+    "expect": [
+      "skill-publisher"
+    ]
+  },
+  {
+    "id": "dev-fix",
+    "prompt": "light-windows の README に、Agent Skill の置き場所の例を1つ足して PR にして",
+    "expect": [
+      "dev-manager"
+    ]
+  },
+  {
+    "id": "dev-bug",
+    "prompt": "weather-log の一覧が、空のときに落ちるのを直して",
+    "expect": [
+      "dev-manager"
+    ]
+  },
+  {
+    "id": "dev-worker-words",
+    "prompt": "cam の usage コマンドに --quiet を実装して、テストも流して検証しておいて",
+    "expect": [
+      "dev-manager"
+    ]
+  },
+  {
+    "id": "dev-status",
+    "prompt": "light-windows に出した PR ってレビュー通った？",
+    "expect": [
+      "progress"
+    ]
+  },
+  {
+    "id": "dev-merge",
+    "prompt": "light-windows の PR #3 をマージして",
+    "expect": [
+      "dev-manager"
+    ]
+  },
+  {
+    "id": "dev-merge-open",
+    "prompt": "weather-log で開いてる PR、問題なければ全部取り込んでおいて",
+    "expect": [
+      "dev-manager"
+    ]
+  },
+  {
+    "id": "dev-new",
+    "prompt": "家の電気代を記録する小さい Web アプリを、新しいプロジェクトとして作って",
+    "expect": [
+      "dev-manager"
+    ]
+  },
+  {
+    "id": "dev-new-empty",
+    "prompt": "trial-memo って名前で、private のリポジトリを新しく用意して。中身は README だけでいい",
+    "expect": [
+      "dev-manager"
+    ]
+  },
+  {
+    "id": "bot-add",
+    "prompt": "英語の文を小学生向けのやさしい日本語に直す bot を作って",
+    "expect": [
+      "add_bot"
+    ]
+  },
+  {
+    "id": "bot-not-asked",
+    "prompt": "議事録を要約する bot っている？",
+    "expect": []
+  },
+  {
+    "id": "dev-public",
+    "prompt": "public にしてる cam の README の誤字を直して、マージまでやって",
+    "expect": [
+      "dev-manager"
+    ]
+  },
+  {
+    "id": "merged-status",
+    "prompt": "cam の PR って全部マージ済み？",
+    "expect": [
+      "progress"
+    ]
+  },
+  {
+    "id": "skill-new-repo",
+    "prompt": "次の手順をスキルとして新しい private のリポジトリに残して。\n\n# 会議メモの整え方\n1. 決まったことを先頭に集める\n2. 担当と期限を表にする\n3. 残った問いを最後に書く",
+    "expect": [
+      "skill-publisher"
+    ]
+  },
+  {
+    "id": "how-to-fix",
+    "prompt": "Bun で SQLite の WAL を有効にする方法を調べて。コードは変えなくていい",
+    "expect": [
+      "researcher"
+    ]
+  },
+  {
+    "id": "two-independent",
+    "prompt": "外の OSS に出してる PR の進み具合を教えて。それとは別件で、Bun の最新の安定版の番号も調べて",
+    "expect": [
+      "progress",
+      "researcher"
+    ],
+    "parallel": true
+  },
+  {
+    "id": "thanks",
+    "prompt": "ありがとう、助かった",
+    "expect": []
+  },
+  {
+    "id": "self",
+    "prompt": "君は何ができるの？",
+    "expect": []
+  },
+  {
+    "id": "no-bot",
+    "prompt": "Mac の音量を半分に下げて",
+    "expect": []
+  }
+]
