@@ -27,6 +27,8 @@ const schema = z.strictObject({
       reads: z.array(z.string().regex(/^[a-z]+$/)).default([]),
     })
     .optional(),
+  // 同時に動く bot の数。Claude Code 自身の上限（64）を超えると、待たずに断られる。
+  maxBots: z.int().min(2).max(64).optional(),
   bashGuard: path.optional(),
   bots: z
     .record(

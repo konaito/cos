@@ -96,7 +96,7 @@ test("サーバーを立てたとき、自分の会話の控えに残った担�
   const script = join(home, "tracker.ts");
   const called = join(home, "called.txt");
   writeFileSync(script, `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(called)}, process.argv.slice(2).join(" ") + "\\n");\n`);
-  const manager = new ConversationManager({ home, space: home, tracker: { script, aliases: [], reads: [] } } as unknown as Config, new EventLogs());
+  const manager = new ConversationManager({ home, space: home, maxBots: 2, tracker: { script, aliases: [], reads: [] } } as unknown as Config, new EventLogs());
   const left = manager.create();
   manager.create();
   const file = join(home, "conversations", `${left.id}.json`);

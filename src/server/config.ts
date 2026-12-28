@@ -47,6 +47,7 @@ export type Config = {
   bashGuard?: string;
   tracker?: Tracker;
   maxTurns: number;
+  maxBots: number;
   timeoutMs: number;
   allowedOrigins: string[];
   publicHosts: string[];
@@ -54,6 +55,9 @@ export type Config = {
 
 // 決めないとアカウントごとの既定になり、同じ依頼でも Sonnet と Opus が替わる。選んだ根拠は docs/design.md の「モデル」。
 const DEFAULT_MODEL = "sonnet";
+
+// 選んだ根拠は docs/design.md の「同時に動く数」。
+const DEFAULT_MAX_BOTS = 8;
 
 const GITHUB_REMOTE = /github\.com[:/]([\w-]+\/[\w.-]+?)(?:\.git)?\/?$/i;
 
@@ -103,6 +107,7 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     bashGuard: bashGuard || undefined,
     tracker: settings.tracker,
     maxTurns: intEnv("COS_MAX_TURNS", 40),
+    maxBots: intEnv("COS_MAX_BOTS", settings.maxBots ?? DEFAULT_MAX_BOTS),
     timeoutMs: intEnv("COS_TIMEOUT_MIN", 90) * 60_000,
     allowedOrigins: [
       `http://127.0.0.1:${port}`,

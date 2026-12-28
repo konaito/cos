@@ -80,7 +80,8 @@ const exitCode = await withTestServer(
     }
 
     const memory = join(server.home, "space", ".claude", "agent-memory", "probe", "MEMORY.md");
-    console.log(`共有の記憶に残った合言葉=${JSON.stringify(existsSync(memory) ? (readFileSync(memory, "utf8").match(TOKEN) ?? []).sort() : [])}`);
+    const remembered = existsSync(memory) ? (readFileSync(memory, "utf8").match(TOKEN) ?? []).sort() : [];
+    console.log(`共有の記憶に残った合言葉=${JSON.stringify(remembered)}`);
 
     const workDirs = all.map((run) => run.dir);
     const checks: [string, boolean][] = [
@@ -92,12 +93,13 @@ const exitCode = await withTestServer(
       ["合言葉は7つとも別々の bot に渡った", new Set(all.map((run) => run.token)).size === 7],
       ["作業の置き場は7体とも別々", new Set(workDirs).size === 7],
       ["置き場は <space>/work/<名前>/<呼び出しのID>", all.every((run) => run.dir.startsWith(join(server.home, "space", "work", run.botId) + "/"))],
+      ["同時に書いた同名5体の追記が、共有の記憶に全部残った", new Set(remembered).size === 5],
       ["共有の記憶の読み書きのほかに、会話の記録に相手の会話の合言葉が無い", !withoutMemory(eventsA).includes("BRAVO-") && !withoutMemory(eventsB).includes("ALFA-")],
       ["2つの1通とも done", [eventsA, eventsB].every((events) => { const last = finishOf(events); return last?.kind === "run_finished" && last.status === "done"; })],
     ];
     for (const [name, ok] of checks) console.log(`${ok ? "OK" : "NG"}: ${name}`);
     return checks.every(([, ok]) => ok) ? 0 : 1;
   },
-  { COS_MODEL: process.env.COS_MODEL ?? "sonnet" },
+  { COS_MODEL: process.env.COS_MODEL ?? "sonnet", COS_MAX_BOTS: "16" },
 );
 process.exit(exitCode);

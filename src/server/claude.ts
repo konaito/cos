@@ -14,6 +14,8 @@ import { sessionEnv } from "./env.ts";
 import { denyAgentsDirWrites, denyPublicRepo } from "./guard.ts";
 import { denyReadOnlyWrites } from "./readonly.ts";
 import { MessageReducer, type Outcome } from "./reducer.ts";
+import { guardMemory } from "./memory.ts";
+import { InProcessBots, parallelOf } from "./parallel.ts";
 import { readSettings } from "./settings.ts";
 import { guardTracker } from "./trackerguard.ts";
 import { withholdOutsiders } from "./trust.ts";
@@ -47,8 +49,7 @@ export function currentPolicy(config: Config): Policy {
   return new Policy(readAgents(config.agentsDir), readSettings(config.settingsFile).bots, config.space);
 }
 
-export function sessionOptions(config: Config, launcher: string | undefined, claims?: Claims, asked = false): Options {
-  const policy = currentPolicy(config);
+export function sessionOptions(config: Config, launcher: string | undefined, claims?: Claims, asked = false, policy = currentPolicy(config), bots = new InProcessBots(parallelOf(config), policy, claims)): Options {
   const world = realWorld(config);
   const approvals = approvalsOf(config.home);
   return {
@@ -84,13 +85,17 @@ export function sessionOptions(config: Config, launcher: string | undefined, cla
         { matcher: "Bash", hooks: [guardTracker(policy, config.tracker, claims, world)], timeout: 200, onFailure: "block" },
         {
           matcher: "Write|Edit|NotebookEdit|Bash",
-          hooks: [denyReadOnlyWrites(policy, config.tracker), denyDevWorker(policy, config.space, config.projectsDir), denyAgentsDirWrites(policy, config)],
+          hooks: [denyReadOnlyWrites(policy, config.tracker), denyDevWorker(policy, config.space, config.projectsDir), denyAgentsDirWrites(policy, config), guardMemory(policy, config.space)],
           onFailure: "block",
         },
         { matcher: "Agent|Task", hooks: [denyOffListDelegation(policy)], onFailure: "block" },
+        // 空きを待つ間は1通の時間の内なので、hook の時間切れは1通の上限より長くする。
+        { matcher: "Agent|Task", hooks: [bots.wait], timeout: config.timeoutMs / 1000 + 60, onFailure: "block" },
       ],
-      SubagentStart: [{ hooks: [assignWorkDir(config.space, policy)] }],
-      SubagentStop: [{ hooks: [recordVerdict(policy, approvals)] }],
+      PostToolUse: [{ matcher: "Agent|Task", hooks: [bots.free] }],
+      PostToolUseFailure: [{ matcher: "Agent|Task", hooks: [bots.free] }],
+      SubagentStart: [{ hooks: [assignWorkDir(config.space, policy, bots.begin)] }],
+      SubagentStop: [{ hooks: [recordVerdict(policy, approvals), bots.end] }],
     },
     // bot は親が bypassPermissions のときだけ確認なしで動く。CoS 自身の道具は Agent と add_bot だけ。
     permissionMode: "bypassPermissions",
@@ -123,8 +128,10 @@ export async function runClaude(config: Config, request: RunRequest): Promise<Ru
   if (request.signal?.aborted) onOuterAbort();
   request.signal?.addEventListener("abort", onOuterAbort, { once: true });
 
+  const policy = currentPolicy(config);
+  const bots = new InProcessBots(parallelOf(config), policy, request.claims);
   const options: Options = {
-    ...sessionOptions(config, request.launcher, request.claims, request.asked !== undefined && ownerAsked(request.asked.text, request.asked.before)),
+    ...sessionOptions(config, request.launcher, request.claims, request.asked !== undefined && ownerAsked(request.asked.text, request.asked.before), policy, bots),
     abortController: abort,
     resume: request.resume,
     stderr: (data) => {
@@ -156,6 +163,7 @@ export async function runClaude(config: Config, request: RunRequest): Promise<Ru
   } finally {
     clearTimeout(timer);
     request.signal?.removeEventListener("abort", onOuterAbort);
+    await bots.close();
   }
 
   if (stopReason === "timeout") {

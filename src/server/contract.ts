@@ -5,11 +5,11 @@ import { trackerForms } from "./trackerguard.ts";
 import { workDir, workRoot } from "./workplace.ts";
 
 // 全 bot に足す文は1通で1つなので、呼び出しごとに違う置き場と、bot ごとの追記は、bot が始まるときに渡す。
-export function assignWorkDir(space: string, policy: Policy): HookCallback {
+export function assignWorkDir(space: string, policy: Policy, begin: (id: string, bot: string) => string = () => ""): HookCallback {
   return async (input) => {
     if (input.hook_event_name !== "SubagentStart") return {};
     const { notes } = policy.of(input.agent_type);
-    const place = `この呼び出し専用の作業の置き場: ${workDir(space, input.agent_type, input.agent_id)}/`;
+    const place = `この呼び出し専用の作業の置き場: ${workDir(space, input.agent_type, input.agent_id)}/\n${begin(input.agent_id, input.agent_type)}`.trimEnd();
     return {
       hookSpecificOutput: {
         hookEventName: "SubagentStart",

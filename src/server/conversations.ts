@@ -7,6 +7,7 @@ import { runClaude } from "./claude.ts";
 import { Claims, claimRunner } from "./claims.ts";
 import type { Config } from "./config.ts";
 import type { EventLog, EventLogs } from "./events.ts";
+import { parallelOf } from "./parallel.ts";
 import { chooseProfile } from "./profile.ts";
 import { foreignAgents, prepareSpace } from "./space.ts";
 
@@ -130,7 +131,7 @@ export class ConversationManager {
   private claimsOf(id: string, leftovers: string[]): Claims {
     return new Claims(`cos:${id}:${Date.now().toString(36)}`, claimRunner(this.config.tracker?.script, this.config.space), (sessions) => {
       this.save({ ...this.read(id)!, claims: sessions.length > 0 ? sessions : undefined });
-    }, leftovers);
+    }, leftovers, undefined, parallelOf(this.config).board);
   }
 
   private async run(record: ConversationRecord, asked: { text: string; before: string }, signal: AbortSignal): Promise<RunStatus> {

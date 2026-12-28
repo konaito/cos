@@ -26,6 +26,9 @@ export type AgentFile = {
   raw: string;
 };
 
+// 動いている bot の記憶の写しの置き場。まとめる前なので、記憶としては見せない。
+export const RUNNING_DIR = ".running";
+
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
 const OUTSIDE_FIELDS = ["hooks", "mcpServers", "permissionMode"];
 const MEMORY_SCOPES = new Set(["project", "local", "user"]);
@@ -37,7 +40,7 @@ const MEMORY_DIRS: Record<Exclude<MemoryScope, "user">, string> = {
 function walk(dir: string): string[] {
   if (!existsSync(dir)) return [];
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    if (entry.name === ".git") return [];
+    if (entry.name === ".git" || entry.name === RUNNING_DIR) return [];
     const path = join(dir, entry.name);
     return entry.isDirectory() ? walk(path) : [path];
   });

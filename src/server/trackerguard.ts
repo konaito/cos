@@ -94,7 +94,7 @@ const deny = (reason: string) => ({
   },
 });
 
-export function guardTracker(policy: Policy, tracker: Tracker | undefined, claims: Claims | undefined, world: World): HookCallback {
+export function guardTracker(policy: Policy, tracker: Tracker | undefined, claims: Claims | undefined, world: World, self?: string): HookCallback {
   return async (input) => {
     if (input.hook_event_name !== "PreToolUse" || input.tool_name !== "Bash" || tracker === undefined) return {};
     const toolInput = input.tool_input as { command?: unknown };
@@ -109,7 +109,7 @@ export function guardTracker(policy: Policy, tracker: Tracker | undefined, claim
       if (call.kind === "note") return {};
 
       if (!claims) return deny("担当を控える所が無いので、担当を取れない");
-      const { code, text } = await claims.claim(call.repo, call.number);
+      const { code, text } = await claims.claim(call.repo, call.number, input.agent_id ?? self);
       if (code === ALREADY_TAKEN) return deny(`${text}。この issue の仕事には触らず、担当がいたと報告して終える`);
       if (code !== 0) return deny(`担当を取れなかった（${text.slice(0, 300)}）。担当を取れないまま着手しない`);
       // 担当はここでサーバーが取り終えている。bot のシェルでもう一度取ると、止めた後に走り残って付け直すことがある。
