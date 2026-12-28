@@ -39,10 +39,15 @@ export class SessionExpiredError extends Error {
 
 export type ConnectionProblem = "unreachable" | "session_expired";
 
+// Cloudflare の手前の失敗。サーバーに届いたかは分からない。
+const GATEWAY_STATUS = new Set([502, 504, 522, 524]);
+// 返事の来ない送信を待ち続けると、後の文が送れず、取り消しもできない。
+const SEND_TIMEOUT_MS = 120_000;
+
 export function connectionProblem(reason: unknown): ConnectionProblem | undefined {
   if (reason instanceof SessionExpiredError) return "session_expired";
   if (reason instanceof TypeError) return "unreachable";
-  if (reason instanceof ApiError && reason.code === UNREACHABLE_CODE) return "unreachable";
+  if (reason instanceof ApiError && (reason.code === UNREACHABLE_CODE || GATEWAY_STATUS.has(reason.status))) return "unreachable";
   return undefined;
 }
 
@@ -64,12 +69,23 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   return (await response.json()) as T;
 }
 
-async function post(path: string, body: unknown): Promise<Response> {
+async function post(path: string, body: unknown, signal?: AbortSignal): Promise<Response> {
   return request(path, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
+    signal,
   });
+}
+
+// 届いたか分からない失敗は TypeError にする。画面は同じ ID で送り直すので、2通にはならない。
+async function unsure<T>(work: Promise<T>): Promise<T> {
+  try {
+    return await work;
+  } catch (reason) {
+    if (reason instanceof SessionExpiredError || reason instanceof TypeError) throw reason;
+    throw new TypeError(`サーバーの返事を受け取れなかった（${String(reason)}）`);
+  }
 }
 
 async function postJson<T>(path: string, body: unknown): Promise<T> {
@@ -102,10 +118,10 @@ export const api = {
 
   async send(id: string, messageId: string, text: string, images: string[] = []): Promise<void> {
     const body: SendMessageRequest = { text, messageId, ...(images.length > 0 ? { images: images.map(uploadOf) } : {}) };
-    const response = await post(messagesPath(id, images.length), body);
+    const response = await unsure(post(messagesPath(id, images.length), body, AbortSignal.timeout(SEND_TIMEOUT_MS)));
     if (response.status === 404 && images.length > 0) throw new Error("サーバーが古い版で、画像を受け取れません。サーバーを更新して立て直すか、画像を外して送ってください");
     if (!response.ok && response.status !== 409) throw await toApiError(response);
-    const result = (await response.json()) as SendMessageResponse;
+    const result = await unsure(response.json() as Promise<SendMessageResponse>);
     if (!result.accepted) throw new Error(result.reason);
   },
 

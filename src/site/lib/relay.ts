@@ -18,6 +18,7 @@ export async function relay(request: Request, settings: Partial<RelaySettings>, 
   if (!apiOrigin || !clientId || !clientSecret) return unreachable("中継先かサービストークンの設定が無い");
 
   const source = new URL(request.url);
+  if (!URL.canParse(apiOrigin)) return unreachable("中継先が URL でない");
   const target = new URL(source.pathname + source.search, apiOrigin);
   if (target.origin !== new URL(apiOrigin).origin || !target.pathname.startsWith("/api/")) {
     return Response.json({ error: "not found" }, { status: 404 });

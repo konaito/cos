@@ -3,6 +3,7 @@ import { join, normalize, sep } from "node:path";
 import { SERVER_HEADER, type CancelMessageResponse, type ModelChoice, type SendMessageRequest, type SendMessageResponse, type StopRequest, type StopResponse, type StreamEvent } from "../shared/protocol.ts";
 import type { App } from "./app.ts";
 import { briefEvent, toolDetail } from "./brief.ts";
+import type { EventLog } from "./events.ts";
 import { imageFile } from "./images.ts";
 
 const HEARTBEAT_MS = 15_000;
@@ -24,18 +25,37 @@ export function originAllowed(origin: string | null, method: string, allowed: st
   return allowed.includes(origin);
 }
 
-function sse(app: App, conversationId: string, after: number, signal: AbortSignal, shape: (event: StreamEvent) => StreamEvent): Response {
+// 立て直しや続きの取り込みに失敗しても、いまある控えは見せる。次に開いたときにもう一度試す。
+async function opened(app: App, id: string): Promise<void> {
+  await app.conversations.open(id).catch((error) => console.error(`会話 ${id} を開けなかった: ${String(error)}`));
+}
+
+// SSE の id は「番号:時刻」。控えが作り直されたり欠けたりすると、同じ番号が別の出来事を指すので、時刻でも確かめる。
+function resumeFrom(log: EventLog, cursor: string): number {
+  const colon = cursor.indexOf(":");
+  const seq = Number(colon < 0 ? cursor : cursor.slice(0, colon));
+  if (!Number.isInteger(seq) || seq <= 0) return 0;
+  const [found] = log.read(seq - 1);
+  if (found?.seq === seq) return colon < 0 || found.at === cursor.slice(colon + 1) ? seq : 0;
+  return seq === log.read().at(-1)?.seq ? seq : 0;
+}
+
+function sse(app: App, conversationId: string, cursor: string, signal: AbortSignal, shape: (event: StreamEvent) => StreamEvent): Response {
   const log = app.conversations.log(conversationId);
+  const after = resumeFrom(log, cursor);
   const encoder = new TextEncoder();
   let cleanup = () => {};
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
+      const write = (text: string) => controller.enqueue(encoder.encode(text));
       const send = (event: StreamEvent) => {
-        const id = event.seq === null ? "" : `id: ${event.seq}\n`;
-        controller.enqueue(encoder.encode(`${id}data: ${JSON.stringify(shape(event))}\n\n`));
+        const id = event.seq === null ? "" : `id: ${event.seq}:${event.at}\n`;
+        write(`${id}data: ${JSON.stringify(shape(event))}\n\n`);
       };
       // Bun は最初のチャンクまで応答のヘッダを送らないので、記録が空の会話でもすぐ1行書く
-      controller.enqueue(encoder.encode(": open\n\n"));
+      write(": open\n\n");
+      // 始めから流すときは、画面が前に持っていた分を捨てさせる。
+      if (after === 0) write("event: reset\ndata: {}\n\n");
       let lastSeq = after;
       const unsubscribe = log.subscribe((event) => {
         if (event.seq !== null) {
@@ -49,7 +69,14 @@ function sse(app: App, conversationId: string, after: number, signal: AbortSigna
         lastSeq = event.seq;
         send(event);
       }
-      const heartbeat = setInterval(() => controller.enqueue(encoder.encode(": keep-alive\n\n")), HEARTBEAT_MS);
+      // 閉じた流れに書くと投げる。タイマーの中で投げると、サーバーごと落ちる。
+      const heartbeat = setInterval(() => {
+        try {
+          write(": keep-alive\n\n");
+        } catch {
+          cleanup();
+        }
+      }, HEARTBEAT_MS);
       cleanup = () => {
         clearInterval(heartbeat);
         unsubscribe();
@@ -130,20 +157,20 @@ function createHandler(app: App, webRoot: string) {
       if (resource === "conversations" && id && action === "log") {
         if (!app.conversations.get(id)) return json({ error: "会話が無い" }, 404);
         const after = Number(url.searchParams.get("after") ?? 0);
-        await app.conversations.open(id);
+        await opened(app, id);
         return json(app.conversations.log(id).read(Number.isFinite(after) ? after : 0));
       }
       if (resource === "conversations" && id && action === "events") {
         if (!app.conversations.get(id)) return json({ error: "会話が無い" }, 404);
-        const after = Number(request.headers.get("last-event-id") ?? url.searchParams.get("after") ?? 0);
-        await app.conversations.open(id);
+        const cursor = request.headers.get("last-event-id") ?? url.searchParams.get("after") ?? "0";
+        await opened(app, id);
         // 控えを先に流す。端末で続けた分は、読み終わりしだい同じ流れに足す。
         app.conversations.catchUp(id).catch((error) => console.error(`端末で続けた分を読めなかった: ${String(error)}`));
-        return sse(app, id, Number.isFinite(after) ? after : 0, request.signal, url.searchParams.get("brief") === "1" ? briefEvent : (event) => event);
+        return sse(app, id, cursor, request.signal, url.searchParams.get("brief") === "1" ? briefEvent : (event) => event);
       }
       if (resource === "conversations" && id && action === "tools" && target && !targetAction) {
         if (!app.conversations.get(id)) return json({ error: "会話が無い" }, 404);
-        await app.conversations.open(id);
+        await opened(app, id);
         const detail = toolDetail(app.conversations.log(id).read(), decodeURIComponent(target));
         return detail ? json(detail) : json({ error: "この操作の記録が無い" }, 404);
       }
@@ -167,7 +194,7 @@ function createHandler(app: App, webRoot: string) {
           return settings ? json(settings) : json({ error: "使えないモデルか effort" }, 400);
         } catch (error) {
           console.error(`モデルを選べなかった: ${String(error)}`);
-          return json({ error: "モデルの一覧を取れなかった" }, 503);
+          return json({ error: `モデルを選べなかった（${String(error).slice(0, 200)}）` }, 503);
         }
       }
       if (resource === "conversations" && id && action === "messages" && target && targetAction === "cancel") {
@@ -205,7 +232,11 @@ function createHandler(app: App, webRoot: string) {
 export function createFetch(app: App, webRoot: string) {
   const handle = createHandler(app, webRoot);
   return async (request: Request): Promise<Response> => {
-    const response = await handle(request);
+    // 投げたままにすると、見出しの無い応答になり、サイトの中継が「サーバーにつながらない」と読んで理由が消える。
+    const response = await handle(request).catch((error) => {
+      console.error(`${request.method} ${new URL(request.url).pathname} に失敗した: ${String(error)}`);
+      return json({ error: `サーバーの中で失敗した（${String(error).slice(0, 300)}）` }, 500);
+    });
     response.headers.set(SERVER_HEADER, "1");
     return response;
   };

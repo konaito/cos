@@ -10,7 +10,7 @@ const AT = Date.parse("2026-12-26T12:00:00.000Z");
 const line = (seed: number) => `${String(seed).padStart(4, "0")} src/example/file-${seed % 37}.ts: 作り物の出力の行。長い記録を模す ${(seed * 7919) % 100003}\n`;
 const lines = (seed: number, count: number) => Array.from({ length: count }, (_, index) => line(seed + index)).join("");
 
-// 道具の出力が大半を占める、約1.4MBの作り物の会話。
+// 道具の出力が大半を占める、約1.2MBの作り物の会話。
 export function heavyConversation(id: string, title: string): { id: string; title: string; lastStatus: "done"; events: LogEvent[] } {
   const bodies: PersistedBody[] = [
     { kind: "user", text: title },

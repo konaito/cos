@@ -13,7 +13,13 @@ class FakeSource {
   constructor(readonly url: string) {
     FakeSource.all.push(this);
   }
-  addEventListener(): void {}
+  private resets: (() => void)[] = [];
+  addEventListener(_kind: string, listener: () => void): void {
+    this.resets.push(listener);
+  }
+  reset(): void {
+    for (const listener of this.resets) listener();
+  }
   close(): void {
     this.readyState = 2;
   }
@@ -68,6 +74,22 @@ describe("会話の流れ", () => {
     store.stop();
     store.start();
     expect(after(FakeSource.all[1]!)).toBe(`3:${at}`);
+    store.stop();
+  });
+
+  test("戻った先の控えが作り直されていたら、前の中身を捨てて流し直した分を出す", () => {
+    const { store } = opened();
+    store.stop();
+    store.start();
+    const again = FakeSource.all[1]!;
+    again.open();
+    again.reset();
+    again.send({ kind: "user", text: "作り直した文", seq: 1, at });
+    jest.advanceTimersByTime(50);
+    expect(store.getSnapshot().timeline.items).toMatchObject([{ kind: "user", text: "作り直した文" }, { kind: "run" }]);
+    store.stop();
+    store.start();
+    expect(after(FakeSource.all[2]!)).toBe("1");
     store.stop();
   });
 

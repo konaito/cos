@@ -65,7 +65,7 @@ describe("サーバーの口", () => {
     const reader = (await ask(path)).body!.getReader();
     const decoder = new TextDecoder();
     let text = "";
-    const events = () => text.split("\n").flatMap((line) => (line.startsWith("data: ") ? [line.slice(6)] : []));
+    const events = () => text.split("\n").flatMap((line) => (line.startsWith("data: ") && line !== "data: {}" ? [line.slice(6)] : []));
     during();
     while (events().length < count) {
       const { done, value } = await reader.read();
