@@ -255,7 +255,7 @@ const AssistantMessage: FC = () => {
           {({ part, children }) => {
             switch (part.type) {
               case "group-tool":
-                return <div className="flex flex-col gap-2">{children}</div>;
+                return <div className="flex flex-col gap-2 empty:hidden">{children}</div>;
               case "text":
                 return <MarkdownText />;
               case "tool-call":

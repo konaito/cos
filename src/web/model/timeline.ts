@@ -145,7 +145,7 @@ function withOpenRun(timeline: Timeline, at: string, update: (run: RunItem) => R
   return { ...timeline, items: [...timeline.items, update(newRun(timeline.lastSeq + 1, at))] };
 }
 
-function hasJob(job: Job, jobId: string): boolean {
+export function hasJob(job: Job, jobId: string): boolean {
   return job.jobId === jobId || job.steps.some((step) => step.kind === "job" && hasJob(step.job, jobId));
 }
 
@@ -329,6 +329,11 @@ export function childJobs(job: Job): Job[] {
 export function jobsOf(run: RunItem): Job[] {
   const withChildren = (job: Job): Job[] => [job, ...childJobs(job).flatMap(withChildren)];
   return run.parts.flatMap((part) => (part.kind === "job" ? withChildren(part.job) : []));
+}
+
+// 会話の中で CoS が立てた bot の仕事。bot の下の仕事は、親の steps の中にある。
+export function rootJobs(timeline: Timeline): Job[] {
+  return timeline.items.flatMap((item) => (item.kind === "run" ? item.parts.flatMap((part) => (part.kind === "job" ? [part.job] : [])) : []));
 }
 
 function allJobs(timeline: Timeline): Job[] {

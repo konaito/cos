@@ -453,7 +453,7 @@ const BAR = `(() => {
   return {
     count: toggle ? Number(toggle.dataset.runningCount) : null,
     expanded: toggle?.getAttribute("aria-expanded") ?? null,
-    open: bar !== null,
+    open: bar !== null && !bar.hidden,
     bots: Object.fromEntries([...document.querySelectorAll("[data-bar-bot]")].map((e) => [e.dataset.barBot, Number(e.dataset.runningJobs)])),
   };
 })()`;
@@ -464,10 +464,14 @@ const BAR_LAYOUT = `(() => {
   const input = document.querySelector('[data-testid="composer-input"]').getBoundingClientRect();
   return { inside: bar.left >= 0 && bar.right <= innerWidth && bar.top >= 0 && bar.bottom <= innerHeight, clearOfComposer: bar.bottom <= input.top || bar.left >= input.right, overflow: document.documentElement.scrollWidth - innerWidth };
 })()`;
+// bot の稼働のカードは右のバーにだけある。
+const CARDS_IN_CHAT = `document.querySelectorAll('[data-conversation-id] :is([data-job-id], [data-slot="task-card"])').length`;
+const FOCUSED = (jobId: string) => `(() => { const card = document.getElementById(${JSON.stringify(`job-${jobId}`)}); const box = card?.getBoundingClientRect(); return { focused: card?.dataset.focused === "true", visible: box !== undefined && box.height > 0 && box.bottom > 0 && box.top < innerHeight, hash: location.hash }; })()`;
+type Focused = { focused: boolean; visible: boolean; hash: string };
 const COMPOSER_READY = `(() => { const input = document.querySelector('[data-testid="composer-input"]'); return input !== null && !input.disabled && document.activeElement === input; })()`;
 const COMPOSING_ENTER = `(() => { const input = document.querySelector('[data-testid="composer-input"]'); input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); return input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, isComposing: true })) && input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })); })()`;
 const ROOT = `(() => { const r = document.querySelector("[data-conversation-id]"); return r ? { id: r.dataset.conversationId, status: r.dataset.runStatus, loaded: r.dataset.loaded, runningJobs: Number(r.dataset.runningJobs) } : null; })()`;
-const CARDS = `[...document.querySelectorAll("[data-job-id]")].map((e) => ({ id: e.dataset.jobId, bot: e.dataset.botId, status: e.dataset.jobStatus, parts: [...e.querySelectorAll('[data-slot="task-card-transcript"] > [data-part]')].map((p) => p.dataset.part), live: e.querySelector('[data-part="live"]')?.textContent.length ?? 0, tools: e.querySelectorAll("[data-tool-id]").length, steps: Number(e.dataset.stepCount) }))`;
+const CARDS = `[...document.querySelectorAll('[data-part="job-list"] > [data-job-id]')].reverse().flatMap((top) => [top, ...top.querySelectorAll("[data-job-id]")]).map((e) => ({ id: e.dataset.jobId, bot: e.dataset.botId, status: e.dataset.jobStatus, parts: [...e.querySelectorAll('[data-slot="task-card-transcript"] > [data-part]')].map((p) => p.dataset.part), live: e.querySelector('[data-part="live"]')?.textContent.length ?? 0, tools: e.querySelectorAll("[data-tool-id]").length, steps: Number(e.dataset.stepCount) }))`;
 const COUNTS = `({ users: document.querySelectorAll('[data-role="user"]').length, cos: document.querySelectorAll('[data-role="assistant"]').length, stop: document.querySelector('[data-testid="stop"]') !== null, notices: [...document.querySelectorAll('[data-part="run-notice"]')].map((e) => ({ status: e.dataset.status, interrupted: e.dataset.interrupted ?? "" })), banners: [...document.querySelectorAll('[data-testid="limit-banner"]')].map((e) => ({ resetsAt: e.dataset.resetsAt, expired: e.dataset.expired, source: e.dataset.source })) })`;
 const WATCH_STREAM = `(() => { window.__cosLengths = []; new MutationObserver(() => { const root = document.querySelector("[data-conversation-id]"); if (root?.dataset.runStatus !== "running") return; const all = document.querySelectorAll('[data-role="assistant"]'); const length = all[all.length - 1]?.querySelector('${COS_TEXT}')?.textContent.length ?? 0; const seen = window.__cosLengths; if (length > 0 && seen[seen.length - 1] !== length) seen.push(length); }).observe(document.body, { subtree: true, childList: true, characterData: true }); return true; })()`;
 const PAGE_DIAGNOSTICS = `({ href: location.href, sinceLoadMs: Math.round(performance.now()), root: { ...document.querySelector("[data-conversation-id]")?.dataset }, requests: performance.getEntriesByType("resource").filter((entry) => entry.name.includes("/api/")).slice(-14).map((entry) => [entry.name.replace(location.origin, ""), Math.round(entry.startTime), Math.round(entry.duration), entry.responseStatus]) })`;
@@ -525,7 +529,12 @@ class Run {
     return root!.id;
   }
 
+  openActivity(): void {
+    if (this.browser.eval<Bar>(BAR).expanded === "false") this.browser.click(TOGGLE_BAR);
+  }
+
   openCards(): void {
+    this.openActivity();
     for (let count = this.browser.eval<number>(`document.querySelectorAll('${CLOSED_CARD}').length`); count > 0; count--) {
       this.browser.click(CLOSED_CARD);
     }
@@ -775,6 +784,11 @@ async function driveDelegation(run: Run): Promise<void> {
   await run.openConversation(seed);
   const log = readLog(state, seed);
   const started = log.filter((event) => event.kind === "job_started");
+  run.same("会話の中に稼働のカードは無い", browser.eval<number>(CARDS_IN_CHAT), 0);
+  run.same("終わった会話では、アクティビティは閉じていて開くボタンがある", browser.eval<Bar>(BAR), { count: 0, expanded: "false", open: false, bots: {} });
+  run.openActivity();
+  run.same("開くと出る", browser.eval<Bar>(BAR).open, true);
+  run.same("新しい仕事が上に並ぶ", browser.eval<string[]>(`[...document.querySelectorAll('[data-part="job-list"] > [data-job-id]')].map((e) => e.dataset.jobId)`), started.map((event) => event.jobId).reverse());
   run.same("終わったカードは閉じて短くまとまる", browser.eval<string[][]>(`[...document.querySelectorAll("[data-job-id]")].map((e) => [...e.querySelectorAll("[data-part]")].map((p) => p.dataset.part))`), started.map(() => []));
   run.openCards();
   const cards = browser.eval<Card[]>(CARDS);
@@ -842,7 +856,9 @@ async function driveDelegation(run: Run): Promise<void> {
   run.check("右のバーで、動いている bot が分かる", true, JSON.stringify(working));
   browser.click(`[data-bar-bot="${both[0]!.bot}"] a`);
   const jumped = await browser.until<string>("バーの bot から仕事のカードへ移る", "location.hash", (hash) => hash === `#job-${both[0]!.id}`, 5000);
+  await browser.until<Focused>("その仕事が強調されて見える", FOCUSED(both[0]!.id), (value) => value.focused && value.visible, 5000);
   run.check("バーの bot を押すと、その仕事のカードへ移る", true, jumped);
+  run.same("動いている間も、会話の中に稼働のカードは無い", browser.eval<number>(CARDS_IN_CHAT), 0);
   await run.status("done");
   const beside = browser.eval<{ stop: boolean; stopAll: boolean; ready: boolean; activity: boolean; root: Root }>(
     `({ stop: document.querySelector('[data-testid="stop"]') !== null, stopAll: document.querySelector('[data-testid="stop-all"]') !== null, ready: !document.querySelector('[data-testid="composer-input"]').disabled, activity: document.querySelector('[data-part="run-activity"]') !== null, root: ${ROOT} })`,
@@ -854,8 +870,12 @@ async function driveDelegation(run: Run): Promise<void> {
   );
   browser.screenshot("03-two-running");
   await run.settled();
-  await browser.until<Bar>("右のバーが消える", BAR, (value) => !value.open && value.count === null, 5000);
-  run.check("終わると、右のバーも開くボタンも消える", true);
+  const after = await browser.until<Bar>("動いている bot の行が消える", BAR, (value) => value.count === 0 && Object.keys(value.bots).length === 0, 5000);
+  run.check("終わっても、開いていたアクティビティは開いたまま", after.open, JSON.stringify(after));
+  browser.click(TOGGLE_BAR);
+  run.same("閉じられる", browser.eval<Bar>(BAR).open, false);
+  browser.click(TOGGLE_BAR);
+  run.same("開き直せる", browser.eval<Bar>(BAR).open, true);
   const finished = browser.eval<Card[]>(CARDS);
   const liveStatuses = jobStatuses(readLog(state, id));
   run.same(
@@ -881,6 +901,29 @@ async function driveDelegation(run: Run): Promise<void> {
   run.same("開くと、bot の会話の中にワーカーのカードがある", browser.eval<string[][]>(NESTED), [["count-worker", "done", "counter-manager"], ["reverse-worker", "done", "counter-manager"]]);
   browser.screenshot("07-nested-done");
 
+  const managed = browser.eval<Root>(ROOT)!.id;
+  const worker = readLog(state, managed).find((event) => event.kind === "job_started" && event.botId === "reverse-worker");
+  if (worker?.kind !== "job_started") throw new Error("ワーカーの記録が無い");
+  browser.open("/");
+  browser.open(`/c/${managed}#job-${worker.jobId}`);
+  const deep = await browser.until<Focused>("終わったワーカーへのリンク", FOCUSED(worker.jobId), (value) => value.focused && value.visible, 10_000);
+  run.check("#job- のリンクで、アクティビティが開き、閉じた親の中の仕事まで見える", browser.eval<Bar>(BAR).open, JSON.stringify(deep));
+  browser.screenshot("08-linked");
+
+  const size = browser.eval<[number, number]>("[innerWidth, innerHeight]");
+  browser.viewport(390, 700, 2);
+  await sleep(400);
+  const layout = browser.eval<{ inside: boolean; clearOfComposer: boolean; overflow: number }>(BAR_LAYOUT);
+  run.check("幅390pxでカードを開いても、画面に収まり入力欄を塞がない", layout.inside && layout.clearOfComposer && layout.overflow <= 0, JSON.stringify(layout));
+  const spill = browser.eval<number>(`(() => { const scroll = document.querySelector('[data-part="bot-bar-scroll"]'); return scroll.scrollWidth - scroll.clientWidth; })()`);
+  run.check("カードが横にはみ出さない", spill <= 0, String(spill));
+  browser.screenshot("09-linked-narrow");
+  browser.click(TOGGLE_BAR);
+  run.same("リンクで開いた後も閉じられる", browser.eval<Bar>(BAR).open, false);
+  browser.viewport(...size);
+  // 幅を戻すと左のサイドバーが動くので、落ち着いてから次を打つ。
+  await sleep(600);
+
   await run.send("bot が止められる依頼");
   await browser.until<number>("止められた呼び出し", `document.querySelectorAll('[data-tool-name="mcp__cos__start_bot"][data-tool-state="error"]').length`, (count) => count === 1, 30_000);
   await run.settled();
@@ -894,8 +937,88 @@ async function driveDelegation(run: Run): Promise<void> {
   );
   run.check("失敗した委譲は error で、返ってきたものが開いて見える", failed.open && failed.length > 0, JSON.stringify(failed));
   browser.screenshot("05-failed");
+  await driveNested(run);
   run.noErrors();
   run.offline();
+}
+
+// カードの入れ子。深さは、外側にあるカードの数。
+const TREE = `[...document.querySelectorAll('[data-part="job-list"] [data-job-id]')].map((e) => {
+  let depth = 0;
+  for (let up = e.parentElement.closest("[data-job-id]"); up; up = up.parentElement.closest("[data-job-id]")) depth++;
+  const header = e.querySelector(':scope > [data-slot="task-card-header"] > button');
+  const own = (selector) => [...e.querySelectorAll(selector)].filter((node) => node.closest("[data-job-id]") === e);
+  return { bot: e.dataset.botId, depth, status: e.dataset.jobStatus, elapsed: /\\d+(秒|分)/.test(header.textContent), live: own('[data-part="live"] li').map((li) => li.textContent), tools: own("[data-tool-id]").map((node) => node.dataset.toolName), messages: own('[data-part="job-message"]').length, width: Math.round(e.getBoundingClientRect().width) };
+})`;
+type Node = { bot: string; depth: number; status: string; elapsed: boolean; live: string[]; tools: string[]; messages: number; width: number };
+// 横にはみ出す所と、1行で切れた所。
+const SQUEEZED = `({ spill: (() => { const scroll = document.querySelector('[data-part="bot-bar-scroll"]'); return scroll.scrollWidth - scroll.clientWidth; })(), cut: [...document.querySelectorAll('[data-part="live"] :is(p, li, span), [data-slot="task-card-header"] > button span.block')].filter((node) => node.clientWidth > 0 && getComputedStyle(node).textOverflow === "ellipsis" && node.scrollWidth > node.clientWidth).length })`;
+const FAMILY: Array<[string, number]> = [["deep-director", 0], ["deep-manager", 1], ["deep-worker", 2]];
+
+async function driveNested(run: Run): Promise<void> {
+  const { browser, state } = run;
+  const size = browser.eval<[number, number]>("[innerWidth, innerHeight]");
+  const look = async (name: string) => {
+    for (const [width, height, label] of [[size[0], size[1], "wide"], [390, 700, "narrow"]] as const) {
+      browser.viewport(width, height, label === "narrow" ? 2 : 1);
+      await sleep(400);
+      const squeezed = browser.eval<{ spill: number; cut: number }>(SQUEEZED);
+      const layout = browser.eval<{ inside: boolean; clearOfComposer: boolean; overflow: number }>(BAR_LAYOUT);
+      run.check(`${name}（${label}）: はみ出さず、切れた行が無く、入力欄を塞がない`, squeezed.spill <= 0 && squeezed.cut === 0 && layout.inside && layout.clearOfComposer, JSON.stringify({ squeezed, layout }));
+      browser.screenshot(`10-nested3-${name}-${label}`);
+    }
+    browser.viewport(...size);
+    await sleep(400);
+  };
+  const shape = (nodes: Node[]) => nodes.map((node) => [node.bot, node.depth]);
+  // 上の段から、カードと「botの会話」を開く。開いている所は押さない。
+  const openFamily = () => {
+    for (const [bot] of FAMILY) {
+      const card = `[data-bot-id="${bot}"]`;
+      if (!browser.eval<boolean>(`document.querySelector('${card} > [data-slot="task-card-header"] > button').getAttribute("aria-expanded") === "true"`)) browser.click(`${card} > [data-slot="task-card-header"] > button`);
+      const transcript = `${card} > [data-slot="task-card-transcript"] > [data-part="transcript"]`;
+      if (!browser.eval<boolean>(`document.querySelector('${transcript}').open`)) browser.click(`${transcript} > summary`);
+    }
+  };
+
+  await run.newConversation();
+  await run.send("三段で頼む");
+  const id = await run.createdId();
+  const closed = await browser.until<Node[]>(
+    "3段とも実行中で、末端に操作と追加の指示が届く",
+    TREE,
+    (nodes) => nodes.length === 3 && nodes.every((node) => node.status === "running") && nodes[2]!.live.some((line) => line.includes("追加の指示")) && nodes[2]!.live.some((line) => line.includes("printf")),
+    30_000,
+  );
+  run.same("実行中の畳んだカードに、親子と孫がそのまま入れ子で出る", shape(closed), FAMILY);
+  run.check("どの段にも経過時間が出て、末端には直近の動きが出る", closed.every((node) => node.elapsed) && closed[2]!.live.length > 0, JSON.stringify(closed));
+  run.same("入れ子が動いていても、会話の中にカードは無い", browser.eval<number>(CARDS_IN_CHAT), 0);
+  await look("running-closed");
+
+  // 上から順に開く。開くと下の段は「botの会話」の中に出る。
+  for (const bot of FAMILY.map(([name]) => name)) browser.click(`[data-bot-id="${bot}"] > [data-slot="task-card-header"] > button`);
+  const opened = browser.eval<Node[]>(TREE);
+  run.same("実行中に開いても、3段が入れ子で出る", shape(opened), FAMILY);
+  run.check("末端の会話に、ファイルの作成、コマンド、追加の指示が出る", opened[2]!.tools.includes("Write") && opened[2]!.tools.includes("Bash") && opened[2]!.messages === 1, JSON.stringify(opened[2]));
+  await look("running-open");
+
+  await run.settled(150_000);
+  const log = readLog(state, id);
+  // 終わると「botの会話」は閉じた状態に戻る（チャットにあったときと同じ）ので、開き直す。
+  openFamily();
+  const done = browser.eval<Node[]>(TREE);
+  run.same("終わった後に開くと、3段が done で出る", done.map((node) => [node.bot, node.depth, node.status]), FAMILY.map(([bot, depth]) => [bot, depth, "done"]));
+  const worker = log.find((event) => event.kind === "job_started" && event.botId === "deep-worker");
+  run.same("末端の操作の数が記録と同じ", done[2]!.tools.length, log.filter((event) => event.kind === "tool_call" && worker?.kind === "job_started" && event.jobId === worker.jobId).length);
+  run.check("終わった後も、経過時間と追加の指示が出る", done.every((node) => node.elapsed) && done[2]!.messages === 1, JSON.stringify(done.map((node) => [node.elapsed, node.messages])));
+  await look("done-open");
+
+  await run.openConversation(id);
+  run.openActivity();
+  run.same("開き直した終了後の畳んだカードは、いちばん上の1枚", shape(browser.eval<Node[]>(TREE)), FAMILY.slice(0, 1));
+  await look("done-closed");
+  openFamily();
+  run.same("開くと、3段が入れ子で出る", shape(browser.eval<Node[]>(TREE)), FAMILY);
 }
 
 async function driveLimits(run: Run): Promise<void> {
@@ -1127,11 +1250,7 @@ async function driveBots(run: Run): Promise<void> {
   const job = detail.jobs[0]!;
   browser.click(`[data-part="jobs"] [data-job-id="${job.jobId}"] a`);
   await browser.until<Root>("元の会話", ROOT, (root) => root?.id === job.conversationId && root.loaded === "true");
-  const landed = await browser.until<{ focused: boolean; visible: boolean; hash: string }>(
-    "仕事のカードへ移る",
-    `(() => { const card = document.getElementById(${JSON.stringify(`job-${job.jobId}`)}); const box = card?.getBoundingClientRect(); return { focused: card?.dataset.focused === "true", visible: box !== undefined && box.bottom > 0 && box.top < innerHeight, hash: location.hash }; })()`,
-    (value) => value.focused,
-  );
+  const landed = await browser.until<Focused>("仕事のカードへ移る", FOCUSED(job.jobId), (value) => value.focused && value.visible);
   run.same("仕事から元の会話のカードへ飛べる", landed, { focused: true, visible: true, hash: `#job-${job.jobId}` });
   browser.screenshot("03-jump");
   await driveBotOrderUpdate(run);
@@ -1171,6 +1290,7 @@ type RingLook = { row: number; ring: [number, number]; digits: number; animation
 async function driveRunning(run: Run): Promise<void> {
   const { browser } = run;
   const quiet = (rings: Rings) => rings.heading === null && !rings.bar && Object.keys(rings.bots).length === 0;
+  const busy = (rings: Rings) => (rings.heading ?? 0) > 0;
   // 切り替えた直後は色が移り変わる途中なので、落ち着いてから撮る。
   const shoot = async (name: string) => {
     browser.screenshot(`${name}-light`);
@@ -1190,7 +1310,7 @@ async function driveRunning(run: Run): Promise<void> {
   const thinking = await browser.until<Rings>("CoS だけが考えている間の輪", RINGS, (value) => value.rows[crowd] === 0, 5000);
   run.check("bot を呼ぶ前は、行に数字なしの輪が出て、右のバーもボタンも出ない", quiet(thinking), JSON.stringify(thinking));
   await shoot("01-thinking");
-  const first = await browser.until<Rings>("1桁の数", RINGS, (value) => (value.rows[crowd] ?? 0) >= 1 && value.heading !== null);
+  const first = await browser.until<Rings>("1桁の数", RINGS, (value) => (value.rows[crowd] ?? 0) >= 1 && busy(value));
   run.check("0体から1体になると、右のバーが開く", first.bar, JSON.stringify(first));
   await shoot("02-one-digit-open");
   browser.click(TOGGLE_BAR);
@@ -1252,16 +1372,18 @@ async function driveRunning(run: Run): Promise<void> {
     [0, 1, 2].every((count) => rising.includes(count)) && rising.every((count, i) => i === 0 || count > rising[i - 1]!) && falling.at(-1) === null && falling.slice(0, -1).every((count, i) => i === 0 || (count !== null && count < falling[i - 1]!)),
     JSON.stringify(counts),
   );
-  const split = seen.filter((rings) => rings.heading !== (rings.rows[rings.open] || null));
+  const split = seen.filter((rings) => (rings.heading || null) !== (rings.rows[rings.open] || null));
   run.check("途中のどの時点でも、ボタンの数が開いている会話の行と同じ", split.length === 0, split.length === 0 ? `${seen.length}回の変化` : JSON.stringify(split.slice(0, 3)));
+  const finished = browser.eval<Rings>(RINGS);
+  run.check("畳んだまま終わった会話は閉じたままで、開くボタンは残る", !finished.bar && finished.heading === 0, JSON.stringify(finished));
   browser.screenshot("06-finished");
 
   await run.send("同時に2件頼む。文字数と逆順");
-  const again = await browser.until<Rings>("0体に戻った会話でまた動く", RINGS, (value) => value.heading !== null, 20_000);
+  const again = await browser.until<Rings>("0体に戻った会話でまた動く", RINGS, busy, 20_000);
   run.check("いったん0体になった会話は、また1体目が動くと開く", again.bar, JSON.stringify(again));
   browser.click(TOGGLE_BAR);
   browser.open(`/c/${crowd}`);
-  const reloaded = await browser.until<Rings>("読み込み直す", RINGS, (value) => value.heading !== null, 10_000);
+  const reloaded = await browser.until<Rings>("読み込み直す", RINGS, busy, 10_000);
   run.check("読み込み直すと、畳んだ記憶は消えて開く", reloaded.bar, JSON.stringify(reloaded));
   await run.settled();
 
@@ -1272,7 +1394,7 @@ async function driveRunning(run: Run): Promise<void> {
   run.same("bot の下で動く bot も1体と数える", [nested.heading, Object.entries(nested.bots).sort()], [3, [["count-worker", 1], ["counter-manager", 1], ["reverse-worker", 1]]]);
   browser.screenshot("07-nested");
   await run.settled();
-  await browser.until<Rings>("入れ子が終わると輪が消える", RINGS, (value) => value.rows[managed] === undefined && quiet(value), 6000);
+  await browser.until<Rings>("入れ子が終わると輪が消える", RINGS, (value) => value.rows[managed] === undefined && value.heading === 0 && Object.keys(value.bots).length === 0, 6000);
   browser.viewport(1440, 900);
   run.noErrors();
   run.offline();

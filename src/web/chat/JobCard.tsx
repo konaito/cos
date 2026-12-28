@@ -1,5 +1,5 @@
 import { ChevronRightIcon, FileTextIcon, GlobeIcon, SearchIcon, TerminalIcon, WrenchIcon, type LucideIcon } from "lucide-react";
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { mono, ShimmerLabel } from "@/components/assistant-ui/elements/surfaces";
 import { TaskCard, type TaskCardState } from "@/components/assistant-ui/elements/task-card";
 import { ToolCall } from "@/components/assistant-ui/elements/tool-call";
@@ -7,13 +7,16 @@ import { cn } from "@/lib/utils";
 import { firstLine, formatDuration, pretty, STATUS_LABEL, summarizeInput, toolLabel } from "../lib/format.ts";
 import { Link, paths } from "../lib/router.tsx";
 import { useNow } from "../lib/useResource.ts";
-import { childJobs, type Job, type JobStatus, type JobStep, type Step, type ToolStep } from "../model/timeline.ts";
+import { childJobs, hasJob, type Job, type JobStatus, type JobStep, type Step, type ToolStep } from "../model/timeline.ts";
 import { Markdown } from "./Markdown.tsx";
 import { CopyResumeCommand, JobSessionsContext } from "./SessionLink.tsx";
 import { StopButton } from "./StopButton.tsx";
 
 export const StopJobContext = createContext<(jobId: string) => Promise<boolean>>(() => Promise.resolve(false));
 
+// URL の #job-<ID> が指す仕事。request は、同じ仕事への案内をもう一度出すときに増える。
+export type JobFocus = { jobId?: string; request: number };
+const JobFocusContext = createContext<JobFocus>({ request: 0 });
 
 const CARD_STATE: Record<JobStatus, TaskCardState> = {
   running: "working",
@@ -64,8 +67,11 @@ export function ToolStepView({ step, running }: { step: ToolStep; running: boole
   );
 }
 
-function Section(props: { part: string; label: string; hint?: string; defaultOpen: boolean; children: ReactNode }) {
+function Section(props: { part: string; label: string; hint?: string; defaultOpen: boolean; reveal?: number; children: ReactNode }) {
   const [open, setOpen] = useState(props.defaultOpen);
+  useEffect(() => {
+    if (props.reveal !== undefined) setOpen(true);
+  }, [props.reveal]);
   return (
     <details data-part={props.part} open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="group/section">
       <summary className="text-muted-foreground hover:text-foreground/90 focus-visible:ring-ring/50 flex cursor-pointer list-none items-center gap-2 rounded-md py-1 text-[13.5px] transition-colors outline-none focus-visible:ring-1">
@@ -84,16 +90,16 @@ function Section(props: { part: string; label: string; hint?: string; defaultOpe
 type OwnStep = Exclude<Step, JobStep>;
 
 function LiveStep({ step, active }: { step: OwnStep; active: boolean }) {
-  if (step.kind === "text") return <p className="truncate">{firstLine(step.text, 160)}</p>;
-  if (step.kind === "message") return <p className="truncate">追加の指示 {firstLine(step.text, 160)}</p>;
+  if (step.kind === "text") return <p className="line-clamp-4 break-words">{firstLine(step.text, 160)}</p>;
+  if (step.kind === "message") return <p className="line-clamp-4 break-words">追加の指示 {firstLine(step.text, 160)}</p>;
   const Icon = TOOL_ICON[step.name] ?? WrenchIcon;
   return (
-    <div className="flex items-center gap-2">
-      <Icon aria-hidden className="size-3.5 shrink-0" />
+    <div className="flex items-start gap-2">
+      <Icon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
       <ShimmerLabel active={active} className="shrink-0">
         {toolLabel(step.name)}
       </ShimmerLabel>
-      <span className={cn(mono, "bg-foreground/[0.06] text-foreground/70 min-w-0 truncate rounded-md px-1.5 py-0.5")}>
+      <span className={cn(mono, "bg-foreground/[0.06] text-foreground/70 line-clamp-4 min-w-0 rounded-md px-1.5 py-0.5 break-all")}>
         {summarizeInput(step.input)}
       </span>
     </div>
@@ -130,7 +136,7 @@ function LiveActivity({ job }: { job: Job }) {
           <LiveStep step={step} active={step.kind === "tool" && step.output === undefined} />
         </li>
       ))}
-      {draft !== "" && <li className="text-foreground/80 truncate">{firstLine(draft.split("\n").at(-1) ?? draft, 160)}</li>}
+      {draft !== "" && <li className="text-foreground/80 line-clamp-4 break-words">{firstLine(draft.split("\n").at(-1) ?? draft, 160)}</li>}
     </ol>
   );
 }
@@ -185,7 +191,14 @@ export function JobCard({ job }: { job: Job }) {
   const running = job.status === "running";
   const failed = !running && job.status !== "done";
   const [chosenOpen, setChosenOpen] = useState<boolean>();
-  const open = chosenOpen ?? job.status === "error";
+  const focus = useContext(JobFocusContext);
+  const focused = focus.jobId === job.jobId;
+  // 指された仕事が下にあるときは、そこまで開く。
+  const reveal = !focused && focus.jobId !== undefined && hasJob(job, focus.jobId) ? focus.request : undefined;
+  useEffect(() => {
+    if (reveal !== undefined) setChosenOpen(true);
+  }, [reveal]);
+  const open = chosenOpen ?? (job.status === "error" || reveal !== undefined);
   const now = useNow(1000, running);
   const elapsed = elapsedOf(job, now);
   const toolCount = job.steps.filter((step) => step.kind === "tool").length;
@@ -197,13 +210,14 @@ export function JobCard({ job }: { job: Job }) {
       <RunningChildren job={job} />
     </>
   ) : (
-    summary !== "" && <p className="truncate text-[13px]">{summary}</p>
+    summary !== "" && <p className="line-clamp-4 text-[13px] break-words">{summary}</p>
   );
 
   return (
     <TaskCard
       id={`job-${job.jobId}`}
-      className="data-focused:border-ring max-w-none scroll-mt-4"
+      className="data-focused:border-ring max-w-none shrink-0 scroll-mt-2"
+      data-focused={focused ? "true" : undefined}
       data-job-id={job.jobId}
       data-bot-id={job.botId}
       data-job-status={job.status}
@@ -212,10 +226,10 @@ export function JobCard({ job }: { job: Job }) {
       aria-label={`${job.botId}への依頼`}
       state={CARD_STATE[job.status]}
       label={
-        <>
+        <span className="block break-words whitespace-normal">
           <span className="font-medium">{job.botId || "名前なし"}</span>
           <span className="text-muted-foreground ms-2">{job.description}</span>
-        </>
+        </span>
       }
       meta={failed ? STATUS_LABEL[job.status] : undefined}
       elapsed={elapsed === undefined ? undefined : formatDuration(elapsed)}
@@ -236,7 +250,8 @@ export function JobCard({ job }: { job: Job }) {
         part="transcript"
         label="botの会話"
         hint={toolCount > 0 ? `操作${toolCount}回` : undefined}
-        defaultOpen={running}
+        defaultOpen={running || reveal !== undefined}
+        reveal={reveal}
       >
         <Transcript job={job} running={running} />
       </Section>
@@ -262,5 +277,26 @@ export function JobCard({ job }: { job: Job }) {
         {!running && <CopyResumeCommand link={sessions[job.jobId]} target={job.jobId} />}
       </div>
     </TaskCard>
+  );
+}
+
+// 右のバーに並べる仕事のカード。新しい仕事を上にする。
+export function JobList({ jobs, focus }: { jobs: Job[]; focus: JobFocus }) {
+  const { jobId, request } = focus;
+  const present = jobId !== undefined && jobs.some((job) => hasJob(job, jobId));
+  useEffect(() => {
+    if (!present) return;
+    const timer = setTimeout(() => document.getElementById(`job-${jobId}`)?.scrollIntoView({ block: "start", behavior: "instant" }), 120);
+    return () => clearTimeout(timer);
+  }, [present, jobId, request]);
+  if (jobs.length === 0) return null;
+  return (
+    <JobFocusContext value={focus}>
+      <div data-part="job-list" className="flex flex-col gap-2 p-2">
+        {jobs.toReversed().map((job) => (
+          <JobCard key={job.jobId} job={job} />
+        ))}
+      </div>
+    </JobFocusContext>
   );
 }
