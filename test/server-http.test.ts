@@ -1,0 +1,71 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { App } from "../src/server/app.ts";
+import { loadConfig } from "../src/server/config.ts";
+import { createFetch } from "../src/server/http.ts";
+import { SERVER_HEADER } from "../src/shared/protocol.ts";
+import { ROOT } from "./support.ts";
+
+let home: string;
+let app: App;
+let fetch: (request: Request) => Promise<Response>;
+beforeEach(() => {
+  home = mkdtempSync(join(tmpdir(), "cos-http-"));
+  app = new App(loadConfig({ home, space: join(home, "space"), settingsFile: join(home, "config.json"), agentsRoot: ROOT }));
+  fetch = createFetch(app, join(home, "web"));
+});
+afterEach(() => rmSync(home, { recursive: true, force: true }));
+
+const get = (path: string, headers: Record<string, string> = {}) => {
+  const host = `127.0.0.1:${app.config.port}`;
+  return fetch(new Request(`http://${host}${path}`, { headers: { host, ...headers } }));
+};
+
+test("処理が投げても、理由の入った 500 を、CoS の見出しつきで返す", async () => {
+  writeFileSync(app.config.settingsFile, "{");
+  const response = await get("/api/bots");
+  expect(response.status).toBe(500);
+  expect(response.headers.get(SERVER_HEADER)).toBe("1");
+  expect(((await response.json()) as { error: string }).error).toContain("config.json");
+});
+
+async function stream(id: string, lastEventId?: string): Promise<string> {
+  const response = await get(`/api/conversations/${id}/events?after=0`, lastEventId === undefined ? {} : { "last-event-id": lastEventId });
+  const reader = response.body!.getReader();
+  let text = "";
+  for (;;) {
+    const next = await Promise.race([reader.read(), Bun.sleep(30).then(() => undefined)]);
+    if (!next || next.done) break;
+    text += new TextDecoder().decode(next.value);
+  }
+  await reader.cancel();
+  return text;
+}
+const sent = (text: string) => [...text.matchAll(/^data: \{"kind":"text","text":"([^"]+)"/gm)].map((match) => match[1]);
+
+test("切れた後のつなぎ直しは、続きだけを流し、控えが入れ替わっていれば始めから流し直す", async () => {
+  const { id } = app.conversations.create();
+  const log = app.conversations.log(id);
+  log.append({ kind: "text", text: "一" }, "2026-12-28T00:00:01.000Z");
+  log.append({ kind: "text", text: "二" }, "2026-12-28T00:00:02.000Z");
+
+  const first = await stream(id);
+  expect(first).toContain("event: reset");
+  expect(first).toContain("id: 2:2026-12-28T00:00:02.000Z");
+
+  const resumed = await stream(id, "1:2026-12-28T00:00:01.000Z");
+  expect(resumed).not.toContain("event: reset");
+  expect(sent(resumed)).toEqual(["二"]);
+
+  // 同じ番号が、別の出来事を指す。
+  const replaced = await stream(id, "2:2026-12-28T09:00:00.000Z");
+  expect(replaced).toContain("event: reset");
+  expect(sent(replaced)).toEqual(["一", "二"]);
+
+  // 画面のほうが先まで持っている（控えが欠けた）。
+  const ahead = await stream(id, "5:2026-12-28T00:00:05.000Z");
+  expect(ahead).toContain("event: reset");
+  expect(sent(ahead)).toEqual(["一", "二"]);
+});

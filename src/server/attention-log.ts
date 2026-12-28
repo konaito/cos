@@ -103,7 +103,10 @@ export function readLog(events: readonly LogEvent[], { isRunning, owner }: LogCo
       case "run_finished":
         if (event.status === "done") finished = { at, text: "返事が終わった" };
         // それ以外の aborted は、持ち主が自分で止めた返事。
-        else if (event.status !== "aborted" || event.interrupted) runFailures.push({ at, text: `CoS の返事が${FAILURE[event.status]}` });
+        else if (event.status !== "aborted" || event.interrupted) {
+          const reason = event.detail?.split("\n")[0]?.slice(0, 160);
+          runFailures.push({ at, text: `CoS の返事が${FAILURE[event.status]}${reason ? `（${reason}）` : ""}` });
+        }
         break;
       default:
         break;

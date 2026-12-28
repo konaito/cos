@@ -53,6 +53,10 @@ export type EventBody =
       turns?: number;
       usage?: RunUsage;
       durationMs: number;
+      // 待っている文や bot の知らせがあるのに、持ち主が次に送るまで始めないことを示す。
+      held?: true;
+      // Claude Code が読む前に終わった文。サーバーを立て直しても、次の返事で渡し直す。
+      carried?: { text: string; images?: string[] }[];
     };
 
 // CoS と bot を合わせた1通ぶんの消費。costUsd は API の定価に直した目安で、サブスクリプションの請求額ではない。

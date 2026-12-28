@@ -12,7 +12,20 @@ export type OutboxDeps = {
   onChange: (messages: readonly QueuedMessage[]) => void;
   onDrained: () => void;
   onFailed: (text: string, reason: unknown, images: string[]) => void;
+  // 送り終わっていない文がある間は true。
+  hold?: (holding: boolean) => void;
 };
+
+// 送っていない文はこのページの中にしか無いので、閉じたり読み込み直したりする前に、ブラウザに確かめさせる。
+const confirmLeave = (event: Event) => event.preventDefault();
+// Outbox は会話ごとにあるので、送り中の物が1つでも残る間は外さない。
+const holders = new Set<Outbox>();
+function holdPage(holder: Outbox, holding: boolean): void {
+  if (holding) holders.add(holder);
+  else holders.delete(holder);
+  if (holders.size > 0) globalThis.addEventListener?.("beforeunload", confirmLeave);
+  else globalThis.removeEventListener?.("beforeunload", confirmLeave);
+}
 
 export async function retrying<T>(attempt: () => Promise<T>, isRetryable: (reason: unknown) => boolean, wait: (ms: number) => Promise<void>): Promise<T> {
   for (const ms of RETRY_MS) {
@@ -61,6 +74,8 @@ export class Outbox {
   }
 
   private async drain(): Promise<void> {
+    const hold = this.deps.hold ?? ((holding: boolean) => holdPage(this, holding));
+    hold(true);
     for (let message = this.waiting.shift(); message; message = this.waiting.shift()) {
       const sent = this.deliver(message);
       this.sending = { messageId: message.messageId, settled: sent.then(() => undefined) };
@@ -68,6 +83,7 @@ export class Outbox {
       if (failure) this.giveBack(message, failure.reason);
     }
     this.sending = undefined;
+    hold(false);
     this.deps.onDrained();
   }
 

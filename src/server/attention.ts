@@ -13,7 +13,7 @@ const CLOSED_RECHECK_MS = 10 * 60_000;
 const PARALLEL_CHECKS = 4;
 
 export type AttentionSource = {
-  conversations: () => { id: string; title: string; running: boolean; replying: boolean; lastStatus?: string }[];
+  conversations: () => { id: string; title: string; running: boolean; replying: boolean; lastStatus?: string; updatedAt?: string }[];
   // damagedAt は、控えの壊れた行を直せないまま落とした時刻。
   events: (id: string) => { events: LogEvent[]; damaged: boolean; damagedAt?: string };
   isRunning: (id: string, jobId: string) => boolean;
@@ -78,11 +78,20 @@ export class Attention {
     };
 
     const conversations = this.source.conversations();
-    for (const { id, title, replying, lastStatus } of conversations) {
-      const { events, damaged, damagedAt } = this.source.events(id);
+    for (const { id, title, replying, lastStatus, updatedAt = "" } of conversations) {
       const place = { conversationId: id, title };
       const base = { conversationId: id, conversationTitle: title };
       if (replying) running.replies++;
+      let log: ReturnType<AttentionSource["events"]>;
+      // 1つ読めないだけで、ほかの会話の分まで出なくならないようにする。
+      try {
+        log = this.source.events(id);
+      } catch (error) {
+        console.error(`会話 ${id} を読めない: ${String(error)}`);
+        push({ ...base, key: `damaged:${id}`, fingerprint: `unreadable:${updatedAt}`, kind: "failed", text: "会話を読めないので、仕事の状態を確かめられない", check: "unknown", since: updatedAt });
+        continue;
+      }
+      const { events, damaged, damagedAt } = log;
       const started = new Set(events.flatMap((event) => (event.kind === "job_started" || event.kind === "job_resumed" ? [event.jobId] : [])));
       running.bots += [...started].filter((jobId) => this.source.isRunning(id, jobId)).length;
       // 動いたことがあるのに控えが空なら、作り直せていない。

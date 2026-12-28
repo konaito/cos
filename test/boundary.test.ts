@@ -1,5 +1,5 @@
-// 通る側（bot がマージできる）のサーバーのコードと、持ち主がマージする側の境目。この試験は持ち主がマージする側に残す。
-// 守れるのは、素直な形の崩れだけ。同じプロセスで動くコードは、ここをすり抜ける書き方ができる（docs/design.md の「CoS自身のリポジトリ」）。
+// 画面に出すためだけのコードと型を、残りから離しておく試験。この試験は持ち主がマージする側に残す。
+// bot がマージできるのは views.ts だけ。display.ts は見張りと同じプロセスで動き、ここをすり抜ける書き方ができるので、持ち主がマージする（docs/design.md の「CoS自身のリポジトリ」）。
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -78,8 +78,17 @@ describe("画面に出すためだけのコード（display.ts）", () => {
 });
 
 describe("画面に返す型（views.ts）", () => {
+  const runtimeCodeOf = (source: string) => transpiler.transformSync(source).trim();
+
   test("型だけで、実行時の中身が無い", async () => {
-    expect(transpiler.transformSync(await read("src/shared/views.ts")).trim()).toBe("");
+    expect(runtimeCodeOf(await read("src/shared/views.ts"))).toBe("");
+  });
+
+  test.each([
+    'console.log("x");', "export const x = 1;", "export enum E { A }", "export const enum E { A }", "namespace N { console.log(1); }",
+    'import "./guard.ts";', 'import { x } from "./guard.ts";', 'export * from "./guard.ts";', 'import fs = require("node:fs");', 'await import("./guard.ts");',
+  ])("型以外を1つでも足すと、上の確認で見つかる: %s", async (added) => {
+    expect(runtimeCodeOf(`${await read("src/shared/views.ts")}\n${added}\n`)).not.toBe("");
   });
 
   test("サーバーもサイトも、実行時には読み込まない", async () => {

@@ -533,3 +533,27 @@ describe("後段が失敗したコマンドと、文字列から場所が分か�
     expect(await kinds(subject.restart())).toEqual(["unshipped"]);
   });
 });
+
+describe("読めない会話と、サーバーの知らせ", () => {
+  test("1つの会話が読めなくても、ほかの対応待ちは出て、読めないことは対応済みにできる", async () => {
+    const source: AttentionSource = {
+      conversations: () => ["bad", "good"].map((id) => ({ id, title: id, running: false, replying: false, updatedAt: "2026-01-01T00:00:00.000Z" })),
+      events: (id) => {
+        if (id === "bad") throw new Error("EACCES");
+        return { events: events(ask(), replied()), damaged: false };
+      },
+      isRunning: () => false,
+      waiting: () => 0,
+    };
+    const attention = new Attention(temp(), source, { roots: [] });
+    const { items } = attention.state();
+    expect(items.map((item) => [item.conversationId, item.kind, item.check])).toEqual([["bad", "failed", "unknown"], ["good", "review", undefined]]);
+    attention.ack(items[0]!.key, items[0]!.fingerprint);
+    expect(attention.state().items.map((item) => item.conversationId)).toEqual(["good"]);
+  });
+
+  test("失敗の行には、理由を添える", async () => {
+    const world: World = { log: events({ kind: "run_finished", status: "error", detail: "控えをディスクに書けなかった\n詳細", durationMs: 0 }), running: false };
+    expect((await setup(world).look())[0]?.text).toContain("控えをディスクに書けなかった");
+  });
+});
