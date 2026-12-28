@@ -76,13 +76,13 @@ export function App() {
       <SidebarProvider className="relative h-dvh" data-route={route.name}>
         <AppSidebar route={route} conversations={conversations} bots={bots.data} attention={attention.data?.items} />
         <SidebarInset className="min-w-0 overflow-hidden">
-          <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
+          <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4 max-sm:gap-1.5 max-sm:px-2">
             <SidebarTrigger aria-label="サイドバーの開閉" />
-            <Separator orientation="vertical" className="mr-2 h-4 self-center!" />
-            <p className="truncate text-sm" data-part="page-title">
+            <Separator orientation="vertical" className="mr-2 h-4 self-center! max-sm:hidden" />
+            <p className="min-w-0 text-sm max-sm:line-clamp-2 max-sm:text-xs max-sm:break-all sm:truncate" data-part="page-title">
               {title}
             </p>
-            <div className="ms-auto flex shrink-0 items-center gap-2">
+            <div className="ms-auto flex shrink-0 items-center gap-2 max-sm:gap-1">
               <AttentionButton attention={attention} limit={state.data?.limit} />
               <BotBarToggle bar={botBar} />
             </div>

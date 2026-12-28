@@ -50,7 +50,7 @@ export function AttentionButton({ attention, limit }: { attention: Resource<Atte
           setOpen(true);
           refresh();
         }}
-        className={cn("rounded-full max-sm:gap-1.5 max-sm:px-2", items.length > 0 && "border-current font-semibold")}
+        className={cn("rounded-full max-sm:gap-1 max-sm:px-1.5 max-sm:text-xs", items.length > 0 && "border-current font-semibold")}
       >
         {!top && <InboxIcon aria-hidden className="text-muted-foreground" />}
         {counts.map(([kind, count]) => (
@@ -64,7 +64,7 @@ export function AttentionButton({ attention, limit }: { attention: Resource<Atte
         ))}
         {unsure && <span aria-hidden>?</span>}
         {bots > 0 && (
-          <span aria-hidden className="text-muted-foreground flex items-center gap-1 border-s ps-2 font-normal tabular-nums">
+          <span aria-hidden className="text-muted-foreground flex items-center gap-1 border-s ps-2 font-normal max-sm:gap-0.5 max-sm:ps-1 tabular-nums">
             <LoaderCircleIcon className="size-3.5 animate-spin motion-reduce:animate-none" />
             {bots}
           </span>

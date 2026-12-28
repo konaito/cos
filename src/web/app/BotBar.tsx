@@ -63,7 +63,7 @@ export function BotBarToggle({ bar }: { bar: BotBarState }) {
       aria-label={label}
       title={label}
       onClick={bar.toggle}
-      className="ms-auto rounded-full"
+      className="ms-auto rounded-full max-sm:gap-1 max-sm:px-2"
     >
       <BotMessageSquareIcon aria-hidden className={accent} />
       {bar.count > 0 && (

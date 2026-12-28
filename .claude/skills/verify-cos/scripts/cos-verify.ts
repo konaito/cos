@@ -2017,6 +2017,22 @@ const ATTENTION = `(() => { const b = document.querySelector('[data-testid="atte
 const PANEL = `[...document.querySelectorAll("[data-attention-item]")].map((e) => ({ key: e.dataset.attentionItem, kind: e.dataset.attentionKind, check: e.dataset.check, href: e.querySelector("a").getAttribute("href") }))`;
 const HEADER = `(() => ({ bots: Number(document.querySelector('[data-testid="attention-button"]').dataset.runningBots), kinds: [...document.querySelectorAll("[data-attention-count]")].filter((e) => e.offsetParent !== null).map((e) => e.dataset.attentionCount) }))()`;
 const HEADER_LAYOUT = `(() => { const header = document.querySelector('[data-testid="attention-button"]').closest("header"); const inside = [...header.querySelectorAll("button")].every((e) => { const box = e.getBoundingClientRect(); return box.left >= 0 && box.right <= innerWidth; }); return { inside, overflow: header.scrollWidth - header.clientWidth }; })()`;
+// 件数がどれも2桁で、題が長いときの見出し。数と題の文字だけを差し替えて測り、撮った後に戻す。
+const CROWD_HEADER = `(() => {
+  const header = document.querySelector('[data-testid="attention-button"]').closest("header");
+  const title = header.querySelector('[data-part="page-title"]');
+  const texts = [];
+  const walk = document.createTreeWalker(header, NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) texts.push(walk.currentNode);
+  window.__restoreHeader = texts.map((node) => [node, node.data]);
+  for (const node of texts) if (title.contains(node)) node.data = "見出しに出す長い会話の題をここに書いて読めるかを見る"; else if (/^\\d+$/.test(node.data.trim())) node.data = "88";
+  const box = title.getBoundingClientRect();
+  const text = title.firstChild;
+  const readable = [...text.data].filter((_, i) => { const range = document.createRange(); range.setStart(text, i); range.setEnd(text, i + 1); const at = range.getBoundingClientRect(); return at.right <= box.right + 1 && at.bottom <= box.bottom + 2; }).length;
+  const boxes = [header.querySelector("button"), title, ...[...header.querySelectorAll("button")].slice(1)].map((e) => e.getBoundingClientRect());
+  return { readable, apart: boxes.every((one, i) => i === 0 || boxes[i - 1].right <= one.left), inside: boxes.at(-1).right <= innerWidth && header.scrollWidth <= header.clientWidth, buttons: boxes.length - 1 };
+})()`;
+const RESTORE_HEADER = `(() => { for (const [node, data] of window.__restoreHeader) node.data = data; return true; })()`;
 const PANEL_LAYOUT = `(() => { const panel = document.querySelector('[data-part="attention-panel"]').getBoundingClientRect(); return { inside: panel.left >= -1 && panel.right <= innerWidth + 1, overflow: document.documentElement.scrollWidth - innerWidth }; })()`;
 type Badge = { count: number | null; top: string; unsure: boolean; title: string } | null;
 type Entry = { key: string; kind: string; check: string; href: string };
@@ -2138,6 +2154,10 @@ async function driveAttention(run: Run): Promise<void> {
     const layout = browser.eval<{ inside: boolean; overflow: number }>(HEADER_LAYOUT);
     run.check(`幅${width}pxで、実行中の数と対応待ちが画面に収まる`, layout.inside && layout.overflow <= 0, JSON.stringify(layout));
     browser.screenshot(`05-${name}-running`);
+    const crowded = browser.eval<{ readable: number; apart: boolean; inside: boolean; buttons: number }>(CROWD_HEADER);
+    browser.screenshot(`05-${name}-crowded`);
+    browser.eval<boolean>(RESTORE_HEADER);
+    run.check(`幅${width}pxで、件数がどれも2桁でも、アクティビティと重ならず題が8文字以上読める`, crowded.buttons === 3 && crowded.apart && crowded.inside && crowded.readable >= 8, JSON.stringify(crowded));
     await open();
     browser.screenshot(`05-${name}-running-panel`);
     await close();
