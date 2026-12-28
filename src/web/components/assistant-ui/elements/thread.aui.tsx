@@ -4,6 +4,7 @@ import { MarkdownText } from "@/components/assistant-ui/elements/markdown-text";
 import { TooltipIconButton } from "@/components/assistant-ui/elements/tooltip-icon-button";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useKeepBottomOnImageLoad } from "@/hooks/use-keep-bottom-on-image-load";
 import { cn } from "@/lib/utils";
 import {
   ActionBarPrimitive,
@@ -80,6 +81,7 @@ export const Thread: FC<ThreadProps> = ({
 }) => {
   const hasNoMessages = useAuiState((s) => s.thread.messages.length === 0);
   const isEmpty = hasNoMessages && !loading;
+  const keepBottom = useKeepBottomOnImageLoad(scrollToBottomOnInitialize);
 
   return (
     <ThreadComponentsContext.Provider value={components}>
@@ -98,6 +100,7 @@ export const Thread: FC<ThreadProps> = ({
           scrollToBottomOnInitialize={scrollToBottomOnInitialize}
           data-slot="aui_thread-viewport"
           className="relative flex flex-1 flex-col overflow-x-auto overflow-y-scroll scroll-smooth"
+          {...keepBottom}
         >
           <div
             className={cn(
