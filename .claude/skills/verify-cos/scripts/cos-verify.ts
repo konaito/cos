@@ -916,6 +916,19 @@ async function driveBotOrderUpdate(run: Run): Promise<void> {
   run.same("新しい会話の画面の bot が、最近使った順に並ぶ", browser.eval<string[]>(WELCOME_BOTS), before);
   browser.screenshot("07-welcome-order");
 
+  const welcomeOpen = `document.querySelector('[data-part="welcome-bots"]').open`;
+  run.same("新しい会話の画面の bot の一覧は、閉じて出る", browser.eval<boolean>(welcomeOpen), false);
+  browser.focus('[data-part="welcome-bots"] > summary');
+  browser.press("Enter");
+  await browser.until<boolean>("Enter で bot の一覧が開く", welcomeOpen, (open) => open);
+  browser.press("Tab");
+  run.same(
+    "開くと、キーボードで最初の bot のリンクへ辿れる",
+    browser.eval<string | null>(`document.activeElement?.closest("[data-welcome-bot]")?.dataset.welcomeBot ?? null`),
+    before[0],
+  );
+  browser.screenshot("07-welcome-open");
+
   const sentAt = new Date().toISOString();
   await run.send("マネージャーに任せて、文字数と逆順を調べて");
   await run.createdId();
