@@ -38,7 +38,7 @@ const messageGroupBy = groupPartByType({
   "standalone-tool-call": [],
 });
 
-const ThreadHistorySkeleton: FC = () => (
+const ThreadHistorySkeleton: FC<{ note: ReactNode }> = ({ note }) => (
   <div
     data-slot="aui_thread-history-skeleton"
     role="status"
@@ -51,12 +51,14 @@ const ThreadHistorySkeleton: FC = () => (
       <Skeleton className="h-4 w-4/5 motion-reduce:animate-none" />
       <Skeleton className="h-4 w-3/5 motion-reduce:animate-none" />
     </div>
+    {note}
   </div>
 );
 
 export type ThreadProps = Omit<ComponentProps<typeof ThreadPrimitive.Root>, "children"> & {
   components: ThreadComponents;
   loading: boolean;
+  loadingNote: ReactNode;
   scrollToBottomOnInitialize: boolean;
   welcome: ReactNode;
   composerHeader: ReactNode;
@@ -67,6 +69,7 @@ export type ThreadProps = Omit<ComponentProps<typeof ThreadPrimitive.Root>, "chi
 export const Thread: FC<ThreadProps> = ({
   components,
   loading,
+  loadingNote,
   scrollToBottomOnInitialize,
   welcome,
   composerHeader,
@@ -103,7 +106,7 @@ export const Thread: FC<ThreadProps> = ({
             )}
           >
             {isEmpty && welcome}
-            {hasNoMessages && loading && <ThreadHistorySkeleton />}
+            {hasNoMessages && loading && <ThreadHistorySkeleton note={loadingNote} />}
 
             <div data-slot="aui_message-group" className="mb-14 flex flex-col gap-y-6 empty:hidden">
               <ThreadPrimitive.Messages>{() => <ThreadMessage />}</ThreadPrimitive.Messages>

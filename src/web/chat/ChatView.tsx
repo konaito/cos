@@ -18,6 +18,7 @@ import { QueueActionsContext, QueuedMessages } from "./QueuedMessages.tsx";
 import { RunActivity, RunMeta, RunNotice } from "./RunFooter.tsx";
 import { CopyResumeCommand, JobSessionsContext, SessionNotice, useSessions } from "./SessionLink.tsx";
 import { StopButton } from "./StopButton.tsx";
+import { WaitingNote } from "./WaitingNote.tsx";
 
 type QueueAdapter = NonNullable<ExternalStoreAdapter<Item>["queue"]>;
 type NewMessage = Parameters<QueueAdapter["enqueue"]>[0];
@@ -401,6 +402,7 @@ export function ChatView({ id, serverLimit, onActivity }: ChatViewProps) {
             data-session-state={link?.state}
             components={COMPONENTS}
             loading={!snapshot.loaded}
+            loadingNote={<WaitingNote waiting={snapshot.waiting} filled={false} />}
             scrollToBottomOnInitialize={!jobAnchor}
             welcome={<ThreadWelcome>何を進めますか？</ThreadWelcome>}
             composerQueue={<QueuedMessages />}
@@ -413,6 +415,7 @@ export function ChatView({ id, serverLimit, onActivity }: ChatViewProps) {
             }
             composerHeader={
               <div className="flex flex-col gap-2 empty:hidden">
+                {snapshot.loaded && snapshot.connection !== "lost" && <WaitingNote waiting={snapshot.waiting} filled />}
                 {snapshot.connection === "lost" && (
                   <Notice tone="error" role="alert" data-part="connection-lost" title="サーバーにつながりません。接続が戻ると続きを読み込みます。" />
                 )}
