@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
+import type { Effort } from "../shared/protocol.ts";
 import { cosHome, readSettings, settingsPath, type Settings, type Tracker } from "./settings.ts";
 
 function intEnv(name: string, fallback: number): number {
@@ -17,7 +18,7 @@ function listEnv(name: string): string[] {
     .filter((item) => item !== "");
 }
 
-export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
+export type { Effort };
 
 // owner と commitEmail が無い間は、GitHub に書く操作を全部止める。
 export type Github = {

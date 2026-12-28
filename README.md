@@ -52,6 +52,10 @@ bun run start
 | `bashGuard` | 自分のPreToolUse hookをbotのBashにも掛けるときの、スクリプトのパス |
 | `service` | 常駐とトンネル。`docs/setup-site.md` |
 
+## モデルとeffortを選ぶ
+
+入力欄の下で、CoSのモデルとeffortを選べます。全部の会話で共通で、次の返事から使います。botのモデルは変わりません。選ばなければ、`sonnet`（`COS_MODEL`と`COS_EFFORT`で変えられる）で動きます。
+
 ## botを足す
 
 botの定義は、Claude Codeの[subagent](https://code.claude.com/docs/en/sub-agents.md)のファイルです。置き場は2つあります。

@@ -325,6 +325,15 @@ function textOf(input: Message): string {
   return content.map((block: { type?: string; text?: string }) => (block.type === "text" ? (block.text ?? "") : "")).join("");
 }
 
+// 画面で選べる物の見本。haiku は、effort に対応しないモデルの見本にしている。
+const EFFORTS = { supportsEffort: true, supportedEffortLevels: ["low", "medium", "high"] };
+const MODELS = [
+  { value: "default", resolvedModel: "claude-opus-fake", displayName: "Default", description: "", ...EFFORTS },
+  { value: "opus", resolvedModel: "claude-opus-fake", displayName: "Opus Fake", description: "", ...EFFORTS },
+  { value: "sonnet", resolvedModel: "claude-sonnet-fake", displayName: "Sonnet Fake", description: "", ...EFFORTS },
+  { value: "haiku", resolvedModel: "claude-haiku-fake", displayName: "Haiku Fake", description: "" },
+];
+
 function receive(input: Message): void {
   if (input.type === "control_response") {
     const response = input.response as { request_id: string; subtype: string; response?: Message; error?: string };
@@ -334,7 +343,7 @@ function receive(input: Message): void {
   } else if (input.type === "control_request") {
     const request = input.request as { subtype: string; hooks?: Record<string, HookMatcher[]> };
     if (request.subtype === "initialize") hooks = request.hooks ?? {};
-    out({ type: "control_response", response: { subtype: "success", request_id: input.request_id, response: { hook_on_failure_supported: true } } });
+    out({ type: "control_response", response: { subtype: "success", request_id: input.request_id, response: { hook_on_failure_supported: true, models: MODELS } } });
   } else if (input.type === "user") {
     inbox.push({ uuid: String(input.uuid), text: textOf(input) });
     wakeInbox();
