@@ -1,6 +1,6 @@
 import type { SpawnedProcess, SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 type Note = { startedAt: string; owner: number; ownerStartedAt: string };
@@ -37,13 +37,27 @@ export class ClaudeProcesses {
     const { pid } = child;
     if (pid !== undefined) {
       const file = join(this.#dir, String(pid));
-      mkdirSync(this.#dir, { recursive: true });
-      const note: Note = { startedAt: startOf(pid) ?? "", owner: process.pid, ownerStartedAt: this.#me };
-      writeFileSync(file, JSON.stringify(note));
+      try {
+        mkdirSync(this.#dir, { recursive: true });
+        const note: Note = { startedAt: startOf(pid) ?? "", owner: process.pid, ownerStartedAt: this.#me };
+        // 書きかけの控えでは止められないので、別の名前に書いてから替える。
+        writeFileSync(`${file}.new`, JSON.stringify(note));
+        renameSync(`${file}.new`, file);
+      } catch (error) {
+        // 控えの無い claude は、サーバーが落ちると止められず、同じ bot が2つになる。
+        signalGroup(pid, "SIGKILL");
+        child.once("error", () => {});
+        throw new Error(`claude の控えを書けないので、始めない（${(error as { code?: string }).code ?? String(error)}）`);
+      }
       this.#live.add(pid);
       child.once("exit", () => {
         this.#live.delete(pid);
-        rmSync(file, { force: true });
+        // ここで投げると、サーバーごと落ちる。残った控えは、次に立てたときに捨てる。
+        try {
+          rmSync(file, { force: true });
+        } catch (error) {
+          console.error(`claude の控え ${file} を消せない: ${String(error)}`);
+        }
       });
     }
     return child as unknown as SpawnedProcess;
@@ -84,4 +98,21 @@ export class ClaudeProcesses {
       return [];
     });
   }
+}
+
+export type Host = { on(event: string, listener: (...args: unknown[]) => void): unknown; exit(code: number): void };
+
+// どこかで投げ落とした失敗で、サーバーごと落とさない。落ちると、動いている返事と bot が全部途中で終わる。
+// 終わるときは、立てた claude を止める。止め切らなかった分は、次に立てたときに控えから止める。
+export function surviveFaults(processes: ClaudeProcesses, host: Host = process as unknown as Host): void {
+  host.on("uncaughtException", (error) => console.error("拾われなかった例外（サーバーは動かし続ける）:", error));
+  host.on("unhandledRejection", (reason) => console.error("拾われなかった失敗（サーバーは動かし続ける）:", reason));
+  // SIGHUP は、サーバーを立てた端末を閉じたときに来る。claude は別の組なので、止めないと残る。
+  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) {
+    host.on(signal, () => {
+      processes.stopAll();
+      host.exit(0);
+    });
+  }
+  host.on("exit", () => processes.stopAll());
 }

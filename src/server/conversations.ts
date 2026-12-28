@@ -1,11 +1,11 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ConversationSessions, ConversationSummary, ImageUpload, JobSummary, LimitInfo, StopScope } from "../shared/protocol.ts";
+import type { ConversationSessions, ConversationSummary, ImageUpload, JobSummary, LimitInfo, LogEvent, RunStatus, StopScope } from "../shared/protocol.ts";
 import type { runTurn } from "./claude.ts";
 import type { Config } from "./config.ts";
-import { Crew, type CrewState } from "./crew.ts";
+import { Crew, type BotRecord, type CrewState } from "./crew.ts";
 import { jobsOf, newestFirst, titleOf } from "./display.ts";
-import type { EventLog, EventLogs } from "./events.ts";
+import { warn, type EventLog, type EventLogs } from "./events.ts";
 import { keepImage, keepUploads } from "./images.ts";
 import { keptOf } from "./kept.ts";
 import { blockedBy, linkOf } from "./links.ts";
@@ -27,6 +27,44 @@ export type RunListeners = {
 
 const NEW_TITLE = "新しい会話";
 const MESSAGE_ID = /^[\w-]{1,64}$/;
+const UNREADABLE_TITLE = "読めない会話";
+
+const reasonOf = (error: unknown) => (error as { code?: string }).code ?? String(error);
+
+function recordIn(id: string, text: string): ConversationRecord | undefined {
+  try {
+    const value = JSON.parse(text) as Partial<ConversationRecord> | null;
+    return value?.id === id && typeof value.title === "string" && typeof value.createdAt === "string" && typeof value.updatedAt === "string" ? (value as ConversationRecord) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// 会話の JSON が壊れたときに、画面の控えから分かる分を戻す。bot のセッションと担当は、控えに無いので戻せない。
+function recordFrom(id: string, events: LogEvent[]): ConversationRecord {
+  const now = new Date().toISOString();
+  const bots = new Map<string, BotRecord>();
+  let sessionId: string | undefined;
+  let title: string | undefined;
+  let lastStatus: RunStatus | undefined;
+  for (const event of events) {
+    if (event.kind === "run_started") sessionId = event.sessionId ?? sessionId;
+    else if (event.kind === "user_queued" || event.kind === "user") title ??= titleOf(event.text.trim());
+    else if (event.kind === "run_finished") lastStatus = event.status;
+    else if (event.kind === "job_started") bots.set(event.jobId, { id: event.jobId, bot: event.botId, title: event.description, parentId: event.parentJobId, startedAt: event.at, status: "aborted", made: [] });
+    else if (event.kind === "job_finished" && bots.has(event.jobId)) bots.get(event.jobId)!.status = event.status;
+  }
+  return {
+    id,
+    title: title ?? NEW_TITLE,
+    createdAt: events[0]?.at ?? now,
+    updatedAt: events.at(-1)?.at ?? now,
+    lastStatus,
+    ...(sessionId === undefined ? {} : { sessionId, seen: { [sessionId]: { until: events.at(-1)!.at } } }),
+    ...(bots.size > 0 ? { bots: [...bots.values()] } : {}),
+    kept: keptOf(events),
+  };
+}
 
 export class ConversationManager {
   readonly #crews = new Map<string, Crew>();
@@ -34,6 +72,10 @@ export class ConversationManager {
   readonly #opened = new Map<string, Promise<boolean>>();
   readonly #releasing: Promise<void>[] = [];
   readonly #catching = new Map<string, Promise<void>>();
+  // ディスクに書けなかった会話の JSON。書けるまで、ここが新しい。
+  readonly #unsaved = new Map<string, ConversationRecord>();
+  // 同じ失敗を、開くたびに知らせない。
+  readonly #warned = new Set<string>();
   private readonly dir: string;
 
   constructor(
@@ -60,7 +102,7 @@ export class ConversationManager {
       createdAt: now,
       updatedAt: now,
     };
-    this.save(record);
+    this.write(record);
     return this.summary(record);
   }
 
@@ -69,19 +111,34 @@ export class ConversationManager {
     return record ? this.summary(record) : undefined;
   }
 
+  // 読めない会話が1つあっても、ほかの会話は出す。読めない会話も、消えたように見せない。
   list(): ConversationSummary[] {
-    return readdirSync(this.dir)
-      .filter((file) => file.endsWith(".json"))
-      .map((file) => this.summary(JSON.parse(readFileSync(join(this.dir, file), "utf8")) as ConversationRecord))
+    const files = readdirSync(this.dir).filter((file) => file.endsWith(".json"));
+    return [...new Set([...files.map((file) => file.slice(0, -".json".length)), ...this.#unsaved.keys()])]
+      .flatMap((id) => {
+        try {
+          const record = this.read(id);
+          return record ? [this.summary(record)] : [];
+        } catch (error) {
+          console.error(`会話 ${id} を読めない: ${String(error)}`);
+          const at = this.changedAt(id);
+          return [this.summary({ id, title: `${UNREADABLE_TITLE}（${reasonOf(error)}）`, createdAt: at, updatedAt: at })];
+        }
+      })
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }
 
   jobs(): JobSummary[] {
     const jobs = this.list().flatMap(({ id }) => {
       const crew = this.#crews.get(id);
-      // 画面用の計算（display.ts）には写しを渡す。控えのイベントそのものを渡すと、そこでの書き換えが持ち主の文の扱いに届く。
-      const events = this.log(id).read().flatMap((event) => (event.kind === "job_started" || event.kind === "job_finished" || event.kind === "job_resumed" ? [{ ...event }] : []));
-      return jobsOf(id, events, (jobId) => (crew?.isRunning(jobId) ? "running" : "aborted"));
+      try {
+        // 画面用の計算（display.ts）には写しを渡す。控えのイベントそのものを渡すと、そこでの書き換えが持ち主の文の扱いに届く。
+        const events = this.log(id).read().flatMap((event) => (event.kind === "job_started" || event.kind === "job_finished" || event.kind === "job_resumed" ? [{ ...event }] : []));
+        return jobsOf(id, events, (jobId) => (crew?.isRunning(jobId) ? "running" : "aborted"));
+      } catch (error) {
+        console.error(`会話 ${id} の控えを読めない: ${String(error)}`);
+        return [];
+      }
     });
     return newestFirst(jobs);
   }
@@ -93,10 +150,17 @@ export class ConversationManager {
     if (!MESSAGE_ID.test(messageId)) return { accepted: false, reason: "messageId に使えない文字がある" };
     const trimmed = text.trim();
     if (trimmed === "" && uploads.length === 0) return { accepted: false, reason: "本文が空" };
-    const kept = keepUploads(this.config.home, uploads);
-    if ("reason" in kept) return { accepted: false, reason: kept.reason };
-    if (record.title === NEW_TITLE) record.title = titleOf(trimmed);
-    this.save({ ...record, updatedAt: new Date().toISOString() });
+    let kept: ReturnType<typeof keepUploads>;
+    // 書けないのに受けると、立て直しで文が消える。受けなければ、画面が文を入力欄に戻す。
+    try {
+      kept = keepUploads(this.config.home, uploads);
+      if ("reason" in kept) return { accepted: false, reason: kept.reason };
+      if (record.title === NEW_TITLE) record.title = titleOf(trimmed);
+      this.write({ ...record, updatedAt: new Date().toISOString() });
+    } catch (error) {
+      console.error(`会話 ${id} に文を受けられない: ${String(error)}`);
+      return { accepted: false, reason: `サーバーがディスクに書けないので、受け付けていない（${reasonOf(error)}）` };
+    }
     this.#crew(id).send(trimmed, messageId, kept.names);
     return { accepted: true, messageId };
   }
@@ -129,17 +193,23 @@ export class ConversationManager {
   open(id: string): Promise<boolean> {
     const known = this.#opened.get(id);
     if (known) return known;
-    const opening = this.#prepare(id).then((ready) => {
-      if (!ready) {
+    const opening = this.#prepare(id)
+      .then((ready) => {
+        if (!ready) {
+          this.#opened.delete(id);
+          return false;
+        }
+        const crew = this.#crew(id);
+        crew.recover();
+        // 担当を外すのは GitHub との通信を待つので、画面を開くのを止めない。
+        this.#releasing.push(crew.releaseLeftovers().catch((error) => console.error(`残った担当を外せなかった: ${String(error)}`)));
+        return true;
+      })
+      // 失敗を覚えたままにすると、立て直すまで開けない。
+      .catch((error: unknown) => {
         this.#opened.delete(id);
-        return false;
-      }
-      const crew = this.#crew(id);
-      crew.recover();
-      // 担当を外すのは GitHub との通信を待つので、画面を開くのを止めない。
-      this.#releasing.push(crew.releaseLeftovers().catch((error) => console.error(`残った担当を外せなかった: ${String(error)}`)));
-      return true;
-    });
+        throw error;
+      });
     this.#opened.set(id, opening);
     return opening;
   }
@@ -153,28 +223,53 @@ export class ConversationManager {
     const record = this.read(id);
     if (!record) return false;
     const log = this.log(id);
-    const empty = log.read().length === 0;
+    // 知らせだけの控えは、まだ何も無いのと同じ。
+    const empty = log.read().every((event) => event.kind === "run_finished");
     if (!log.damaged && !empty) {
       if (!record.kept) this.save({ ...record, kept: keptOf(log.read()) });
       return true;
     }
-    if (record.sessionId === undefined && !record.kept) return true;
-    const rebuilt = await rebuild(this.config.space, record, this.#keepImage);
-    if (rebuilt === "unreadable") return false;
-    if (rebuilt === "missing") {
+    // 読める行だけで書き直す。壊れたファイルは名前を変えて残る。
+    const repair = () => {
       if (log.damaged) log.replace(log.read().map(({ seq: _seq, at, ...body }) => ({ at, body })));
       return true;
+    };
+    // セッションが無ければ、記録は無い。控えに読める行があるのに作り直すと、終わっていない返事の文が消える。
+    if (record.sessionId === undefined && (!record.kept || !empty)) return repair();
+    let rebuilt: Awaited<ReturnType<typeof rebuild>>;
+    try {
+      rebuilt = await rebuild(this.config.space, record, this.#keepImage);
+    } catch (error) {
+      this.#warnOnce(id, `Claude Code の記録から画面を作り直せなかった（${reasonOf(error)}）。表示が欠けていることがある`, error);
+      // 何も無い控えは、次に開いたときにもう一度作り直す。
+      return !empty && repair();
     }
+    if (rebuilt === "unreadable") return false;
+    if (rebuilt === "missing") return repair();
     log.replace(rebuilt.events);
     this.save({ ...this.read(id)!, seen: rebuilt.seen });
     return true;
+  }
+
+  #warnOnce(id: string, detail: string, error?: unknown): void {
+    if (error !== undefined) console.error(`会話 ${id}: ${detail}: ${String(error)}`);
+    if (this.#warned.has(`${id}:${detail}`)) return;
+    this.#warned.add(`${id}:${detail}`);
+    try {
+      warn(this.log(id), detail);
+    } catch (failure) {
+      console.error(`会話 ${id} に知らせを足せない: ${String(failure)}`);
+    }
   }
 
   // 端末で続けた分を足す。返事の途中では、いまの返事が切れて見えるので足さない。
   catchUp(id: string): Promise<void> {
     const known = this.#catching.get(id);
     if (known) return known;
-    const catching = this.#catchUp(id).finally(() => this.#catching.delete(id));
+    // 端末の分を読めないことを、持ち主の文を受けない理由にしない。
+    const catching = this.#catchUp(id)
+      .catch((error: unknown) => this.#warnOnce(id, `端末で続けた分を読めなかった（${reasonOf(error)}）。この会話の画面には出ていないことがある`, error))
+      .finally(() => this.#catching.delete(id));
     this.#catching.set(id, catching);
     return catching;
   }
@@ -212,13 +307,58 @@ export class ConversationManager {
     return crew;
   }
 
-  private read(id: string): ConversationRecord | undefined {
-    const path = join(this.dir, `${id}.json`);
-    return existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as ConversationRecord) : undefined;
+  private path(id: string): string {
+    return join(this.dir, `${id}.json`);
   }
 
+  private changedAt(id: string): string {
+    try {
+      return statSync(this.path(id)).mtime.toISOString();
+    } catch {
+      return new Date(0).toISOString();
+    }
+  }
+
+  private read(id: string): ConversationRecord | undefined {
+    const unsaved = this.#unsaved.get(id);
+    if (unsaved) return structuredClone(unsaved);
+    const path = this.path(id);
+    if (!existsSync(path)) return undefined;
+    // 開けないこと（権限など）は投げる。中身が壊れているときだけ作り直す。
+    return recordIn(id, readFileSync(path, "utf8")) ?? this.restore(id);
+  }
+
+  private restore(id: string): ConversationRecord {
+    let events: LogEvent[] = [];
+    try {
+      events = this.log(id).read();
+    } catch (error) {
+      console.error(`会話 ${id} の控えも読めない: ${String(error)}`);
+    }
+    const record = recordFrom(id, events);
+    const kept = `${this.path(id)}.damaged-${Date.now()}`;
+    renameSync(this.path(id), kept);
+    this.save(record);
+    this.#warnOnce(id, `会話の控え（${id}.json）が壊れていたので、画面の控えから作り直した。bot の続きと、残っていた issue の担当は引き継げない。壊れたファイルは ${kept} に残した`);
+    return record;
+  }
+
+  // 書きかけを残さないよう、別の名前に書いてから替える。
+  private write(record: ConversationRecord): void {
+    const path = this.path(record.id);
+    writeFileSync(`${path}.new`, JSON.stringify(record, null, 2));
+    renameSync(`${path}.new`, path);
+    this.#unsaved.delete(record.id);
+  }
+
+  // 返事や bot の途中の書き込みは、失敗しても投げない。投げると、終わりが書けないまま止まる。
   private save(record: ConversationRecord): void {
-    writeFileSync(join(this.dir, `${record.id}.json`), JSON.stringify(record, null, 2));
+    try {
+      this.write(record);
+    } catch (error) {
+      this.#unsaved.set(record.id, structuredClone(record));
+      this.#warnOnce(record.id, `会話の控えをディスクに書けなかった（${reasonOf(error)}）。空きや権限を直すまでにサーバーを止めると、続きを頼めなくなることがある`, error);
+    }
   }
 
   private summary({ id, title, createdAt, updatedAt, lastStatus }: ConversationRecord): ConversationSummary {

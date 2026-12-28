@@ -69,6 +69,14 @@ export class ConversationStore {
       this.liveRunId = undefined;
       this.scheduleFlush();
     };
+    // サーバーが始めから流し直すとき。控えが作り直されたり欠けたりしていると、前に持っていた分と番号が合わない。
+    source.addEventListener("reset", () => {
+      if (generation !== this.generation) return;
+      this.raw = EMPTY_TIMELINE;
+      this.liveRunId = undefined;
+      this.deadRunId = undefined;
+      this.scheduleFlush();
+    });
     source.onmessage = (message) => {
       if (generation !== this.generation) return;
       const next = applyEvent(this.raw, JSON.parse(message.data as string) as StreamEvent);
