@@ -1090,6 +1090,15 @@ async function driveRunning(run: Run): Promise<void> {
   const split = seen.filter((rings) => rings.heading !== (rings.rows[rings.open] || null));
   run.check("途中のどの時点でも、見出しの数が開いている会話の行と同じ", split.length === 0, split.length === 0 ? `${seen.length}回の変化` : JSON.stringify(split.slice(0, 3)));
   browser.screenshot("06-finished", SIDEBAR);
+
+  await run.newConversation();
+  await run.send("マネージャーに頼む。文字数と逆順");
+  const managed = await run.createdId();
+  const nested = await browser.until<Rings>("マネージャーとワーカー2体が動く", RINGS, (value) => value.rows[managed] === 3, 20_000);
+  run.same("bot の下で動く bot も1体と数える", [nested.heading, Object.entries(nested.bots).sort()], [3, [["char-counter", 1], ["counter-manager", 1], ["reverser", 1]]]);
+  browser.screenshot("07-nested", SIDEBAR);
+  await run.status("done", 60_000);
+  await browser.until<Rings>("入れ子が終わると輪が消える", RINGS, (value) => value.rows[managed] === undefined && quiet(value), 6000);
   browser.viewport(1440, 900);
   run.noErrors();
   run.offline();
