@@ -121,6 +121,10 @@ export class ConversationManager {
     return this.#crews.get(id)?.stopBot(jobId) ?? false;
   }
 
+  isRunning(id: string, jobId: string): boolean {
+    return this.#crews.get(id)?.isRunning(jobId) ?? false;
+  }
+
   async settled(id: string): Promise<void> {
     await this.#crews.get(id)?.settled();
   }

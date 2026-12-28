@@ -1,5 +1,6 @@
 import { existsSync, statSync } from "node:fs";
 import { join, normalize, sep } from "node:path";
+import type { AckRequest } from "../shared/attention.ts";
 import { SERVER_HEADER, type CancelMessageResponse, type ModelChoice, type SendMessageRequest, type SendMessageResponse, type StopRequest, type StopResponse, type StreamEvent } from "../shared/protocol.ts";
 import type { App } from "./app.ts";
 import { imageFile } from "./images.ts";
@@ -104,6 +105,7 @@ function createHandler(app: App, webRoot: string) {
     if (request.method === "GET") {
       if (resource === "state" && !id) return json(app.state());
       if (resource === "bots" && !id) return json(app.bots());
+      if (resource === "attention" && !id) return json(app.attention.state());
       if (resource === "models" && !id) {
         try {
           return json(await app.models.settings());
@@ -152,6 +154,12 @@ function createHandler(app: App, webRoot: string) {
         return json({ error: "content-type は application/json にする" }, 415);
       }
       if (resource === "conversations" && !id) return json(app.conversations.create(), 201);
+      if (resource === "attention" && id === "ack" && !action) {
+        const body = (await request.json().catch(() => undefined)) as AckRequest | null | undefined;
+        if (typeof body?.key !== "string" || typeof body.fingerprint !== "string") return json({ error: "key と fingerprint が要る" }, 400);
+        app.attention.ack(body.key, body.fingerprint);
+        return json(app.attention.state());
+      }
       if (resource === "models" && !id) {
         const body = (await request.json().catch(() => undefined)) as ModelChoice | null | undefined;
         if (!body || typeof body !== "object") return json({ error: "本文が無い" }, 400);

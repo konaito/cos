@@ -64,7 +64,7 @@ bun .claude/skills/verify-cos/scripts/cos-verify.ts doctor
 ## Drive
 
 ```sh
-caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|delegation|limits|bots|running|pipeline|records|site|all>
+caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|delegation|limits|bots|running|pipeline|records|site|attention|all>
 ```
 
 ブラウザは`agent-browser`を、`launch`ごとに新しいセッション名で使う。判定は画面の文言ではなく、次のdata属性とAPIの返事、保存された記録（`home/conversations/<id>.jsonl`）を突き合わせて行う。
@@ -90,7 +90,9 @@ caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|de
 | 終わり方の表示 | `[data-part="run-notice"][data-status]`、途中で切れた記録は`data-interrupted="true"` |
 | サーバーとの切断 | 会話の外は`[data-part="connection-problem"][data-problem]`、会話の中は`[data-part="connection-lost"]`と会話の根の`data-connection` |
 | 利用上限 | `[data-testid="limit-banner"][data-resets-at][data-expired][data-source]` |
-| 会話の一覧 | `[data-conversation-link]` |
+| 会話の一覧 | `[data-conversation-link]`。対応待ちの印は`[data-attention-mark]` |
+| 対応待ち | `[data-testid="attention-button"][data-count][data-top][data-running-bots][data-unsure]`、種類ごとの数は`[data-attention-count]` |
+| 対応待ちの一覧 | `[data-part="attention-panel"]`、`[data-attention-item][data-attention-kind][data-check]`、`[data-testid="attention-ack"]` |
 | botの一覧の行 | `[data-bot-name][data-loadable][data-entrance][data-job-count][data-memory-file-count]` |
 | botの詳細 | `[data-part="definition"]`、`[data-memory-file]`、`[data-part="jobs"] [data-job-id]` |
 
@@ -103,6 +105,7 @@ caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|de
 | `3体` | `char-counter`を3体立てる。1体は約45秒動く |
 | `止められる` | 居ないbotを立てようとして断られ、失敗した操作が1つ出る |
 | `失敗する` | 立てたbotがエラーで終わり、失敗したカードが出る |
+| `出荷して <置き場>` で始まる | botが`<置き場>/demo.wt/fix`のworktreeを作り、PRを出した形の記録を残す |
 | `上限` | 利用上限で終わる。戻る時刻は送信の37分後になる |
 | `大勢` | `char-counter`を12体、少しずつ立てる。全部終わるまで約45秒かかる |
 | `伝えて` | 最初に立てたbotへ、追加の指示を送る |

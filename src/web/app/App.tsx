@@ -11,10 +11,12 @@ import { api, connectionProblem, type ConnectionProblem } from "../lib/api.ts";
 import { Link, parseRoute, paths, useLocation, type Route } from "../lib/router.tsx";
 import { useResource, useSteady } from "../lib/useResource.ts";
 import { AppSidebar } from "./AppSidebar.tsx";
+import { AttentionButton } from "./Attention.tsx";
 import { BotBar, BotBarToggle, useBotBar } from "./BotBar.tsx";
 
 const BOTS_IDLE_MS = 20_000;
 const BOTS_RUNNING_MS = 2000;
+const ATTENTION_MS = 5000;
 const PROBLEM_GRACE_MS = 5000;
 
 const PROBLEM_TEXT: Record<ConnectionProblem, string> = {
@@ -44,7 +46,9 @@ export function App() {
   const anyRunning = conversations.data?.some((conversation) => conversation.running) ?? false;
   const state = useResource(api.state, 15_000);
   const bots = useResource(api.bots, anyRunning ? BOTS_RUNNING_MS : BOTS_IDLE_MS);
+  const attention = useResource(api.attention, ATTENTION_MS, true);
   const title = titleOf(route, conversations.data);
+  const pending = attention.data?.items.length ?? 0;
   const botBar = useBotBar(route.name === "conversation" ? route.id : undefined, conversations.data, bots.data);
   const problem = useSteady(connectionProblem(conversations.reason), PROBLEM_GRACE_MS);
   // 会話の画面では、ChatView が会話の接続の切れを出す
@@ -53,21 +57,23 @@ export function App() {
   const refreshConversations = conversations.refresh;
   const refreshState = state.refresh;
   const refreshBots = bots.refresh;
+  const refreshAttention = attention.refresh;
   const onActivity = useCallback(() => {
     refreshConversations();
     refreshState();
     refreshBots();
-  }, [refreshConversations, refreshState, refreshBots]);
+    refreshAttention();
+  }, [refreshConversations, refreshState, refreshBots, refreshAttention]);
 
   useEffect(() => refreshBots(), [route.name, anyRunning, refreshBots]);
   useEffect(() => {
-    document.title = `${title} | CoS`;
-  }, [title]);
+    document.title = `${pending > 0 ? `(${pending}) ` : ""}${title} | CoS`;
+  }, [title, pending]);
 
   return (
     <TooltipProvider>
       <SidebarProvider className="relative h-dvh" data-route={route.name}>
-        <AppSidebar route={route} conversations={conversations} bots={bots.data} />
+        <AppSidebar route={route} conversations={conversations} bots={bots.data} attention={attention.data?.items} />
         <SidebarInset className="min-w-0 overflow-hidden">
           <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
             <SidebarTrigger aria-label="サイドバーの開閉" />
@@ -75,7 +81,10 @@ export function App() {
             <p className="truncate text-sm" data-part="page-title">
               {title}
             </p>
-            <BotBarToggle bar={botBar} />
+            <div className="ms-auto flex shrink-0 items-center gap-2">
+              <AttentionButton attention={attention} limit={state.data?.limit} />
+              <BotBarToggle bar={botBar} />
+            </div>
           </header>
           {shownProblem && (
             <div className="px-4 pt-3">

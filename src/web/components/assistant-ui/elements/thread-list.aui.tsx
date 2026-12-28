@@ -3,10 +3,12 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { AttentionMark } from "@/components/AttentionMark";
 import { RunningRing } from "@/components/RunningRing";
 import { cn } from "@/lib/utils";
 import { Link } from "@/lib/router";
 import { PlusIcon, SearchIcon, TriangleAlertIcon } from "lucide-react";
+import type { AttentionKind } from "../../../../shared/attention.ts";
 import { Fragment, useMemo, useState, type ComponentPropsWithoutRef, type FC } from "react";
 
 export type ThreadListEntry = {
@@ -18,6 +20,7 @@ export type ThreadListEntry = {
   running: boolean;
   runningBots: number;
   problem?: string | undefined;
+  attention?: { kind: AttentionKind; label: string } | undefined;
 };
 
 const startOfLocalDay = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
@@ -105,8 +108,10 @@ const ThreadListItem: FC<{ thread: ThreadListEntry; active: boolean }> = ({ thre
       <span data-slot="aui_thread-list-item-title" className="min-w-0 flex-1 truncate">
         {thread.title}
       </span>
-      {thread.problem && (
-        <TriangleAlertIcon role="img" aria-label={thread.problem} className="ms-1.5 size-3.5 shrink-0 text-amber-600" />
+      {thread.attention ? (
+        <AttentionMark kind={thread.attention.kind} label={thread.attention.label} className="ms-1.5" />
+      ) : (
+        thread.problem && <TriangleAlertIcon role="img" aria-label={thread.problem} className="ms-1.5 size-3.5 shrink-0 text-amber-600" />
       )}
     </Link>
   );

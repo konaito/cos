@@ -1,11 +1,13 @@
 import type { BotDetail, BotSummary, JobSummary, LimitInfo, ServerState } from "../shared/protocol.ts";
 import type { Policy } from "./access.ts";
 import { clashes, memoryDirOf, readMemory, type AgentFile } from "./agents.ts";
+import { Attention } from "./attention.ts";
 import { currentPolicy } from "./claude.ts";
 import { loadConfig, type Config } from "./config.ts";
 import { ConversationManager } from "./conversations.ts";
 import { jobStatsOf } from "./display.ts";
 import { EventLogs } from "./events.ts";
+import { floorOf } from "./floor.ts";
 import { ModelChoices } from "./models.ts";
 
 export class App {
@@ -13,6 +15,7 @@ export class App {
   readonly logs = new EventLogs();
   readonly conversations: ConversationManager;
   readonly models: ModelChoices;
+  readonly attention: Attention;
   private limit?: LimitInfo & { profile: string };
   private loadedLastRun?: Set<string>;
 
@@ -28,6 +31,19 @@ export class App {
         this.loadedLastRun = new Set(agents);
       },
     });
+    this.attention = new Attention(
+      config.home,
+      {
+        conversations: () => this.conversations.list(),
+        events: (id) => {
+          const log = this.conversations.log(id);
+          return { events: log.read(), damaged: log.damaged };
+        },
+        isRunning: (id, jobId) => this.conversations.isRunning(id, jobId),
+        waiting: () => floorOf(config).slots.state.waiting,
+      },
+      { roots: [config.projectsDir, `${config.agentsRoot}.wt`], owner: config.github.owner },
+    );
   }
 
   bots(): BotSummary[] {
