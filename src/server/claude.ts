@@ -16,6 +16,7 @@ import { denyReadOnlyWrites } from "./readonly.ts";
 import { MessageReducer, type Outcome } from "./reducer.ts";
 import { readSettings } from "./settings.ts";
 import { guardTracker } from "./trackerguard.ts";
+import { denyUpdateAccess } from "./updateguard.ts";
 import { withholdOutsiders } from "./trust.ts";
 
 // 受信箱の1件。持ち主の文、bot への依頼、bot が終わった知らせのどれか。
@@ -49,6 +50,8 @@ export type TurnRequest = Who & {
   letters: Letter[];
   // 道具の区切りで、その間に届いた文を受け取る。
   more?: () => Letter[];
+  // Claude Code が読んだと返してきた文。返事の終わりを待たずに届く。
+  onRead?: (letters: Letter[]) => void;
   launcher?: string;
   resume?: string;
   // abort の理由は timeout か aborted。
@@ -100,6 +103,7 @@ export function sessionOptions(config: Config, launcher: string | undefined, { b
       PreToolUse: [
         { hooks: [gateTools(policy)], onFailure: "block" },
         { matcher: "Bash|Read|Write|Edit|NotebookEdit|Grep|Glob", hooks: [denyApprovalsAccess(config.home)], onFailure: "block" },
+        { matcher: "Bash|Read|Write|Edit|NotebookEdit|Grep|Glob", hooks: [denyUpdateAccess(config.home)], onFailure: "block" },
         { matcher: "Bash", hooks: [denyPublicRepo(policy, config.github)], timeout: 120, onFailure: "block" },
         { matcher: "Bash", hooks: [guardAuthority(policy, config.space, approvals, world)], timeout: 120, onFailure: "block" },
         { matcher: "Bash|WebFetch", hooks: [withholdOutsiders(world)], timeout: 120, onFailure: "block" },
@@ -188,6 +192,7 @@ export async function runTurn(config: Config, request: TurnRequest, { ask = quer
   let announced = false;
   let replied = false;
   let over = false;
+  const noted = new Set<string>();
   const consume = async () => {
     for await (const message of ask({ prompt: mail, options })) {
       // 見切った後に届いた分は、終わった返事に足さない。
@@ -197,6 +202,11 @@ export async function runTurn(config: Config, request: TurnRequest, { ask = quer
       if (!announced && reducer.sessionId) {
         announced = true;
         request.onSession?.({ sessionId: reducer.sessionId, model: reducer.model, agents: reducer.agents });
+      }
+      const read = mail.sent.filter(({ uuid }) => reducer.read.has(uuid) && !noted.has(uuid));
+      if (read.length > 0) {
+        for (const { uuid } of read) noted.add(uuid);
+        request.onRead?.(read.flatMap(({ letters }) => letters));
       }
       for (const event of events) request.onEvent(event);
       if (stop) {
@@ -244,7 +254,7 @@ export async function runTurn(config: Config, request: TurnRequest, { ask = quer
   reducer.settle();
   if (reducer.outcome!.status !== "done") for (const event of reducer.flushDrafts()) request.onEvent(event);
 
-  // 読んだ印は返事の終わりに届く。途中で止まって印が無いときは、途中で足した文を読まれていないと見なす。消えるより、2回届くほうがよい。
+  // 読んだ印は、読んだ直後の出来事と結果に付いて届く。途中で止まって印が無いときは、途中で足した文を読まれていないと見なす。消えるより、2回届くほうがよい。
   const wasRead = (uuid: string, index: number) => (reducer.read.size > 0 ? reducer.read.has(uuid) : replied && (index === 0 || reducer.outcome?.status === "done"));
   const unread = mail.sent.filter(({ uuid }, index) => !wasRead(uuid, index)).flatMap(({ letters }) => letters);
   return { ...reducer.outcome!, sessionId: reducer.sessionId, durationMs: Date.now() - started, rounds: reducer.rounds, made: reducer.made, unread };

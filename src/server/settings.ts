@@ -45,6 +45,8 @@ const schema = z.strictObject({
       accessTeam: z.string().optional(),
       apiAccessAud: z.string().optional(),
       tunnelId: z.string().optional(),
+      // 更新で手が空くのを待つ分。過ぎたら、新しい依頼の開始を後に回す。
+      drainAfterMinutes: z.number().positive().optional(),
     })
     .default({}),
 });

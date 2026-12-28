@@ -14,6 +14,7 @@ import { useResource, useSteady } from "../lib/useResource.ts";
 import { AppSidebar } from "./AppSidebar.tsx";
 import { AttentionButton } from "./Attention.tsx";
 import { BotBar, BotBarToggle, useBotBar } from "./BotBar.tsx";
+import { UpdateNotice } from "./UpdateNotice.tsx";
 
 const BOTS_IDLE_MS = 20_000;
 const BOTS_RUNNING_MS = 2000;
@@ -92,6 +93,7 @@ export function App() {
               <Notice tone="error" role="alert" data-part="connection-problem" data-problem={shownProblem} title={PROBLEM_TEXT[shownProblem]} />
             </div>
           )}
+          <UpdateNotice update={state.data?.update} />
           <div className="min-h-0 flex-1">
             {route.name === "home" || route.name === "conversation" ? (
               <ChatView

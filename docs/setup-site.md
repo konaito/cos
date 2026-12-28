@@ -24,6 +24,21 @@ bun run service uninstall server
 - 止めたことを知らせるときは、設定の`service.notify`に、文を最後の引数に取るコマンドを書きます。例: `["python3", "~/bin/notify.py"]`
 - ログは`~/Library/Logs/cos/`にあります。1つのログは5MBまでで、古い分は1つだけ残ります
 
+## 自動の更新を入れる
+
+mainにマージされた版を自動で反映するには、サーバーの常駐に加えて、更新役を入れます。最初に一度だけ、本体のcheckoutで打ちます。
+
+```sh
+git pull && bun install && bun run build && bun run service install server && bun run service install update
+bun run service status update
+```
+
+- 更新役はLaunchAgentの`<label>.cos.update`で、60秒ごとに1回分だけ動いて終わります。`--port`、`--name`、`--env`を付けてサーバーを入れたなら、同じ指定を付けます
+- ログは`~/Library/Logs/cos/<label>.cos.update.log`です。様子は`bun run updater status`で読めます
+- 起動できずに前の版に戻したときは、`service.notify`のコマンドでも知らせます
+- トンネルは別のLaunchAgentなので、更新では止まりません
+- 止めるときは`bun run service uninstall update`です
+
 ## Cloudflareの側で作る物
 
 認証なしで届く時間を作らないため、この順に作ります。
@@ -51,7 +66,7 @@ bun run service uninstall server
 }
 ```
 
-`bun run build`の後に`bun run service install all`を打つと、サーバーとトンネルが入ります。LaunchAgentの名前は`<label>.cos.server`と`<label>.cos.tunnel`です。`label`を変えるときは、先に古い名前のまま`uninstall`します。
+`bun run build`の後に`bun run service install all`を打つと、サーバー、トンネル、更新役が入ります。LaunchAgentの名前は`<label>.cos.server`と`<label>.cos.tunnel`です。`label`を変えるときは、先に古い名前のまま`uninstall`します。
 
 `bun run start`で立てたサーバーは、公開のHostを受け付けません。
 

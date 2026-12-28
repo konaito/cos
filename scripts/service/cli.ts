@@ -2,10 +2,11 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { readSettings } from "../../src/server/settings.ts";
+import { cosHome, readSettings } from "../../src/server/settings.ts";
 import { plist, TUNNEL_EDGE_HOST, tunnelConfig, tunnelOf } from "./files.ts";
 
-const USAGE = `使い方: bun run service <install|uninstall|status> <server|tunnel|all> [--port 4517] [--name cos] [--env COS_X=値]
+const USAGE = `使い方: bun run service <install|uninstall|status> <server|tunnel|update|all> [--port 4517] [--name cos] [--env COS_X=値]
+  update は、main の新しいコミットを自動で反映する更新役。server と同じ --port と --name で入れる
   --name は試験用。cos のほかの名前にすると、別のラベルと別のトンネル設定で入る`;
 
 const { values, positionals } = parseArgs({
@@ -18,14 +19,15 @@ const { values, positionals } = parseArgs({
   },
 });
 const [action, target] = positionals;
-const kinds = target === "all" ? (["server", "tunnel"] as const) : target === "server" || target === "tunnel" ? ([target] as const) : [];
+const kinds: Kind[] = target === "all" ? ["server", "tunnel", "update"] : target === "server" || target === "tunnel" || target === "update" ? [target] : [];
 const port = Number(values.port);
 if (!["install", "uninstall", "status"].includes(action ?? "") || kinds.length === 0 || !Number.isInteger(port) || port <= 0 || !/^[a-z0-9-]+$/.test(values.name)) {
   console.error(USAGE);
   process.exit(2);
 }
 
-type Kind = "server" | "tunnel";
+type Kind = "server" | "tunnel" | "update";
+const UPDATE_INTERVAL_SECONDS = 60;
 const repoRoot = resolve(import.meta.dir, "../..");
 const home = homedir();
 const { service, cam } = readSettings();
@@ -75,6 +77,7 @@ function commandOf(kind: Kind): { supervisor: string[]; command: string[]; env: 
       },
     };
   }
+  if (kind === "update") return { supervisor: [], command: [need("bun"), "run", join(repoRoot, "scripts", "update", "cli.ts"), "tick", "--port", String(port), "--name", values.name], env: extraEnv() };
   return {
     supervisor: ["--wait-dns", TUNNEL_EDGE_HOST],
     command: [need("cloudflared"), "tunnel", "--config", tunnelConfigPath, "--no-autoupdate", "run"],
@@ -101,7 +104,7 @@ async function install(kind: Kind): Promise<void> {
   if (kind === "server") {
     const listener = run(["lsof", "-nP", "-t", `-iTCP:${port}`, "-sTCP:LISTEN"]).out.trim();
     if (listener) throw new Error(`ポート ${port} は pid ${listener} が使っている。止めてから入れ直す`);
-  } else {
+  } else if (kind === "tunnel") {
     const tunnel = tunnelOf(service);
     const credentials = join(home, ".cloudflared", `${tunnel.tunnelId}.json`);
     if (!existsSync(credentials)) throw new Error(`トンネルの認証ファイルが無い: ${credentials}`);
@@ -111,10 +114,11 @@ async function install(kind: Kind): Promise<void> {
   }
 
   mkdirSync(logDir, { recursive: true, mode: 0o700 });
-  const args = [need("bun"), "run", join(repoRoot, "scripts", "service", "supervise.ts"), "--label", label, "--dir", logDir, ...supervisor, "--", ...command];
+  // 更新役は常駐させず、間隔を置いて起こす。
+  const args = kind === "update" ? command : [need("bun"), "run", join(repoRoot, "scripts", "service", "supervise.ts"), "--label", label, "--dir", logDir, ...supervisor, "--", ...command];
   writeFileSync(
     plistOf(kind),
-    plist({ label, args, cwd: repoRoot, env: { PATH: servicePath, LANG: "ja_JP.UTF-8", ...env }, bootLog: join(logDir, `${label}.boot.log`) }),
+    plist({ label, args, cwd: repoRoot, env: { PATH: servicePath, LANG: "ja_JP.UTF-8", ...env }, bootLog: join(logDir, `${label}.boot.log`), intervalSeconds: kind === "update" ? UPDATE_INTERVAL_SECONDS : undefined }),
   );
   const steps = [
     ["plutil", "-lint", plistOf(kind)],
@@ -140,11 +144,11 @@ function status(kind: Kind): boolean {
   const label = labelOf(kind);
   const loaded = run(["launchctl", "print", `${domain}/${label}`]).code === 0;
   const disabled = new RegExp(`"${label.replaceAll(".", "\\.")}" => (disabled|true)`).test(run(["launchctl", "print-disabled", domain]).out);
-  const statePath = join(logDir, `${label}.state.json`);
+  const statePath = kind === "update" ? join(cosHome(), "update", "status.json") : join(logDir, `${label}.state.json`);
   const state = existsSync(statePath) ? readFileSync(statePath, "utf8").trim() : "記録なし";
   console.log(`${label}: ${!existsSync(plistOf(kind)) ? "入っていない" : loaded ? "読み込み済み" : "読み込まれていない"}${disabled ? "（無効。install で戻る）" : ""}`);
   console.log(state);
-  return loaded && state.includes('"running"');
+  return loaded && (kind === "update" || state.includes('"running"'));
 }
 
 let ok = true;
