@@ -11,6 +11,7 @@ import { api, connectionProblem, type ConnectionProblem } from "../lib/api.ts";
 import { Link, parseRoute, paths, useLocation, type Route } from "../lib/router.tsx";
 import { useResource, useSteady } from "../lib/useResource.ts";
 import { AppSidebar } from "./AppSidebar.tsx";
+import { BotBar, BotBarToggle, useBotBar } from "./BotBar.tsx";
 
 const BOTS_IDLE_MS = 20_000;
 const BOTS_RUNNING_MS = 2000;
@@ -44,6 +45,7 @@ export function App() {
   const state = useResource(api.state, 15_000);
   const bots = useResource(api.bots, anyRunning ? BOTS_RUNNING_MS : BOTS_IDLE_MS);
   const title = titleOf(route, conversations.data);
+  const botBar = useBotBar(route.name === "conversation" ? route.id : undefined, conversations.data, bots.data);
   const problem = useSteady(connectionProblem(conversations.reason), PROBLEM_GRACE_MS);
   // 会話の画面では、ChatView が会話の接続の切れを出す
   const shownProblem = problem === "unreachable" && route.name === "conversation" ? undefined : problem;
@@ -64,7 +66,7 @@ export function App() {
 
   return (
     <TooltipProvider>
-      <SidebarProvider className="h-dvh" data-route={route.name}>
+      <SidebarProvider className="relative h-dvh" data-route={route.name}>
         <AppSidebar route={route} conversations={conversations} bots={bots.data} />
         <SidebarInset className="min-w-0 overflow-hidden">
           <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
@@ -73,6 +75,7 @@ export function App() {
             <p className="truncate text-sm" data-part="page-title">
               {title}
             </p>
+            <BotBarToggle bar={botBar} />
           </header>
           {shownProblem && (
             <div className="px-4 pt-3">
@@ -85,7 +88,6 @@ export function App() {
                 key={route.name === "conversation" ? route.id : "new"}
                 id={route.name === "conversation" ? route.id : undefined}
                 serverLimit={state.data?.limit}
-                bots={bots.data}
                 onActivity={onActivity}
               />
             ) : (
@@ -107,6 +109,7 @@ export function App() {
             )}
           </div>
         </SidebarInset>
+        <BotBar bar={botBar} />
       </SidebarProvider>
     </TooltipProvider>
   );

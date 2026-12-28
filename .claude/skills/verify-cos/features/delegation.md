@@ -5,7 +5,7 @@ CoSがbotに仕事を渡すたびに、流れの中にカードが1枚出る。�
 ## Sub-features
 
 - `job-card` `job_started`ごとに1枚出て、botの名前と状態が付く
-- `job-live` 動いている間は、閉じたカードの中に直近の動きが出る。サイドバーのbotも実行中になる
+- `job-live` 動いている間は、閉じたカードの中に直近の動きが出る。右のバーにもbotが出る
 - `job-prompt` 渡した依頼文の全文を開いて読める
 - `job-transcript` botの発言と、道具の呼び出しと結果を開いて読める
 - `job-reply` 返ってきた報告を開いて読める
@@ -36,9 +36,9 @@ Preconditions:
 - **依頼文。** 1枚目の`[data-part="prompt"] > summary`を押す。中の`pre`の文が、`job_started`の`prompt`と同じになる
 - **botの会話と報告。** `transcript`の`summary`を押すと開く。`reply`は最初から開いていて、本文がある
 - **本物の記録。** 写した記録の中に、2件目の`job_started`が1件目の`job_finished`より前にある会話があれば開く。カードの並びが記録と同じになる。無ければ`SKIP`と出す
-- **同時の2枚。** 新しい会話で、`[data-testid="toggle-bots"]`を押してサイドバーのbot欄を開いてから、「同時に2件頼む。文字数と逆順」を送る。カードが2枚とも`data-job-status="running"`で、どちらも`data-step-count`が1以上になる。閉じたままのカードに`[data-part="live"]`の文がある。5秒以内に、サイドバーの2体の`data-running-jobs`が1になる
+- **同時の2枚。** 新しい会話で「同時に2件頼む。文字数と逆順」を送る。カードが2枚とも`data-job-status="running"`で、どちらも`data-step-count`が1以上になる。閉じたままのカードに`[data-part="live"]`の文がある。5秒以内に、右のバーの2体の`data-running-jobs`が1になる。バーのbotを押すと、URLがその仕事の`#job-<jobのID>`になる
 - **botだけが動く間。** `data-run-status`が`done`、会話の根の`data-running-jobs`が2になる。`[data-testid="stop"]`と`[data-part="run-activity"]`は無く、`[data-testid="stop-all"]`がある
-- **終わり。** `data-running-jobs`が0になる。サイドバーのbotは5秒以内に全部0へ戻る。2枚とも`done`で、記録の`job_finished`とも合う。話しかけなくても、CoSの返事が後ろに付く
+- **終わり。** `data-running-jobs`が0になる。右のバーと開くボタンは5秒以内に消える。2枚とも`done`で、記録の`job_finished`とも合う。話しかけなくても、CoSの返事が後ろに付く
 - **入れ子。** 新しい会話で「マネージャーに頼む。文字数と逆順」を送る。`counter-manager`のカードの中に、`count-worker`と`reverse-worker`のカードが`running`で出る。終わると外に見えるカードは1枚になり、カードと「botの会話」を開くと、ワーカーの2枚が`done`で出る
 - **断られた呼び出し。** 続けて同じ会話で「bot が止められる依頼」を送る。カードは増えず、`[data-tool-name="mcp__cos__start_bot"][data-tool-state="error"]`が1つ出る
 - **失敗。** 続けて「失敗する bot に頼む」を送る。`[data-job-status="error"]`のカードが出て、その`[data-part="reply"]`が開いた状態で本文を持つ
