@@ -5,8 +5,8 @@ Claude CodeベースのChief of Staffです。Webのチャットで入口の1体
 ## botは`.claude/agents/`で定義する
 
 - botの定義の正本は`.claude/agents/`のファイルです。標準のbotは`.claude/agents/<名前>.md`、利用者が足したbotは`.claude/agents/local/<名前>.md`に置きます。別の形式や別の置き場でbotを定義しないでください
-- 入口のCoSは、定義の`description`を読んで合うbotに割り振ります。Claude Codeが持つ委譲の仕組みを使い、同じ働きの道具を自作しないでください
-- 組み込みの仕組みで満たせない条件が見つかったら、別の作りに替える前に、根拠の原文を付けて持ち主に伝えてください
+- 入口のCoSは、定義の`description`を読んで合うbotに割り振ります。botを動かす仕組みは、CoSのサーバーが持ちます。botを立てる、様子を見る、追加で頼む、止めるは、サーバーの`start_bot`、`list_bots`、`tell_bot`、`stop_bot`で行います。組み込みの`Agent`は使いません。理由は`docs/design.md`の「組み込みのAgentを使わない理由」にあります
+- この作りで満たせない条件が見つかったら、別の作りに替える前に、根拠の原文を付けて持ち主に伝えてください
 
 ## 公開のリポジトリに置かない物
 
