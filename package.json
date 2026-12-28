@@ -7,6 +7,7 @@
     "dev:web": "bunx --bun vite",
     "build": "bunx --bun vite build",
     "build:site": "bunx --bun vite build --outDir ../../dist/site-web && bunx vite build --config vite.site.config.ts",
+    "build:mac": "bash mac/build.sh",
     "start": "bun run build && bun run src/server/index.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test",
