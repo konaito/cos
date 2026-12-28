@@ -53,6 +53,7 @@ export function RunNotice({ run }: { run: RunItem }) {
       title={run.interrupted ? "サーバーが停止したため、この依頼は途中で終わりました" : NOTICE_TITLE[run.status]}
     >
       {run.interrupted && <p>同じ内容をもう一度送信してください。</p>}
+      {run.held && <p>自動では再開しません。まだ渡せていない文や bot の知らせは、次に何か送ったときに渡します。</p>}
       {run.status === "error" && detail && (
         <pre className="max-h-60 overflow-auto font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">{detail}</pre>
       )}

@@ -9,6 +9,7 @@ import { LimitBanner } from "../chat/LimitBanner.tsx";
 import { Notice } from "../components/Notice.tsx";
 import { api, connectionProblem, type ConnectionProblem } from "../lib/api.ts";
 import { Link, parseRoute, paths, useLocation, type Route } from "../lib/router.tsx";
+import { CONVERSATIONS_KEY, parseConversations, useRemembered } from "../lib/remembered.ts";
 import { useResource, useSteady } from "../lib/useResource.ts";
 import { AppSidebar } from "./AppSidebar.tsx";
 import { BotBar, BotBarToggle, useBotBar } from "./BotBar.tsx";
@@ -40,7 +41,7 @@ function titleOf(route: Route, conversations: ConversationSummary[] | undefined)
 export function App() {
   const { pathname } = useLocation();
   const route = parseRoute(pathname);
-  const conversations = useResource(api.conversations, 4000);
+  const conversations = useRemembered(CONVERSATIONS_KEY, useResource(api.conversations, 4000), parseConversations);
   const anyRunning = conversations.data?.some((conversation) => conversation.running) ?? false;
   const state = useResource(api.state, 15_000);
   const bots = useResource(api.bots, anyRunning ? BOTS_RUNNING_MS : BOTS_IDLE_MS);

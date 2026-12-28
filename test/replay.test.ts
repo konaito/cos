@@ -36,6 +36,14 @@ describe("記録から画面を作り直す", () => {
     expect(replay(new Book().user("やあ").say("どうも"), { runs: [run] }).events.map(short)).toEqual(["user:やあ", "started:", "text:どうも", "finished:done", "user:届かなかった文", "finished:usage_limit"]);
   });
 
+  test("待たせた印と残った文は、記録に行がある返事にも、無い返事にも戻す", () => {
+    const run = (from: number, patch: Partial<KeptRun>): KeptRun => ({ startedAt: at(from), endedAt: at(from + 5), status: "usage_limit", durationMs: 1, held: true, carried: [{ text: `残り${from}` }], ...patch });
+    const { events } = replay(new Book().user("やあ").say("どうも"), { runs: [run(0, { profile: "main" }), run(50, { ask: "届かなかった文" }), run(100, {})] });
+    expect(events.filter(({ body }) => body.kind === "run_finished").map(({ body }) => body)).toMatchObject([0, 50, 100].map((from) => ({ held: true, carried: [{ text: `残り${from}` }] })));
+    expect(events.map(short).slice(-2)).toEqual(["notices", "finished:usage_limit"]);
+    expect(replay(new Book(), { runs: [run(100, { held: undefined, carried: undefined })] }).events).toEqual([]);
+  });
+
   test("subagent の発言を、呼び出した仕事に付ける", () => {
     const book = new Book().user("数えて").call("toolu_1", "Agent", { subagent_type: "counter", description: "数える", prompt: "7文字" });
     const inner = new Book(at(2)).user("7文字").call("toolu_2", "Bash", { command: "wc" }).result("toolu_2", "7").say("7文字だった");

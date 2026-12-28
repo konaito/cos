@@ -1,0 +1,194 @@
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
+import type { StreamEvent } from "../src/shared/protocol.ts";
+import { ConversationStore } from "../src/web/model/store.ts";
+import type { RunItem } from "../src/web/model/timeline.ts";
+
+class FakeSource {
+  static readonly CLOSED = 2;
+  static all: FakeSource[] = [];
+  readyState = 0;
+  onopen?: () => void;
+  onerror?: () => void;
+  onmessage?: (message: { data: string; lastEventId: string }) => void;
+  constructor(readonly url: string) {
+    FakeSource.all.push(this);
+  }
+  private readonly listeners = new Map<string, () => void>();
+  addEventListener(kind: string, listener: () => void): void {
+    this.listeners.set(kind, listener);
+  }
+  tell(kind: "replay" | "reset" | "ready"): void {
+    this.listeners.get(kind)?.();
+  }
+  close(): void {
+    this.readyState = 2;
+  }
+  open(): void {
+    this.readyState = 1;
+    this.onopen?.();
+  }
+  send(event: StreamEvent, lastEventId = event.seq === null ? "" : String(event.seq)): void {
+    this.onmessage?.({ data: JSON.stringify(event), lastEventId });
+  }
+}
+
+const at = "2026-12-28T00:00:00.000Z";
+const original = { EventSource: globalThis.EventSource, fetch: globalThis.fetch };
+const after = (source: FakeSource) => new URL(source.url, "http://x").searchParams.get("after");
+
+beforeEach(() => {
+  jest.useFakeTimers();
+  FakeSource.all = [];
+  Object.assign(globalThis, { EventSource: FakeSource, fetch: () => new Promise(() => undefined) });
+});
+afterEach(() => {
+  jest.useRealTimers();
+  Object.assign(globalThis, original);
+});
+
+function opened() {
+  const store = new ConversationStore("c-1");
+  store.start();
+  const source = FakeSource.all[0]!;
+  source.open();
+  source.tell("replay");
+  source.send({ kind: "user", text: "頼む", seq: 1, at });
+  source.send({ kind: "run_started", profile: "p", agents: [], seq: 2, at });
+  source.tell("ready");
+  jest.advanceTimersByTime(50);
+  return { store, source };
+}
+
+describe("会話の流れ", () => {
+  test("離れて戻ると、前の中身のまま、続きだけを頼む", () => {
+    const { store } = opened();
+    store.stop();
+    expect(store.getSnapshot()).toMatchObject({ loaded: true, connection: "connecting" });
+    expect(store.getSnapshot().timeline.items).toHaveLength(2);
+    store.start();
+    expect(FakeSource.all.map(after)).toEqual(["0", "2"]);
+    expect(store.getSnapshot()).toMatchObject({ loaded: true, waiting: true });
+    store.stop();
+  });
+
+  test("続きの位置は、サーバーが付けた印をそのまま返す", () => {
+    const { store, source } = opened();
+    source.send({ kind: "text", text: "a", seq: 3, at }, `3:${at}`);
+    store.stop();
+    store.start();
+    expect(after(FakeSource.all[1]!)).toBe(`3:${at}`);
+    store.stop();
+  });
+
+  test("戻った先の控えが作り直されていたら、前の中身を捨てて流し直した分を出す", () => {
+    const { store } = opened();
+    store.stop();
+    store.start();
+    const again = FakeSource.all[1]!;
+    again.open();
+    again.tell("replay");
+    again.tell("reset");
+    again.send({ kind: "user", text: "作り直した文", seq: 1, at });
+    again.tell("ready");
+    jest.advanceTimersByTime(50);
+    expect(store.getSnapshot().timeline.items).toMatchObject([{ kind: "user", text: "作り直した文" }, { kind: "run" }]);
+    store.stop();
+    store.start();
+    expect(after(FakeSource.all[2]!)).toBe("1");
+    store.stop();
+  });
+
+  test("離れるときに書きかけの文を捨て、抜けた前後をつながない", () => {
+    const { store, source } = opened();
+    source.send({ kind: "text_delta", delta: "前半", seq: null });
+    jest.advanceTimersByTime(50);
+    expect((store.getSnapshot().timeline.items[1] as RunItem).draft).toBe("前半");
+    store.stop();
+    expect((store.getSnapshot().timeline.items[1] as RunItem).draft).toBe("");
+  });
+
+  test("何も届かないうちに離れたら、読み終えたことにしない", () => {
+    const store = new ConversationStore("c-1");
+    store.start();
+    FakeSource.all[0]!.open();
+    store.stop();
+    expect(store.getSnapshot().loaded).toBe(false);
+  });
+
+  const user: StreamEvent = { kind: "user", text: "頼む", seq: 1, at };
+  function begun() {
+    const store = new ConversationStore("c-1");
+    store.start();
+    const source = FakeSource.all.at(-1)!;
+    source.open();
+    return { store, source };
+  }
+
+  test("過去の分が分かれて届く間は、途中を出さず、終わりの知らせで全部を出す", () => {
+    const { store, source } = begun();
+    source.tell("replay");
+    source.tell("reset");
+    source.send(user);
+    jest.advanceTimersByTime(5000);
+    expect(store.getSnapshot()).toMatchObject({ loaded: false, waiting: true, timeline: { items: [] } });
+    source.send({ kind: "text", text: "返事", seq: 2, at });
+    source.tell("ready");
+    jest.advanceTimersByTime(50);
+    expect(store.getSnapshot()).toMatchObject({ loaded: true, waiting: false });
+    expect(store.getSnapshot().timeline.items).toHaveLength(2);
+    store.stop();
+  });
+
+  test("過去の分の途中で止まったら、届いた所の続きからつなぎ直す", () => {
+    const { store, source } = begun();
+    source.tell("replay");
+    source.send(user);
+    jest.advanceTimersByTime(8000);
+    expect(FakeSource.all.map(after)).toEqual(["0", "1"]);
+    expect(store.getSnapshot().loaded).toBe(false);
+    store.stop();
+  });
+
+  test("終わりを知らせない古いサーバーでは、届くのが途切れたら出す", () => {
+    const { store, source } = begun();
+    source.send(user);
+    jest.advanceTimersByTime(400);
+    source.send({ kind: "text", text: "返事", seq: 2, at });
+    jest.advanceTimersByTime(400);
+    expect(store.getSnapshot().loaded).toBe(false);
+    jest.advanceTimersByTime(200);
+    expect(store.getSnapshot()).toMatchObject({ loaded: true, waiting: false });
+    store.stop();
+  });
+
+  test("古いサーバーで流れ続けていても、3秒で出す", () => {
+    const { store, source } = begun();
+    source.send(user);
+    for (let step = 0; step < 16; step++) {
+      jest.advanceTimersByTime(200);
+      source.send({ kind: "text_delta", delta: "あ", seq: null });
+    }
+    expect(store.getSnapshot().loaded).toBe(true);
+    store.stop();
+  });
+
+  test("返事の無い接続は、間隔を倍に伸ばしながらつなぎ直す", () => {
+    const store = new ConversationStore("c-1");
+    store.start();
+    expect(store.getSnapshot().waiting).toBe(true);
+    jest.advanceTimersByTime(8000);
+    expect(FakeSource.all).toHaveLength(2);
+    expect(FakeSource.all[0]!.readyState).toBe(2);
+    jest.advanceTimersByTime(15_000);
+    expect(FakeSource.all).toHaveLength(2);
+    jest.advanceTimersByTime(1000);
+    expect(FakeSource.all).toHaveLength(3);
+    FakeSource.all[2]!.open();
+    FakeSource.all[2]!.tell("replay");
+    FakeSource.all[2]!.tell("ready");
+    jest.advanceTimersByTime(200_000);
+    expect(FakeSource.all).toHaveLength(3);
+    expect(store.getSnapshot().waiting).toBe(false);
+    store.stop();
+  });
+});

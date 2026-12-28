@@ -1,9 +1,12 @@
 import { existsSync, statSync } from "node:fs";
 import { join, normalize, sep } from "node:path";
-import { SERVER_HEADER, type CancelMessageResponse, type ModelChoice, type SendMessageRequest, type SendMessageResponse, type StopRequest, type StopResponse, type StreamEvent } from "../shared/protocol.ts";
+import { REPLAY_ENDED, REPLAY_STARTED, SERVER_HEADER, type CancelMessageResponse, type ModelChoice, type SendMessageRequest, type SendMessageResponse, type StopRequest, type StopResponse, type StreamEvent } from "../shared/protocol.ts";
 import type { App } from "./app.ts";
+import { briefEvent, toolDetail } from "./brief.ts";
 import type { EventLog } from "./events.ts";
 import { imageFile } from "./images.ts";
+import { workImage } from "./workimage.ts";
+import { workRoot } from "./workplace.ts";
 
 const HEARTBEAT_MS = 15_000;
 
@@ -39,7 +42,7 @@ function resumeFrom(log: EventLog, cursor: string): number {
   return seq === log.read().at(-1)?.seq ? seq : 0;
 }
 
-function sse(app: App, conversationId: string, cursor: string, signal: AbortSignal): Response {
+function sse(app: App, conversationId: string, cursor: string, signal: AbortSignal, brief: boolean): Response {
   const log = app.conversations.log(conversationId);
   const after = resumeFrom(log, cursor);
   const encoder = new TextEncoder();
@@ -49,10 +52,12 @@ function sse(app: App, conversationId: string, cursor: string, signal: AbortSign
       const write = (text: string) => controller.enqueue(encoder.encode(text));
       const send = (event: StreamEvent) => {
         const id = event.seq === null ? "" : `id: ${event.seq}:${event.at}\n`;
-        write(`${id}data: ${JSON.stringify(event)}\n\n`);
+        write(`${id}data: ${JSON.stringify(brief ? briefEvent(event) : event)}\n\n`);
       };
       // Bun は最初のチャンクまで応答のヘッダを送らないので、記録が空の会話でもすぐ1行書く
       write(": open\n\n");
+      // 過去の分が何回に分かれて届いても、画面が途中を出さずに待てるよう、始まりと終わりを知らせる。
+      if (brief) write(`event: ${REPLAY_STARTED}\ndata: {}\n\n`);
       // 始めから流すときは、画面が前に持っていた分を捨てさせる。
       if (after === 0) write("event: reset\ndata: {}\n\n");
       let lastSeq = after;
@@ -68,6 +73,7 @@ function sse(app: App, conversationId: string, cursor: string, signal: AbortSign
         lastSeq = event.seq;
         send(event);
       }
+      if (brief) write(`event: ${REPLAY_ENDED}\ndata: {}\n\n`);
       // 閉じた流れに書くと投げる。タイマーの中で投げると、サーバーごと落ちる。
       const heartbeat = setInterval(() => {
         try {
@@ -148,6 +154,20 @@ function createHandler(app: App, webRoot: string) {
         if (!image) return json({ error: "画像が無い" }, 404);
         return new Response(Bun.file(image.path), { headers: { "content-type": image.type, "x-content-type-options": "nosniff", "cache-control": "private, max-age=31536000, immutable" } });
       }
+      if (resource === "files" && !id) {
+        const image = workImage(workRoot(app.config.space), url.searchParams.get("path") ?? "");
+        if (!image) return json({ error: "画像が無い" }, 404);
+        return new Response(new Uint8Array(image.bytes), {
+          headers: {
+            "content-type": image.type,
+            "x-content-type-options": "nosniff",
+            // SVG を直接開いても、中のスクリプトを動かさず、外へ取りに行かせない。
+            "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
+            "cross-origin-resource-policy": "same-origin",
+            "cache-control": "no-store",
+          },
+        });
+      }
       if (resource === "conversations" && !id) return json(app.conversations.list());
       if (resource === "conversations" && id && !action) {
         const conversation = app.conversations.get(id);
@@ -165,7 +185,13 @@ function createHandler(app: App, webRoot: string) {
         await opened(app, id);
         // 控えを先に流す。端末で続けた分は、読み終わりしだい同じ流れに足す。
         app.conversations.catchUp(id).catch((error) => console.error(`端末で続けた分を読めなかった: ${String(error)}`));
-        return sse(app, id, cursor, request.signal);
+        return sse(app, id, cursor, request.signal, url.searchParams.get("brief") === "1");
+      }
+      if (resource === "conversations" && id && action === "tools" && target && !targetAction) {
+        if (!app.conversations.get(id)) return json({ error: "会話が無い" }, 404);
+        await opened(app, id);
+        const detail = toolDetail(app.conversations.log(id).read(), decodeURIComponent(target));
+        return detail ? json(detail) : json({ error: "この操作の記録が無い" }, 404);
       }
       if (resource === "conversations" && id && action === "sessions") {
         const sessions = await app.conversations.sessions(id);

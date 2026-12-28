@@ -9,8 +9,11 @@ import {
   memoizeMarkdownComponents,
   useIsMarkdownCodeBlock,
 } from "@assistant-ui/react-markdown";
+import { useMessagePartText } from "@assistant-ui/react";
 import remarkGfm from "remark-gfm";
 import { remarkBareUrls } from "@/lib/remarkBareUrls";
+import { LocalImages } from "@/chat/LocalImages";
+import { localImageHref } from "@/lib/localImages";
 import {
   type FC,
   memo,
@@ -53,6 +56,7 @@ const MarkdownTextImpl: FC<MarkdownTextProps> = ({
   components,
   componentsByLanguage,
 }) => {
+  const { text } = useMessagePartText();
   const stableComponents = useShallowStable(components);
   const stableComponentsByLanguage = useShallowStable(componentsByLanguage);
   const markdownComponents = useMemo(() => {
@@ -64,6 +68,7 @@ const MarkdownTextImpl: FC<MarkdownTextProps> = ({
   }, [stableComponents]);
 
   return (
+    <>
       <MarkdownTextPrimitive
         remarkPlugins={[remarkGfm, remarkBareUrls]}
         className="aui-md"
@@ -71,6 +76,8 @@ const MarkdownTextImpl: FC<MarkdownTextProps> = ({
         componentsByLanguage={stableComponentsByLanguage}
         defer
       />
+      <LocalImages text={text} />
+    </>
   );
 };
 
@@ -164,8 +171,9 @@ const defaultComponents = memoizeMarkdownComponents({
       {...props}
     />
   ),
-  a: ({ className, ...props }) => (
+  a: ({ className, href, ...props }) => (
     <a
+      href={localImageHref(href)}
       target="_blank"
       rel="noreferrer noopener"
       className={cn(
@@ -273,7 +281,7 @@ const defaultComponents = memoizeMarkdownComponents({
   // bot の報告は Web から来る。画像をそのまま描くと外のサーバーへ取りに行くので、リンクに置き換える
   // （チャットの中身を外へ出さないため）。
   img: ({ src, alt }) => {
-    const href = typeof src === "string" ? src : undefined;
+    const href = localImageHref(typeof src === "string" ? src : undefined);
     return (
       <a
         href={href}
