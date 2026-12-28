@@ -698,6 +698,7 @@ async function driveModelPicker(run: Run): Promise<void> {
   run.check("CoS の起動に、選んだモデルと effort が渡る", argv.includes('"--model=opus"') && argv.includes('"--effort=high"'), argv.slice(0, 300));
   browser.screenshot("05-model");
 
+  const size = browser.eval<[number, number]>("[innerWidth, innerHeight]");
   browser.viewport(375, 740);
   browser.eval<null>(`(document.documentElement.classList.add("dark"), null)`);
   await sleep(600);
@@ -705,7 +706,7 @@ async function driveModelPicker(run: Run): Promise<void> {
   run.same("狭い画面とダークテーマで、はみ出さない", narrow, { overflow: 0, inside: true, cut: [] });
   browser.screenshot("06-model-narrow-dark");
   browser.eval<null>(`(document.documentElement.classList.remove("dark"), null)`);
-  browser.viewport(1280, 720);
+  browser.viewport(...size);
 
   browser.select('[data-testid="model-select"]', "");
   await picker("既定に戻す", (value) => value.model === "");
