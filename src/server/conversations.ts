@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { ConversationSessions, ConversationSummary, ImageUpload, JobSummary, LimitInfo, StopScope } from "../shared/protocol.ts";
 import type { runTurn } from "./claude.ts";
@@ -6,11 +6,13 @@ import type { Config } from "./config.ts";
 import { Crew, type CrewState } from "./crew.ts";
 import { jobsOf, newestFirst, titleOf } from "./display.ts";
 import type { EventLog, EventLogs } from "./events.ts";
+import { floorOf } from "./floor.ts";
 import { keepImage, keepUploads } from "./images.ts";
 import { keptOf } from "./kept.ts";
 import { blockedBy, linkOf } from "./links.ts";
 import type { ModelChoices } from "./models.ts";
 import { newsFrom, rebuild, type Seen } from "./records.ts";
+import { writeJson } from "./updatefiles.ts";
 
 type ConversationRecord = Omit<ConversationSummary, "running" | "replying"> & CrewState & { seen?: Seen };
 
@@ -43,6 +45,11 @@ export class ConversationManager {
   ) {
     this.dir = join(config.home, "conversations");
     mkdirSync(this.dir, { recursive: true });
+  }
+
+  // CoS の返事か bot が、どれかの会話で動いている。
+  busy(): boolean {
+    return [...this.#crews.values()].some((crew) => crew.running);
   }
 
   // 記録にだけ残った画像を、画面が読める場所へ戻す。
@@ -208,6 +215,11 @@ export class ConversationManager {
       save: (patch) => this.save({ ...this.read(id)!, ...patch, ...(patch.lastStatus ? { updatedAt: new Date().toISOString() } : {}) }),
       ...this.listeners,
     });
+    if (this.#crews.size === 0) {
+      floorOf(this.config).gate.onRelease(() => {
+        for (const each of this.#crews.values()) each.release();
+      });
+    }
     this.#crews.set(id, crew);
     return crew;
   }
@@ -218,7 +230,7 @@ export class ConversationManager {
   }
 
   private save(record: ConversationRecord): void {
-    writeFileSync(join(this.dir, `${record.id}.json`), JSON.stringify(record, null, 2));
+    writeJson(join(this.dir, `${record.id}.json`), record);
   }
 
   private summary({ id, title, createdAt, updatedAt, lastStatus }: ConversationRecord): ConversationSummary {

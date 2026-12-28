@@ -70,6 +70,22 @@ export type ServerState = {
   space: string;
   limit?: LimitInfo & { profile: string };
   limits: { maxTurns: number; timeoutMs: number };
+  // 起動した時のコミット。古いサーバーは version と update を返さない。
+  version?: string;
+  update?: UpdateState;
+};
+
+// 更新役（scripts/update/）の直近の様子。phase が無いのは、更新役がまだ一度も動いていない。
+export type UpdatePhase = "current" | "waiting" | "draining" | "applying" | "skipped" | "needs_owner" | "failed" | "rolled_back";
+export type UpdateState = {
+  // 更新のために、新しい返事と bot の開始を後に回している。
+  holding: boolean;
+  phase?: UpdatePhase;
+  target?: string;
+  reason?: string;
+  // 持ち主が端末で打つコマンド。
+  command?: string;
+  applied?: { version: string; at: string };
 };
 
 export type ModelSettings = {

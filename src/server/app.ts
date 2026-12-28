@@ -1,4 +1,4 @@
-import type { BotDetail, BotSummary, JobSummary, LimitInfo, ServerState } from "../shared/protocol.ts";
+import type { BotDetail, BotSummary, JobSummary, LimitInfo, ServerState, UpdateState } from "../shared/protocol.ts";
 import type { Policy } from "./access.ts";
 import { clashes, memoryDirOf, readMemory, type AgentFile } from "./agents.ts";
 import { currentPolicy } from "./claude.ts";
@@ -6,7 +6,9 @@ import { loadConfig, type Config } from "./config.ts";
 import { ConversationManager } from "./conversations.ts";
 import { jobStatsOf } from "./display.ts";
 import { EventLogs } from "./events.ts";
+import { floorOf } from "./floor.ts";
 import { ModelChoices } from "./models.ts";
+import { readJson, statusFile } from "./updatefiles.ts";
 
 export class App {
   readonly config: Config;
@@ -15,6 +17,7 @@ export class App {
   readonly models: ModelChoices;
   private limit?: LimitInfo & { profile: string };
   private loadedLastRun?: Set<string>;
+  version?: string;
 
   constructor(config: Config = loadConfig()) {
     this.config = config;
@@ -59,7 +62,13 @@ export class App {
       space: this.config.space,
       limit: expired ? undefined : this.limit,
       limits: { maxTurns: this.config.maxTurns, timeoutMs: this.config.timeoutMs },
+      version: this.version,
+      update: this.update(),
     };
+  }
+
+  private update(): UpdateState {
+    return { ...readJson<Omit<UpdateState, "holding">>(statusFile(this.config.home)), holding: floorOf(this.config).gate.holding };
   }
 
   private summarize(agent: AgentFile, jobs: JobSummary[], policy: Policy): BotSummary {

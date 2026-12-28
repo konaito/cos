@@ -13,6 +13,7 @@
     "talk": "bun run scripts/talk.ts",
     "routing": "bun run scripts/routing.ts",
     "service": "bun run scripts/service/cli.ts",
+    "updater": "bun run scripts/update/cli.ts",
     "check:http": "bun run scripts/check-http.ts",
     "check:public": "bun run scripts/check-public.ts",
     "check:hot-add": "bun run scripts/check-hot-add.ts",
