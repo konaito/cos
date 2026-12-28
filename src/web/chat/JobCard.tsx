@@ -134,10 +134,7 @@ function LiveActivity({ job }: { job: Job }) {
         </li>
       )}
       {recent.map((step) => (
-        <li
-          key={step.seq}
-          className="fade-in slide-in-from-bottom-1 animate-in fill-mode-both duration-300 motion-reduce:animate-none"
-        >
+        <li key={step.seq}>
           <LiveStep step={step} active={step.kind === "tool" && step.output === undefined} />
         </li>
       ))}

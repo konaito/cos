@@ -64,7 +64,7 @@ bun .claude/skills/verify-cos/scripts/cos-verify.ts doctor
 ## Drive
 
 ```sh
-caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|delegation|limits|bots|running|pipeline|records|open|site|attention|all>
+caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|delegation|limits|bots|running|pipeline|records|open|scroll|site|attention|all>
 ```
 
 ブラウザは`agent-browser`を、`launch`ごとに新しいセッション名で使う。判定は画面の文言ではなく、次のdata属性とAPIの返事、保存された記録（`home/conversations/<id>.jsonl`）を突き合わせて行う。
@@ -115,6 +115,7 @@ caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|de
 | `伝えて` | 最初に立てたbotへ、追加の指示を送る |
 | `道具` | 道具を6回使う。途中で送った文は、道具の区切りで読まれる |
 | `ゆっくり` | 道具を使わずに長い文を少しずつ書く。途中で送った文は、返事が終わるまで待ちに残る |
+| `長文` | 画面の高さを超える長い返事を少しずつ書く |
 | 上のどれも含まない | 短い文を少しずつ書いて終わる |
 
 botが終わると、サーバーが知らせを渡し、CoSはまとめの返事を1つ書く。

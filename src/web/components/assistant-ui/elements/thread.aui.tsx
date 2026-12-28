@@ -4,7 +4,6 @@ import { MarkdownText } from "@/components/assistant-ui/elements/markdown-text";
 import { TooltipIconButton } from "@/components/assistant-ui/elements/tooltip-icon-button";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useKeepBottomOnImageLoad } from "@/hooks/use-keep-bottom-on-image-load";
 import { cn } from "@/lib/utils";
 import {
   ActionBarPrimitive,
@@ -15,7 +14,9 @@ import {
   MessagePrimitive,
   ThreadPrimitive,
   type ToolCallMessagePartComponent,
+  useAuiEvent,
   useAuiState,
+  useThreadViewport,
 } from "@assistant-ui/react";
 import { ArrowDownIcon, ArrowUpIcon, CheckIcon, CopyIcon, SquareIcon, XIcon } from "lucide-react";
 import { createContext, useContext, type ComponentProps, type ComponentType, type FC, type ReactNode } from "react";
@@ -93,7 +94,6 @@ export const Thread: FC<ThreadProps> = ({
 }) => {
   const hasNoMessages = useAuiState((s) => s.thread.messages.length === 0);
   const isEmpty = hasNoMessages && !loading;
-  const keepBottom = useKeepBottomOnImageLoad(scrollToBottomOnInitialize);
 
   return (
     <ThreadComponentsContext.Provider value={components}>
@@ -108,11 +108,12 @@ export const Thread: FC<ThreadProps> = ({
         {...props}
       >
         <ThreadPrimitive.Viewport
-          turnAnchor="top"
+          turnAnchor="bottom"
+          // 末尾にいる読み手だけを追う。bot の報告などで返事が始まっても、上を読んでいる位置は動かさない。
+          scrollToBottomOnRunStart={false}
           scrollToBottomOnInitialize={scrollToBottomOnInitialize}
           data-slot="aui_thread-viewport"
           className="relative flex flex-1 flex-col overflow-x-auto overflow-y-scroll scroll-smooth"
-          {...keepBottom}
         >
           <div
             className={cn(
@@ -127,7 +128,8 @@ export const Thread: FC<ThreadProps> = ({
               <ThreadPrimitive.Messages>{() => <ThreadMessage />}</ThreadPrimitive.Messages>
             </div>
 
-            <ThreadPrimitive.ViewportFooter
+            {/* ViewportFooter は使わない。使うと、入力欄の高さぶん上を読んでいても末尾にいる扱いになる。 */}
+            <div
               ref={publishFooterHeight}
               className={cn(
                 "aui-thread-viewport-footer bg-background flex flex-col gap-4 overflow-visible pb-4 md:pb-6",
@@ -137,7 +139,8 @@ export const Thread: FC<ThreadProps> = ({
               <ThreadScrollToBottom />
               {composerHeader}
               <Composer queue={composerQueue} actions={composerActions} />
-            </ThreadPrimitive.ViewportFooter>
+            </div>
+            <ScrollToBottomOnSend />
           </div>
         </ThreadPrimitive.Viewport>
       </ThreadPrimitive.Root>
@@ -149,6 +152,13 @@ export const Thread: FC<ThreadProps> = ({
 const ThreadMessage: FC = () => {
   const role = useAuiState((s) => s.message.role);
   return role === "user" ? <UserMessage /> : <AssistantMessage />;
+};
+
+// 自分が送ったら、上を読んでいても末尾へ移る。
+const ScrollToBottomOnSend: FC = () => {
+  const scrollToBottom = useThreadViewport((s) => s.scrollToBottom);
+  useAuiEvent("composer.send", () => scrollToBottom({ behavior: "instant" }));
+  return null;
 };
 
 const ThreadScrollToBottom: FC = () => {
@@ -264,7 +274,7 @@ const AssistantMessage: FC = () => {
     <MessagePrimitive.Root
       data-slot="aui_assistant-message-root"
       data-role="assistant"
-      className="fade-in slide-in-from-bottom-1 animate-in relative duration-150 motion-reduce:animate-none"
+      className="relative"
     >
       <div
         data-slot="aui_assistant-message-content"
@@ -299,7 +309,7 @@ const AssistantActionBar: FC = () => {
   return (
     <ActionBarPrimitive.Root
       hideWhenRunning
-      className="aui-assistant-action-bar-root text-muted-foreground animate-in fade-in -ms-1 flex gap-1 duration-200 motion-reduce:animate-none"
+      className="aui-assistant-action-bar-root text-muted-foreground -ms-1 flex gap-1"
     >
       <ActionBarPrimitive.Copy asChild>
         <TooltipIconButton tooltip="コピー" className="disabled:hidden">
@@ -307,7 +317,7 @@ const AssistantActionBar: FC = () => {
             <CheckIcon className="animate-in zoom-in-50 fade-in duration-200 ease-out motion-reduce:animate-none" />
           </AuiIf>
           <AuiIf condition={(s) => !s.message.isCopied}>
-            <CopyIcon className="animate-in zoom-in-75 fade-in duration-150 motion-reduce:animate-none" />
+            <CopyIcon />
           </AuiIf>
         </TooltipIconButton>
       </ActionBarPrimitive.Copy>
@@ -322,7 +332,7 @@ const UserMessage: FC = () => {
   return (
     <MessagePrimitive.Root
       data-slot="aui_user-message-root"
-      className="fade-in slide-in-from-bottom-1 animate-in grid auto-rows-auto grid-cols-[minmax(72px,1fr)_auto] content-start gap-y-2 px-2 duration-150 motion-reduce:animate-none [&:where(>*)]:col-start-2"
+      className="grid auto-rows-auto grid-cols-[minmax(72px,1fr)_auto] content-start gap-y-2 px-2 [&:where(>*)]:col-start-2"
       data-role="user"
     >
       {images && (
