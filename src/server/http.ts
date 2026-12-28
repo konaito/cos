@@ -1,8 +1,9 @@
 import { existsSync, statSync } from "node:fs";
 import { join, normalize, sep } from "node:path";
 import type { AckRequest } from "../shared/attention.ts";
-import { SERVER_HEADER, type CancelMessageResponse, type ModelChoice, type SendMessageRequest, type SendMessageResponse, type StopRequest, type StopResponse, type StreamEvent } from "../shared/protocol.ts";
+import { REPLAY_ENDED, REPLAY_STARTED, SERVER_HEADER, type CancelMessageResponse, type ModelChoice, type SendMessageRequest, type SendMessageResponse, type StopRequest, type StopResponse, type StreamEvent } from "../shared/protocol.ts";
 import type { App } from "./app.ts";
+import { briefEvent, toolDetail } from "./brief.ts";
 import type { EventLog } from "./events.ts";
 import { imageFile } from "./images.ts";
 import { workImage } from "./workimage.ts";
@@ -42,7 +43,7 @@ function resumeFrom(log: EventLog, cursor: string): number {
   return seq === log.read().at(-1)?.seq ? seq : 0;
 }
 
-function sse(app: App, conversationId: string, cursor: string, signal: AbortSignal): Response {
+function sse(app: App, conversationId: string, cursor: string, signal: AbortSignal, brief: boolean): Response {
   const log = app.conversations.log(conversationId);
   const after = resumeFrom(log, cursor);
   const encoder = new TextEncoder();
@@ -52,10 +53,12 @@ function sse(app: App, conversationId: string, cursor: string, signal: AbortSign
       const write = (text: string) => controller.enqueue(encoder.encode(text));
       const send = (event: StreamEvent) => {
         const id = event.seq === null ? "" : `id: ${event.seq}:${event.at}\n`;
-        write(`${id}data: ${JSON.stringify(event)}\n\n`);
+        write(`${id}data: ${JSON.stringify(brief ? briefEvent(event) : event)}\n\n`);
       };
       // Bun は最初のチャンクまで応答のヘッダを送らないので、記録が空の会話でもすぐ1行書く
       write(": open\n\n");
+      // 過去の分が何回に分かれて届いても、画面が途中を出さずに待てるよう、始まりと終わりを知らせる。
+      if (brief) write(`event: ${REPLAY_STARTED}\ndata: {}\n\n`);
       // 始めから流すときは、画面が前に持っていた分を捨てさせる。
       if (after === 0) write("event: reset\ndata: {}\n\n");
       let lastSeq = after;
@@ -71,6 +74,7 @@ function sse(app: App, conversationId: string, cursor: string, signal: AbortSign
         lastSeq = event.seq;
         send(event);
       }
+      if (brief) write(`event: ${REPLAY_ENDED}\ndata: {}\n\n`);
       // 閉じた流れに書くと投げる。タイマーの中で投げると、サーバーごと落ちる。
       const heartbeat = setInterval(() => {
         try {
@@ -183,7 +187,13 @@ function createHandler(app: App, webRoot: string) {
         await opened(app, id);
         // 控えを先に流す。端末で続けた分は、読み終わりしだい同じ流れに足す。
         app.conversations.catchUp(id).catch((error) => console.error(`端末で続けた分を読めなかった: ${String(error)}`));
-        return sse(app, id, cursor, request.signal);
+        return sse(app, id, cursor, request.signal, url.searchParams.get("brief") === "1");
+      }
+      if (resource === "conversations" && id && action === "tools" && target && !targetAction) {
+        if (!app.conversations.get(id)) return json({ error: "会話が無い" }, 404);
+        await opened(app, id);
+        const detail = toolDetail(app.conversations.log(id).read(), decodeURIComponent(target));
+        return detail ? json(detail) : json({ error: "この操作の記録が無い" }, 404);
       }
       if (resource === "conversations" && id && action === "sessions") {
         const sessions = await app.conversations.sessions(id);

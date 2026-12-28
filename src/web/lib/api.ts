@@ -1,6 +1,8 @@
 import type { AckRequest, AttentionState } from "../../shared/attention.ts";
 import {
+  eventsPath,
   messagesPath,
+  toolPath,
   UNREACHABLE_CODE,
   type BotDetail,
   type BotSummary,
@@ -15,6 +17,7 @@ import {
   type StopRequest,
   type StopResponse,
   type StopScope,
+  type ToolDetail,
 } from "../../shared/protocol.ts";
 import { dataUrl, uploadOf } from "./attach.ts";
 import { byRecentUse } from "./bots.ts";
@@ -136,5 +139,7 @@ export const api = {
   stopJob: async (id: string, jobId: string) =>
     (await postJson<StopResponse>(`/api/conversations/${id}/jobs/${encodeURIComponent(jobId)}/stop`, {})).stopped,
 
-  eventsUrl: (id: string) => `/api/conversations/${id}/events?after=0`,
+  tool: (id: string, toolId: string, signal?: AbortSignal) => get<ToolDetail>(toolPath(id, toolId), signal),
+
+  eventsUrl: eventsPath,
 };

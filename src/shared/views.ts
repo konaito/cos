@@ -56,6 +56,9 @@ export type ConversationSummary = {
   lastStatus?: RunStatus;
 };
 
+// 道具1回ぶんの、省かない中身。output が無いのは、まだ終わっていないとき。
+export type ToolDetail = { input: unknown; output?: string };
+
 // Claude Code の記録へのリンク。none は、まだ1度も動いていない。unreadable は、あるかもしれないが今は読めない。
 export type SessionLink =
   | { state: "none" }

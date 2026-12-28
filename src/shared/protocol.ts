@@ -25,6 +25,13 @@ export const imagePath = (name: string) => `/api/images/${name}`;
 // 画像つきの文は、文だけの送信と口を分ける。画像を知らない古いサーバーはこの口を持たないので 404 を返し、文だけを受け取ることがない。
 export const messagesPath = (conversationId: string, images: number) => `/api/conversations/${conversationId}/messages${images > 0 ? "/images" : ""}`;
 
+// brief を知らない古いサーバーは、全文を流す。
+export const eventsPath = (conversationId: string, after: string) => `/api/conversations/${conversationId}/events?after=${encodeURIComponent(after)}&brief=1`;
+// brief の流れで、過去の分の前と後に送る SSE の種類。
+export const REPLAY_STARTED = "replay";
+export const REPLAY_ENDED = "ready";
+export const toolPath = (conversationId: string, toolId: string) => `/api/conversations/${conversationId}/tools/${encodeURIComponent(toolId)}`;
+
 export type EventBody =
   // 送った文は、まず待ちに入る（user_queued）。CoS に渡ると user、渡る前に取り消すと user_canceled が続く。
   | { kind: "user_queued"; messageId: string; text: string; images?: string[] }
@@ -36,8 +43,9 @@ export type EventBody =
   | { kind: "run_started"; profile: string; model?: string; sessionId?: string; agents: string[] }
   | { kind: "text"; text: string; jobId?: string }
   | { kind: "text_delta"; delta: string; jobId?: string }
-  | { kind: "tool_call"; id: string; name: string; input: unknown; jobId?: string }
-  | { kind: "tool_result"; id: string; output: string; isError: boolean; jobId?: string }
+  // omitted は、画面が brief で頼んだ流れで、長い中身を省いた印。記録には付かない。全文は toolPath から読む。
+  | { kind: "tool_call"; id: string; name: string; input: unknown; jobId?: string; omitted?: true }
+  | { kind: "tool_result"; id: string; output: string; isError: boolean; jobId?: string; omitted?: true }
   | { kind: "job_started"; jobId: string; botId: string; description: string; prompt: string; parentJobId?: string; detached?: true }
   // detached の仕事は CoS の返事（run）が終わっても動き続け、job_finished だけで終わる。無印は、run と一緒に終わる古い記録。
   | { kind: "job_message"; jobId: string; text: string }
