@@ -2076,7 +2076,13 @@ async function driveLatePictures(direct: Run, width: number): Promise<void> {
       await browser.until<Pictures>("画像が届く", PICTURES, ({ all, shown }) => all > 0 && shown === all, 20_000);
       const after = await still(run);
       run.check(`${width}px 画像で会話が伸びた（${up}px 上）`, after.height > before.height, `${before.height} → ${after.height}`);
-      if (up === 0) run.check(`${width}px 遅れて画像が届く: 末尾までの残りが 0px`, after.gap <= 1, `残り ${after.gap}px`);
+      if (up === 0) {
+        run.check(`${width}px 遅れて画像が届く: 末尾までの残りが 0px`, after.gap <= 1, `残り ${after.gap}px`);
+        // 上へ動かした知らせが届く前に、画像で中身が伸びる場合。
+        browser.eval(`(() => { const view = ${VIEW}; view.scrollTo({ top: view.scrollTop - 300, behavior: "instant" }); const image = [...view.querySelectorAll('[data-part="user-images"] img')].at(-1); image.style.height = "240px"; return true; })()`);
+        const raced = await still(run);
+        run.check(`${width}px 上へ動かしたのと同時に画像で伸びても、末尾へ飛ばない`, raced.gap >= 300, `残り ${raced.gap}px`);
+      }
       else {
         const [low, high] = browser.eval<[number, number]>("window.__reading");
         run.check(`${width}px ${up}px 上を読んでいる時、上で遅れて届いた画像で、見えている発言が動かない`, before.gap > 20 && after.gap > 20 && high - low <= 1, `発言の位置 ${low}〜${high}、残り ${before.gap} → ${after.gap}px`);
