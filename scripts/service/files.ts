@@ -47,6 +47,7 @@ export function tunnelOf(service: Settings["service"]): Tunnel {
 export function tunnelConfig(port: number, credentialsFile: string, tunnel: Tunnel): string {
   return `tunnel: ${tunnel.tunnelId}
 credentials-file: ${credentialsFile}
+protocol: http2
 ingress:
   - hostname: ${tunnel.apiHost}
     service: http://127.0.0.1:${port}

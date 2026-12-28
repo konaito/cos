@@ -46,6 +46,7 @@ test("トンネルは Access の検証を必須にし、ほかの Host を流さ
   const config = tunnelConfig(4517, "/x/cred.json", tunnelOf({ tunnelId: "t-1", apiHost: "cos-api.example.com", accessTeam: "team", apiAccessAud: "aud-1" }));
   expect(config).toContain("service: http://127.0.0.1:4517\n    originRequest:\n      access:\n        required: true");
   expect(config).toContain("- hostname: cos-api.example.com");
+  expect(config).toContain("\nprotocol: http2\n");
   expect(config.trimEnd()).toEndWith("- service: http_status:404");
   expect(() => tunnelOf({ apiHost: "cos-api.example.com" })).toThrow("tunnelId");
 });
