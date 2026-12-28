@@ -489,8 +489,8 @@ botの定義とサーバーのコードがあるリポジトリです。checkout
 | `src/web/`の下 | TypeScript、CSS、HTML、Markdown、画像、フォント |
 | `.claude/skills/verify-cos/`の下 | MarkdownとTypeScript |
 | `test/web-*.test.ts`、`test/web-*.test.tsx` | 画面の試験 |
-| `src/server/`の`events.ts`、`kept.ts`、`links.ts`、`notice.ts`、`records.ts`、`replay.ts`、`slots.ts` | 画面の控えと記録の読み直し、同時に動く数の枠 |
-| `test/`の`links.test.ts`、`replay.test.ts`、`slots.test.ts` | 上のコードの試験 |
+| `src/server/links.ts` | 記録が無いセッションの続きを止め、端末で続けるコマンドを返すコード |
+| `test/links.test.ts` | 上のコードの試験 |
 
 サーバーのコードは、名前を挙げたファイルだけを通します。次のファイルは持ち主がマージします。
 
@@ -498,7 +498,9 @@ botの定義とサーバーのコードがあるリポジトリです。checkout
 | --- | --- |
 | 許可と拒否を決める | `access.ts`、`approvals.ts`、`authority.ts`、`devguard.ts`、`guard.ts`、`memory.ts`、`readonly.ts`、`trackerguard.ts`、`trust.ts` |
 | 上のファイルが読み込む | `agents.ts`、`claims.ts`、`config.ts`、`settings.ts`、`transcript.ts`、`workplace.ts`、`src/shared/protocol.ts` |
-| hookの登録、claudeの起動と環境変数、起動するアカウント | `claude.ts`、`env.ts`、`processes.ts`、`profile.ts`、`reducer.ts`（API鍵での起動を止める） |
+| hookの登録、claudeの起動と環境変数、起動するアカウント | `claude.ts`、`env.ts`、`processes.ts`、`profile.ts`、`models.ts`（CoSのモデルとeffortを決める）、`reducer.ts`（API鍵での起動を止める） |
+| 何が持ち主の文かを決める材料と、持ち主の文に添える画像 | `events.ts`、`kept.ts`、`records.ts`、`replay.ts`、`notice.ts`、`images.ts` |
+| 同時に動くbotの数の上限 | `slots.ts` |
 | HTTPの入口と、設定を配る | `http.ts`、`index.ts`、`app.ts`、`conversations.ts` |
 | 権限、合格の控え、botへの指示、後片付けを扱う | `botmaker.ts`、`botruns.ts`、`contract.ts`、`crew.ts`、`delegation.ts`、`desk.ts`、`floor.ts`、`ledger.ts`、`space.ts` |
 
@@ -512,10 +514,11 @@ botの定義とサーバーのコードがあるリポジトリです。checkout
 
 mainに入った変更は、本体のcheckoutでpullしてサーバーを立て直すまで、動いているCoSには効きません。pullと立て直しはbotがしません。
 
-ファイルの名前だけでは防げないことが4つあります。どれも、verifierが差分を読んで見つけることに頼っています。
+ファイルの名前だけでは防げないことが5つあります。どれも、verifierが差分を読んで見つけることに頼っています。
 
 - 通る側のサーバーのコードは、柵と同じプロセスで動きます。そこに柵のコードを読み込む行や、`gh`を動かす行を足せば、柵を外せます。範囲の制限は、サンドボックスではありません
-- `events.ts`、`kept.ts`、`records.ts`、`replay.ts`は、持ち主の文を控えに持ち、読み直します。ここを書き換えると、持ち主が打っていない文を、持ち主の文としてCoSに渡せます
+- `links.ts`が返すコマンドは、持ち主が画面からコピーして端末に貼ります。ここを書き換えると、別のコマンドを貼らせることができます
+- `src/web/`は持ち主の文を送る画面です。ここを書き換えると、持ち主が打っていない文を、持ち主の文としてサーバーに送れます
 - `src/web/`のCSSに`@plugin`か`@config`と書くと、そこで指したTypeScriptがビルドのときに手元で動きます。マージすると、デプロイ用のトークンを持つWorkers Buildsの中でも動きます
 - `.claude/skills/verify-cos/`は、`implementer`と`verifier`が読んで従う台本です。ここの判定を緩めると、その後の検証も緩みます
 
