@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <style>
+    .tile { fill: #18181b }
+    .lead { fill: #818cf8 }
+    .link { fill: #a1a1aa }
+    .bot { fill: #fafafa }
+    @media (prefers-color-scheme: dark) {
+      .tile { fill: #f4f4f5 }
+      .lead { fill: #4f46e5 }
+      .link { fill: #71717a }
+      .bot { fill: #18181b }
+    }
+  </style>
+  <rect class="tile" width="32" height="32" rx="7"/>
+  <path class="link" d="M5 16H27V22H25V18H17V22H15V18H7V22H5ZM15 12H17V16H15Z"/>
+  <circle class="lead" cx="16" cy="9" r="6"/>
+  <circle class="bot" cx="6" cy="24" r="4"/>
+  <circle class="bot" cx="16" cy="24" r="4"/>
+  <circle class="bot" cx="26" cy="24" r="4"/>
+</svg>
