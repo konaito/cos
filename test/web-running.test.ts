@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { RunningJob } from "../src/shared/protocol.ts";
-import { countRunning, runningJobsIn, stillCollapsed } from "../src/web/lib/running.ts";
+import { countRunning, runningJobsIn, stillCollapsed, withId, withoutId } from "../src/web/lib/running.ts";
 
 const job = (conversationId: string, jobId: string): RunningJob => ({ conversationId, jobId, description: "", startedAt: "2026-12-28T09:00:00.000Z" });
 const bot = (...runningJobs: RunningJob[]) => ({ runningJobs });
@@ -90,5 +90,16 @@ describe("畳んだ右のバー", () => {
   test("その会話の bot が 0 になったら忘れる", () => {
     expect([...stillCollapsed(collapsed, both, [bot(job("b", "3"))])]).toEqual([]);
     expect([...stillCollapsed(collapsed, [{ id: "a", running: false }], [bot(job("a", "1"))])]).toEqual([]);
+  });
+});
+
+describe("会話の ID の控え", () => {
+  const ids: ReadonlySet<string> = new Set(["a"]);
+
+  test("足すと外すで中身が変わり、変わらなければ同じ集合を返す", () => {
+    expect([...withId(ids, "b")]).toEqual(["a", "b"]);
+    expect([...withoutId(ids, "a")]).toEqual([]);
+    expect(withId(ids, "a")).toBe(ids);
+    expect(withoutId(ids, "b")).toBe(ids);
   });
 });

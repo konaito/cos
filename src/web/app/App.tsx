@@ -41,7 +41,7 @@ function titleOf(route: Route, conversations: ConversationSummary[] | undefined)
 }
 
 export function App() {
-  const { pathname } = useLocation();
+  const { pathname, hash } = useLocation();
   const route = parseRoute(pathname);
   const conversations = useRemembered(CONVERSATIONS_KEY, useResource(api.conversations, 4000), parseConversations);
   const anyRunning = conversations.data?.some((conversation) => conversation.running) ?? false;
@@ -50,7 +50,7 @@ export function App() {
   const attention = useResource(api.attention, ATTENTION_MS, true);
   const title = titleOf(route, conversations.data);
   const pending = attention.data?.items.length ?? 0;
-  const botBar = useBotBar(route.name === "conversation" ? route.id : undefined, conversations.data, bots.data);
+  const botBar = useBotBar(route.name === "conversation" ? route.id : undefined, hash, conversations.data, bots.data);
   const problem = useSteady(connectionProblem(conversations.reason), PROBLEM_GRACE_MS);
   // 会話の画面では、ChatView が会話の接続の切れを出す
   const shownProblem = problem === "unreachable" && route.name === "conversation" ? undefined : problem;
@@ -99,6 +99,7 @@ export function App() {
                 id={route.name === "conversation" ? route.id : undefined}
                 serverLimit={state.data?.limit}
                 onActivity={onActivity}
+                botBar={{ host: botBar.host, request: botBar.request, report: botBar.report }}
               />
             ) : (
               <div className="h-full overflow-y-auto">

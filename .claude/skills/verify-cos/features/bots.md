@@ -20,7 +20,7 @@
 
 - URLの`/bots`を直接開く。画面の中に一覧へのリンクは無い
 - 一覧のbotの名前を押す。URLは`/bots/<名前>`になる
-- botが動いている間は、右のバーのbotを押すと、その仕事のカードへ移る
+- botが動いている間は、アクティビティの行を押すと、その仕事のカードへ移る
 - 会話の中の委譲のカードを開き、下の「<botの名前>の詳細」を押す
 
 ## Driving it with cos-verify
@@ -33,7 +33,7 @@ Preconditions:
 
 `caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive bots`が、次の順に操作する。
 
-- **左のサイドバー。** `/`を開く。サイドバーにbotの一覧も`/bots`へのリンクもフッター（`[data-sidebar="footer"]`）も無く、会話の一覧の領域が下端まで届く。右のバーと開くボタンは無い
+- **左のサイドバー。** `/`を開く。サイドバーにbotの一覧も`/bots`へのリンクもフッター（`[data-sidebar="footer"]`）も無く、会話の一覧の領域が下端まで届く。アクティビティと開くボタンは無い
 - **低い画面。** 画面を1440x480にしても、同じである
 - **一覧へ。** 画面を1440x900に戻し、`/bots`を直接開く
 - **一覧。** `[data-bot-name]`が出るのを待つ。`[data-bot-name]`の行の`data-loadable`、`data-entrance`、`data-job-count`、`data-memory-file-count`が、`GET /api/bots`と同じになる。行は、入口、最後に使った順、使っていないbotと読み込めない定義の名前順で並ぶ
@@ -53,4 +53,4 @@ Preconditions:
 - 一覧は20秒おきに読み直す。台本は開いた直後の値をAPIと比べる
 - 過去の仕事は、会話の記録から数える。`launch`の後に送信すると、`char-counter`と`reverser`の仕事が増える
 - `data-loaded-last-run`は、直近の依頼でClaude Codeがその定義を読み込んだかを表す。偽のclaudeは`cos`と自分の名前だけを返し、いまの定義とは合わないので、台本では判定に使わない
-- 右のバーに並ぶのは、開いている会話で動いているbotだけである
+- アクティビティに並ぶのは、開いている会話のbotだけである
