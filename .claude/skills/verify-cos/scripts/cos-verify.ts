@@ -480,6 +480,24 @@ const LOW_LAYOUT = `(() => {
   return { covered: bar.left >= input.right ? 0 : Math.max(0, Math.round(bar.bottom - input.top)), view: Math.round(view.height), scrolled, lines: Math.round(input.height) };
 })()`;
 type LowLayout = { covered: number; view: number; scrolled: boolean; lines: number };
+// 8行の入力では空きが足りない画面がある。重なり方を、同じ画面でバーを main の寸法（40dvh、16rem）にした場合と比べる。
+const COVER_AGAINST_MAIN = `(() => {
+  const bar = document.querySelector('[data-part="bot-bar"]');
+  const input = document.querySelector('[data-testid="composer-input"]');
+  const measure = () => {
+    const a = bar.getBoundingClientRect();
+    const b = input.getBoundingClientRect();
+    const width = Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
+    const height = Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+    return { area: Math.round(width * height), height: width ? Math.round(height) : 0, width: Math.round(a.width), topCenter: bar.contains(document.elementFromPoint(b.left + b.width / 2, b.top + 1)) };
+  };
+  const pr = measure();
+  Object.assign(bar.style, { maxHeight: "40dvh", width: "min(16rem, calc(100% - 1rem))" });
+  const main = measure();
+  bar.style.maxHeight = bar.style.width = "";
+  return { pr, main };
+})()`;
+type Cover = { area: number; height: number; width: number; topCenter: boolean };
 
 async function checkLowScreens(run: Run): Promise<void> {
   const { browser } = run;
@@ -493,6 +511,15 @@ async function checkLowScreens(run: Run): Promise<void> {
       run.check(`${width}x${height}の${lines}行の入力で、バーが入力欄にかからず、中身を送って読める`, low.covered === 0 && low.view >= 40 && low.scrolled, JSON.stringify(low));
       browser.screenshot(`06-low-${width}x${height}-${lines}`);
     }
+    browser.fill(input, Array.from({ length: 8 }, (_, i) => `${i + 1}行目`).join("\n"));
+    await sleep(400);
+    const { pr, main } = browser.eval<{ pr: Cover; main: Cover }>(COVER_AGAINST_MAIN);
+    run.check(
+      `${width}x${height}の8行の入力で、バーが入力欄を覆う広さ、高さ、幅がmain以下で、入力欄の上端中央を押せる`,
+      pr.area <= main.area && pr.height <= main.height && (pr.area === 0 || pr.width <= main.width) && (!pr.topCenter || main.topCenter),
+      JSON.stringify({ pr, main }),
+    );
+    browser.screenshot(`06-low-${width}x${height}-8`);
     const header = '[data-part="job-list"] > [data-job-id] > [data-slot="task-card-header"] > button';
     const expanded = `document.querySelector('${header}').getAttribute("aria-expanded")`;
     browser.click(header);
