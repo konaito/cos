@@ -259,7 +259,10 @@ export async function tick(options: Updater): Promise<void> {
     save();
     release();
     const what = back ? `${short(to)} は起動できなかったので、${short(from)} に戻した` : `${short(to)} の反映に失敗し、${short(from)} に戻しても起動を確かめられない。手で確かめる`;
-    show("rolled_back", { target: to, reason: reset ? what : `${what}（checkout に手元の変更があり、戻せない）`, command });
+    const told = reset ? what : `${what}（checkout に手元の変更があり、戻せない）`;
+    state.failed[to]!.reason = told;
+    save();
+    show("rolled_back", { target: to, reason: told, command });
     await options.notify(`CoS の更新: ${what}`);
   }
 
@@ -366,7 +369,7 @@ export async function tick(options: Updater): Promise<void> {
   if (failed && approval?.sha === target && approval.at > failed.at) delete state.failed[target];
   else if (failed && failed.count >= TRIES[failed.stage]) {
     release();
-    return show("failed", { target, reason: failed.reason, command: options.command(target) });
+    return show(failed.stage === "start" ? "rolled_back" : "failed", { target, reason: failed.reason, command: options.command(target) });
   } else if (failed && now() - failed.at < RETRY_AFTER_MS) return;
 
   if (state.verified !== target || !existsSync(stage)) {

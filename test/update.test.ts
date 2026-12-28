@@ -188,7 +188,7 @@ describe("更新役", () => {
       expect([w.head(), w.page(), (await w.served()).version]).toEqual([w.first, "one", w.first]);
       expect(w.notices).toHaveLength(1);
       await tick(w.options);
-      expect([w.head(), w.restarts(), w.status().phase, w.held()]).toEqual([w.first, 2, "failed", false]);
+      expect([w.head(), w.restarts(), w.status().phase, w.held()]).toEqual([w.first, 2, "rolled_back", false]);
     },
     TIMEOUT,
   );
