@@ -108,6 +108,37 @@ async function streamed(text: string, chunk: number, pauseMs: number): Promise<v
   out(success(text));
 }
 
+function userResult(toolUseId: string, text: string): Message {
+  return {
+    type: "user",
+    message: { role: "user", content: [{ type: "tool_result", tool_use_id: toolUseId, content: [{ type: "text", text }] }] },
+    parent_tool_use_id: null,
+    session_id: SESSION,
+    uuid: crypto.randomUUID(),
+  };
+}
+
+const CROWD = 12;
+
+async function crowd(): Promise<void> {
+  const ids = Array.from({ length: CROWD }, (_, i) => `toolu_crowd_${i + 1}`);
+  out(init);
+  await sleep(3000 / speed);
+  for (const [i, id] of ids.entries()) {
+    const message = assistantText("");
+    const input = { description: `${i + 1}件目`, subagent_type: "char-counter", prompt: "文字数を数える" };
+    out({ ...message, message: { ...(message.message as Message), content: [{ type: "tool_use", id, name: "Agent", input }], stop_reason: null } });
+    await sleep((i < 2 ? 3000 : 300) / speed);
+  }
+  await sleep(25_000 / speed);
+  for (const [i, id] of ids.entries()) {
+    out(userResult(id, "7文字"));
+    await sleep((i >= CROWD - 3 ? 3000 : 300) / speed);
+  }
+  out(assistantText("全部終わった。"));
+  out(success("全部終わった。"));
+}
+
 const PLAIN = "どういたしまして。また何かあれば言って。\n\n- これは検証用の偽の返事\n- 文は少しずつ流れる";
 const SLOW = "ゆっくり書いている。".repeat(60);
 
@@ -117,6 +148,7 @@ async function respond(prompt: string): Promise<void> {
   if (prompt.includes("マネージャー")) return replay("sdk-nested.jsonl");
   if (prompt.includes("同時")) return replay("sdk-two-bots.jsonl");
   if (prompt.includes("止められる")) return replay("sdk-agent-denied.jsonl");
+  if (prompt.includes("大勢")) return crowd();
   if (prompt.includes("ゆっくり")) return streamed(SLOW, 4, 250);
   return streamed(PLAIN, 3, 70);
 }

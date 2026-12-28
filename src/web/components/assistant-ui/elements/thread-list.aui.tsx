@@ -3,9 +3,10 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { RunningRing } from "@/components/RunningRing";
 import { cn } from "@/lib/utils";
 import { Link } from "@/lib/router";
-import { Loader2Icon, PlusIcon, SearchIcon, TriangleAlertIcon } from "lucide-react";
+import { PlusIcon, SearchIcon, TriangleAlertIcon } from "lucide-react";
 import { Fragment, useMemo, useState, type ComponentPropsWithoutRef, type FC } from "react";
 
 export type ThreadListEntry = {
@@ -15,6 +16,7 @@ export type ThreadListEntry = {
   updatedAt: Date;
   status: string;
   running: boolean;
+  runningBots: number;
   problem?: string | undefined;
 };
 
@@ -99,17 +101,10 @@ const ThreadListItem: FC<{ thread: ThreadListEntry; active: boolean }> = ({ thre
       aria-current={active ? "page" : undefined}
       className="hover:bg-muted data-active:bg-muted focus-visible:ring-ring/50 flex h-8 items-center rounded-md px-2.5 text-sm transition-colors outline-none focus-visible:ring-1"
     >
-      {thread.running && (
-        <Loader2Icon
-          aria-hidden
-          data-slot="aui_thread-list-item-running"
-          className="text-muted-foreground me-1.5 size-3.5 shrink-0 animate-spin motion-reduce:animate-none"
-        />
-      )}
+      {thread.running && <RunningRing count={thread.runningBots} className="me-1.5" />}
       <span data-slot="aui_thread-list-item-title" className="min-w-0 flex-1 truncate">
         {thread.title}
       </span>
-      {thread.running && <span className="sr-only">実行中</span>}
       {thread.problem && (
         <TriangleAlertIcon role="img" aria-label={thread.problem} className="ms-1.5 size-3.5 shrink-0 text-amber-600" />
       )}

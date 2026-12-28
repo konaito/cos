@@ -1,4 +1,4 @@
-import { ArrowRightIcon, BotIcon, ChevronRightIcon, Loader2Icon } from "lucide-react";
+import { ArrowRightIcon, BotIcon, ChevronRightIcon } from "lucide-react";
 import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger } from "@/components/assistant-ui/elements/collapsible-root";
 import { collapsePanel } from "@/components/assistant-ui/elements/surfaces";
 import { ThreadList, ThreadListNew, type ThreadListEntry } from "@/components/assistant-ui/elements/thread-list.aui";
@@ -15,14 +15,16 @@ import {
   SidebarMenuItem,
   SidebarRail,
 } from "@/components/ui/sidebar";
-import type { BotSummary, ConversationSummary } from "../../shared/protocol.ts";
+import { RunningRing } from "@/components/RunningRing";
+import type { BotSummary, ConversationSummary, RunningJob } from "../../shared/protocol.ts";
 import { STATUS_LABEL } from "../lib/format.ts";
 import { Link, navigate, paths, type Route } from "../lib/router.tsx";
+import { countRunning, runningJobsIn } from "../lib/running.ts";
 import type { Resource } from "../lib/useResource.ts";
 
 const QUIET_STATUS = new Set(["running", "idle", "done", "aborted"]);
 
-function toEntry(conversation: ConversationSummary): ThreadListEntry {
+function toEntry(conversation: ConversationSummary, runningBots: number): ThreadListEntry {
   const status = conversation.running ? "running" : (conversation.lastStatus ?? "idle");
   return {
     id: conversation.id,
@@ -31,6 +33,7 @@ function toEntry(conversation: ConversationSummary): ThreadListEntry {
     updatedAt: new Date(conversation.updatedAt),
     status,
     running: conversation.running,
+    runningBots,
     problem: QUIET_STATUS.has(status) ? undefined : STATUS_LABEL[status],
   };
 }
@@ -40,13 +43,13 @@ function startNewConversation(): void {
   requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('[data-testid="composer-input"]')?.focus());
 }
 
-function BotItem({ bot, active }: { bot: BotSummary; active: boolean }) {
-  const [job, ...others] = bot.runningJobs;
+function BotItem({ bot, jobs, active }: { bot: BotSummary; jobs: RunningJob[]; active: boolean }) {
+  const [job, ...others] = jobs;
   const href = job ? paths.conversation(job.conversationId, job.jobId) : paths.bot(bot.name);
   return (
-    <SidebarMenuItem data-sidebar-bot={bot.name} data-running-jobs={bot.runningJobs.length}>
+    <SidebarMenuItem data-sidebar-bot={bot.name} data-running-jobs={jobs.length}>
       <SidebarMenuButton size={job ? "lg" : "default"} isActive={active} render={<Link href={href} />}>
-        {job ? <Loader2Icon aria-hidden className="text-blue-500 animate-spin motion-reduce:animate-none" /> : <BotIcon aria-hidden />}
+        {job ? <RunningRing count={jobs.length} className="-mx-[3px]" /> : <BotIcon aria-hidden />}
         <span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
           <span className="truncate">{bot.name}</span>
           {job && (
@@ -72,6 +75,8 @@ export function AppSidebar({
   bots: BotSummary[] | undefined;
 }) {
   const callable = (bots ?? []).filter((bot) => bot.loadable && !bot.entrance);
+  const openId = route.name === "conversation" ? route.id : undefined;
+  const runningHere = countRunning(openId, conversations.data, bots);
   return (
     <Sidebar>
       <SidebarHeader>
@@ -85,9 +90,9 @@ export function AppSidebar({
           <SidebarGroupLabel>会話</SidebarGroupLabel>
           <SidebarGroupContent>
             <ThreadList
-              threads={conversations.data?.map(toEntry)}
+              threads={conversations.data?.map((conversation) => toEntry(conversation, countRunning(conversation.id, conversations.data, bots)))}
               error={conversations.error}
-              activeId={route.name === "conversation" ? route.id : undefined}
+              activeId={openId}
             />
           </SidebarGroupContent>
         </SidebarGroup>
@@ -103,12 +108,18 @@ export function AppSidebar({
               className="size-3! transition-transform duration-200 group-data-panel-open/trigger:rotate-90 motion-reduce:transition-none"
             />
             bot
+            {runningHere > 0 && <RunningRing count={runningHere} className="ms-auto" />}
           </SidebarGroupLabel>
           <CollapsibleContent className={collapsePanel}>
             <div data-part="sidebar-bots-scroll" className="max-h-[40dvh] overflow-y-auto">
               <SidebarMenu>
                 {callable.map((bot) => (
-                  <BotItem key={bot.name} bot={bot} active={route.name === "bot" && route.botName === bot.name} />
+                  <BotItem
+                    key={bot.name}
+                    bot={bot}
+                    jobs={runningJobsIn(openId, conversations.data, bot)}
+                    active={route.name === "bot" && route.botName === bot.name}
+                  />
                 ))}
               </SidebarMenu>
             </div>
