@@ -1,4 +1,4 @@
-import type { LimitInfo, RunStatus, StreamEvent } from "../../shared/protocol.ts";
+import { imagePath, type LimitInfo, type RunStatus, type StreamEvent } from "../../shared/protocol.ts";
 
 export type TextStep = { kind: "text"; seq: number; at: string; text: string };
 export type ToolStep = {
@@ -63,10 +63,13 @@ export type RunItem = {
   interrupted?: boolean;
 };
 
-export type UserItem = { kind: "user"; id: string; seq: number; at: string; text: string; messageId?: string };
+export type UserItem = { kind: "user"; id: string; seq: number; at: string; text: string; images?: string[]; messageId?: string };
 export type Item = UserItem | RunItem;
 
-export type QueuedMessage = { messageId: string; text: string };
+// images は、画像の URL。サーバーから読んだ分は /api/images/、送る前の分はデータの URL。
+export type QueuedMessage = { messageId: string; text: string; images?: string[] };
+
+const pictured = (names: string[] | undefined) => (names?.length ? { images: names.map(imagePath) } : {});
 
 export type Timeline = { items: Item[]; queued: readonly QueuedMessage[]; canceled: readonly string[]; lastSeq: number };
 
@@ -214,14 +217,14 @@ export function applyEvent(timeline: Timeline, event: StreamEvent): Timeline {
 
   switch (event.kind) {
     case "user_queued": {
-      const { messageId, text } = event;
-      return messageState(next, messageId) ? next : { ...next, queued: [...next.queued, { messageId, text }] };
+      const { messageId, text, images } = event;
+      return messageState(next, messageId) ? next : { ...next, queued: [...next.queued, { messageId, text, ...pictured(images) }] };
     }
     case "user_canceled":
       return { ...next, queued: withoutMessage(next.queued, event.messageId), canceled: [...next.canceled, event.messageId] };
     case "user": {
-      const { messageId, text } = event;
-      const user: UserItem = { kind: "user", id: `user-${seq}`, seq, at, text, messageId };
+      const { messageId, text, images } = event;
+      const user: UserItem = { kind: "user", id: `user-${seq}`, seq, at, text, messageId, ...pictured(images) };
       const dequeued = messageId === undefined ? next : { ...next, queued: withoutMessage(next.queued, messageId) };
       return event.during ? insertDuring(dequeued, user) : beginRun(dequeued, seq, at, [user]);
     }

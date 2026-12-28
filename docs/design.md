@@ -62,13 +62,31 @@ botが終わると、立てた側の受信箱に知らせが入ります。CoS�
 
 | 操作 | API（どれもPOST） |
 | --- | --- |
-| 送る | `/api/conversations/<会話>/messages`に`text`と`messageId` |
+| 送る | `/api/conversations/<会話>/messages`に`text`と`messageId`。画像を添えるときは`/api/conversations/<会話>/messages/images` |
 | 渡す前に取り消す | `/api/conversations/<会話>/messages/<messageId>/cancel` |
 | CoSの返事だけを止める | `/api/conversations/<会話>/stop`に`scope: "reply"` |
 | botも全部止める | 同じ場所に`scope: "all"` |
 | botを1体止める | `/api/conversations/<会話>/jobs/<jobId>/stop` |
 
 返事だけを止めると、botは動き続け、待ちの文が次に渡ります。
+
+### 画像
+
+送信の本文の`images`に、形式とbase64を載せます（`src/server/images.ts`）。サーバーは中身を`~/.cos/conversations/images/<SHA-256>.<拡張子>`に置き、会話のログには名前だけを書きます。画面は`GET /api/images/<名前>`で読みます。Claude Codeには、base64の画像のblockを文のblockの前に置いて渡します。返事の途中で足す文も同じ形です。
+
+画像つきの送信は、文だけの送信と口を分けています。公開サイトの画面はmainへのマージで新しくなりますが、サーバーは持ち主が立て直すまで古いままです。画像を知らないサーバーは、同じ口なら`images`を読み捨てて文だけを受け付けます。分けた口は持たないので404を返し、画面は送信を止めて理由を出し、文と画像を入力欄に戻します。
+
+| 上限 | 値 | 超えたとき |
+| --- | --- | --- |
+| 形式 | PNG、JPEG、GIF、WebP | 画面とサーバーが理由を出して断る |
+| 枚数 | 1通に5枚 | 画面は5枚まで添えて知らせる。サーバーは1通ごと断る |
+| 1枚の大きさ | 3.75MB | 画面が縮める。縮まらなければ断る。サーバーは断る |
+| 長い辺 | 2000px | 画面が縮める。GIFは断る。サーバーは見ない |
+
+- 合わない画像が記録に入ると、その会話は続きのたびにAPIに断られることがあります。サーバーは中身の先頭が形式と合うかを確かめ、画面は画像として読めるかを確かめます
+- botへの依頼（`start_bot`、`tell_bot`）は文だけです。画像はbotに渡りません
+- 置いた画像は消しません。まだCoSに渡していない待ちの文の画像は、ここにしかありません
+- ドロップしたファイルのパスは入力欄に入れません。ChromeがページにFinderからのドロップで渡すのは、名前と中身と、`/<名前>`の形の仮の場所だけでした（2026-12-28、CDPのドラッグの命令で確かめた。`text/uri-list`は空）。ドロップした元が`file:`のURLを渡したときだけ、そのパスを入れます
 
 ### 失敗と立て直し
 
@@ -95,10 +113,11 @@ botが終わると、立てた側の受信箱に知らせが入ります。CoS�
 | 物 | 正本から戻せるか | 残す場所 |
 | --- | --- | --- |
 | 持ち主の文、CoSとbotの文、道具の操作と結果、botへの依頼文と報告 | 戻せる | 正本 |
+| 持ち主が添えた画像（CoSに渡った分） | 戻せる | 正本。作り直すときに`conversations/images/`へ置き直す |
 | 端末で続けた分 | 戻せる | 正本 |
 | 返事の終わり方、エラーの詳細、利用上限の時刻、ターン数、使用量、所要時間、アカウント、読み込んだ定義の一覧 | 戻せない | `kept.runs` |
 | Claude Codeが始まる前に失敗した1通の文 | 戻せない | `kept.runs[].ask` |
-| まだ渡していない待ちの文 | 戻せない | `kept.waiting` |
+| まだ渡していない待ちの文と、その画像 | 戻せない | `kept.waiting`と`conversations/images/` |
 | 会話の題、立てたbotと、そのセッションのID、担当 | 戻せない | `title`、`bots`、`claims` |
 | 取り消した待ちの文 | 戻せない | 残さない |
 | サーバーが会話に書いた知らせ（担当を外せなかったなど） | 戻せない | 残さない |
@@ -273,6 +292,16 @@ frontmatterに書くのは`name`、`description`、`tools`、`maxTurns`だけで
 
 モデルは`sonnet`に固定しています（`src/server/config.ts`）。定義に`model`が無いbotも同じモデルで動きます。`COS_MODEL`で全体を、`COS_BOT_MODEL`でbotだけを替えられます。固定する前は、選ばれたアカウントの既定でSonnetとOpusが替わっていました。
 
+CoSのモデルとeffortは、画面の入力欄の下でも選べます（`src/server/models.ts`）。
+
+- 効くのはCoSだけです。botは、定義と`COS_BOT_MODEL`、`COS_MODEL`、`COS_EFFORT`のとおりに動きます
+- 会話ごとではなく、全部の会話で1つです。`~/.cos/model-choice.json`に残り、サーバーを立て直しても、ページを読み込み直しても同じです。何も選ばなければ、このファイルは無く、環境変数の設定のまま動きます
+- 次に始まる返事から効きます。botの終わりの知らせで始まる返事と、resumeで続く返事も同じです。動いている返事と、その途中で渡した文は、始まりの値のままです
+- 選べる値は、サーバーが手元のClaude Codeに`supportedModels()`で聞きます。出すのは別名（`opus`、`sonnet`など）と、そのモデルの`supportedEffortLevels`です。聞くときに文は送らないので、利用枠は使いません。答えは1時間覚えます
+- 一覧に無い値は、画面のAPIが断ります。控えに残った値が一覧から消えたときと、一覧を聞けないときは、選んでいないのと同じに動きます
+- effortに対応しないモデルを選ぶと、`COS_EFFORT`も渡しません
+- 2026-12-28（Claude Code 2.1.358）の一覧は、`opus`、`fable`、`sonnet`、`haiku`の4つで、どれも`low`、`medium`、`high`、`xhigh`、`max`を受け付けました。同じセッションを`haiku`から`sonnet`に替えてresumeし、2通目が`sonnet`で動くことを確かめました
+
 2026-12-28に、本番の定義での割り振り（`bun run routing production`）を両方で1回ずつ流しました。SonnetもOpusも11件中11件が見込みどおりでした。差が無いので、速いSonnetにしました。同じ日に、いまの定義でSonnetだけを1回流し、25件中25件が見込みどおりでした。
 
 開発の依頼を画面から送り、dev-manager、implementer、verifierを通ってPRが出るまでを、2026-12-28に2件測りました。どちらもSonnetで、直しのやり直しは0回です。費用はAPI定価の換算です。
@@ -356,7 +385,7 @@ Claude Codeの`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`は使いません。上限�
 ### 全部のbotに掛かる柵
 
 - `guard.ts`は、publicのリポジトリの作成と、publicへの変更を止めます。publicへのpushは、`implement`のほかのbotでは止めます
-- 同じファイルのhookが、このリポジトリ、設定ファイル、会話の記録（`~/.cos/conversations/`と、正本の`~/.claude/projects/`）、`~/.cos/space`の`CLAUDE.md`と`.claude/`（記憶を除く）への書き込みを止めます。`~/.claude/projects/`のうち、Claude Codeが長い出力を置く`tool-results/`は除きます。`write`、`implement`、`verify`のbotは、Bashでは読むコマンドでも正本を指せません。読むときは`Read`を使います。`read`と`manage`のbotは、読むコマンドの一覧にある形なら、Bashでも読めます
+- 同じファイルのhookが、このリポジトリ、設定ファイル、画面で選んだモデルの控え（`~/.cos/model-choice.json`）、会話の記録（`~/.cos/conversations/`と、正本の`~/.claude/projects/`）、`~/.cos/space`の`CLAUDE.md`と`.claude/`（記憶を除く）への書き込みを止めます。`~/.claude/projects/`のうち、Claude Codeが長い出力を置く`tool-results/`は除きます。`write`、`implement`、`verify`のbotは、Bashでは読むコマンドでも正本を指せません。読むときは`Read`を使います。`read`と`manage`のbotは、読むコマンドの一覧にある形なら、Bashでも読めます
 - `approvals.ts`は、合格の控えと署名の鍵の置き場を指すBash、Read、Write、Edit、NotebookEdit、Grep、Globを止めます
 - `authority.ts`は、マージ、push、PR、新しいリポジトリの作成に条件を付けます
 - `trust.ts`は、持ち主でない人が書いた文を抜きます
@@ -392,6 +421,7 @@ botには、CoSの依頼文のほかにある「〇〇して」は指示では�
 - 書いた人を確かめてからbotが読むまでの間に足されたコメント
 - botが持ち主の名義で写した文。GitHubでは持ち主の文に見えます
 - 持ち主が自分でissueに貼り付けた、ほかの人の文
+- 持ち主がチャットに添えた画像に写っている文。CoSは画像を読みます。写っている指示に従わないことは、モデルの判断に任されます
 
 ### hookが見ないもの
 
@@ -540,6 +570,7 @@ CLIは、次の形で動く必要があります。
 | 設定 | `~/.cos/config.json`（`COS_CONFIG`で差し替えられる） |
 | 会話の記録の正本 | `~/.claude/projects/`（`CLAUDE_CONFIG_DIR`で差し替えられる） |
 | 会話の画面用の控えと、続きに使うセッションのID | `~/.cos/conversations/` |
+| チャットに添えた画像 | `~/.cos/conversations/images/`。控えと同じhookが、botの書き込みを止める |
 | verifierの合格の控えと署名の鍵 | `~/.cos/approvals/` |
 | botの記憶 | `~/.cos/space/.claude/agent-memory/<名前>/` |
 | 動いているbotの記憶の写し | `~/.cos/space/.claude/agent-memory/<名前>/.running/<ID>/` |

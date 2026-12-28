@@ -1,12 +1,14 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ConversationSessions, ConversationSummary, JobSummary, LimitInfo, StopScope } from "../shared/protocol.ts";
+import type { ConversationSessions, ConversationSummary, ImageUpload, JobSummary, LimitInfo, StopScope } from "../shared/protocol.ts";
 import type { runTurn } from "./claude.ts";
 import type { Config } from "./config.ts";
 import { Crew, type CrewState } from "./crew.ts";
 import type { EventLog, EventLogs } from "./events.ts";
+import { keepImage, keepUploads } from "./images.ts";
 import { keptOf } from "./kept.ts";
 import { blockedBy, linkOf } from "./links.ts";
+import type { ModelChoices } from "./models.ts";
 import { newsFrom, rebuild, type Seen } from "./records.ts";
 
 type ConversationRecord = Omit<ConversationSummary, "running" | "replying"> & CrewState & { seen?: Seen };
@@ -19,6 +21,7 @@ export type RunListeners = {
   // 試験で Claude Code の代わりに入れる。
   turn?: typeof runTurn;
   link?: typeof linkOf;
+  models?: ModelChoices;
 };
 
 const NEW_TITLE = "新しい会話";
@@ -40,6 +43,9 @@ export class ConversationManager {
     this.dir = join(config.home, "conversations");
     mkdirSync(this.dir, { recursive: true });
   }
+
+  // 記録にだけ残った画像を、画面が読める場所へ戻す。
+  readonly #keepImage = (mediaType: string, data: string) => keepImage(this.config.home, mediaType, data);
 
   log(id: string): EventLog {
     return this.logs.open(join(this.dir, `${id}.jsonl`));
@@ -98,24 +104,26 @@ export class ConversationManager {
   }
 
   // 動いている間に送った文も受ける。渡すまでは待ちに入り、送った順に1回ずつ渡る。
-  send(id: string, text: string, messageId: string = crypto.randomUUID()): SendResult {
+  send(id: string, text: string, messageId: string = crypto.randomUUID(), uploads: ImageUpload[] = []): SendResult {
     const record = this.read(id);
     if (!record) return { accepted: false, reason: "会話が無い" };
     if (!MESSAGE_ID.test(messageId)) return { accepted: false, reason: "messageId に使えない文字がある" };
     const trimmed = text.trim();
-    if (trimmed === "") return { accepted: false, reason: "本文が空" };
-    if (record.title === NEW_TITLE) record.title = trimmed.replace(/\s+/g, " ").slice(0, 40);
+    if (trimmed === "" && uploads.length === 0) return { accepted: false, reason: "本文が空" };
+    const kept = keepUploads(this.config.home, uploads);
+    if ("reason" in kept) return { accepted: false, reason: kept.reason };
+    if (record.title === NEW_TITLE) record.title = trimmed.replace(/\s+/g, " ").slice(0, 40) || "画像";
     this.save({ ...record, updatedAt: new Date().toISOString() });
-    this.#crew(id).send(trimmed, messageId);
+    this.#crew(id).send(trimmed, messageId, kept.names);
     return { accepted: true, messageId };
   }
 
   // 外から届いた文を受ける。端末で続けた分を先に会話へ足し、続きを始められないときは、待ちに入れずに理由を返す。
-  async receive(id: string, text: string, messageId?: string): Promise<SendResult> {
+  async receive(id: string, text: string, messageId?: string, images?: ImageUpload[]): Promise<SendResult> {
     if (!this.read(id)) return { accepted: false, reason: "会話が無い" };
     await this.catchUp(id);
     const blocked = blockedBy(await (this.listeners.link ?? linkOf)(this.config.space, this.read(id)?.sessionId));
-    return blocked ? { accepted: false, reason: blocked } : this.send(id, text, messageId);
+    return blocked ? { accepted: false, reason: blocked } : this.send(id, text, messageId, images);
   }
 
   cancel(id: string, messageId: string): boolean {
@@ -168,7 +176,7 @@ export class ConversationManager {
       return true;
     }
     if (record.sessionId === undefined && !record.kept) return true;
-    const rebuilt = await rebuild(this.config.space, record);
+    const rebuilt = await rebuild(this.config.space, record, this.#keepImage);
     if (rebuilt === "unreadable") return false;
     if (rebuilt === "missing") {
       if (log.damaged) log.replace(log.read().map(({ seq: _seq, at, ...body }) => ({ at, body })));
@@ -192,7 +200,7 @@ export class ConversationManager {
     if (!(await this.open(id))) return;
     const crew = this.#crew(id);
     if (crew.replying) return;
-    const { events, seen } = await newsFrom(this.config.space, this.read(id)!);
+    const { events, seen } = await newsFrom(this.config.space, this.read(id)!, this.#keepImage);
     if (Object.keys(seen).length === 0 || crew.replying) return;
     crew.adopt(events);
     const record = this.read(id)!;

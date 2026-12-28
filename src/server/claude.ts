@@ -5,11 +5,12 @@ import { readAgents } from "./agents.ts";
 import { denyApprovalsAccess } from "./approvals.ts";
 import { guardAuthority, realWorld } from "./authority.ts";
 import type { Claims } from "./claims.ts";
-import type { Config } from "./config.ts";
+import type { Config, Effort } from "./config.ts";
 import { denyDevWorker } from "./devguard.ts";
 import { sessionEnv } from "./env.ts";
 import { floorOf } from "./floor.ts";
 import { denyAgentsDirWrites, denyPublicRepo } from "./guard.ts";
+import { imageBlock } from "./images.ts";
 import { guardMemory } from "./memory.ts";
 import { denyReadOnlyWrites } from "./readonly.ts";
 import { MessageReducer, type Outcome } from "./reducer.ts";
@@ -18,8 +19,16 @@ import { guardTracker } from "./trackerguard.ts";
 import { withholdOutsiders } from "./trust.ts";
 
 // 受信箱の1件。持ち主の文、bot への依頼、bot が終わった知らせのどれか。
-export type Letter = { id: string; text: string };
-export const letter = (text: string): Letter => ({ id: crypto.randomUUID(), text });
+export type Letter = { id: string; text: string; images?: string[] };
+export const letter = (text: string, images?: string[]): Letter => ({ id: crypto.randomUUID(), text, ...(images?.length ? { images } : {}) });
+
+// 画像は文の前に置く。画像だけの1通には、文の block を足さない（空の文は API が断る）。
+export function contentOf(home: string, letters: Letter[]) {
+  return letters.flatMap(({ text, images = [] }) => [
+    ...images.map((name) => imageBlock(home, name) ?? { type: "text" as const, text: `（添えた画像 ${name} が手元に無く、渡せなかった）` }),
+    ...(text === "" ? [] : [{ type: "text" as const, text }]),
+  ]);
+}
 
 export type Who = {
   // 定義の name。
@@ -32,6 +41,8 @@ export type Who = {
   // 定義の文の後ろに足す、共通の決まりと置き場。
   rules?: string;
   maxTurns?: number;
+  // 画面で選んだモデルと effort。入口の CoS にだけ使う。
+  chosen?: { model?: string; effort?: Effort };
 };
 
 export type TurnRequest = Who & {
@@ -55,11 +66,12 @@ export function currentPolicy(config: Config): Policy {
   return new Policy(readAgents(config.agentsDir), readSettings(config.settingsFile).bots, config.space);
 }
 
-export function sessionOptions(config: Config, launcher: string | undefined, { bot, id, policy, claims, desk, rules, maxTurns }: Who): Options {
+export function sessionOptions(config: Config, launcher: string | undefined, { bot, id, policy, claims, desk, rules, maxTurns, chosen }: Who): Options {
   const world = realWorld(config);
   const { approvals } = floorOf(config);
   const model = policy.agents.find((agent) => agent.name === bot)?.model;
   const ownModel = model === "inherit" ? undefined : model;
+  const choice = bot === ENTRANCE_AGENT ? chosen : undefined;
   return {
     cwd: config.space,
     additionalDirectories: [config.agentsRoot],
@@ -103,8 +115,8 @@ export function sessionOptions(config: Config, launcher: string | undefined, { b
     allowDangerouslySkipPermissions: true,
     maxTurns: maxTurns ?? config.maxTurns,
     includePartialMessages: true,
-    model: bot === ENTRANCE_AGENT ? config.model : (config.botModel ?? ownModel ?? config.model),
-    effort: config.effort,
+    model: bot === ENTRANCE_AGENT ? (choice?.model ?? config.model) : (config.botModel ?? ownModel ?? config.model),
+    effort: choice ? choice.effort : config.effort,
   };
 }
 
@@ -114,6 +126,8 @@ class Mail implements AsyncIterable<SDKUserMessage> {
   #waiting: { uuid: string; letters: Letter[] }[] = [];
   #closed = false;
   #wake = () => {};
+
+  constructor(private readonly home: string) {}
 
   // 同時に渡す文は1つのメッセージにまとめる。分けると、1つめだけを読んで返事を始めることがある。
   add(letters: Letter[]): void {
@@ -132,7 +146,7 @@ class Mail implements AsyncIterable<SDKUserMessage> {
   async *[Symbol.asyncIterator](): AsyncGenerator<SDKUserMessage> {
     for (;;) {
       const next = this.#waiting.shift();
-      if (next) yield { type: "user", uuid: next.uuid, message: { role: "user", content: next.letters.map(({ text }) => ({ type: "text", text })) }, parent_tool_use_id: null } as SDKUserMessage;
+      if (next) yield { type: "user", uuid: next.uuid, message: { role: "user", content: contentOf(this.home, next.letters) }, parent_tool_use_id: null } as SDKUserMessage;
       else if (this.#closed) return;
       else await new Promise<void>((resolve) => { this.#wake = resolve; });
     }
@@ -151,7 +165,7 @@ export async function runTurn(config: Config, request: TurnRequest): Promise<Tur
   if (signal.aborted) onStop();
   signal.addEventListener("abort", onStop, { once: true });
 
-  const mail = new Mail();
+  const mail = new Mail(config.home);
   mail.add(request.letters);
   const takeMore: HookCallback = async () => {
     if (more && !signal.aborted) mail.add(more());

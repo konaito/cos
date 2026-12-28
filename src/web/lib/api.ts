@@ -1,10 +1,13 @@
 import {
+  messagesPath,
   UNREACHABLE_CODE,
   type BotDetail,
   type BotSummary,
   type CancelMessageResponse,
   type ConversationSessions,
   type ConversationSummary,
+  type ModelChoice,
+  type ModelSettings,
   type SendMessageRequest,
   type SendMessageResponse,
   type ServerState,
@@ -12,6 +15,7 @@ import {
   type StopResponse,
   type StopScope,
 } from "../../shared/protocol.ts";
+import { dataUrl, uploadOf } from "./attach.ts";
 import { byRecentUse } from "./bots.ts";
 
 export class ApiError extends Error {
@@ -80,11 +84,23 @@ export const api = {
 
   sessions: (id: string, signal?: AbortSignal) => get<ConversationSessions>(`/api/conversations/${id}/sessions`, signal),
 
+  models: (signal?: AbortSignal) => get<ModelSettings>("/api/models", signal),
+  chooseModel: (choice: ModelChoice) => postJson<ModelSettings>("/api/models", choice),
+
   createConversation: () => postJson<ConversationSummary>("/api/conversations", {}),
 
-  async send(id: string, messageId: string, text: string): Promise<void> {
-    const body: SendMessageRequest = { text, messageId };
-    const response = await post(`/api/conversations/${id}/messages`, body);
+  // 送った画像を、入力欄に戻せる形で読み直す。
+  image: async (src: string): Promise<string> => {
+    if (src.startsWith("data:")) return src;
+    const response = await request(src, {});
+    if (!response.ok) throw await toApiError(response);
+    return dataUrl(await response.blob());
+  },
+
+  async send(id: string, messageId: string, text: string, images: string[] = []): Promise<void> {
+    const body: SendMessageRequest = { text, messageId, ...(images.length > 0 ? { images: images.map(uploadOf) } : {}) };
+    const response = await post(messagesPath(id, images.length), body);
+    if (response.status === 404 && images.length > 0) throw new Error("サーバーが古い版で、画像を受け取れません。サーバーを更新して立て直すか、画像を外して送ってください");
     if (!response.ok && response.status !== 409) throw await toApiError(response);
     const result = (await response.json()) as SendMessageResponse;
     if (!result.accepted) throw new Error(result.reason);

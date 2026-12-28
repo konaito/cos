@@ -7,6 +7,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import {
   ActionBarPrimitive,
+  AttachmentPrimitive,
   AuiIf,
   ComposerPrimitive,
   groupPartByType,
@@ -15,7 +16,7 @@ import {
   type ToolCallMessagePartComponent,
   useAuiState,
 } from "@assistant-ui/react";
-import { ArrowDownIcon, ArrowUpIcon, CheckIcon, CopyIcon, SquareIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon, CheckIcon, CopyIcon, SquareIcon, XIcon } from "lucide-react";
 import { createContext, useContext, type ComponentProps, type ComponentType, type FC, type ReactNode } from "react";
 
 export type ThreadComponents = {
@@ -162,6 +163,9 @@ const Composer: FC<{ queue: ReactNode; actions: ReactNode }> = ({ queue, actions
         className="border-foreground/10 focus-within:border-foreground/25 flex w-full cursor-text flex-col gap-2 rounded-(--composer-radius) border bg-(--composer-bg) p-(--composer-padding) transition-[border-color]"
       >
         {queue}
+        <div data-part="composer-images" className="flex flex-wrap gap-2 px-1 empty:hidden">
+          <ComposerPrimitive.Attachments>{() => <ComposerImage />}</ComposerPrimitive.Attachments>
+        </div>
         <ComposerPrimitive.Input
           placeholder="CoSに頼むことを入力"
           className="aui-composer-input caret-primary placeholder:text-muted-foreground/60 max-h-48 min-h-10 w-full resize-none bg-transparent px-2.5 py-1 text-base leading-6 outline-none"
@@ -171,6 +175,8 @@ const Composer: FC<{ queue: ReactNode; actions: ReactNode }> = ({ queue, actions
           enterKeyHint="send"
           aria-label="CoSへの依頼"
           data-testid="composer-input"
+          // 貼り付けは画面の側で受ける。元の受け口は、文字と画像の両方がある貼り付けで文字を落とす。
+          addAttachmentOnPaste={false}
         />
         <ComposerAction actions={actions} />
       </div>
@@ -178,9 +184,24 @@ const Composer: FC<{ queue: ReactNode; actions: ReactNode }> = ({ queue, actions
   );
 };
 
+const ComposerImage: FC = () => {
+  const name = useAuiState((s) => s.attachment.name);
+  const src = useAuiState((s) => s.attachment.content?.find((part) => part.type === "image")?.image);
+  return (
+    <AttachmentPrimitive.Root className="relative">
+      <img src={src} alt={name} title={name} className="size-16 rounded-lg border object-cover" />
+      <AttachmentPrimitive.Remove asChild>
+        <Button type="button" variant="outline" size="icon" className="absolute -top-1.5 -right-1.5 size-5 rounded-full" aria-label={`${name}を外す`} data-testid="remove-image">
+          <XIcon className="size-3" />
+        </Button>
+      </AttachmentPrimitive.Remove>
+    </AttachmentPrimitive.Root>
+  );
+};
+
 const ComposerAction: FC<{ actions: ReactNode }> = ({ actions }) => {
   return (
-    <div className="aui-composer-action-wrapper relative flex items-center gap-2">
+    <div className="aui-composer-action-wrapper relative flex flex-wrap items-center gap-2">
       {actions}
       <span className="flex-1" />
       <AuiIf condition={(s) => s.composer.canCancel}>
@@ -277,12 +298,22 @@ const AssistantActionBar: FC = () => {
 const UserText: FC<{ text: string }> = ({ text }) => <p className="whitespace-pre-wrap">{text}</p>;
 
 const UserMessage: FC = () => {
+  const images = useAuiState((s) => (s.message.metadata.custom as { images?: string[] }).images);
   return (
     <MessagePrimitive.Root
       data-slot="aui_user-message-root"
       className="fade-in slide-in-from-bottom-1 animate-in grid auto-rows-auto grid-cols-[minmax(72px,1fr)_auto] content-start gap-y-2 px-2 duration-150 [contain-intrinsic-size:auto_200px] [content-visibility:auto] motion-reduce:animate-none [&:where(>*)]:col-start-2"
       data-role="user"
     >
+      {images && (
+        <div data-part="user-images" className="col-start-2 flex flex-wrap justify-end gap-2">
+          {images.map((src, index) => (
+            <a key={index} href={src} target="_blank" rel="noreferrer">
+              <img src={src} alt={`添えた画像${index + 1}`} className="max-h-60 max-w-60 rounded-lg border object-contain" />
+            </a>
+          ))}
+        </div>
+      )}
       <div className="aui-user-message-content-wrapper relative col-start-2 min-w-0">
         <div className="aui-user-message-content peer bg-muted text-foreground rounded-(--composer-radius) px-4 py-2 wrap-break-word empty:hidden">
           <MessagePrimitive.Parts components={{ Text: UserText }} />
