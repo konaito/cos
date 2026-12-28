@@ -1,10 +1,10 @@
 import type { HookCallback } from "@anthropic-ai/claude-agent-sdk";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import type { Policy } from "./access.ts";
 import { isInside } from "./guard.ts";
 import { checkGh, singleGh } from "./readonly.ts";
-import { workRoot } from "./workplace.ts";
+import { verifyWorktreeName, verifyWorktreeOf, workRoot } from "./workplace.ts";
 
 type Role = "implement" | "verify";
 
@@ -129,6 +129,19 @@ export function devViolation(command: string, role: Role): string | undefined {
   return undefined;
 }
 
+// 名前が呼び出しごとに違わないと、同じ PR を検証するほかの1体と同じ場所を使う。
+export function verifyWorktreeViolation(command: string, id: string | undefined): string | undefined {
+  for (const [name = "", ...args] of looseCommands(command)) {
+    const at = args.indexOf("worktree");
+    if (basename(name) !== "git" || at < 0 || args[at + 1] !== "add") continue;
+    const path = args.slice(at + 2).find((arg) => !arg.startsWith("-")) ?? "";
+    if (id === undefined || verifyWorktreeOf(basename(path)) !== id || !dirname(path).endsWith(".wt")) {
+      return `検証の worktree は <repo>.wt/${verifyWorktreeName("<番号>", id ?? "<呼び出しのID>")} に --detach で作る（形を直す）`;
+    }
+  }
+  return undefined;
+}
+
 // 本体の checkout は本人とほかのエージェントが使っているので、書いてよいのは worktree と作業の置き場だけ。
 export function writableByWorker(target: string, cwd: string, space: string, projectsDir: string): boolean {
   const path = resolve(cwd, target);
@@ -137,7 +150,7 @@ export function writableByWorker(target: string, cwd: string, space: string, pro
   return [tmpdir(), "/tmp"].some((root) => isInside(root, path, cwd));
 }
 
-export function denyDevWorker(policy: Policy, space: string, projectsDir: string): HookCallback {
+export function denyDevWorker(policy: Policy, space: string, projectsDir: string, self?: string): HookCallback {
   return async (input) => {
     if (input.hook_event_name !== "PreToolUse") return {};
     const role = policy.of(input.agent_type).access;
@@ -149,6 +162,7 @@ export function denyDevWorker(policy: Policy, space: string, projectsDir: string
       const command = String(toolInput.command ?? "");
       // 新しい repo を作る条件は authority.ts の hook が見る。
       if (role !== "implement" || !singleGh(command, "repo", "create")) reason = devViolation(command, role);
+      if (role === "verify") reason ??= verifyWorktreeViolation(command, input.agent_id ?? self);
     }
     else if (role === "verify") reason = "検証する bot はファイルを書き換えない";
     else {

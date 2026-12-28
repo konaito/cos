@@ -5,6 +5,7 @@ import type { Policy } from "./access.ts";
 import type { Github } from "./config.ts";
 import { looseCommands } from "./devguard.ts";
 import { parseSimpleCommands, segmentViolation } from "./readonly.ts";
+import { runningDir } from "./workplace.ts";
 
 const REPO_CREATE_ENDPOINT = /(^|[\s"'/])(user\/repos|orgs\/[^\s/"']+\/repos)(?=$|[\s"'?])/;
 const PUBLIC_FIELD = /visibility["']?\s*[=:]\s*["']?(public|internal)|private["']?\s*[=:]\s*["']?false/i;
@@ -205,7 +206,7 @@ export type Places = { agentsRoot: string; home: string; space: string; settings
 // 設定ファイル、会話の記録、Claude Code が作業場所から読む指示。書けると、bot が自分の権限や指示を変えられる。
 export function isProtected(path: string, { agentsRoot, home, space, settingsFile }: Places): boolean {
   const inside = (root: string) => isInside(root, path, "/");
-  if (inside(agentsRoot) || inside(settingsFile) || inside(join(home, "conversations")) || inside(join(home, ".claude"))) return true;
+  if (inside(agentsRoot) || inside(settingsFile) || inside(join(home, "conversations")) || inside(runningDir(home)) || inside(join(home, ".claude"))) return true;
   if (["CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", ".mcp.json"].some((name) => inside(join(space, name)) || inside(join(home, name)))) return true;
   return inside(join(space, ".claude")) && !["agent-memory", "agent-memory-local"].some((name) => inside(join(space, ".claude", name)));
 }

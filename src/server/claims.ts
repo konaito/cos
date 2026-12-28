@@ -17,10 +17,17 @@ export function claimRunner(script: string | undefined, cwd: string): ClaimRunne
   };
 }
 
+// サーバーの中で、いまどの仕事がどの issue を持っているか。台帳の確かめと書き込みの間に、別の仕事が割り込むのを防ぐ。
+export type ClaimBoard = Map<string, Claims>;
+
+const takenBy = (issue: string, who: string): ClaimResult => ({ code: ALREADY_TAKEN, text: `${issue} は、いま${who}が担当している` });
+
 // 1通の依頼で取った担当。取るのも外すのもサーバーが行い、bot が途中で止まっても外せるようにする。
 export class Claims {
   readonly #taken = new Map<string, Promise<ClaimResult>>();
   readonly #held: Set<string>;
+  // 取った bot。終わった bot は消し、直しを頼まれた次の bot が続きを持てるようにする。
+  readonly #holders = new Map<string, string | undefined>();
   #closed = false;
 
   constructor(
@@ -29,6 +36,7 @@ export class Claims {
     private readonly persist: (sessions: string[]) => void,
     leftovers: string[] = [],
     private readonly retryMs = 3000,
+    private readonly board: ClaimBoard = new Map(),
   ) {
     this.#held = new Set(leftovers);
   }
@@ -39,18 +47,36 @@ export class Claims {
     return `${this.id}:${repo.split("/").at(-1)!.toLowerCase()}-${number}`;
   }
 
-  async claim(repo: string, number: number): Promise<ClaimResult> {
+  async claim(repo: string, number: number, bot?: string): Promise<ClaimResult> {
     if (this.#closed) return { code: 1, text: "この1通はもう終わっているので、担当を取らない" };
     const session = this.sessionOf(repo, number);
+    const issue = `${repo.toLowerCase()}#${number}`;
+    const owner = this.board.get(issue);
+    if (owner && owner !== this) return takenBy(issue, "別の仕事");
     const before = this.#taken.get(session);
-    if (before) return before;
+    if (before) {
+      const holder = this.#holders.get(session);
+      if (holder !== undefined && holder !== bot) return takenBy(issue, "同じ1通の別の bot ");
+      this.#holders.set(session, bot);
+      return before;
+    }
+    this.board.set(issue, this);
+    this.#holders.set(session, bot);
     this.#hold(session);
     const taking = this.#run(["claim", `${repo}#${number}`, "--session", session]);
     this.#taken.set(session, taking);
     const result = await taking;
-    if (result.code !== 0) this.#taken.delete(session);
+    if (result.code !== 0) {
+      this.#taken.delete(session);
+      this.#holders.delete(session);
+      this.board.delete(issue);
+    }
     if (result.code === ALREADY_TAKEN) this.#drop(session);
     return result;
+  }
+
+  botEnded(bot: string): void {
+    for (const [session, holder] of this.#holders) if (holder === bot) this.#holders.set(session, undefined);
   }
 
   // 外せなかったセッションを返す。残った分は控えに残り、次の機会に外し直す。
@@ -58,6 +84,7 @@ export class Claims {
     this.#closed = true;
     await Promise.all(this.#taken.values());
     await Promise.all([...this.#held].map((session) => this.#release(session)));
+    for (const [issue, owner] of this.board) if (owner === this) this.board.delete(issue);
     return [...this.#held];
   }
 
