@@ -58,7 +58,6 @@ export type ThreadProps = Omit<ComponentProps<typeof ThreadPrimitive.Root>, "chi
   loading: boolean;
   scrollToBottomOnInitialize: boolean;
   welcome: ReactNode;
-  welcomeFooter: ReactNode;
   composerHeader: ReactNode;
   composerQueue: ReactNode;
   composerActions: ReactNode;
@@ -69,7 +68,6 @@ export const Thread: FC<ThreadProps> = ({
   loading,
   scrollToBottomOnInitialize,
   welcome,
-  welcomeFooter,
   composerHeader,
   composerQueue,
   composerActions,
@@ -119,7 +117,6 @@ export const Thread: FC<ThreadProps> = ({
               <ThreadScrollToBottom />
               {composerHeader}
               <Composer queue={composerQueue} actions={composerActions} />
-              {isEmpty && welcomeFooter}
             </ThreadPrimitive.ViewportFooter>
           </div>
         </ThreadPrimitive.Viewport>

@@ -884,29 +884,14 @@ const callableOrder = async (state: State) =>
     .filter((bot) => bot.loadable && !bot.entrance)
     .map((bot) => bot.name);
 const LIST_NAMES = `[...document.querySelectorAll('[data-bot-name][data-loadable="true"][data-entrance="false"]')].map((e) => e.dataset.botName)`;
-const WELCOME_BOTS = `[...document.querySelectorAll("[data-welcome-bot]")].map((e) => e.dataset.welcomeBot)`;
 // 画面を読み込み直さずに、使った bot が上へ移ることを見る。
 async function driveBotOrderUpdate(run: Run): Promise<void> {
   const { browser, state } = run;
   browser.open("/");
   await browser.until<Root>("新しい会話の画面", ROOT, (root) => root?.id === "" && root.loaded === "true");
   const before = await callableOrder(state);
-  await browser.until<string[]>("新しい会話の bot の並び", WELCOME_BOTS, (names) => names.length > 0);
-  run.same("新しい会話の画面の bot が、最近使った順に並ぶ", browser.eval<string[]>(WELCOME_BOTS), before);
-  browser.screenshot("07-welcome-order");
-
-  const welcomeOpen = `document.querySelector('[data-part="welcome-bots"]').open`;
-  run.same("新しい会話の画面の bot の一覧は、閉じて出る", browser.eval<boolean>(welcomeOpen), false);
-  browser.focus('[data-part="welcome-bots"] > summary');
-  browser.press("Enter");
-  await browser.until<boolean>("Enter で bot の一覧が開く", welcomeOpen, (open) => open);
-  browser.press("Tab");
-  run.same(
-    "開くと、キーボードで最初の bot のリンクへ辿れる",
-    browser.eval<string | null>(`document.activeElement?.closest("[data-welcome-bot]")?.dataset.welcomeBot ?? null`),
-    before[0],
-  );
-  browser.screenshot("07-welcome-open");
+  run.same("新しい会話の画面に、bot の一覧も bot へのリンクも無い", browser.eval<number>(`document.querySelectorAll('[data-conversation-id] :is([data-part="welcome-bots"], [data-welcome-bot], a[href^="/bots"])').length`), 0);
+  browser.screenshot("07-welcome");
 
   const sentAt = new Date().toISOString();
   await run.send("マネージャーに任せて、文字数と逆順を調べて");

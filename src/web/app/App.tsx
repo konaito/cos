@@ -88,7 +88,6 @@ export function App() {
                 key={route.name === "conversation" ? route.id : "new"}
                 id={route.name === "conversation" ? route.id : undefined}
                 serverLimit={state.data?.limit}
-                bots={bots.data}
                 onActivity={onActivity}
               />
             ) : (

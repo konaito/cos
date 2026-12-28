@@ -1,11 +1,10 @@
 import { AssistantRuntimeProvider, useAuiState, useExternalStoreRuntime, type ExternalStoreAdapter } from "@assistant-ui/react";
-import { ChevronRightIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Thread, ThreadWelcome, type ThreadComponents } from "@/components/assistant-ui/elements/thread.aui";
-import type { BotSummary, ServerState } from "../../shared/protocol.ts";
+import type { ServerState } from "../../shared/protocol.ts";
 import { Notice } from "../components/Notice.tsx";
 import { api, connectionProblem } from "../lib/api.ts";
-import { Link, navigate, paths, useLocation } from "../lib/router.tsx";
+import { navigate, paths, useLocation } from "../lib/router.tsx";
 import { joinDraft, Outbox, retrying } from "../model/outbox.ts";
 import { useConversation } from "../model/store.ts";
 import { convertItem, type DelegateArtifact, type RunMeta as RunMetaData, type ToolArtifact } from "../model/thread.ts";
@@ -66,43 +65,13 @@ function MessageMeta() {
 
 const COMPONENTS: ThreadComponents = { ToolCall: ToolPart, MessageStatus, MessageMeta };
 
-function WelcomeBots({ bots }: { bots: BotSummary[] | undefined }) {
-  const callable = (bots ?? []).filter((bot) => bot.loadable && !bot.entrance);
-  if (callable.length === 0) return null;
-  return (
-    <details data-part="welcome-bots" className="group/bots text-muted-foreground text-xs">
-      <summary className="hover:text-foreground/90 focus-visible:ring-ring/50 flex w-fit cursor-pointer list-none items-center gap-1 rounded-md px-2 py-1 transition-colors outline-none focus-visible:ring-1">
-        <ChevronRightIcon
-          aria-hidden
-          className="size-3 shrink-0 opacity-60 transition-transform duration-200 group-open/bots:rotate-90 motion-reduce:transition-none"
-        />
-        botの一覧
-      </summary>
-      <ul className="pt-1">
-        {callable.map((bot) => (
-          <li key={bot.name} data-welcome-bot={bot.name}>
-            <Link
-              href={paths.bot(bot.name)}
-              className="hover:bg-foreground/[0.03] hover:text-foreground/90 focus-visible:ring-ring/50 flex w-full items-baseline gap-2.5 rounded-md px-2 py-1 transition-colors outline-none focus-visible:ring-1"
-            >
-              <span className="w-28 shrink-0 truncate">{bot.name}</span>
-              <span className="min-w-0 flex-1 truncate opacity-70">{bot.description}</span>
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </details>
-  );
-}
-
 export type ChatViewProps = {
   id: string | undefined;
   serverLimit: ServerState["limit"];
-  bots: BotSummary[] | undefined;
   onActivity: () => void;
 };
 
-export function ChatView({ id, serverLimit, bots, onActivity }: ChatViewProps) {
+export function ChatView({ id, serverLimit, onActivity }: ChatViewProps) {
   const snapshot = useConversation(id);
   const { hash } = useLocation();
   const { timeline } = snapshot;
@@ -312,7 +281,6 @@ export function ChatView({ id, serverLimit, bots, onActivity }: ChatViewProps) {
             loading={!snapshot.loaded}
             scrollToBottomOnInitialize={!jobAnchor}
             welcome={<ThreadWelcome>何を進めますか？</ThreadWelcome>}
-            welcomeFooter={<WelcomeBots bots={bots} />}
             composerQueue={<QueuedMessages />}
             composerActions={
               <>
