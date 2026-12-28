@@ -10,6 +10,7 @@
 - `chat-send` 送った文と、CoSの返事が1往復ぶん出る
 - `chat-stream` CoSの文が、終わる前から少しずつ伸びる
 - `chat-stop` 動いている間だけ止めるボタンが出て、押すと中断で終わる
+- `chat-draft` 送っていない文が会話ごと（新しい会話の画面を含む）に残り、期限が過ぎると消える
 - `chat-model` 入力欄の下で、CoSのモデルとeffortを選べる。選んだ値は読み込み直しても残り、次の返事の起動に渡る
 
 ## How to get to it (user POV)
@@ -38,10 +39,11 @@ Preconditions:
 - **終わり。** `data-run-status="done"`になる。`[data-role="user"]`と`[data-role="assistant"]`が1つずつあり、`[data-testid="stop"]`は無い。保存された記録が`user_queued`、`user`、`run_started`、`text`、`run_finished`の5件で、`run_started`の`profile`が`fake`である
 - **止める。** 「ゆっくり書いて」を送る。`[data-testid="stop"]`が出て文が流れ始めたら押す。`data-run-status="aborted"`になり、`[data-part="run-notice"][data-status="aborted"]`が出て、止めるボタンが消える。`GET /api/conversations/<ID>`が`running: false`、`lastStatus: "aborted"`を返す
 - **モデルとeffort。** 新しい会話で`[data-testid="model-select"]`と`[data-testid="effort-select"]`が出て、どちらも空（既定）である。偽のclaudeの`haiku`を選ぶとeffortの選択が消える。`opus`と`high`を選ぶと`GET /api/models`の`choice`が同じになり、読み込み直しても残る。送ると、`fake-claude.log`のCoSの起動の引数に`--model=opus`と`--effort=high`がある。幅375pxのダークテーマで、ページが横にはみ出さない。最後に既定へ戻す
+- **下書き。** 新しい会話と過去の会話2本に別々の文を書いて行き来し、それぞれの文だけが残る。読み込み直しても残る。期限の切れた値を保存領域に置いて開くと、文は出ず、値も消える。新しい会話で送信を3秒遅らせて続きを書くと、続きは出来た会話へ移り、新しい会話には何も残らない。送った文は、戻っても出ない
 - **エラー。** ページのエラーと、コンソールのエラーと警告が無い。`site`のほかの機能の最後に確かめる
 - **通信の宛先。** ページが読み込んだURLが、すべて検証のサーバーである
 
-証拠は`chat-01-new.png`、`chat-02-replied.png`、`chat-03-streaming.png`、`chat-04-stopped.png`、`chat-05-model.png`、`chat-06-model-narrow-dark.png`に残る。
+証拠は`chat-01-new.png`、`chat-02-replied.png`、`chat-03-streaming.png`、`chat-04-stopped.png`、`chat-05-model.png`、`chat-06-model-narrow-dark.png`、`chat-07-draft-back.png`、`chat-08-draft-home.png`に残る。
 
 ## Gotchas
 

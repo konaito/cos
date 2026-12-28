@@ -5,6 +5,7 @@ import { createServer, type AddressInfo } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { copyDefaults } from "../../../../src/server/agents.ts";
 import type { BotDetail, BotSummary, ConversationSessions, ConversationSummary, LogEvent, ModelSettings, ServerState } from "../../../../src/shared/protocol.ts";
+import { DRAFT_TTL_MS } from "../../../../src/web/model/drafts.ts";
 import { buildSeeds, seedHome, writeSeed } from "./seed.ts";
 
 const SCRIPTS = import.meta.dir;
@@ -649,8 +650,76 @@ async function driveChat(run: Run): Promise<void> {
   run.same("サーバーでも止まっている", { running: after.running, lastStatus: after.lastStatus }, { running: false, lastStatus: "aborted" });
   browser.screenshot("04-stopped");
   await driveModelPicker(run);
+  await driveDrafts(run);
   run.noErrors();
   run.offline();
+}
+
+const DRAFT_KEYS = `Object.keys(localStorage).filter((key) => key.startsWith("cos.draft:")).sort()`;
+// 次の文の送信だけを遅らせて、返事が来る前に続きを書けるようにする。
+const SLOW_SEND = `(() => { const original = window.fetch; window.fetch = async (input, init) => { if (init?.method === "POST" && String(input).endsWith("/messages")) { window.fetch = original; await new Promise((done) => setTimeout(done, 3000)); } return original(input, init); }; return true; })()`;
+
+async function driveDrafts(run: Run): Promise<void> {
+  const { browser } = run;
+  const input = '[data-testid="composer-input"]';
+  const shows = async (step: string, id: string, expected: string) => {
+    await browser.until<Root>(`${step}の画面`, ROOT, (root) => root?.id === id && root.loaded === "true");
+    await sleep(300);
+    run.same(step, browser.eval<string>(DRAFT), expected);
+  };
+  const go = (id: string) => browser.click(`[data-conversation-link="${id}"]`);
+  const [first, second] = ["c-seed-plain", "c-seed-two-bots"];
+
+  await run.newConversation();
+  browser.fill(input, "最初の画面の書きかけ");
+  go(first);
+  await shows("新しい会話の下書きは、別の会話に出ない", first, "");
+  browser.fill(input, "1つ目の書きかけ");
+  go(second);
+  await shows("1つ目の下書きは、2つ目に出ない", second, "");
+  browser.fill(input, "2つ目の書きかけ");
+  go(first);
+  await shows("会話に戻ると、下書きが残っている", first, "1つ目の書きかけ");
+  browser.screenshot("07-draft-back");
+  browser.click('[data-testid="new-conversation"]');
+  await shows("最初の画面に戻ると、下書きが残っている", "", "最初の画面の書きかけ");
+  browser.screenshot("08-draft-home");
+  browser.open(`/c/${second}`);
+  await shows("読み込み直しても、下書きが残っている", second, "2つ目の書きかけ");
+
+  browser.eval<null>(`(localStorage.setItem("cos.draft:${second}", JSON.stringify({ text: "古い書きかけ", savedAt: Date.now() - ${DRAFT_TTL_MS} })), null)`);
+  browser.open(`/c/${second}`);
+  await shows("期限の切れた下書きは出ない", second, "");
+  run.check("期限の切れた下書きは、保存領域から消える", !browser.eval<string[]>(DRAFT_KEYS).includes(`cos.draft:${second}`));
+
+  browser.click('[data-testid="new-conversation"]');
+  await shows("送る前の最初の画面", "", "最初の画面の書きかけ");
+  browser.eval<boolean>(SLOW_SEND);
+  await run.sendWithEnter("下書きの確かめ");
+  await sleep(300);
+  browser.fill(input, "送った後の続き");
+  const created = await run.createdId();
+  await shows("送った後の書きかけは、出来た会話へ移る", created, "送った後の続き");
+  browser.click('[data-testid="new-conversation"]');
+  await shows("送った文も続きも、最初の画面に残らない", "", "");
+  go(created);
+  await shows("出来た会話に戻ると、続きが残っている", created, "送った後の続き");
+  await run.status("done");
+  await run.sendWithEnter("続きを送る");
+  await run.status("done");
+  go(first);
+  await shows("ほかの会話の下書きは変わらない", first, "1つ目の書きかけ");
+  go(created);
+  await shows("送った下書きは、戻っても出ない", created, "");
+
+  go(first);
+  await shows("片付けの前", first, "1つ目の書きかけ");
+  // fill で空にしても画面の状態に届かないので、キーで消す。
+  browser.fill(input, "x");
+  browser.focus(input);
+  browser.press("End");
+  browser.press("Backspace");
+  run.same("キーで消して空にすると、下書きが残らない", browser.eval<string[]>(DRAFT_KEYS), []);
 }
 
 const PICKER = `(() => { const picker = document.querySelector('[data-part="model-picker"]'); if (!picker) return null; const model = picker.querySelector('[data-testid="model-select"]'); const effort = picker.querySelector('[data-testid="effort-select"]'); return { model: model.value, models: [...model.options].map((o) => o.value), effort: effort?.value ?? null, efforts: effort ? [...effort.options].map((o) => o.value) : [] }; })()`;
