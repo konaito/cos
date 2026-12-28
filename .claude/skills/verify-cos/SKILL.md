@@ -64,7 +64,7 @@ bun .claude/skills/verify-cos/scripts/cos-verify.ts doctor
 ## Drive
 
 ```sh
-caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|delegation|limits|bots|site|all>
+caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|delegation|limits|bots|running|site|all>
 ```
 
 ブラウザは`agent-browser`を、`launch`ごとに新しいセッション名で使う。判定は画面の文言ではなく、次のdata属性とAPIの返事、保存された記録（`home/conversations/<id>.jsonl`）を突き合わせて行う。
@@ -77,7 +77,8 @@ caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|de
 | 委譲のカード | `[data-job-id][data-bot-id][data-job-status][data-step-count]` |
 | 閉じたカードの中 | 動いている間は`[data-part="live"]` |
 | サイドバーのbot欄の開閉 | `[data-testid="toggle-bots"][aria-expanded]`。読み込み直すと閉じる |
-| サイドバーのbot | `[data-sidebar-bot][data-running-jobs]`。bot欄を開いている間だけある |
+| サイドバーのbot | `[data-sidebar-bot][data-running-jobs]`。bot欄を開いている間だけある。数は、いま開いている会話の分だけになる |
+| 動いているbotの数の丸 | `[data-part="running-ring"][data-running-count]`。会話の一覧の行、bot欄の見出し、動いているbotの行の中に出る。0は、CoSだけが動いていることを表す |
 | botの一覧へのリンク | `[data-testid="nav-bots"]`。bot欄を開いている間だけある |
 | 開いたカードの中 | `[data-part="prompt"]`、`[data-part="transcript"]`、`[data-part="reply"]`、`[data-tool-id]` |
 | 終わり方の表示 | `[data-part="run-notice"][data-status]`、途中で切れた記録は`data-interrupted="true"` |
@@ -95,6 +96,7 @@ caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|de
 | `同時` | 2体のbotへ同時に委譲し、両方が動いてから終わる（約18秒） |
 | `止められる` | 委譲がhookに止められ、失敗したカードが1枚出る |
 | `上限` | 利用上限で終わる。戻る時刻は送信の37分後になる |
+| `大勢` | `char-counter`を12体、少しずつ始めて順に終える（約55秒） |
 | `ゆっくり` | 長い文を少しずつ書く。止めるボタンの確認に使う |
 | 上のどれも含まない | 短い文を少しずつ書いて終わる |
 

@@ -20,7 +20,7 @@ const NEW_CONVERSATION_READY_MS = 3000;
 const TRANSIENT_BROWSER_FAILURE = /no response came back|ERR_NETWORK_CHANGED|page_wedged|stopped responding/;
 const BROWSER_ATTEMPTS = 6;
 const FEATURE_ATTEMPTS = 2;
-const FEATURES = ["chat", "delegation", "limits", "bots", "site"] as const;
+const FEATURES = ["chat", "delegation", "limits", "bots", "running", "site"] as const;
 const PUBLIC_HOST = "cos-api.verify";
 type Feature = (typeof FEATURES)[number];
 
@@ -383,8 +383,12 @@ class Browser {
     this.ab(["network", "unroute"], true);
   }
 
-  viewport(width: number, height: number): void {
-    this.ab(["set", "viewport", String(width), String(height)]);
+  viewport(width: number, height: number, scale = 1): void {
+    this.ab(["set", "viewport", String(width), String(height), String(scale)]);
+  }
+
+  reducedMotion(on: boolean): void {
+    this.ab(["set", "media", "light", ...(on ? ["reduced-motion"] : [])]);
   }
 
   press(key: string): void {
@@ -412,9 +416,9 @@ class Browser {
     }
   }
 
-  screenshot(name: string): string {
+  screenshot(name: string, selector?: string): string {
     const path = join(this.state.evidenceDir, `${this.feature}-${name}.png`);
-    this.ab(["screenshot", path], true);
+    this.ab(["screenshot", ...(selector ? [selector] : []), path], true);
     return path;
   }
 
@@ -998,6 +1002,99 @@ async function driveBots(run: Run): Promise<void> {
   run.offline();
 }
 
+const SIDEBAR = '[data-slot="sidebar-container"]';
+const RINGS = `(() => {
+  const countIn = (root) => { const ring = root?.querySelector('[data-part="running-ring"]'); return ring ? Number(ring.dataset.runningCount) : null; };
+  return {
+    open: document.querySelector("[data-conversation-id]")?.dataset.conversationId ?? "",
+    rows: Object.fromEntries([...document.querySelectorAll("[data-conversation-link]")].map((e) => [e.dataset.conversationLink, countIn(e)]).filter(([, count]) => count !== null)),
+    heading: countIn(document.querySelector('${TOGGLE_BOTS}')),
+    bots: Object.fromEntries([...document.querySelectorAll("[data-sidebar-bot]")].map((e) => [e.dataset.sidebarBot, Number(e.dataset.runningJobs)]).filter(([, count]) => count > 0)),
+  };
+})()`;
+const WATCH_RINGS = `(() => {
+  const read = () => ${RINGS};
+  window.__rings = [];
+  const push = () => { const now = read(); if (JSON.stringify(now) !== JSON.stringify(window.__rings.at(-1))) window.__rings.push(now); };
+  push();
+  new MutationObserver(push).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-running-count", "data-running-jobs", "data-conversation-id"] });
+  return true;
+})()`;
+const RING_LOOK = `(() => {
+  const ring = document.querySelector('[data-conversation-link] [data-part="running-ring"]');
+  const row = ring.closest("[data-conversation-link]").getBoundingClientRect();
+  const box = ring.getBoundingClientRect();
+  const digits = ring.querySelector("span[aria-hidden]")?.getBoundingClientRect();
+  return { row: row.height, ring: [box.width, box.height], digits: digits?.width ?? 0, animation: getComputedStyle(ring.querySelector("svg")).animationName };
+})()`;
+type Rings = { open: string; rows: Record<string, number>; heading: number | null; bots: Record<string, number> };
+type RingLook = { row: number; ring: [number, number]; digits: number; animation: string };
+
+async function driveRunning(run: Run): Promise<void> {
+  const { browser } = run;
+  const quiet = (rings: Rings) => rings.heading === null && Object.keys(rings.bots).length === 0;
+  const shoot = (name: string) => {
+    browser.screenshot(`${name}-light`, SIDEBAR);
+    browser.eval(`document.documentElement.classList.toggle("dark", true)`);
+    browser.screenshot(`${name}-dark`, SIDEBAR);
+    browser.eval(`document.documentElement.classList.toggle("dark", false)`);
+  };
+  browser.viewport(1440, 900, 3);
+  browser.open("/");
+  await browser.until<boolean>("入力欄が使える", COMPOSER_READY, (ready) => ready);
+  browser.eval(WATCH_RINGS);
+
+  await run.send("大勢に頼む");
+  const crowd = await run.createdId();
+  const thinking = await browser.until<Rings>("CoS だけが考えている間の輪", RINGS, (value) => value.rows[crowd] === 0, 5000);
+  run.check("bot を呼ぶ前は、行に数字なしの輪が出て、見出しには出ない", quiet(thinking), JSON.stringify(thinking));
+  shoot("01-thinking");
+  await browser.until<Rings>("1桁の数", RINGS, (value) => (value.rows[crowd] ?? 0) >= 1);
+  shoot("02-one-digit");
+
+  const full = await browser.until<Rings>("12体が動く", RINGS, (value) => value.rows[crowd] === 12, 20_000);
+  run.same("bot 欄を閉じていても、見出しに開いている会話の数が出る", full.heading, 12);
+  shoot("03-two-digits-closed");
+  await run.openSidebarBots();
+  run.same("同じ bot が何体動いているかが、その bot の行で分かる", browser.eval<Rings>(RINGS).bots, { "char-counter": 12 });
+  shoot("04-two-digits-open");
+  const look = browser.eval<RingLook>(RING_LOOK);
+  run.check("行の高さは32pxのままで、2桁の数字が輪の内側に収まる", look.row === 32 && look.ring[1] === 22 && look.digits > 0 && look.digits <= 18, JSON.stringify(look));
+  browser.reducedMotion(true);
+  run.same("動きを減らす設定では回らない", browser.eval<RingLook>(RING_LOOK).animation, "none");
+  browser.reducedMotion(false);
+  run.same("ふだんは回る", browser.eval<RingLook>(RING_LOOK).animation, "spin");
+
+  await run.newConversation();
+  const home = browser.eval<Rings>(RINGS);
+  run.check("会話を開いていないときは、見出しも bot も待機中で、一覧の行だけに数が出る", quiet(home) && home.rows[crowd] === 12, JSON.stringify(home));
+  await run.send("ゆっくり書いて");
+  const slow = await run.createdId();
+  const other = await browser.until<Rings>("2つの会話が動く", RINGS, (value) => value.rows[slow] === 0 && value.open === slow, 5000);
+  run.check("別の会話で動いている bot は、開いている会話では待機中になる", quiet(other) && other.rows[crowd] === 12, JSON.stringify(other));
+  shoot("05-other-conversation");
+
+  browser.click(`[data-conversation-link="${crowd}"]`);
+  await run.status("done", 60_000);
+  await browser.until<Rings>("終わった会話の輪が消える", RINGS, (value) => value.rows[crowd] === undefined, 6000);
+  const seen = browser.eval<Rings[]>("window.__rings");
+  const counts = seen.map((rings) => rings.rows[crowd] ?? null).filter((count, i, all) => count !== all[i - 1]);
+  const peak = counts.indexOf(12);
+  const rising = counts.slice(0, peak + 1).filter((count) => count !== null);
+  const falling = counts.slice(peak);
+  run.check(
+    "0体、1体、2体以上と増え、減って消える",
+    [0, 1, 2].every((count) => rising.includes(count)) && rising.every((count, i) => i === 0 || count > rising[i - 1]!) && falling.at(-1) === null && falling.slice(0, -1).every((count, i) => i === 0 || (count !== null && count < falling[i - 1]!)),
+    JSON.stringify(counts),
+  );
+  const split = seen.filter((rings) => rings.heading !== (rings.rows[rings.open] || null));
+  run.check("途中のどの時点でも、見出しの数が開いている会話の行と同じ", split.length === 0, split.length === 0 ? `${seen.length}回の変化` : JSON.stringify(split.slice(0, 3)));
+  browser.screenshot("06-finished", SIDEBAR);
+  browser.viewport(1440, 900);
+  run.noErrors();
+  run.offline();
+}
+
 const PROBLEM = `document.querySelector('[data-part="connection-problem"]')?.dataset.problem ?? null`;
 const CONNECTION = `({ state: document.querySelector("[data-conversation-id]")?.dataset.connection ?? null, notice: document.querySelector('[data-part="connection-lost"]') !== null })`;
 type Connection = { state: string | null; notice: boolean };
@@ -1070,6 +1167,7 @@ const DRIVERS: Record<Feature, (run: Run) => Promise<void>> = {
   delegation: driveDelegation,
   limits: driveLimits,
   bots: driveBots,
+  running: driveRunning,
   site: driveSite,
 };
 
