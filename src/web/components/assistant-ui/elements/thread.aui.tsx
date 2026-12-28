@@ -39,6 +39,18 @@ const messageGroupBy = groupPartByType({
   "standalone-tool-call": [],
 });
 
+// 狭い画面で重ねるアクティビティが、入力欄のある下の帯にかからない高さを決められるようにする。
+const publishFooterHeight = (footer: HTMLElement | null) => {
+  if (!footer) return;
+  const { style } = document.documentElement;
+  const observer = new ResizeObserver(() => style.setProperty("--composer-footer-height", `${footer.offsetHeight}px`));
+  observer.observe(footer, { box: "border-box" });
+  return () => {
+    observer.disconnect();
+    style.removeProperty("--composer-footer-height");
+  };
+};
+
 const ThreadHistorySkeleton: FC<{ note: ReactNode }> = ({ note }) => (
   <div
     data-slot="aui_thread-history-skeleton"
@@ -116,6 +128,7 @@ export const Thread: FC<ThreadProps> = ({
             </div>
 
             <ThreadPrimitive.ViewportFooter
+              ref={publishFooterHeight}
               className={cn(
                 "aui-thread-viewport-footer bg-background flex flex-col gap-4 overflow-visible pb-4 md:pb-6",
                 !isEmpty && "sticky bottom-0 mt-auto rounded-t-(--composer-radius)",
@@ -261,7 +274,7 @@ const AssistantMessage: FC = () => {
           {({ part, children }) => {
             switch (part.type) {
               case "group-tool":
-                return <div className="flex flex-col gap-2">{children}</div>;
+                return <div className="flex flex-col gap-2 empty:hidden">{children}</div>;
               case "text":
                 return <MarkdownText />;
               case "tool-call":

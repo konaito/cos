@@ -34,7 +34,7 @@ caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts launch
 3. `home/`に検証用の会話9本とbotの記憶を作る。`test/fixtures/sdk-*.jsonl`を本物の`MessageReducer`に通して作るので、イベントの形はサーバーが保存するものと同じになる
 4. 本体のcheckoutに`artifacts/ui-fixture-home`があれば、その会話と記憶も写す。無くても進む
 5. `cam/bin/fake`に偽のclaudeの起動コマンドを置く。会話の記録は一時ディレクトリの`claude/projects/`に書き、サーバーもそこを読む
-6. `agents-root/.claude/agents/`に、リポジトリの標準のbotの定義（`local/`は除く）と検証用の定義7つを写す
+6. `agents-root/.claude/agents/`に、リポジトリの標準のbotの定義（`local/`は除く）と検証用の定義10個を写す
 7. 空いているポートを選び、`COS_HOME`、`COS_SPACE`、`COS_AGENTS_ROOT`、`CAM_HOME`、`COS_PROFILE=fake`を一時ディレクトリに向けてサーバーを起動する
 8. もう1つ空いているポートで`scripts/site-fixture.ts`を起動する。ビルドしたサイトのWorkerをworkerdで動かし、前に偽のCloudflare Access、後ろに偽のトンネルを置く
 
@@ -76,15 +76,16 @@ caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|de
 | 入力、送信、返事を止める、新しい会話 | `[data-testid="composer-input"]`、`composer-send`、`stop`、`new-conversation` |
 | 動いているbotの数 | 会話の根の`data-running-jobs`。`data-run-status`はCoSの返事だけの状態で、botが動いていても`done`になる |
 | 待ちの文 | `[data-queued-message="<messageId>"]`。中に`[data-testid="edit-queued"]`と`[data-testid="cancel-queued"]` |
-| botを止める | カードの`[data-testid="stop-job"]`、会話の`[data-testid="stop-all"]` |
+| botを止める | 右のバーのカードの`[data-testid="stop-job"]`、会話の`[data-testid="stop-all"]` |
 | botへの追加の指示 | 開いたカードの`[data-part="job-message"]` |
 | 端末で続けるコマンドを写す | `[data-testid="copy-resume"][data-resume-target][data-copied]`。`data-resume-target`は、会話が`cos`、カードがjobのID |
 | Claude Codeの記録の状態 | 会話の根の`data-session-state`。使えないときは`[data-part="session-notice"][data-session-state][data-session-id]`と、`[data-testid="start-new"]`か`[data-testid="reload-session"]` |
 | 送信、取り消し、停止の失敗 | `[data-part="send-error"]` |
 | 委譲のカード | `[data-job-id][data-bot-id][data-job-status][data-step-count]` |
+| 稼働のカードの置き場 | 右のバーの中の`[data-part="job-list"]`。新しい仕事が上。会話の中（`[data-conversation-id]`の下）には無い。閉じたバーの中身は`hidden`のまま残る |
 | 閉じたカードの中 | 動いている間は`[data-part="live"]` |
-| 右のbotのバーの開閉 | `[data-testid="toggle-bot-bar"][aria-expanded][data-running-count]`。開いている会話でbotが動いている間だけある |
-| 右のbotのバー | `[data-part="bot-bar"]`。中の`[data-bar-bot][data-running-jobs]`が、動いているbot |
+| アクティビティの開閉 | `[data-testid="toggle-bot-bar"][aria-expanded][data-running-count]`。開いている会話にbotの仕事があるときにある。動いていなければ数は0 |
+| アクティビティ（右のバー） | `[data-part="bot-bar"]`。閉じている間は`hidden`。中の`[data-bar-bot][data-running-jobs]`が、実行中のbotの行 |
 | 動いているbotの数の丸 | `[data-part="running-ring"][data-running-count]`。会話の一覧の行と、バーのbotの行の中に出る。0は、CoSだけが動いていることを表す |
 | 開いたカードの中 | `[data-part="prompt"]`、`[data-part="transcript"]`、`[data-part="reply"]`、`[data-tool-id]` |
 | 終わり方の表示 | `[data-part="run-notice"][data-status]`、途中で切れた記録は`data-interrupted="true"` |
@@ -100,6 +101,7 @@ caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|de
 
 | 送る文に含む語 | 起きること |
 | --- | --- |
+| `三段` | 3段の入れ子（`deep-director`、`deep-manager`、`deep-worker`）を立てる。末端はファイルを作り、コマンドを25回打ち、追加の指示を受ける。約45秒動く |
 | `マネージャー` | マネージャーを立て、その下でワーカー2体が同時に動いて終わる |
 | `同時` | 別々のbotを2体立てる |
 | `3体` | `char-counter`を3体立てる。1体は約45秒動く |

@@ -20,7 +20,7 @@ CoSのWebチャットで、利用者から見える動きを確かめるため�
 | `c-seed-interrupted` | 記録が途中で終わっている。サーバーが立ち上がるときに中断として閉じる |
 | `c-seed-plain` | botを呼ばずに終わった |
 
-- botの定義は、リポジトリの3体に検証用の定義を足してある。`char-counter`（記憶はproject）、`reverser`（記憶はlocal）、`counter-manager`とその下の`count-worker`、`reverse-worker`、`no-description`（読み込まれない）、追加のbotの`local/note-writer`
+- botの定義は、リポジトリの3体に検証用の定義を足してある。`char-counter`（記憶はproject）、`reverser`（記憶はlocal）、`deep-director`と`deep-manager`と`deep-worker`の3段、`counter-manager`とその下の`count-worker`、`reverse-worker`、`no-description`（読み込まれない）、追加のbotの`local/note-writer`
 
 ## Driving conventions
 
@@ -42,7 +42,7 @@ CoSのWebチャットで、利用者から見える動きを確かめるため�
 - [委譲のカード](./delegation.md) botに渡した依頼文、botの会話、返ってきた報告、同時の2枚、失敗
 - [終わり方と利用上限](./limits.md) 利用上限の戻る時刻、時間切れ、ターン上限、エラー、中断、途中で終わった記録
 - [botの一覧](./bots.md) 一覧、読み込まれない定義の理由、定義の原文、記憶、過去の仕事から元の会話へ
-- [動いているbotの数](./running.md) 会話の一覧の行の丸と、右のbotのバー
+- [動いているbotの数](./running.md) 会話の一覧の行の丸と、右のアクティビティ
 - [待ちの文と、返事と別に動くbot](./pipeline.md) 返事の途中の送信、待ちの取り消し、botの停止、botの終わりで始まる返事、立て直し
 - [Claude Codeの記録と、端末での続き](./records.md) 続けるコマンドを写す、端末の分を出す、控えの作り直し、記録が無いとき
 - [会話を開く速さと待ち](./open.md) 長い会話、道具の全文、戻ったとき、返事が来ないとき、前回の一覧

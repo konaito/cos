@@ -23,3 +23,12 @@ export function stillCollapsed(
 export function countRunning(conversationId: string | undefined, conversations: Conversations, bots: readonly RunningBot[] | undefined): number {
   return new Set((bots ?? []).flatMap((bot) => runningJobsIn(conversationId, conversations, bot)).map((job) => job.jobId)).size;
 }
+
+// 変わらなければ同じ集合を返す。
+export function withId(ids: ReadonlySet<string>, id: string): ReadonlySet<string> {
+  return ids.has(id) ? ids : new Set(ids).add(id);
+}
+
+export function withoutId(ids: ReadonlySet<string>, id: string): ReadonlySet<string> {
+  return ids.has(id) ? new Set([...ids].filter((other) => other !== id)) : ids;
+}
