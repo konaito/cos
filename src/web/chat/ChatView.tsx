@@ -12,6 +12,7 @@ import { convertItem, type DelegateArtifact, type RunMeta as RunMetaData, type T
 import { conversationStatus, lastRun, messageState, runningJobsOf, type Item, type QueuedMessage, type RunItem } from "../model/timeline.ts";
 import { JobCard, StopJobContext, ToolStepView } from "./JobCard.tsx";
 import { LimitBanner } from "./LimitBanner.tsx";
+import { ModelPicker } from "./ModelPicker.tsx";
 import { QueueActionsContext, QueuedMessages } from "./QueuedMessages.tsx";
 import { RunActivity, RunMeta, RunNotice } from "./RunFooter.tsx";
 import { CopyResumeCommand, JobSessionsContext, SessionNotice, useSessions } from "./SessionLink.tsx";
@@ -316,6 +317,7 @@ export function ChatView({ id, serverLimit, bots, onActivity }: ChatViewProps) {
             composerQueue={<QueuedMessages />}
             composerActions={
               <>
+                <ModelPicker />
                 {runningJobs > 0 && <StopButton label="全部止める" data-testid="stop-all" onStop={stopAll} />}
                 {status !== "running" && <CopyResumeCommand link={link} target="cos" />}
               </>

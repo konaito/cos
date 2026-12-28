@@ -13,6 +13,7 @@ import { floorOf, type Floor } from "./floor.ts";
 import { keptOf, type Kept } from "./kept.ts";
 import { Ledger, type FinishedJob } from "./ledger.ts";
 import { blockedBy, linkOf } from "./links.ts";
+import { ModelChoices } from "./models.ts";
 import { NOTICE_HEAD } from "./notice.ts";
 import { chooseProfile } from "./profile.ts";
 import { foreignAgents, prepareSpace } from "./space.ts";
@@ -40,6 +41,7 @@ export type CrewPorts = {
   // 試験で Claude Code の代わりに入れる。
   turn?: typeof runTurn;
   link?: typeof linkOf;
+  models?: ModelChoices;
 };
 
 // 会話の JSON に残す物（kept）が変わる出来事。
@@ -83,6 +85,7 @@ export class Crew {
   readonly #ledger: Ledger;
   readonly #floor: Floor;
   readonly #turn: typeof runTurn;
+  readonly #models: ModelChoices;
   #reply?: { abort: AbortController; done: Promise<void> };
   #carried: Letter[] = [];
   // 終わった bot の知らせで CoS を起こすか。持ち主か CoS が自分で止めた bot では起こさない。
@@ -98,6 +101,7 @@ export class Crew {
   ) {
     this.#floor = floorOf(config);
     this.#turn = ports.turn ?? runTurn;
+    this.#models = ports.models ?? new ModelChoices(config);
     this.#ledger = new Ledger(ports.log.read());
     for (const record of ports.load().bots ?? []) this.#members.set(record.id, { record, inbox: [], doing: "", waitingForSlot: false, quiet: false });
   }
@@ -218,6 +222,8 @@ export class Crew {
   // 1体ごとに、いま空いているアカウントを選んで1回動かす。
   async #runOnce(request: Omit<TurnRequest, "launcher">, onProfile?: (profile: string) => void): Promise<TurnResult> {
     const { load } = this.#floor;
+    // 返事を始めるたびに読む。動いている返事は、始まりの値のまま終わる。
+    const chosen = request.bot === ENTRANCE_AGENT ? await this.#models.resolve() : undefined;
     const choice = await chooseProfile(this.config, load);
     if (!choice.ok) {
       this.ports.onLimit?.(choice.limit, "all");
@@ -226,7 +232,7 @@ export class Crew {
     onProfile?.(choice.profile);
     load.set(choice.profile, (load.get(choice.profile) ?? 0) + 1);
     try {
-      const result = await this.#turn(this.config, { ...request, launcher: choice.launcher });
+      const result = await this.#turn(this.config, { ...request, chosen, launcher: choice.launcher });
       if (result.limit) this.ports.onLimit?.(result.limit, choice.profile);
       return result;
     } finally {

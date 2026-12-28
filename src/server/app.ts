@@ -5,17 +5,21 @@ import { currentPolicy } from "./claude.ts";
 import { loadConfig, type Config } from "./config.ts";
 import { ConversationManager } from "./conversations.ts";
 import { EventLogs } from "./events.ts";
+import { ModelChoices } from "./models.ts";
 
 export class App {
   readonly config: Config;
   readonly logs = new EventLogs();
   readonly conversations: ConversationManager;
+  readonly models: ModelChoices;
   private limit?: LimitInfo & { profile: string };
   private loadedLastRun?: Set<string>;
 
   constructor(config: Config = loadConfig()) {
     this.config = config;
+    this.models = new ModelChoices(config);
     this.conversations = new ConversationManager(config, this.logs, {
+      models: this.models,
       onLimit: (limit, profile) => {
         this.limit = { ...limit, profile };
       },

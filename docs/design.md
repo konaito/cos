@@ -273,6 +273,16 @@ frontmatterに書くのは`name`、`description`、`tools`、`maxTurns`だけで
 
 モデルは`sonnet`に固定しています（`src/server/config.ts`）。定義に`model`が無いbotも同じモデルで動きます。`COS_MODEL`で全体を、`COS_BOT_MODEL`でbotだけを替えられます。固定する前は、選ばれたアカウントの既定でSonnetとOpusが替わっていました。
 
+CoSのモデルとeffortは、画面の入力欄の下でも選べます（`src/server/models.ts`）。
+
+- 効くのはCoSだけです。botは、定義と`COS_BOT_MODEL`、`COS_MODEL`、`COS_EFFORT`のとおりに動きます
+- 会話ごとではなく、全部の会話で1つです。`~/.cos/model-choice.json`に残り、サーバーを立て直しても、ページを読み込み直しても同じです。何も選ばなければ、このファイルは無く、環境変数の設定のまま動きます
+- 次に始まる返事から効きます。botの終わりの知らせで始まる返事と、resumeで続く返事も同じです。動いている返事と、その途中で渡した文は、始まりの値のままです
+- 選べる値は、サーバーが手元のClaude Codeに`supportedModels()`で聞きます。出すのは別名（`opus`、`sonnet`など）と、そのモデルの`supportedEffortLevels`です。聞くときに文は送らないので、利用枠は使いません。答えは1時間覚えます
+- 一覧に無い値は、画面のAPIが断ります。控えに残った値が一覧から消えたときと、一覧を聞けないときは、選んでいないのと同じに動きます
+- effortに対応しないモデルを選ぶと、`COS_EFFORT`も渡しません
+- 2026-12-28（Claude Code 2.1.358）の一覧は、`opus`、`fable`、`sonnet`、`haiku`の4つで、どれも`low`、`medium`、`high`、`xhigh`、`max`を受け付けました。同じセッションを`haiku`から`sonnet`に替えてresumeし、2通目が`sonnet`で動くことを確かめました
+
 2026-12-28に、本番の定義での割り振り（`bun run routing production`）を両方で1回ずつ流しました。SonnetもOpusも11件中11件が見込みどおりでした。差が無いので、速いSonnetにしました。同じ日に、いまの定義でSonnetだけを1回流し、25件中25件が見込みどおりでした。
 
 開発の依頼を画面から送り、dev-manager、implementer、verifierを通ってPRが出るまでを、2026-12-28に2件測りました。どちらもSonnetで、直しのやり直しは0回です。費用はAPI定価の換算です。
@@ -356,7 +366,7 @@ Claude Codeの`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`は使いません。上限�
 ### 全部のbotに掛かる柵
 
 - `guard.ts`は、publicのリポジトリの作成と、publicへの変更を止めます。publicへのpushは、`implement`のほかのbotでは止めます
-- 同じファイルのhookが、このリポジトリ、設定ファイル、会話の記録（`~/.cos/conversations/`と、正本の`~/.claude/projects/`）、`~/.cos/space`の`CLAUDE.md`と`.claude/`（記憶を除く）への書き込みを止めます。`~/.claude/projects/`のうち、Claude Codeが長い出力を置く`tool-results/`は除きます。`write`、`implement`、`verify`のbotは、Bashでは読むコマンドでも正本を指せません。読むときは`Read`を使います。`read`と`manage`のbotは、読むコマンドの一覧にある形なら、Bashでも読めます
+- 同じファイルのhookが、このリポジトリ、設定ファイル、画面で選んだモデルの控え（`~/.cos/model-choice.json`）、会話の記録（`~/.cos/conversations/`と、正本の`~/.claude/projects/`）、`~/.cos/space`の`CLAUDE.md`と`.claude/`（記憶を除く）への書き込みを止めます。`~/.claude/projects/`のうち、Claude Codeが長い出力を置く`tool-results/`は除きます。`write`、`implement`、`verify`のbotは、Bashでは読むコマンドでも正本を指せません。読むときは`Read`を使います。`read`と`manage`のbotは、読むコマンドの一覧にある形なら、Bashでも読めます
 - `approvals.ts`は、合格の控えと署名の鍵の置き場を指すBash、Read、Write、Edit、NotebookEdit、Grep、Globを止めます
 - `authority.ts`は、マージ、push、PR、新しいリポジトリの作成に条件を付けます
 - `trust.ts`は、持ち主でない人が書いた文を抜きます

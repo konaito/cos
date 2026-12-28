@@ -183,7 +183,7 @@ const Composer: FC<{ queue: ReactNode; actions: ReactNode }> = ({ queue, actions
 
 const ComposerAction: FC<{ actions: ReactNode }> = ({ actions }) => {
   return (
-    <div className="aui-composer-action-wrapper relative flex items-center gap-2">
+    <div className="aui-composer-action-wrapper relative flex flex-wrap items-center gap-2">
       {actions}
       <span className="flex-1" />
       <AuiIf condition={(s) => s.composer.canCancel}>

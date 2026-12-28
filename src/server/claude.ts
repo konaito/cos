@@ -5,7 +5,7 @@ import { readAgents } from "./agents.ts";
 import { denyApprovalsAccess } from "./approvals.ts";
 import { guardAuthority, realWorld } from "./authority.ts";
 import type { Claims } from "./claims.ts";
-import type { Config } from "./config.ts";
+import type { Config, Effort } from "./config.ts";
 import { denyDevWorker } from "./devguard.ts";
 import { sessionEnv } from "./env.ts";
 import { floorOf } from "./floor.ts";
@@ -32,6 +32,8 @@ export type Who = {
   // 定義の文の後ろに足す、共通の決まりと置き場。
   rules?: string;
   maxTurns?: number;
+  // 画面で選んだモデルと effort。入口の CoS にだけ使う。
+  chosen?: { model?: string; effort?: Effort };
 };
 
 export type TurnRequest = Who & {
@@ -55,11 +57,12 @@ export function currentPolicy(config: Config): Policy {
   return new Policy(readAgents(config.agentsDir), readSettings(config.settingsFile).bots, config.space);
 }
 
-export function sessionOptions(config: Config, launcher: string | undefined, { bot, id, policy, claims, desk, rules, maxTurns }: Who): Options {
+export function sessionOptions(config: Config, launcher: string | undefined, { bot, id, policy, claims, desk, rules, maxTurns, chosen }: Who): Options {
   const world = realWorld(config);
   const { approvals } = floorOf(config);
   const model = policy.agents.find((agent) => agent.name === bot)?.model;
   const ownModel = model === "inherit" ? undefined : model;
+  const choice = bot === ENTRANCE_AGENT ? chosen : undefined;
   return {
     cwd: config.space,
     additionalDirectories: [config.agentsRoot],
@@ -103,8 +106,8 @@ export function sessionOptions(config: Config, launcher: string | undefined, { b
     allowDangerouslySkipPermissions: true,
     maxTurns: maxTurns ?? config.maxTurns,
     includePartialMessages: true,
-    model: bot === ENTRANCE_AGENT ? config.model : (config.botModel ?? ownModel ?? config.model),
-    effort: config.effort,
+    model: bot === ENTRANCE_AGENT ? (choice?.model ?? config.model) : (config.botModel ?? ownModel ?? config.model),
+    effort: choice ? choice.effort : config.effort,
   };
 }
 

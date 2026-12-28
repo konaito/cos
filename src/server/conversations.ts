@@ -7,6 +7,7 @@ import { Crew, type CrewState } from "./crew.ts";
 import type { EventLog, EventLogs } from "./events.ts";
 import { keptOf } from "./kept.ts";
 import { blockedBy, linkOf } from "./links.ts";
+import type { ModelChoices } from "./models.ts";
 import { newsFrom, rebuild, type Seen } from "./records.ts";
 
 type ConversationRecord = Omit<ConversationSummary, "running" | "replying"> & CrewState & { seen?: Seen };
@@ -19,6 +20,7 @@ export type RunListeners = {
   // 試験で Claude Code の代わりに入れる。
   turn?: typeof runTurn;
   link?: typeof linkOf;
+  models?: ModelChoices;
 };
 
 const NEW_TITLE = "新しい会話";

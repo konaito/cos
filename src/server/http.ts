@@ -1,6 +1,6 @@
 import { existsSync, statSync } from "node:fs";
 import { join, normalize, sep } from "node:path";
-import { SERVER_HEADER, type CancelMessageResponse, type SendMessageRequest, type SendMessageResponse, type StopRequest, type StopResponse, type StreamEvent } from "../shared/protocol.ts";
+import { SERVER_HEADER, type CancelMessageResponse, type ModelChoice, type SendMessageRequest, type SendMessageResponse, type StopRequest, type StopResponse, type StreamEvent } from "../shared/protocol.ts";
 import type { App } from "./app.ts";
 
 const HEARTBEAT_MS = 15_000;
@@ -103,6 +103,14 @@ function createHandler(app: App, webRoot: string) {
     if (request.method === "GET") {
       if (resource === "state" && !id) return json(app.state());
       if (resource === "bots" && !id) return json(app.bots());
+      if (resource === "models" && !id) {
+        try {
+          return json(await app.models.settings());
+        } catch (error) {
+          console.error(`モデルの一覧を取れなかった: ${String(error)}`);
+          return json({ error: "モデルの一覧を取れなかった" }, 503);
+        }
+      }
       if (resource === "bots" && id && !action) {
         const bot = app.bot(decodeURIComponent(id));
         return bot ? json(bot) : json({ error: "bot が無い" }, 404);
@@ -138,6 +146,17 @@ function createHandler(app: App, webRoot: string) {
         return json({ error: "content-type は application/json にする" }, 415);
       }
       if (resource === "conversations" && !id) return json(app.conversations.create(), 201);
+      if (resource === "models" && !id) {
+        const body = (await request.json().catch(() => undefined)) as ModelChoice | null | undefined;
+        if (!body || typeof body !== "object") return json({ error: "本文が無い" }, 400);
+        try {
+          const settings = await app.models.choose(body);
+          return settings ? json(settings) : json({ error: "使えないモデルか effort" }, 400);
+        } catch (error) {
+          console.error(`モデルを選べなかった: ${String(error)}`);
+          return json({ error: "モデルの一覧を取れなかった" }, 503);
+        }
+      }
       if (resource === "conversations" && id && action === "messages" && target && targetAction === "cancel") {
         const response: CancelMessageResponse = { canceled: app.conversations.cancel(id, target) };
         return json(response);

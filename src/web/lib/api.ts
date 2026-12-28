@@ -5,6 +5,8 @@ import {
   type CancelMessageResponse,
   type ConversationSessions,
   type ConversationSummary,
+  type ModelChoice,
+  type ModelSettings,
   type SendMessageRequest,
   type SendMessageResponse,
   type ServerState,
@@ -79,6 +81,9 @@ export const api = {
   conversation: (id: string, signal?: AbortSignal) => get<ConversationSummary>(`/api/conversations/${id}`, signal),
 
   sessions: (id: string, signal?: AbortSignal) => get<ConversationSessions>(`/api/conversations/${id}/sessions`, signal),
+
+  models: (signal?: AbortSignal) => get<ModelSettings>("/api/models", signal),
+  chooseModel: (choice: ModelChoice) => postJson<ModelSettings>("/api/models", choice),
 
   createConversation: () => postJson<ConversationSummary>("/api/conversations", {}),
 

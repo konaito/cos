@@ -132,6 +132,17 @@ export type ServerState = {
   limits: { maxTurns: number; timeoutMs: number };
 };
 
+export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
+
+// 画面で選んだ CoS のモデルと effort。無い項目は、サーバーの設定のまま。
+export type ModelChoice = { model?: string; effort?: Effort };
+export type ModelSettings = {
+  models: { value: string; label: string; efforts: Effort[] }[];
+  // 選ばないときに使うもの。
+  fallback: { label: string; efforts: Effort[]; effort?: Effort };
+  choice: ModelChoice;
+};
+
 // messageId は画面が作る。同じ ID を2回送っても、1通として扱う。
 export type SendMessageRequest = { text: string; messageId?: string };
 export type SendMessageResponse = { accepted: true; messageId: string } | { accepted: false; reason: string };

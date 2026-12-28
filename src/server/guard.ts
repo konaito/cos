@@ -212,9 +212,12 @@ function isTranscript(path: string): boolean {
 }
 
 // 設定ファイル、会話の記録、Claude Code が作業場所から読む指示。書けると、bot が自分の権限や指示を変えられる。
+// 画面で選んだ CoS のモデルの控え。書くのはサーバーだけ。
+export const modelChoiceFile = (home: string) => join(home, "model-choice.json");
+
 export function isProtected(path: string, { agentsRoot, home, space, settingsFile }: Places): boolean {
   const inside = (root: string) => isInside(root, path, "/");
-  if (inside(agentsRoot) || inside(settingsFile) || inside(join(home, "conversations")) || isTranscript(path) || inside(runningDir(home)) || inside(join(home, ".claude"))) return true;
+  if (inside(agentsRoot) || inside(settingsFile) || inside(modelChoiceFile(home)) || inside(join(home, "conversations")) || isTranscript(path) || inside(runningDir(home)) || inside(join(home, ".claude"))) return true;
   if (["CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", ".mcp.json"].some((name) => inside(join(space, name)) || inside(join(home, name)))) return true;
   return inside(join(space, ".claude")) && !["agent-memory", "agent-memory-local"].some((name) => inside(join(space, ".claude", name)));
 }

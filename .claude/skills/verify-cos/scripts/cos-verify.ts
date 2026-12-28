@@ -4,7 +4,7 @@ import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, openSync, rea
 import { createServer, type AddressInfo } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { copyDefaults } from "../../../../src/server/agents.ts";
-import type { BotDetail, BotSummary, ConversationSessions, ConversationSummary, LogEvent, ServerState } from "../../../../src/shared/protocol.ts";
+import type { BotDetail, BotSummary, ConversationSessions, ConversationSummary, LogEvent, ModelSettings, ServerState } from "../../../../src/shared/protocol.ts";
 import { buildSeeds, seedHome, writeSeed } from "./seed.ts";
 
 const SCRIPTS = import.meta.dir;
@@ -399,6 +399,10 @@ class Browser {
     this.ab(["set", "media", "light", ...(on ? ["reduced-motion"] : [])]);
   }
 
+  select(selector: string, value: string): void {
+    this.ab(["select", selector, value]);
+  }
+
   press(key: string): void {
     this.ab(["press", key]);
   }
@@ -659,8 +663,55 @@ async function driveChat(run: Run): Promise<void> {
   const after = await api<ConversationSummary>(state, `/api/conversations/${id}`);
   run.same("サーバーでも止まっている", { running: after.running, lastStatus: after.lastStatus }, { running: false, lastStatus: "aborted" });
   browser.screenshot("04-stopped");
+  await driveModelPicker(run);
   run.noErrors();
   run.offline();
+}
+
+const PICKER = `(() => { const picker = document.querySelector('[data-part="model-picker"]'); if (!picker) return null; const model = picker.querySelector('[data-testid="model-select"]'); const effort = picker.querySelector('[data-testid="effort-select"]'); return { model: model.value, models: [...model.options].map((o) => o.value), effort: effort?.value ?? null, efforts: effort ? [...effort.options].map((o) => o.value) : [] }; })()`;
+type Picker = { model: string; models: string[]; effort: string | null; efforts: string[] } | null;
+
+async function driveModelPicker(run: Run): Promise<void> {
+  const { browser, state } = run;
+  const chosen = async () => (await api<ModelSettings>(state, "/api/models")).choice;
+  const picker = (what: string, accept: (value: NonNullable<Picker>) => boolean) => browser.until<Picker>(what, PICKER, (value) => value !== null && accept(value));
+  await run.newConversation();
+  const first = await picker("モデルの選択が出る", () => true);
+  run.same("別名のモデルが選べて、何も選んでいない", [first!.models, first!.model, first!.effort], [["", "opus", "sonnet", "haiku"], "", ""]);
+
+  browser.select('[data-testid="model-select"]', "haiku");
+  await picker("effort の無いモデル", (value) => value.effort === null);
+  run.check("effort に対応しないモデルでは、effort を出さない", true);
+  browser.select('[data-testid="model-select"]', "opus");
+  await picker("effort が戻る", (value) => value.effort !== null);
+  browser.select('[data-testid="effort-select"]', "high");
+  await sleep(600);
+  run.same("選んだ値がサーバーに残る", await chosen(), { model: "opus", effort: "high" });
+
+  browser.open("/");
+  const reloaded = await picker("読み込み直した後", (value) => value.model === "opus");
+  run.same("読み込み直しても同じ", [reloaded!.model, reloaded!.effort], ["opus", "high"]);
+  await run.send("こんにちは");
+  await run.createdId();
+  await run.status("done");
+  const argv = readFileSync(join(RUN_DIR, "fake-claude.log"), "utf8").split("\n").filter((line) => line.includes(" cos argv ") && line.includes("--agent")).at(-1) ?? "";
+  run.check("CoS の起動に、選んだモデルと effort が渡る", argv.includes('"--model=opus"') && argv.includes('"--effort=high"'), argv.slice(0, 300));
+  browser.screenshot("05-model");
+
+  browser.viewport(375, 740);
+  browser.eval<null>(`(document.documentElement.classList.add("dark"), null)`);
+  await sleep(600);
+  const narrow = browser.eval<{ overflow: number; inside: boolean; cut: string[] }>(`({ overflow: document.documentElement.scrollWidth - innerWidth, inside: ["model-select", "effort-select", "composer-send"].every((id) => { const box = document.querySelector('[data-testid="' + id + '"]').getBoundingClientRect(); return box.left >= 0 && box.right <= innerWidth && box.width > 0; }), cut: ["model-select", "effort-select"].filter((id) => { const select = document.querySelector('[data-testid="' + id + '"]'); return select.clientWidth < 60; }) })`);
+  run.same("狭い画面とダークテーマで、はみ出さない", narrow, { overflow: 0, inside: true, cut: [] });
+  browser.screenshot("06-model-narrow-dark");
+  browser.eval<null>(`(document.documentElement.classList.remove("dark"), null)`);
+  browser.viewport(1280, 720);
+
+  browser.select('[data-testid="model-select"]', "");
+  await picker("既定に戻す", (value) => value.model === "");
+  browser.select('[data-testid="effort-select"]', "");
+  await sleep(600);
+  run.same("既定に戻せる", await chosen(), {});
 }
 
 async function driveDelegation(run: Run): Promise<void> {
@@ -1462,6 +1513,16 @@ async function driveSite(direct: Run): Promise<void> {
   const lengths = browser.eval<number[]>("window.__cosLengths");
   run.check("サイトを通しても、文が途中から流れてくる", lengths.length >= 3, `長さの変化 ${lengths.join(",").slice(0, 200)}`);
   browser.screenshot("01-streamed");
+
+  // 選ぶ操作は POST なので、中継と Origin の許可がここで通る。
+  const sitePicked = async (model: string) => {
+    await browser.until<Picker>("サイトでもモデルの選択が出る", PICKER, (value) => value !== null);
+    browser.select('[data-testid="model-select"]', model);
+    await sleep(800);
+    return (await api<ModelSettings>(local, "/api/models")).choice;
+  };
+  run.same("サイトを通してモデルを選べる", await sitePicked("opus"), { model: "opus" });
+  run.same("サイトを通して既定に戻せる", await sitePicked(""), {});
 
   await run.newConversation();
   await run.send("ゆっくり書いて");
