@@ -56,7 +56,8 @@ export type Config = {
 // 決めないとアカウントごとの既定になり、同じ依頼でも Sonnet と Opus が替わる。選んだ根拠は docs/design.md の「モデル」。
 const DEFAULT_MODEL = "sonnet";
 
-const DEFAULT_MAX_BOTS = 6;
+// 選んだ根拠は docs/design.md の「同時に動く数」。
+const DEFAULT_MAX_BOTS = 8;
 
 const GITHUB_REMOTE = /github\.com[:/]([\w-]+\/[\w.-]+?)(?:\.git)?\/?$/i;
 

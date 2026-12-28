@@ -69,7 +69,7 @@ test("別の会話の2体が同時に取ろうとして、台帳が両方に通�
 
 function git(dir: string, ...args: string[]): { code: number; text: string } {
   const run = Bun.spawnSync(["git", "-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { stdout: "pipe", stderr: "pipe" });
-  return { code: run.exitCode, text: run.stdout.toString() + run.stderr.toString() };
+  return { code: run.exitCode ?? -1, text: run.stdout.toString() + run.stderr.toString() };
 }
 
 function repoAt(name: string): string {
