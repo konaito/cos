@@ -17,14 +17,14 @@ CoSとbot（下のワーカーを含む）の1回の番は、同じ`runTurn`（`
 | --- | --- | --- |
 | `success`、`is_error`なし | `done` | 対応済み（テストあり: `reducer.test.ts`） |
 | `success`で`is_error` | 429は利用上限、ほかはエラー。本文が空でもHTTPの状態を残す | 対応済み（テストあり: R） |
-| `error_max_turns` | ターン数の上限。botは作った物を添えて知らせる | 対応済み（テストあり: R、`reducer.test.ts`） |
+| `error_max_turns` | ターン数の上限。botは作った物を添えて知らせる | 対応済み（テストあり: R、C、`reducer.test.ts`） |
 | `error_during_execution` | 何が起きたかの文と`errors`を持つエラー | 対応済み（テストあり: R） |
 | `error_max_budget_usd` | 同上。予算は設定していないので、ふつうは起きない | 対応済み（テストあり: R） |
 | `error_max_structured_output_retries` | 同上。出力の形は指定していない | 対応済み（テストあり: R） |
 | 型に無いsubtype、`errors`が無い | 落ちずにエラーにする | 対応済み（テストあり: R） |
 | `startup_failure_reason`（`SDKStartupFailureReason`の全部） | 理由の名前と`errors`を詳細に出す。種類ごとの案内はしない | 対応済み（テストあり: R） |
 | `terminal_reason`が`completed`以外の`success`（`blocking_limit`、`rapid_refill_breaker`、`prompt_too_long`、`image_error`、`model_error`、`api_error`、`malformed_tool_use_exhausted`、`stop_hook_prevented`、`hook_stopped`、`tool_deferred`、`tool_deferred_unavailable`、`conversation_ended`、`budget_exhausted`、`five_hour_line_reached`、`structured_output_retry_exhausted`、`turn_setup_failed`） | 以前は`done`。理由を書いたエラーにする | 対応済み（テストあり: R） |
-| `terminal_reason`が`max_turns` | ターン数の上限 | 対応済み（テストなし、同じ分岐を`error_max_turns`で確かめている） |
+| `terminal_reason`が`max_turns` | ターン数の上限 | 対応済み（テストあり: R） |
 | `terminal_reason`が`aborted_streaming`、`aborted_tools` | こちらから止めたときに出る。止めた理由（`aborted`か`timeout`）で上書きする | 対応済み（テストあり: T） |
 | `terminal_reason`が`background_requested` | 端末の操作で出る値 | 未対応（こちらからは起こせない。`done`のまま） |
 | `permission_denials` | 断った呼び出しは、道具の失敗の結果として画面に出ている | 対応済み（テストなし、表示は道具の結果と同じ道） |
@@ -55,7 +55,7 @@ CoSとbot（下のワーカーを含む）の1回の番は、同じ`runTurn`（`
 
 | 状態 | 根拠 | 扱い | 判定 |
 | --- | --- | --- | --- |
-| `api_retry`（過負荷、サーバーエラー、通信） | `SDKAPIRetryMessage` | 3回まで待ち、超えたら止める。過負荷も同じ扱いにした | 対応済み（テストあり: R） |
+| `api_retry`（過負荷、サーバーエラー、通信の`unknown`） | `SDKAPIRetryMessage` | 3回まで待ち、超えたら止める。過負荷も同じ扱いにした | 対応済み（テストあり: R） |
 | `api_retry`の`rate_limit` | 同上 | 1回めで利用上限として止める。`usage_limit`があれば戻る時刻を持つ | 対応済み（テストあり: R） |
 | 利用枠と関係の無い短い429 | [errors](https://code.claude.com/docs/en/errors)の「Server is temporarily limiting requests」 | `rate_limit`と届けば、利用上限として止まる | 未対応（本物の上限と確実に見分けられるかを確かめていない。利用枠を使わない側に倒している） |
 | `api_retry`の`no_response` | 同上 | ほかの一時的なエラーと同じ | 対応済み（テストなし、同じ分岐） |
@@ -100,7 +100,7 @@ CoSとbot（下のワーカーを含む）の1回の番は、同じ`runTurn`（`
 | 状態 | 扱い | 判定 |
 | --- | --- | --- |
 | 確認待ち | `bypassPermissions`で動かすので出ない。止めるのはhookだけ | 対応済み（テストなし、設定で出ない） |
-| hookが断る | 道具の失敗として出る | 対応済み（テストあり: `access.test.ts`など） |
+| hookが断る | 道具の失敗として出る | 対応済み（テストあり: R、`access.test.ts`など） |
 | hookの失敗と時間切れ | `onFailure: "block"`で止める側にする | 対応済み（テストなし、Claude Codeの中の動き） |
 | hookが番を止める | `terminal_reason`でエラーにする | 対応済み（テストあり: R） |
 
@@ -108,7 +108,7 @@ CoSとbot（下のワーカーを含む）の1回の番は、同じ`runTurn`（`
 
 | 状態 | 扱い | 判定 |
 | --- | --- | --- |
-| 持ち主の停止、`stop_bot` | `aborted` | 対応済み（テストあり: `crew.test.ts`） |
+| 持ち主の停止、`stop_bot` | `aborted` | 対応済み（テストあり: `crew.test.ts`、C） |
 | 時間の上限 | `timeout` | 対応済み（テストあり: `crew.test.ts`） |
 | 止めても流れが閉じない | 以前は終わらないまま。10秒で見切る。残ったプロセスは、次にサーバーを立てたときに止める | 対応済み（テストあり: T。プロセスを強制で止める所は未対応で、`processes.ts`の担当） |
 | claudeの異常終了（終了コード、シグナル）、起動の失敗 | 例外の文とstderrの末尾を持つエラー | 対応済み（テストあり: T） |
@@ -122,8 +122,8 @@ CoSとbot（下のワーカーを含む）の1回の番は、同じ`runTurn`（`
 
 | 状態 | 扱い | 判定 |
 | --- | --- | --- |
-| 記録が無い、読めない | 頼む前に断る（`blockedBy`） | 対応済み（テストあり: `links.test.ts`） |
-| 記録はあるがresumeに失敗する | `startup_failure_reason`か`errors`を出す。新しいセッションには切り替えない | 対応済み（テストあり: R） |
+| 記録が無い、読めない | 頼む前に断る（`blockedBy`） | 対応済み（テストあり: `links.test.ts`、C） |
+| 記録はあるがresumeに失敗する | `startup_failure_reason`か`errors`を出す。新しいセッションには切り替えない | 対応済み（テストあり: R、C） |
 | MCPの接続の失敗 | 上の`system/init` | 対応済み（テストあり: R） |
 | 番の途中でMCPが切れる | CoSの道具はサーバーの中のMCPで、道具の失敗として返る | 未対応（途中の切断は再現していない） |
 
@@ -137,7 +137,7 @@ CoSとbot（下のワーカーを含む）の1回の番は、同じ`runTurn`（`
 | 端末で続けた分を足した後、控えを作り直した後の立て直し | 以前は`carried`と`held`が落ちた。会話のJSONにも残して戻し、端末の1通は残した文を読んだと数えない | 対応済み（テストあり: C、`replay.test.ts`） |
 | 返事の途中でサーバーが止まる | `interrupted`で閉じ、知らせと、途中で足した文を渡し直す。返事の始まりの文は渡し直さない | 対応済み（テストあり: `crew.test.ts`、C） |
 | 前から引き継いだ文を渡している途中でサーバーが止まる | 古い指示だけが動かないように、自分からは始めない。引き継いだ文、始まりの文、途中で足した文を残し、次の1通と一緒に渡す。同じ文が2回届くことがある | 対応済み（テストあり: C） |
-| botが動いている間にサーバーが止まる | `aborted`で閉じ、作った物を書く | 対応済み（テストあり: `crew.test.ts`） |
+| botが動いている間にサーバーが止まる | `aborted`で閉じ、作った物を書く | 対応済み（テストあり: `crew.test.ts`、C） |
 | `job_finished`の後、控えを保存する前に止まる | 以前は「動いている」のまま。立て直しで直す | 対応済み（テストあり: C） |
 | 立て直した後の、まだCoSに渡していないbotの結果 | 次の1通と一緒に渡す | 未対応（自分からは知らせない。設計の決まり。画面のカードには出る） |
 | botの後片付け（記憶、worktree、担当、合格の控え）の失敗 | 以前はbotが終わらないままになり得た。失敗を報告に添えて終える | 対応済み（テストあり: C） |
@@ -145,7 +145,7 @@ CoSとbot（下のワーカーを含む）の1回の番は、同じ`runTurn`（`
 | botの終わり際に指示が届く | 続きから動かす。始められないときは、前の報告と届いていない数を添えて、頼んだ側に知らせる | 対応済み（テストあり: C） |
 | 返事の後始末で例外（控えを保存できないなど） | 以前は処理されない例外。記録して待つ | 対応済み（テストあり: C） |
 | 止まったbotに届いていない指示 | 読まれなかった分も数えて知らせる | 対応済み（テストあり: C） |
-| 同時の数の空き待ちで止める、時間切れ | 待ちから外す | 対応済み（テストあり: `slots.test.ts`） |
+| 同時の数の空き待ちで止める、時間切れ | 待ちから外す | 対応済み（テストあり: `slots.test.ts`、C） |
 | 会話のログを書けない | `EventLog`の側 | 未対応（`events.ts`の担当の範囲） |
 
 ## 確かめられていない範囲

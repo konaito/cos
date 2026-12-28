@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Letter, TurnRequest, TurnResult } from "../src/server/claude.ts";
@@ -37,7 +37,7 @@ function setup(script: Script, home?: string) {
 
 const textsOf = (request: TurnRequest) => request.letters.map((item) => item.text);
 type Answer = { content: { text: string }[]; isError?: boolean };
-type Tools = Record<"start_bot" | "tell_bot" | "list_bots", { handler: (input: object, extra: object) => Promise<Answer> }>;
+type Tools = Record<"start_bot" | "tell_bot" | "list_bots" | "stop_bot", { handler: (input: object, extra: object) => Promise<Answer> }>;
 const toolsOf = (request: TurnRequest) => (request.desk!.instance as unknown as { _registeredTools: Tools })._registeredTools;
 const call = async (tools: Tools, name: keyof Tools, input: object = {}) => {
   const { content, isError } = await tools[name].handler(input, {});
@@ -159,6 +159,39 @@ describe("読まれずに終わった文", () => {
     expect(ledger.left).toEqual([{ text: "残り" }]);
   });
 
+  test.each(["usage_limit", "error"] as const)("知らせの返事が %s で読まれなければ、知らせも待たせ、立て直した後の1通と一緒に渡す", async (status) => {
+    const first = setup(async (request, start) => {
+      if (request.bot === "researcher") return { text: "調べた" };
+      if (textsOf(request).includes("頼む")) return void (await start("調べる"));
+      return { status, unread: request.letters };
+    });
+    const { id } = first.manager.create();
+    first.manager.send(id, "頼む");
+    await first.manager.settled(id);
+    expect(of(first.manager.log(id).read(), "run_finished").at(-1)).toMatchObject({ status, held: true });
+
+    const seen: string[][] = [];
+    const second = setup(async (request) => void seen.push(textsOf(request)), first.root);
+    await second.manager.recover();
+    second.manager.send(id, "2通め");
+    await second.manager.settled(id);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]![0]).toContain("調べた");
+    expect(seen[0]!.at(-1)).toBe("2通め");
+  });
+
+  test("引き継いだ文を渡している途中で止まったら、引き継いだ文、始まりの文、途中で足した文の順に残す", () => {
+    const bodies: PersistedBody[] = [
+      { kind: "run_finished", status: "usage_limit", carried: [{ text: "引き継ぎ" }], durationMs: 1 },
+      { kind: "user", text: "始まり" },
+      { kind: "user", text: "足した", during: true },
+      { kind: "run_finished", status: "aborted", interrupted: true, durationMs: 0 },
+    ];
+    const ledger = new Ledger(bodies.map((body, seq) => ({ ...body, seq: seq + 1, at: "2026-12-28T00:00:00.000Z" }) as LogEvent));
+    expect(ledger.again).toEqual([]);
+    expect(ledger.left.map((said) => said.text)).toEqual(["引き継ぎ", "始まり", "足した"]);
+  });
+
   test("止まった bot に届いていない追加の指示は、数えて知らせる", async () => {
     const { manager } = setup(async (request, start) => {
       if (request.bot === "researcher") return { status: "error", detail: "落ちた", unread: request.letters };
@@ -172,21 +205,35 @@ describe("読まれずに終わった文", () => {
 });
 
 describe("bot の始まりと終わりの失敗", () => {
-  test("後片付けが失敗しても、bot は終わって知らせが届く", async () => {
-    const { manager, config } = setup(async (request, start) => {
-      if (request.bot === "researcher") return { text: "調べた" };
-      if (textsOf(request).includes("頼む")) await start("調べる");
+  const diskFull = () => {
+    throw new Error("disk full");
+  };
+
+  test.each([
+    ["後片付け（記憶と worktree）", "後片付けに失敗した", "researcher"],
+    ["担当の片付け", "issue の担当の片付けに失敗した", "researcher"],
+    ["合格の控え", "合格の控えの記録に失敗した", "verifier"],
+  ])("%sが失敗しても、bot は終わって知らせが届く", async (what, words, bot) => {
+    // CoS はワーカーを直に立てられないので、verifier はマネージャーが立てる。
+    const first = bot === "verifier" ? "dev-manager" : bot;
+    const { manager, config } = setup(async (request) => {
+      if (request.bot === bot) {
+        if (what === "担当の片付け") request.claims!.botEnded = diskFull;
+        return { text: "調べた" };
+      }
+      if (request.bot === "dev-manager") return void (await call(toolsOf(request), "start_bot", { bot, title: "検証", prompt: "検証" }));
+      if (textsOf(request).includes("頼む")) await call(toolsOf(request), "start_bot", { bot: first, title: "調べる", prompt: "調べる" });
     });
-    floorOf(config).runs.end = async () => {
-      throw new Error("disk full");
-    };
+    if (what === "後片付け（記憶と worktree）") floorOf(config).runs.end = async () => diskFull();
+    if (what === "合格の控え") floorOf(config).approvals.record = diskFull;
     const { id } = manager.create();
     manager.send(id, "頼む");
     await manager.settled(id);
-    const [finished] = of(manager.log(id).read(), "job_finished");
+    const finished = of(manager.log(id).read(), "job_finished").find((job) => job.botId === bot);
     expect(finished).toMatchObject({ status: "done" });
+    expect(finished!.reply).toContain(words);
     expect(finished!.reply).toContain("disk full");
-    expect(of(manager.log(id).read(), "notices").length).toBe(1);
+    expect(of(manager.log(id).read(), "notices").length).toBeGreaterThan(0);
   });
 
   test("設定を読めず始められない bot は、動いているままにしない", async () => {
@@ -324,6 +371,125 @@ describe("bot の始まりと終わりの失敗", () => {
     expect(listed).toContain("動いている（");
   });
 
+  test("定義を読めず始められない bot は、動いているままにしない", async () => {
+    const { manager, config, root } = setup(async (request, start) => {
+      if (!textsOf(request).includes("頼む")) return;
+      const dir = join(root, "broken-agents");
+      mkdirSync(dir);
+      symlinkSync(join(root, "nowhere"), join(dir, "gone.md"));
+      config.agentsDir = dir;
+      await start("調べる");
+    });
+    const { id } = manager.create();
+    manager.send(id, "頼む");
+    await manager.settled(id);
+    const [finished] = of(manager.log(id).read(), "job_finished");
+    expect(finished).toMatchObject({ status: "error" });
+    expect(finished!.reply).toContain("始められなかった");
+  });
+
+  test("ターン数の上限で止まった bot は、作った物を添えて知らせる", async () => {
+    const { manager } = setup(async (request, start) => {
+      if (request.bot === "researcher") return { status: "max_turns", made: ["https://github.com/alice/x/pull/7"] };
+      if (textsOf(request).includes("頼む")) await start("調べる");
+    });
+    const { id } = manager.create();
+    manager.send(id, "頼む");
+    await manager.settled(id);
+    expect(of(manager.log(id).read(), "job_finished")[0]!.reply).toContain("作った物: https://github.com/alice/x/pull/7");
+  });
+
+  test("サーバーが止まって閉じる bot は、作った物を書く", () => {
+    const { config, ports } = setup(async () => {});
+    let state: CrewState = { bots: [{ id: "b-1", bot: "researcher", title: "t", startedAt: new Date().toISOString(), status: "running", made: ["https://github.com/alice/x/pull/7"] }] };
+    const log = new EventLogs().open(join(config.home, "lost.jsonl"));
+    log.append({ kind: "job_started", jobId: "b-1", botId: "researcher", description: "t", prompt: "p", detached: true });
+    new Crew("c", config, { ...ports, log, load: () => state, save: (patch) => void (state = { ...state, ...patch }) }).recover();
+    const [finished] = of(log.read(), "job_finished");
+    expect(finished).toMatchObject({ status: "aborted" });
+    expect(finished!.reply).toContain("作った物: https://github.com/alice/x/pull/7");
+  });
+
+  test("stop_bot で止めた bot は、aborted で終わる", async () => {
+    const { manager } = setup(async (request) => {
+      if (request.bot === "researcher") {
+        await new Promise((_, reject) => request.signal.addEventListener("abort", () => reject(request.signal.reason), { once: true }));
+        return;
+      }
+      if (!textsOf(request).includes("頼む")) return;
+      const tools = toolsOf(request);
+      const started = await call(tools, "start_bot", { bot: "researcher", title: "調べる", prompt: "調べる" });
+      await Bun.sleep(5);
+      await call(tools, "stop_bot", { id: started.text.match(/id=(b-[\w-]+)/)![1]! });
+    });
+    const { id } = manager.create();
+    manager.send(id, "頼む");
+    await manager.settled(id);
+    expect(of(manager.log(id).read(), "job_finished")[0]).toMatchObject({ status: "aborted" });
+  });
+
+  test.each(["timeout", "aborted"] as const)("同時の数の空きを待っている bot は、%s で待ちから外れる", async (status) => {
+    const release = Promise.withResolvers<void>();
+    const ran: string[] = [];
+    let waiting = "";
+    const { manager, config } = setup(async (request) => {
+      if (request.bot === "researcher") {
+        ran.push(textsOf(request)[0]!);
+        await release.promise;
+        return;
+      }
+      if (!textsOf(request).includes("頼む")) return;
+      const tools = toolsOf(request);
+      const start = (title: string) => call(tools, "start_bot", { bot: "researcher", title, prompt: title });
+      await start("a");
+      await start("b");
+      // 時間の上限は bot の始まりに読むので、後から立てる1体にだけ短くする。
+      if (status === "timeout") config.timeoutMs = 20;
+      waiting = (await start("c")).text.match(/id=(b-[\w-]+)/)![1]!;
+    });
+    config.maxBots = 2;
+    const { id } = manager.create();
+    manager.send(id, "頼む");
+    const ended = () => of(manager.log(id).read(), "job_finished");
+    while (waiting === "") await Bun.sleep(1);
+    if (status === "aborted") manager.stopBot(id, waiting);
+    while (ended().length === 0) await Bun.sleep(1);
+    expect(ended()[0]).toMatchObject({ jobId: waiting, status });
+    release.resolve();
+    await manager.settled(id);
+    expect(ran.sort()).toEqual(["a", "b"]);
+  });
+
+  test("記録が無い会話は、Claude Code を呼ぶ前に断る", async () => {
+    let turns = 0;
+    const { config, ports } = setup(async () => void turns++);
+    let state: CrewState = { sessionId: "s-gone" };
+    const log = new EventLogs().open(join(config.home, "gone.jsonl"));
+    const crew = new Crew("c", config, { ...ports, link: async () => ({ state: "missing", sessionId: "s-gone" }), log, load: () => state, save: (patch) => void (state = { ...state, ...patch }) });
+    crew.send("1通め", "m1");
+    await crew.settled();
+    expect(turns).toBe(0);
+    expect(of(log.read(), "run_finished")[0]).toMatchObject({ status: "error" });
+    expect(of(log.read(), "run_finished")[0]!.detail).toContain("s-gone");
+  });
+
+  test("resume に失敗しても、新しいセッションには切り替えない", async () => {
+    const resumed: (string | undefined)[] = [];
+    const { config, ports } = setup(async (request) => {
+      resumed.push(request.resume);
+      return { status: "error", detail: "resume_target_not_found", sessionId: undefined };
+    });
+    let state: CrewState = { sessionId: "s-old" };
+    const log = new EventLogs().open(join(config.home, "resume.jsonl"));
+    const crew = new Crew("c", config, { ...ports, log, load: () => state, save: (patch) => void (state = { ...state, ...patch }) });
+    for (const id of ["m1", "m2"]) {
+      crew.send(id, id);
+      await crew.settled();
+    }
+    expect(resumed).toEqual(["s-old", "s-old"]);
+    expect(state.sessionId).toBe("s-old");
+  });
+
   test("job_finished の後で控えを保存できずに落ちた bot は、動いている扱いにしない", () => {
     const { config, ports } = setup(async () => {});
     let state: CrewState = { bots: [{ id: "b-1", bot: "researcher", title: "t", startedAt: new Date().toISOString(), status: "running", made: [] }] };
@@ -353,4 +519,28 @@ test("返事の後始末で失敗しても、サーバーを落とさず、次�
   crew.send("2通め", "m2");
   await crew.settled();
   expect(of(log.read(), "run_finished").length).toBe(2);
+});
+
+test("返事の後始末の例外は記録し、待っていた文は次に送るまで始めない", async () => {
+  let turns = 0;
+  const { config, ports } = setup(async () => void turns++);
+  let saves = 0;
+  let state: CrewState = {};
+  const log = new EventLogs().open(join(config.home, "held.jsonl"));
+  const crew = new Crew("c", config, {
+    ...ports,
+    log,
+    load: () => state,
+    save: (patch) => {
+      // 2回めの控えは、返事が1通めを受け取るとき。
+      if (patch.kept && ++saves === 2) throw new Error("保存できない");
+      state = { ...state, ...patch };
+    },
+  });
+  crew.send("1通め", "m1");
+  crew.send("2通め", "m2");
+  await crew.settled();
+  expect(turns).toBe(0);
+  expect(of(log.read(), "run_finished")).toMatchObject([{ status: "error" }]);
+  expect(of(log.read(), "run_finished")[0]!.detail).toContain("後始末に失敗した");
 });

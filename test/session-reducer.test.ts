@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { SDKAssistantMessageError, SDKMessage, SDKStartupFailureReason, TerminalReason } from "@anthropic-ai/claude-agent-sdk";
 import { MessageReducer } from "../src/server/reducer.ts";
 
 const init = { type: "system", subtype: "init", session_id: "s-1", model: "m", agents: [], apiKeySource: "none", mcp_servers: [] };
@@ -40,9 +40,19 @@ describe("result の subtype", () => {
     expect(feed(failure("error_during_execution", { errors: undefined })).outcome?.status).toBe("error");
   });
 
-  test("始められなかった理由を持つ", () => {
-    const { outcome } = feed(failure("error_during_execution", { startup_failure_reason: "resume_target_not_found", errors: ["No conversation found"] }));
-    expect(outcome?.detail).toContain("resume_target_not_found");
+  // 型に値が増えたら typecheck が落ちる。
+  const startupReasons: Record<SDKStartupFailureReason, true> = {
+    org_pin_api_key_conflict: true, provider_not_allowed: true, org_verify_failed: true, org_pin_mismatch: true, managed_settings_invalid: true,
+    remote_settings_required_unavailable: true, gateway_signin_required: true, gateway_access_denied: true, proxy_invalid: true, temp_dir_unusable: true,
+    cwd_unavailable: true, shell_tool_missing: true, session_held_by_background: true, worktree_resume_refused: true, worktree_unverified: true,
+    cli_version_too_old: true, bypass_root: true, org_config_required_unavailable: true, org_config_refused: true, sandbox_required_unavailable: true,
+    initialize_not_first: true, config_file_invalid: true, managed_settings_not_delivered: true, initialize_fields_not_delivered: true,
+    sideload_flags_disabled: true, resume_target_not_found: true, consumer_terms_review_in_terminal: true, consumer_terms_accept_on_web: true, org_signin_ended: true,
+  };
+
+  test.each(Object.keys(startupReasons))("始められなかった理由 %s と errors を持つ", (startup_failure_reason) => {
+    const { outcome } = feed(failure("error_during_execution", { startup_failure_reason, errors: ["No conversation found"] }));
+    expect(outcome?.detail).toContain(startup_failure_reason);
     expect(outcome?.detail).toContain("No conversation found");
   });
 
@@ -50,6 +60,12 @@ describe("result の subtype", () => {
     const { outcome } = feed(success({ is_error: true, result: "", api_error_status: 500, terminal_reason: "api_error" }));
     expect(outcome?.status).toBe("error");
     expect(outcome?.detail).toContain("500");
+  });
+
+  test("is_error の 429 は、利用上限にする", () => {
+    const { outcome } = feed(success({ is_error: true, result: "", api_error_status: 429, terminal_reason: "api_error" }));
+    expect(outcome?.status).toBe("usage_limit");
+    expect(outcome?.detail).toContain("429");
   });
 });
 
@@ -60,10 +76,29 @@ describe("success でも仕事を終えていない", () => {
     expect(outcome?.detail).toContain(stop_reason);
   });
 
-  test.each(["blocking_limit", "rapid_refill_breaker", "prompt_too_long", "hook_stopped", "stop_hook_prevented", "turn_setup_failed", "conversation_ended"])("terminal_reason が %s ならエラーにする", (terminal_reason) => {
+  // completed と、こちらから止めたとき（session-turn.test.ts）と、端末の操作の値を除く全部。型に値が増えたら typecheck が落ちる。
+  const unfinished: Record<Exclude<TerminalReason, "completed" | "max_turns" | "aborted_streaming" | "aborted_tools" | "background_requested">, true> = {
+    blocking_limit: true, rapid_refill_breaker: true, prompt_too_long: true, image_error: true, model_error: true, api_error: true,
+    malformed_tool_use_exhausted: true, stop_hook_prevented: true, hook_stopped: true, tool_deferred: true, tool_deferred_unavailable: true,
+    conversation_ended: true, budget_exhausted: true, five_hour_line_reached: true, structured_output_retry_exhausted: true, turn_setup_failed: true,
+  };
+
+  test.each(Object.keys(unfinished))("terminal_reason が %s ならエラーにする", (terminal_reason) => {
     const { outcome } = feed(success({ terminal_reason }));
     expect(outcome?.status).toBe("error");
     expect(outcome?.detail).toContain(terminal_reason);
+  });
+
+  test("terminal_reason が max_turns なら、ターン数の上限になる", () => {
+    expect(feed(success({ terminal_reason: "max_turns" })).outcome?.status).toBe("max_turns");
+  });
+
+  test.each(["blocking_limit", "prompt_too_long"])("長すぎて続けられない %s は、新しい会話で頼むよう書く", (terminal_reason) => {
+    expect(feed(success({ terminal_reason })).outcome?.detail).toContain("新しい会話で頼み直す");
+  });
+
+  test.each(["end_turn", "stop_sequence", "tool_use"])("stop_reason が %s なら done", (stop_reason) => {
+    expect(feed(success({ stop_reason })).outcome?.status).toBe("done");
   });
 
   test("terminal_reason が無い success は done のまま", () => {
@@ -84,8 +119,22 @@ describe("assistant の error と API の再試行", () => {
     expect(feed(said("overloaded", "API Error: Repeated 529")).outcome?.status).toBe("error");
   });
 
-  test("rate_limit は、利用上限としてすぐ止める", () => {
-    expect(feed(retry("rate_limit")).outcome?.status).toBe("usage_limit");
+  test.each([
+    ["api_retry", retry("rate_limit")],
+    ["assistant の error", said("rate_limit", "API Error")],
+  ])("rate_limit（%s）は、利用上限としてすぐ止める", (_, message) => {
+    const { stopped, outcome } = feed(message);
+    expect(stopped).toBe(true);
+    expect(outcome?.status).toBe("usage_limit");
+  });
+
+  const transient: [SDKAssistantMessageError, number | null][] = [["server_error", 500], ["unknown", null]];
+  test.each(transient)("%s（HTTP %p）の再試行も、3回までは待ち、超えたら止める", (error, error_status) => {
+    expect(feed({ ...retry(error, 3), error_status }).stopped).toBe(false);
+    const { stopped, outcome } = feed({ ...retry(error, 4), error_status });
+    expect(stopped).toBe(true);
+    expect(outcome?.status).toBe("error");
+    expect(outcome?.detail).toContain(error);
   });
 
   test("rate_limit の再試行に usage_limit があれば、戻る時刻と枠を持つ", () => {
@@ -93,7 +142,7 @@ describe("assistant の error と API の再試行", () => {
     expect(outcome?.limit).toMatchObject({ limitType: "five_hour", resetsAt: 1798318200 });
   });
 
-  test.each(["authentication_failed", "billing_error", "account_on_hold", "model_not_found", "invalid_request"])("%s は、次にできることを添えて止める", (error) => {
+  test.each(["authentication_failed", "oauth_org_not_allowed", "account_on_hold", "verification_required", "billing_error", "invalid_request", "model_not_found", "cloud_credential_error"])("%s は、次にできることを添えて止める", (error) => {
     const { stopped, outcome } = feed(said(error, "API Error"));
     expect(stopped).toBe(true);
     expect(outcome?.detail).toContain(error);
@@ -123,10 +172,17 @@ describe("system の知らせ", () => {
     expect(outcome?.detail).toContain("断った理由");
   });
 
-  test("記録を書けなかったときは、成功した返事でも知らせる", () => {
-    const { outcome } = feed({ type: "system", subtype: "session_writes_lost", error_code: "ENOSPC", lost: ["transcript"] }, success());
+  test.each(["ENOSPC", "EDQUOT"])("記録を書けなかった（%s）ときは、成功した返事でも知らせる", (error_code) => {
+    const { outcome } = feed({ type: "system", subtype: "session_writes_lost", error_code, lost: ["transcript"] }, success());
     expect(outcome).toMatchObject({ status: "error", text: "答え" });
-    expect(outcome?.detail).toContain("ENOSPC");
+    expect(outcome?.detail).toContain(error_code);
+    expect(outcome?.detail).toContain("ディスクの空き");
+  });
+
+  test("hook が断った道具は、失敗した結果として出る", () => {
+    const reducer = new MessageReducer(() => 0);
+    const denied = { type: "user", parent_tool_use_id: null, message: { content: [{ type: "tool_result", tool_use_id: "t-1", is_error: true, content: "hook error: 止めた" }] } };
+    expect(reducer.handle(denied as unknown as SDKMessage).events).toEqual([{ kind: "tool_result", id: "t-1", output: "hook error: 止めた", isError: true }]);
   });
 
   test("圧縮に失敗して返事も失敗したら、理由を添える", () => {

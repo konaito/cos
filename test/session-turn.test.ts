@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { currentPolicy, letter, runTurn } from "../src/server/claude.ts";
 import { loadConfig, type Config } from "../src/server/config.ts";
+import { floorOf } from "../src/server/floor.ts";
 import type { EventBody } from "../src/shared/protocol.ts";
 
 const root = mkdtempSync(join(tmpdir(), "cos-turn-"));
@@ -33,6 +34,30 @@ describe("Claude Code の流れの終わり方", () => {
     expect(result.detail).toContain("SIGKILL");
     expect(result.text).toBe("途中の文");
     expect(texts).toEqual(["途中の文"]);
+  });
+
+  test.each(["Claude Code process exited with code 1", "Claude Code process terminated by signal SIGKILL", "Failed to spawn Claude Code process: ENOENT"])("例外の文（%s）と、stderr の末尾を持つエラーになる", async (message) => {
+    const { processes } = floorOf(config);
+    const spawn = processes.spawn;
+    // プロセスは立てず、stderr だけを流す。
+    processes.spawn = (_options, onStderr) => {
+      onStderr(`${"x".repeat(3000)}stderr の最後の行\n`);
+      return {} as ReturnType<typeof spawn>;
+    };
+    const ask = (({ options }: { options: { spawnClaudeCodeProcess: (spawning: object) => unknown } }) =>
+      (async function* () {
+        options.spawnClaudeCodeProcess({});
+        throw new Error(message);
+      })()) as unknown as typeof query;
+    try {
+      const result = await runTurn(config, { bot: "cos", policy: currentPolicy(config), letters: [letter("頼む")], signal: new AbortController().signal, onEvent: () => {} }, { ask });
+      expect(result.status).toBe("error");
+      expect(result.detail).toContain(message);
+      expect(result.detail).toContain("stderr の最後の行");
+      expect(result.detail!.length).toBeLessThan(3000);
+    } finally {
+      processes.spawn = spawn;
+    }
   });
 
   test("result の無いまま流れが閉じたら、エラーになる", async () => {
