@@ -89,9 +89,13 @@ const UP = /(^|\/)\.\.(\/|$)/;
 
 // git は、作業ツリーの根からもパスを解く。根は、設定や上のフォルダで決まるので、git に聞く。
 function worktreeRoot(dir: string): string | undefined {
-  const result = Bun.spawnSync(["git", "-C", dir, "rev-parse", "--show-toplevel"], { stdout: "pipe", stderr: "ignore", timeout: 5_000 });
-  const root = result.stdout.toString().replace(/\n$/, "");
-  return result.exitCode === 0 && isAbsolute(root) ? root : undefined;
+  try {
+    const result = Bun.spawnSync(["git", "-C", dir, "rev-parse", "--show-toplevel"], { env: process.env, stdout: "pipe", stderr: "ignore", timeout: 5_000 });
+    const root = result.stdout.toString().replace(/\n$/, "");
+    return result.exitCode === 0 && isAbsolute(root) ? root : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 // コマンドごとの語と、相対パスの起点。起点が決まらない形が1つでもあれば undefined。
@@ -124,9 +128,9 @@ function located(command: string, cwd: string): { words: string[]; dirs: string[
   return result;
 }
 
-// findPath と同じ。ただし、cd <フォルダ> && と git -C <フォルダ> で居場所が確実に決まる形は、そこと、git の作業ツリーの根だけを起点にする。
+// findPath と同じ。ただし、cd <フォルダ> && と git -C <フォルダ> で居場所が確実に決まる形は、そこと、git の作業ツリーの根だけを起点にする。cwd が守る場所の中なら、絞らない。
 export function findPathFromLocation(command: string, cwd: string, wanted: (path: string) => boolean): string | undefined {
-  const segments = located(command, cwd);
+  const segments = wanted(cwd) ? undefined : located(command, cwd);
   if (segments === undefined) return findPath(command, cwd, wanted);
   for (const { words, dirs } of segments) {
     const hit = hitIn(words, dirs, wanted);

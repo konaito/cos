@@ -99,6 +99,22 @@ describe("git は、作業ツリーの根からもパスを解く", () => {
   });
 });
 
+describe("起点を絞らないとき", () => {
+  test("cwd が守る場所の中", async () => {
+    expect(await denied(`cd ${space} && cat CLAUDE.m?`, join(space, ".claude"))).toBe(true);
+  });
+
+  test("git を起動できない", async () => {
+    const path = process.env.PATH;
+    process.env.PATH = "/nonexistent";
+    try {
+      expect(await denied(`git -C ${work} add CLAUDE.md`)).toBe(true);
+    } finally {
+      process.env.PATH = path;
+    }
+  });
+});
+
 describe("守りは緩めない", () => {
   const stopped = {
     "cd が失敗しても後ろが動く形": [
