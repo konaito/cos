@@ -369,7 +369,7 @@ export async function tick(options: Updater): Promise<void> {
       state.waitingSince = undefined;
       save();
       release();
-      return show("needs_owner", { target, reason: `柵、権限、更新の仕組みなどに触るので、持ち主の確認を待っている: ${waiting.slice(0, SHOWN).join("、")}${more}`, command: options.command(target) });
+      return show("needs_owner", { target, reason: `自動で反映しないファイルに触るので、持ち主の確認を待っている: ${waiting.slice(0, SHOWN).join("、")}${more}`, command: options.command(target) });
     }
   }
 

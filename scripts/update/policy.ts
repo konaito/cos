@@ -1,8 +1,13 @@
-// 持ち主の操作なしで反映してよい差分の決まり。ここに無いパス、新しいファイル、判断できない形は、持ち主を待つ。
+// 持ち主の操作なしで反映してよい差分の決まり。ここに無いパス、src/server/ の外の新しいファイル、判断できない形は、持ち主を待つ。
 // 判定するのは、反映する前に入っている版のこのファイル。
 
-// src/server/ は1つも入れない。柵と同じプロセスで動くので、bot がマージできる範囲（authority.ts の mergeableInOwnRepo）に無い。
+// bot の柵のコードも、持ち主の確認なしで入れ替わる。防げなくなることは docs/design.md の「自動の更新と柵」。
+// 名前を ASCII に絞るのは、Mac が別の文字を同じ名前と見て、待つファイルを上書きできるため。
+const SERVER = /^src\/server\/([\w-]+\/)*[\w-]+\.ts$/;
+// 更新役が src/server/ から読み込むファイル。増えたら test/update-policy.test.ts が落ちる。
+const UPDATER_READS = ["src/server/updatefiles.ts"];
 const AUTO = [
+  SERVER,
   /^README\.md$/,
   /^LICENSE$/,
   /^config\.example\.json$/,
@@ -88,8 +93,13 @@ function onlyRegistryPackages(before: Entries | undefined, after: Entries | unde
 const loaders = (css: string | undefined) => (css ?? "").match(/@(plugin|config)\b[^;{]*/g)?.join("\n") ?? "";
 
 function allowed({ status, path, oldMode, newMode }: Change, read: Read): boolean {
-  // 普通のファイルの中身の変更と削除だけ。追加、改名、実行権やリンクへの変更は待つ。
-  if (!(status === "M" && oldMode === "100644" && newMode === "100644") && !(status === "D" && oldMode === "100644")) return false;
+  // 普通のファイルの中身の変更と削除、src/server/ への追加だけ。ほかの追加、実行権やリンクへの変更は待つ。
+  const changed = status === "M" && oldMode === "100644" && newMode === "100644";
+  const deleted = status === "D" && oldMode === "100644";
+  const added = status === "A" && newMode === "100644" && SERVER.test(path);
+  if (!changed && !deleted && !added) return false;
+  // Mac は、大文字と小文字だけが違う名前を同じファイルと見る。
+  if (UPDATER_READS.includes(path.toLowerCase())) return false;
   if (path === "package.json" || path === "bun.lock") {
     const [before, after] = [readStrict(read("old", path)), readStrict(read("new", path))];
     return status === "M" && (path === "bun.lock" ? onlyRegistryPackages(before, after) : onlyDependencies(before, after));
