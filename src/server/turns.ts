@@ -11,7 +11,6 @@ import { ModelChoices } from "./models.ts";
 import { chooseProfile } from "./profile.ts";
 import { foreignAgents, prepareSpace } from "./space.ts";
 
-// CoS と bot のどちらも通る、Claude Code を1回動かす前の確かめと、動かす所。
 export class Turns {
   readonly #models: ModelChoices;
 

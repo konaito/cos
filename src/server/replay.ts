@@ -15,7 +15,7 @@ export const QUIET_MS = 10 * 60_000;
 
 type Block = { type: string; [key: string]: unknown };
 type Step = { at: string; entry: Entry; parent?: string };
-type Said = { kind: "ask" | "notice"; text: string; images?: string[] } | { kind: "interrupted" } | { kind: "none" };
+type Heard = { kind: "ask" | "notice"; text: string; images?: string[] } | { kind: "interrupted" } | { kind: "none" };
 
 const QUIET_TYPES = new Set([
   "attachment", "system", "progress", "summary", "mode", "permission-mode", "queue-operation", "agent-setting", "agent-name", "agent-color",
@@ -46,7 +46,7 @@ function textOf(content: unknown): string {
     .join("\n");
 }
 
-function saidIn(text: string): Said {
+function saidIn(text: string): Heard {
   const trimmed = text.trim();
   if (INTERRUPTED.test(trimmed)) return { kind: "interrupted" };
   const command = COMMAND.exec(trimmed)?.[1];
@@ -59,7 +59,7 @@ function saidIn(text: string): Said {
 export type KeepImage = (mediaType: string, data: string) => string | undefined;
 
 // 置けた画像は文から外す。置けない画像は [image] のまま残し、黙って消さない。
-function spoken(content: unknown, keep: KeepImage | undefined): Said {
+function spoken(content: unknown, keep: KeepImage | undefined): Heard {
   const images: string[] = [];
   const rest = !keep || !Array.isArray(content) ? content : (content as Block[]).filter((block) => {
     const source = block.type === "image" ? (block.source as { type?: string; media_type?: string; data?: string } | undefined) : undefined;
@@ -75,7 +75,7 @@ function spoken(content: unknown, keep: KeepImage | undefined): Said {
 }
 
 // 返事の途中で足された文は、user の行ではなく attachment に残る。
-function said(entry: Entry, keep?: KeepImage): Said {
+function said(entry: Entry, keep?: KeepImage): Heard {
   if (entry.isMeta === true || entry.isCompactSummary === true) return { kind: "none" };
   if (entry.type === "user") return blocksOf(entry).some((block) => block.type === "tool_result") ? { kind: "none" } : spoken(contentOf(entry), keep);
   const attachment = entry.attachment as { type?: string; prompt?: unknown; commandMode?: string; isMeta?: boolean } | undefined;
@@ -83,7 +83,7 @@ function said(entry: Entry, keep?: KeepImage): Said {
   return spoken(attachment.prompt, keep);
 }
 
-function heard(entry: Entry, jobs: ReadonlySet<string>, keep?: KeepImage): Said {
+function heard(entry: Entry, jobs: ReadonlySet<string>, keep?: KeepImage): Heard {
   const words = said(entry, keep);
   if (words.kind !== "ask" || isTerminal(entry) || !words.text.startsWith(NOTICE_HEAD)) return words;
   // bot の一覧が変わったという知らせは、画面には出ない。
@@ -190,10 +190,8 @@ export type ReplayOptions = {
   keep?: KeepImage;
 };
 
-// 記録の行を1つずつ受け取り、返事ごとに区切って、画面の控えと同じ形のイベントに直す。
 class Replayer {
   readonly events: TimedEvent[] = [];
-  // 記録の行と組になった、会話の JSON の返事。
   readonly used = new Set<KeptRun>();
   #run?: Run;
   #clock = 0;
@@ -214,7 +212,6 @@ class Replayer {
     else if (this.#run) Object.assign(this.#run, { interrupted: true, lastAt: step.at });
   }
 
-  // まだ終わっていないかもしれない返事が、最後に残っている。
   unfinished(now: number): boolean {
     const run = this.#run;
     return run !== undefined && run.kept === undefined && !run.ended && !run.interrupted && run.reducer.outcome === undefined && now - Date.parse(run.lastAt) < QUIET_MS;
@@ -236,7 +233,7 @@ class Replayer {
   }
 
   // 持ち主の文か、終わった bot の知らせ。返事の途中でなければ、ここから次の返事が始まる。
-  #told(step: Step, words: Extract<Said, { text: string }>): void {
+  #told(step: Step, words: Extract<Heard, { text: string }>): void {
     const { at, entry } = step;
     const current = this.#run;
     const during = current !== undefined && (current.kept ? at <= current.kept.endedAt : entry.type === "attachment" && !current.ended);
@@ -252,7 +249,6 @@ class Replayer {
     run.lastAt = at;
   }
 
-  // 発言か、道具の呼び出しと答え。
   #worked(step: Step): void {
     const { at, entry, parent } = step;
     if (entry.type !== "assistant" && !blocksOf(entry).some((block) => block.type === "tool_result")) return;

@@ -114,7 +114,6 @@ async function gitIn(command: Command, dir: string): Promise<Git> {
 
 type Seen = { branch?: string; changed: number; dirty: string };
 
-// いまある worktree を見て、ブランチとコミットを tracked に控える。
 async function look(git: Git, dir: string, tracked: Tracked): Promise<Seen> {
   const { tips } = tracked;
   const head = await git.read("rev-parse", "HEAD");
@@ -138,7 +137,6 @@ async function look(git: Git, dir: string, tracked: Tracked): Promise<Seen> {
   return { branch, changed: count, dirty: count > 0 ? mark : "" };
 }
 
-// ブランチの先頭を、いまの物に直す。
 async function refreshTips(git: Git, tips: Tracked["tips"]): Promise<void> {
   for (const key of Object.keys(tips)) {
     if (key === "HEAD" || SHA.test(key)) continue;
@@ -149,7 +147,6 @@ async function refreshTips(git: Git, tips: Tracked["tips"]): Promise<void> {
   }
 }
 
-// コミットが入っていそうな PR を gh に聞く。同じ名前のブランチは1回だけ聞く。
 function pullFinder(command: Command, git: Git, base: string, branches: string[]): (sha: string) => Promise<Pull[]> {
   const asked = new Map<string, Pull[]>();
   let repo: string | undefined | null = null;
@@ -171,7 +168,6 @@ function pullFinder(command: Command, git: Git, base: string, branches: string[]
   };
 }
 
-// このコミットが入った PR。マージ済みがあれば、そこで探し終える。
 async function holding(git: Git, pulls: Pull[], sha: string): Promise<Pull[]> {
   const found: Pull[] = [];
   for (const pull of pulls) {

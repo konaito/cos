@@ -254,10 +254,12 @@ export class MessageReducer {
       this.limited(`API が ${message.error}（${message.error_status ?? "応答なし"}）を返した`);
       return STOP;
     }
-    if (message.attempt <= MAX_TRANSIENT_RETRIES) return NOTHING;
-    const hint = message.error === "overloaded" ? "。API が混み合っている（利用上限ではない）。少し待ってから送り直す" : "";
-    this.fail("error", `一時的なエラー（${message.error}）が${MAX_TRANSIENT_RETRIES}回続いたので止めた${hint}`);
-    return STOP;
+    if (message.attempt > MAX_TRANSIENT_RETRIES) {
+      const hint = message.error === "overloaded" ? "。API が混み合っている（利用上限ではない）。少し待ってから送り直す" : "";
+      this.fail("error", `一時的なエラー（${message.error}）が${MAX_TRANSIENT_RETRIES}回続いたので止めた${hint}`);
+      return STOP;
+    }
+    return NOTHING;
   }
 
   private rateLimitEvent(info: Extract<SDKMessage, { type: "rate_limit_event" }>["rate_limit_info"]): Reduced {
@@ -289,14 +291,14 @@ export class MessageReducer {
       this.lastResponse = message.message.id;
       this.rounds++;
     }
-    const events = content.flatMap((block): EventBody[] => {
-      if (block.type === "text" && typeof block.text === "string" && block.text.length > 0) return [this.said(block.text, jobId)];
-      return block.type === "tool_use" ? this.called(block, jobId) : [];
-    });
+    const events: EventBody[] = [];
+    for (const block of content) {
+      if (block.type === "text" && typeof block.text === "string" && block.text.length > 0) events.push(this.said(block.text, jobId));
+      else if (block.type === "tool_use") events.push(...this.called(block, jobId));
+    }
     return { events, stop: false };
   }
 
-  // 発言の代わりに、API のエラーが届いた。
   private refused(error: string, text: string): Reduced {
     if (NO_RETRY_ERRORS.has(error)) {
       this.limited(text || `API が ${error} を返した`);

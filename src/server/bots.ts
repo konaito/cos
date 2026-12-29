@@ -44,7 +44,6 @@ export class Bots {
     if (changed) this.members.save();
   }
 
-  // 始まる前にサーバーが止まった bot を始める。
   startUnstarted(): void {
     const { unstarted } = this.members;
     for (const jobId of unstarted) {

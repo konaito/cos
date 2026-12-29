@@ -20,7 +20,6 @@ export function json(body: unknown, status = 200): Response {
 const notFound = () => json({ error: "not found" }, 404);
 const noConversation = () => json({ error: "会話が無い" }, 404);
 
-// 読めない本文は undefined にする。
 const bodyOf = async <T>(request: Request) => (await request.json().catch(() => undefined)) as T | null | undefined;
 
 // 立て直しや続きの取り込みに失敗しても、いまある控えは見せる。次に開いたときにもう一度試す。

@@ -46,7 +46,6 @@ export class Crew {
     return this.#members.isRunning(jobId);
   }
 
-  // 前のサーバーと一緒に止まった返事と bot を閉じ、渡し終えていない文と、始まっていなかった bot を動かす。
   recover(): void {
     this.#replies.closeInterrupted();
     this.#replies.restore();

@@ -54,7 +54,6 @@ export function listingText(members: Members, parentId: string | undefined): str
 const madeLines = (made: string[]) => made.map((item) => `- 作った物: ${item}`);
 const unreadText = (count: number) => `読む前に終わったので、届いていない文が${count}件ある`;
 
-// サーバーと一緒に止まった bot の報告。
 export function interruptedReport(member: Member | undefined): string {
   const unread = member?.inbox.length ? [`届いていない文が${member.inbox.length}件ある。tell_bot で続きを頼むと一緒に届く。`] : [];
   return ["サーバーが止まったので、途中で終わった。CoS に続きを頼める。持ち主に頼まれるまで、続きは動かさない。", ...unread, ...madeLines(member?.record.made ?? [])].join("\n");

@@ -226,7 +226,6 @@ export class BotLives {
     return job;
   }
 
-  // 立てた側に、終わったことを知らせる。
   #report({ record }: Member, job: FinishedJob): void {
     if (record.parentId === undefined) return this.front.botEnded();
     const parent = this.members.get(record.parentId);

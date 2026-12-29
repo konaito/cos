@@ -31,7 +31,6 @@ export type CrewPorts = RunListeners & {
 // 会話の JSON に残す物（kept）が変わる出来事。
 const CHANGES_KEPT = new Set<PersistedBody["kind"]>(["user_queued", "user_canceled", "user", "run_finished"]);
 
-// 会話の出来事を、台帳、ログ、会話の JSON の順に書く所。
 export class Journal {
   readonly ledger: Ledger;
 
@@ -55,7 +54,6 @@ export class Journal {
     for (const { at, body } of events) this.append(body, at);
   }
 
-  // 持ち主と CoS の、直近の2つの文。
   recentTalk(): string {
     return this.ports.log
       .read()

@@ -22,7 +22,6 @@ type Result = Pick<TurnResult, "sessionId" | "status" | "detail" | "limit" | "tu
 
 const restored = (said: Said[]) => said.map(({ text, images }) => letter(text, images));
 
-// 持ち主の文と bot の知らせを CoS に渡し、返事を1つずつ順に動かす。
 export class Replies {
   #current?: { abort: AbortController; done: Promise<void> };
   #carried: Letter[] = [];
@@ -71,7 +70,6 @@ export class Replies {
     return this.running;
   }
 
-  // 前のサーバーと一緒に止まった返事を、止まったと分かる形で閉じる。
   closeInterrupted(): void {
     const { ledger } = this.journal;
     if (!ledger.replyOpen || this.running) return;
@@ -81,7 +79,6 @@ export class Replies {
     this.journal.append({ kind: "run_finished", status: "aborted", interrupted: true, detail: "サーバーが止まったので、返事が途中で終わった", durationMs: 0, ...left });
   }
 
-  // 前のサーバーの覚えと、渡し終えていない文を戻す。
   restore(): void {
     const { again, left } = this.journal.ledger;
     const saved = this.ports.load().pending;
@@ -114,18 +111,15 @@ export class Replies {
     return undefined;
   }
 
-  // CoS が立てた bot が、サーバーと一緒に止まっていた。
   botInterrupted(): void {
     this.#noticesWanted = true;
     this.#noStarts = true;
   }
 
-  // CoS が立てた bot を、始められなかった。
   botNotStarted(): void {
     this.#noticesWanted = true;
   }
 
-  // CoS が立てた bot が終わった。
   botEnded(): void {
     this.#noticesWanted = true;
     this.save();
@@ -192,7 +186,6 @@ export class Replies {
     this.#conclude(draft, result, Date.now() - started);
   }
 
-  // 前の返事で読まれなかった文、bot の知らせ、持ち主の文の順にまとめる。
   #gather(cause: Cause): Draft {
     const letters = this.#carried.splice(0);
     const draft: Draft = { cause, letters, asked: false, owned: new Set() };
@@ -212,7 +205,6 @@ export class Replies {
     return draft;
   }
 
-  // 返事の途中で、道具の区切りごとに渡す分。
   #more(draft: Draft): Letter[] {
     const added: Letter[] = [];
     // 後回しの間は、新しい依頼も知らせも、いまの返事に足さない。
@@ -265,7 +257,6 @@ export class Replies {
     };
   }
 
-  // 返事の終わりを書き、読まれなかった文と、次を始めてよいかを決める。
   #conclude({ cause, letters, owned }: Draft, { status, detail, limit, turns, usage, unread }: Result, durationMs: number): void {
     const { ledger } = this.journal;
     const opening = letters.at(-1);

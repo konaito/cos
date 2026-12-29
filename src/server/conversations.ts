@@ -213,7 +213,6 @@ export class ConversationManager {
     await Promise.all(this.#releasing.splice(0));
   }
 
-  // 画面の控えを、使える形にする。壊れているか何も無いときは、Claude Code の記録から作り直す。
   async #prepare(id: string): Promise<boolean> {
     const record = this.#store.read(id);
     if (!record) return false;

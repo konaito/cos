@@ -18,7 +18,6 @@ type Sent = { uuid: string; letters: Letter[] };
 // 返事の間、後から文を足せる入力。
 export class Mail implements AsyncIterable<SDKUserMessage> {
   readonly #sent: Sent[] = [];
-  // 読まれたと onRead に伝えた分。
   readonly #noted = new Set<string>();
   #waiting: Sent[] = [];
   #closed = false;

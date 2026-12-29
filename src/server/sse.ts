@@ -14,7 +14,6 @@ function resumeFrom(log: EventLog, cursor: string): number {
   return seq === log.read().at(-1)?.seq ? seq : 0;
 }
 
-// 会話の控えを、cursor の続きから流し続ける。
 export function sse(log: EventLog, cursor: string, signal: AbortSignal, brief: boolean): Response {
   const after = resumeFrom(log, cursor);
   const encoder = new TextEncoder();
