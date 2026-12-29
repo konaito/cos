@@ -126,7 +126,7 @@ describe("読まれずに終わった文", () => {
     expect(seen).toEqual([["1通め", "2通め"]]);
   });
 
-  test("端末で続けた分を足してから立て直しても、残った文を渡す", async () => {
+  test("ターミナルで続けた分を足してから立て直しても、残った文を渡す", async () => {
     const seen: string[][] = [];
     let limited = true;
     const { config, ports } = setup(async (request) => {
@@ -141,7 +141,7 @@ describe("読まれずに終わった文", () => {
     await first.settled();
     limited = false;
 
-    const terminal = new Book(new Date().toISOString(), "cli").user("端末から").say("端末への返事");
+    const terminal = new Book(new Date().toISOString(), "cli").user("ターミナルから").say("ターミナルへの返事");
     first.adopt(replaySession({ sessionId: SESSION, entries: terminal.entries, subagents: [] }, { terminalOnly: true, now: Date.now() + QUIET_MS }).events);
     const second = open();
     second.recover();
@@ -150,7 +150,7 @@ describe("読まれずに終わった文", () => {
     expect(seen).toEqual([["1通め", "2通め"]]);
   });
 
-  test("端末の続きだけが後から足されても、残った文を消さない", () => {
+  test("ターミナルの続きだけが後から足されても、残った文を消さない", () => {
     const bodies: PersistedBody[] = [
       { kind: "run_finished", status: "usage_limit", carried: [{ text: "残り" }], durationMs: 1 },
       { kind: "run_started", profile: "端末", sessionId: "s", agents: [] },

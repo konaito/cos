@@ -16,7 +16,7 @@ const COPY = (target: string) => `[data-testid="copy-resume"][data-resume-target
 function inTerminal(state: State, command: string, prompt: string): void {
   const env = { ...process.env, CLAUDE_CONFIG_DIR: CLAUDE_DIR, LAUNCHER: state.launcher, PROMPT: prompt };
   const done = Bun.spawnSync(["/bin/sh", "-c", `claude() { "$LAUNCHER" "$@"; }\n${command} -p "$PROMPT"`], { env });
-  if (done.exitCode !== 0) throw new Error(`端末の続きが失敗した: ${done.stderr.toString()}`);
+  if (done.exitCode !== 0) throw new Error(`ターミナルの続きが失敗した: ${done.stderr.toString()}`);
 }
 
 async function copied({ browser }: Run, target: string): Promise<string> {
@@ -52,13 +52,14 @@ async function copyCommands(run: Run): Promise<Copied> {
 
 async function continueInTerminal(run: Run, { id, jobId, commands }: Copied): Promise<string[]> {
   const { browser, state } = run;
-  inTerminal(state, commands.entrance, "端末からの1通");
-  inTerminal(state, commands.job, "端末から bot への1通");
+  inTerminal(state, commands.entrance, "ターミナルからの1通");
+  inTerminal(state, commands.job, "ターミナルから bot への1通");
   await run.openConversation(id);
-  const flow = await browser.until("端末で続けた分が出る", FLOW, (value) => value.includes("端末からの1通"));
-  run.same("端末で続けた分が、開くと最後に1回だけ出る", flow.slice(-2), ["端末からの1通", "CoS"]);
+  const flow = await browser.until("ターミナルで続けた分が出る", FLOW, (value) => value.includes("ターミナルからの1通"));
+  run.same("ターミナルで続けた分が、開くと最後に1回だけ出る", flow.slice(-2), ["ターミナルからの1通", "CoS"]);
+  run.same("返事の下には、保存した値ではなく「ターミナル」と出る", browser.eval<string>(`[...document.querySelectorAll('[data-part="run-meta"]')].at(-1)?.textContent.split(" · ").at(-1) ?? ""`), "ターミナル");
   const jobTexts = () => readLog(state, id).flatMap((event) => ("jobId" in event && event.jobId === jobId && (event.kind === "job_message" || event.kind === "text") ? [event.text] : []));
-  run.same("bot の仕事で続けた分も、そのカードに入る", jobTexts().slice(-2), ["端末から bot への1通", "端末で答えた: 端末から bot への1通"]);
+  run.same("bot の仕事で続けた分も、そのカードに入る", jobTexts().slice(-2), ["ターミナルから bot への1通", "ターミナルで答えた: ターミナルから bot への1通"]);
   browser.screenshot("03-from-terminal");
   await run.openConversation(id);
   await sleep(1000);

@@ -4,7 +4,7 @@ import type { Kept } from "./kept.ts";
 import { mergeByTime, replayBot, replayBotTerminal, replaySession, type KeepImage } from "./replay.ts";
 import { findSession, readSession } from "./transcript.ts";
 
-// 端末で続けた分を、どこまで控えに写したか。セッションごとに持つ。
+// ターミナルで続けた分を、どこまで控えに写したか。セッションごとに持つ。
 export type Seen = Record<string, { stamp?: string; until?: string }>;
 export type Linked = { sessionId?: string; bots?: BotRecord[]; kept?: Kept; seen?: Seen };
 
@@ -37,7 +37,7 @@ export async function rebuild(space: string, { sessionId, bots = [], kept }: Lin
 
 type News = { events: TimedEvent[]; seen: Seen };
 
-// 端末で続けた分のうち、控えにまだ無い物。大きさと更新の時刻が前と同じ記録は読まない。
+// ターミナルで続けた分のうち、控えにまだ無い物。大きさと更新の時刻が前と同じ記録は読まない。
 export async function newsFrom(space: string, { sessionId, bots = [], seen = {} }: Linked, keep?: KeepImage): Promise<News> {
   const next: Seen = {};
   const lists: TimedEvent[][] = [];

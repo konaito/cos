@@ -397,7 +397,7 @@ function receive(input: Message): void {
 
 log(`${AGENT} argv ${JSON.stringify(args)}`);
 if (PRINT !== undefined) {
-  const reply = `端末で答えた: ${PRINT}`;
+  const reply = `ターミナルで答えた: ${PRINT}`;
   record({ type: "user", message: { role: "user", content: PRINT } });
   record({ type: "assistant", message: { model: "fake-claude", role: "assistant", stop_reason: "end_turn", content: [{ type: "text", text: reply }] } });
   console.log(reply);

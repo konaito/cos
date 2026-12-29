@@ -83,7 +83,7 @@ export function readLog(events: readonly LogEvent[], { isRunning, owner }: LogCo
       case "user_queued":
         if (!canceled.has(event.messageId)) finished = undefined;
         break;
-      // messageId の無い文は、端末で打った分。
+      // messageId の無い文は、ターミナルで打った分。
       case "user":
         if (!event.messageId) finished = undefined;
         break;
