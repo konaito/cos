@@ -113,7 +113,7 @@ caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|co
 | 開いたカードの中 | `[data-part="prompt"]`、`[data-part="transcript"]`、`[data-part="reply"]`、`[data-tool-id]` |
 | コマンドやパスの1行の箱 | `[data-part="scroll-line"]` |
 | 終わり方の表示 | `[data-part="run-notice"][data-status]`、途中で切れた記録は`data-interrupted="true"` |
-| サーバーとの切断 | 会話の外は`[data-part="connection-problem"][data-problem]`、会話の中は`[data-part="connection-lost"]`と会話の根の`data-connection` |
+| サーバーとの切断 | 「CoS」の横（サイドバーが閉じていれば header）の`[data-part="connection-problem"][data-problem]`と、会話の根の`data-connection` |
 | 会話が届くのを待つ表示 | `[data-part="waiting"][data-filled]`。`data-filled="true"`は、前の中身を出したまま続きを待っている |
 | 道具の全文の読み込み | `[data-tool-id][data-tool-detail]`（`ready`、`loading`、`failed`）。失敗すると`[data-testid="retry-tool-detail"]`が出る |
 | 利用上限 | `[data-testid="limit-banner"][data-resets-at][data-expired][data-source]` |

@@ -58,7 +58,7 @@ export const DRAFT = probe<string>(`document.querySelector('[data-testid="compos
 
 export const FLOW = probe<string[]>(`[...document.querySelectorAll("[data-role]")].map((e) => (e.dataset.role === "user" ? e.textContent.trim() : "CoS"))`);
 
-export const CONNECTION = probe<Connection>(`({ state: document.querySelector("[data-conversation-id]")?.dataset.connection ?? null, notice: document.querySelector('[data-part="connection-lost"]') !== null })`);
+export const CONNECTION = probe<Connection>(`({ state: document.querySelector("[data-conversation-id]")?.dataset.connection ?? null, notice: document.querySelector('[data-part="connection-problem"]') !== null })`);
 export type Connection = { state: string | null; notice: boolean };
 
 // 見出しの、対応待ちのボタン。
