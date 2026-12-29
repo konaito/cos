@@ -83,11 +83,11 @@ export function parseAgentFile(raw: string, file: string): AgentFile {
   try {
     const parsed = YAML.parse(match[1]!);
     if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return skipped("frontmatter が項目の並びになっていない");
+      return skipped("frontmatter がキーと値の形式になっていない");
     }
     meta = parsed as Record<string, unknown>;
   } catch (error) {
-    return skipped(`frontmatter の YAML が読めない（${String(error).slice(0, 120)}）`);
+    return skipped(`frontmatter の YAML を読み込めない（${String(error).slice(0, 120)}）`);
   }
 
   const name = typeof meta.name === "string" ? meta.name.trim() : "";

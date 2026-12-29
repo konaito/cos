@@ -78,7 +78,7 @@ test("形の違う JSON と、開けない会話があっても、ほかの会�
   mkdirSync(join(dir(), "c-closed.json"));
   const list = serve().list();
   expect(list.map((conversation) => conversation.id).sort()).toEqual([id, "c-closed", "c-null"].sort());
-  expect(list.find((conversation) => conversation.id === "c-closed")!.title).toStartWith("読めない会話");
+  expect(list.find((conversation) => conversation.id === "c-closed")!.title).toStartWith("読み込めない会話");
 });
 
 test("ディスクに書けない間の文は受けずに理由を返し、待ちにも入れない", async () => {
@@ -107,7 +107,7 @@ test("ターミナルの分を読めなくても、持ち主の文は受けて�
   poison();
   expect(await manager.receive(id, "二")).toMatchObject({ accepted: true });
   await manager.settled(id);
-  expect(notices(manager.log(id).read()).join()).toContain("ターミナルで続けた分を読めなかった");
+  expect(notices(manager.log(id).read()).join()).toContain("ターミナルで続けた分を読み込めなかった");
 });
 
 test("記録から画面を作り直せなくても、会話は開けて、直れば作り直す", async () => {

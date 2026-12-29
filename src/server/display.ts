@@ -9,7 +9,7 @@ const TITLE_LIMIT = 40;
 
 export function clip(text: string): string {
   return text.length > TOOL_OUTPUT_LIMIT
-    ? `${text.slice(0, TOOL_OUTPUT_LIMIT)}\n…（${text.length - TOOL_OUTPUT_LIMIT}字を省いた）`
+    ? `${text.slice(0, TOOL_OUTPUT_LIMIT)}\n…（${text.length - TOOL_OUTPUT_LIMIT}文字省略）`
     : text;
 }
 

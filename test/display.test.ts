@@ -8,7 +8,7 @@ const finished = (jobId: string): PersistedBody => ({ kind: "job_finished", jobI
 
 test("長い道具の出力は、切って省いた字数を付ける", () => {
   expect(clip("a".repeat(8000))).toBe("a".repeat(8000));
-  expect(clip("a".repeat(8003))).toBe(`${"a".repeat(8000)}\n…（3字を省いた）`);
+  expect(clip("a".repeat(8003))).toBe(`${"a".repeat(8000)}\n…（3文字省略）`);
 });
 
 test("消費は、モデルごとの数を足す", () => {

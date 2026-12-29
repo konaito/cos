@@ -65,7 +65,7 @@ function itemsOf(update: UpdateState | undefined, connection: ConnectionProblem 
   }
   const note = (key: string, tone: "quiet" | "done", label: string, text: string) => items.push({ key, tone, label, detail: <p>{text}</p> });
   if (holding) note("holding", "quiet", "依頼を保留中", "更新のため、新しい依頼の開始を保留しています。送った内容は消えず、更新の後に自動で始まります。");
-  else if (phase === "waiting") note("waiting", "quiet", "更新待ち", "新しいバージョンがあります。実行中の処理が終わり次第、更新します。10分たっても終わらない場合は、いったん止めて更新し、続きから再開します。");
+  else if (phase === "waiting") note("waiting", "quiet", "更新待ち", "新しいバージョンがあります。実行中の処理の終了を待って更新します。10分を過ぎると、いったん止めて更新し、続きから再開します。");
   else if (phase === "current" && applied && Date.now() - Date.parse(applied.at) < APPLIED_SHOWN_MS) {
     const when = new Date(applied.at).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
     note("applied", "done", "更新しました", `${applied.version.slice(0, 7)} に更新しました（${when}）。`);

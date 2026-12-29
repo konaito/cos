@@ -76,7 +76,7 @@ export class ConversationStore {
       this.write(record);
     } catch (error) {
       this.#unsaved.set(record.id, structuredClone(record));
-      this.warnOnce(record.id, `会話の控えをディスクに書けなかった（${reasonOf(error)}）。空きや権限を直すまでにサーバーを止めると、続きを頼めなくなることがある`, error, "unsaved");
+      this.warnOnce(record.id, `会話の控えをディスクに書けなかった（${reasonOf(error)}）。空き容量や権限を直すまでにサーバーを停止すると、続きを頼めなくなることがある`, error, "unsaved");
     }
   }
 

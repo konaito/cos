@@ -18,7 +18,7 @@ import { materialOf, MAX_TITLE_TRIES } from "./titles.ts";
 
 const NEW_TITLE = "新しい会話";
 const MESSAGE_ID = /^[\w-]{1,64}$/;
-const UNREADABLE_TITLE = "読めない会話";
+const UNREADABLE_TITLE = "読み込めない会話";
 
 // 会話の JSON が壊れたときに、画面の控えから分かる分を戻す。bot のセッションと担当は、控えに無いので戻せない。
 function recordFrom(id: string, events: LogEvent[]): ConversationRecord {
@@ -206,7 +206,7 @@ export class ConversationManager {
   // 動かすのは、控えにある CoS の返事のコードブロックだけ。画面の中身とずれていれば動かさない。
   async runCommand(id: string, textSeq: number, offset: number, shown: string): Promise<{ commandId: string } | { reason: string }> {
     if (!this.#store.read(id) || !(await this.open(id))) return { reason: "会話が無い" };
-    if (floorOf(this.config).gate.holding) return { reason: "サーバーの更新の直前なので、少し待ってから動かす" };
+    if (floorOf(this.config).gate.holding) return { reason: "サーバーの更新の直前なので、少し待ってから実行する" };
     const [event] = this.log(id).read(textSeq - 1);
     if (event?.seq !== textSeq || event.kind !== "text" || event.jobId !== undefined) return { reason: "このコマンドは会話に無い。読み込み直してください" };
     const block = shellBlocks(event.text).find((each) => each.offset === offset);
@@ -316,7 +316,7 @@ export class ConversationManager {
     if (known) return known;
     // ターミナルの分を読めないことを、持ち主の文を受けない理由にしない。
     const catching = this.#catchUp(id)
-      .catch((error: unknown) => this.#store.warnOnce(id, `ターミナルで続けた分を読めなかった（${reasonOf(error)}）。この会話の画面には出ていないことがある`, error))
+      .catch((error: unknown) => this.#store.warnOnce(id, `ターミナルで続けた分を読み込めなかった（${reasonOf(error)}）。この会話の画面には出ていないことがある`, error))
       .finally(() => this.#catching.delete(id));
     this.#catching.set(id, catching);
     return catching;

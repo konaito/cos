@@ -62,8 +62,8 @@ export class Crew {
   // 同じブロックは、終わるまで重ねて動かさない。
   runCommand(textSeq: number, offset: number, code: string): { commandId: string } | { reason: string } {
     const open = [...this.#journal.ledger.openCommands.keys()].filter((id) => this.#shell.has(id));
-    if (open.length >= MAX_RUNNING) return { reason: `同時に動かせるコマンドは${MAX_RUNNING}個まで` };
-    if (this.#shell.holds(textSeq, offset)) return { reason: "このコマンドは動いている" };
+    if (open.length >= MAX_RUNNING) return { reason: `同時に実行できるコマンドは${MAX_RUNNING}個まで` };
+    if (this.#shell.holds(textSeq, offset)) return { reason: "このコマンドは実行中" };
     const commandId = `x-${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}`;
     this.#shell.start(commandId, textSeq, offset, code);
     return { commandId };
@@ -92,7 +92,7 @@ export class Crew {
     this.#replies.restore();
     this.#bots.closeInterrupted();
     for (const commandId of [...this.#journal.ledger.openCommands.keys()]) {
-      if (!this.#shell.has(commandId)) this.#journal.append({ kind: "command_finished", commandId, status: "lost", reason: "サーバーが止まった", durationMs: 0 });
+      if (!this.#shell.has(commandId)) this.#journal.append({ kind: "command_finished", commandId, status: "lost", reason: "サーバーが停止した", durationMs: 0 });
     }
     this.#replies.save();
     this.release();

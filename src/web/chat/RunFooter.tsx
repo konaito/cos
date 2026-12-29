@@ -29,7 +29,7 @@ export function RunActivity({ run }: { run: RunItem }) {
 
 const NOTICE_TITLE: Record<EndStatus, string> = {
   usage_limit: "利用上限に達したため停止しました",
-  timeout: "時間の上限に達したため停止しました",
+  timeout: "時間切れで停止しました",
   max_turns: "ターン数の上限に達したため停止しました",
   error: "エラーで停止しました",
   aborted: "途中で停止しました",

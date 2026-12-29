@@ -56,7 +56,7 @@ const detail = (update: Props["update"], connection?: Props["connection"]) =>
   renderToStaticMarkup(<UpdateDetail update={update} connection={connection} />).replace(/<[^>]*>/g, "");
 
 test("開いた中身に、状態ごとの全文を出す", () => {
-  expect(detail({ holding: false, phase: "waiting" })).toBe("新しいバージョンがあります。実行中の処理が終わり次第、更新します。10分たっても終わらない場合は、いったん止めて更新し、続きから再開します。");
+  expect(detail({ holding: false, phase: "waiting" })).toBe("新しいバージョンがあります。実行中の処理の終了を待って更新します。10分を過ぎると、いったん止めて更新し、続きから再開します。");
   expect(detail({ holding: true, phase: "waiting" })).toBe(
     "更新のため、新しい依頼の開始を保留しています。送った内容は消えず、更新の後に自動で始まります。",
   );

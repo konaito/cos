@@ -162,7 +162,7 @@ export class ShellRuns {
         take(decoder.end());
         const status: CommandStatus = run.stopped ? "stopped" : exitCode === 0 ? "done" : "failed";
         if (preamble !== undefined) pending += cleanOutput(errors + preamble).clean;
-        close(status, exitCode ?? undefined, exitCode === null && !run.stopped ? `${killed} で終わった` : undefined);
+        close(status, exitCode ?? undefined, exitCode === null && !run.stopped ? `${killed} で終了した` : undefined);
       };
       child.on("exit", (exitCode, killed) => {
         const drain = setTimeout(() => end(exitCode, killed), DRAIN_MS);
@@ -178,10 +178,10 @@ export class ShellRuns {
       child.on("error", (error) => {
         if (ended) return;
         ended = true;
-        close("failed", undefined, `始められなかった: ${String(error)}`);
+        close("failed", undefined, `実行できなかった: ${String(error)}`);
       });
     } catch (error) {
-      close("failed", undefined, `始められなかった: ${String(error)}`);
+      close("failed", undefined, `実行できなかった: ${String(error)}`);
     }
   }
 
