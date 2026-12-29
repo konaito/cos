@@ -61,6 +61,12 @@ describe("読むだけの bot に掛かる柵をまとめて", () => {
     "test -s ../approvals/key",
     "cat </dev/null ../approvals/key",
     "for n in 1; do grep -r x ../approvals; done",
+    // 削除と本番反映の止めは開く前の文を読むので、ループと変数の中の書き込みはここで止まる
+    "for n in 1; do gh repo delete alice/x --yes; done",
+    "for n in 1; do git push origin --delete b; done",
+    "for n in 1; do wrangler deploy; done",
+    "n=1; wrangler deploy",
+    "gh pr view 1 -R alice/x >>../config.json",
   ];
   for (const command of denied) test(`止める: ${command}`, async () => expect(await verdict(command)).toBe("deny"));
 
