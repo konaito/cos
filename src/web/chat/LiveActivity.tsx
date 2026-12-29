@@ -45,7 +45,7 @@ export function LiveActivity({ job }: { job: Job }) {
   const draft = job.draft.trim();
   const recent = job.steps.filter((step): step is OwnStep => step.kind !== "job").slice(draft === "" ? -LIVE_STEPS : -(LIVE_STEPS - 1));
   return (
-    <ol data-part="live" className="text-muted-foreground flex flex-col gap-1.5 text-[13px]">
+    <ol data-part="live" className="text-muted-foreground flex flex-col gap-1.5 text-xs">
       {recent.length === 0 && draft === "" && (
         <li>
           <ShimmerLabel>依頼文を読んでいます</ShimmerLabel>
@@ -56,7 +56,7 @@ export function LiveActivity({ job }: { job: Job }) {
           <LiveStep step={step} active={step.kind === "tool" && step.output === undefined} />
         </li>
       ))}
-      {draft !== "" && <li className="text-foreground/80 line-clamp-4 break-words">{firstLine(draft.split("\n").at(-1) ?? draft, 160)}</li>}
+      {draft !== "" && <li className="text-foreground line-clamp-4 break-words">{firstLine(draft.split("\n").at(-1) ?? draft, 160)}</li>}
     </ol>
   );
 }

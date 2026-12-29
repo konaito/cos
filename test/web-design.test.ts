@@ -1,0 +1,87 @@
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+
+// docs/ui.md のコントラストの決まりを、styles.css の値で確かめる。
+const css = readFileSync(new URL("../src/web/styles.css", import.meta.url), "utf8");
+
+type Rgba = [number, number, number, number];
+type Theme = (name: string) => Rgba;
+
+function themeOf(selector: ":root" | ".dark"): Theme {
+  const block = css.split(`\n${selector} {\n`)[1]?.split("\n}")[0];
+  if (!block) throw new Error(`${selector} が無い`);
+  const values = new Map([...block.matchAll(/--([\w-]+): ([^;]+);/g)].map((match) => [match[1]!, match[2]!]));
+  const read = (name: string): Rgba => {
+    const value = values.get(name);
+    const alias = value?.match(/^var\(--([\w-]+)\)$/)?.[1];
+    if (alias) return read(alias);
+    const hex = value?.match(/^#([0-9a-f]{6})([0-9a-f]{2})?$/);
+    if (!hex) throw new Error(`${selector} の --${name} が #rrggbb でない: ${value}`);
+    const [r, g, b] = [0, 2, 4].map((at) => parseInt(hex[1]!.slice(at, at + 2), 16));
+    return [r!, g!, b!, hex[2] ? parseInt(hex[2], 16) / 255 : 1];
+  };
+  return read;
+}
+
+const over = ([r, g, b, a]: Rgba, [R, G, B]: Rgba): Rgba => [r * a + R * (1 - a), g * a + G * (1 - a), b * a + B * (1 - a), 1];
+
+const luminance = ([r, g, b]: Rgba) =>
+  [r, g, b]
+    .map((channel) => channel / 255)
+    .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+    .reduce((sum, c, index) => sum + c * [0.2126, 0.7152, 0.0722][index]!, 0);
+
+function ratio(a: Rgba, b: Rgba): number {
+  const [low, high] = [luminance(a), luminance(b)].sort((x, y) => x - y);
+  return (high! + 0.05) / (low! + 0.05);
+}
+
+// 半透明の地は、下から順に重ねる。
+const surface = (theme: Theme, layers: string[]) => layers.slice(1).reduce((under, name) => over(theme(name), under), theme(layers[0]!));
+
+const SURFACES = [
+  ["background"],
+  ["card"],
+  ["muted"],
+  ["sidebar"],
+  ["background", "accent"],
+  ["background", "secondary"],
+  ["sidebar", "accent"],
+  ["sidebar", "sidebar-active"],
+];
+
+// お知らせの丸と、開いた窓の箱の地。
+const NOTICES = ["background", "sidebar", "popover"].flatMap((under) => ["warning-muted", "destructive-muted"].map((tint) => [under, tint]));
+
+const TEXT: [string, string[][]][] = [
+  ["foreground", [...SURFACES, ...NOTICES]],
+  ["muted-foreground", SURFACES],
+  ["primary-foreground", [["primary"]]],
+  ["link", [["background"], ["card"], ["muted"]]],
+  ["done", [["background"], ["card"]]],
+  ["destructive", [["background"], ["card"], ["background", "destructive-muted"]]],
+];
+
+const PARTS: [string, string[][]][] = [
+  ["input", [["background"], ["card"], ["sidebar"]]],
+  ["ring", [...SURFACES, ["card", "accent"]]],
+  ["success", [["background"], ["card"], ["muted"]]],
+  ["warning", [["background"], ["sidebar"], ["sidebar", "sidebar-active"], ["background", "warning-muted"], ["sidebar", "warning-muted"], ["popover", "warning-muted"]]],
+  ["destructive", [["sidebar"], ["sidebar", "sidebar-active"], ["background", "destructive-muted"], ["sidebar", "destructive-muted"], ["popover", "destructive-muted"]]],
+  ["link", [["sidebar"], ["sidebar", "sidebar-active"]]],
+];
+
+for (const selector of [":root", ".dark"] as const) {
+  const theme = themeOf(selector);
+  const failures = (pairs: [string, string[][]][], need: number) =>
+    pairs.flatMap(([color, surfaces]) =>
+      surfaces.flatMap((layers) => {
+        const under = surface(theme, layers);
+        const measured = ratio(over(theme(color), under), under);
+        return measured < need ? [`${color} on ${layers.join("+")}: ${measured.toFixed(2)} < ${need}`] : [];
+      }),
+    );
+
+  test(`${selector} の文字は 4.5:1 以上`, () => expect(failures(TEXT, 4.5)).toEqual([]));
+  test(`${selector} の入力欄の枠、フォーカスの輪、状態の印は 3:1 以上`, () => expect(failures(PARTS, 3)).toEqual([]));
+}

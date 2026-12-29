@@ -34,7 +34,7 @@ export function AttentionButton({ attention, limit }: { attention: Resource<Atte
           setOpen(true);
           refresh();
         }}
-        className={cn("rounded-full max-sm:gap-1 max-sm:px-1.5 max-sm:text-xs", items.length > 0 && "border-current font-semibold")}
+        className={cn("max-sm:gap-1 max-sm:px-1.5 max-sm:text-xs", items.length > 0 && "border-current font-semibold")}
       >
         {!top && <InboxIcon aria-hidden className="text-muted-foreground" />}
         {counts.map(([kind, count]) => (
