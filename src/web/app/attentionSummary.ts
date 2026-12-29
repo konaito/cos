@@ -14,6 +14,11 @@ export type AttentionSummary = {
   label: string;
 };
 
+// 未読は、会話の末尾を見ると消える。ほかは仕事が残っている印なので、片付くか、「対応済みにする」で消す。
+export const canAck = (item: AttentionItem) => item.kind !== "review";
+
+export const ackableIn = (items: AttentionItem[], conversationId: string | undefined) => items.filter((item) => item.conversationId === conversationId && canAck(item));
+
 export function summarizeAttention({ data, reason }: Pick<Resource<AttentionState>, "data" | "reason">): AttentionSummary {
   const unsure = reason !== undefined;
   const items = data?.items ?? [];
