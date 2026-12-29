@@ -69,6 +69,43 @@ describe("実装する bot の Bash", () => {
   for (const command of allowed) test(`通す: ${command}`, () => expect(devViolation(command, "implement")).toBeUndefined());
 });
 
+describe("検証の台本を全部流す指定", () => {
+  const V = `${W}/.claude/skills/verify-app/scripts/app-verify.ts`;
+  const whole = [
+    `bun ${V} all`,
+    `bun ${V} drive all`,
+    `bun ${V} drive chat all`,
+    `cd ${W} && caffeinate -i bun .claude/skills/verify-app/scripts/app-verify.ts all > /tmp/all.log 2>&1`,
+    `V=${V}; bun $V cleanup; caffeinate -i bun $V all 2>&1 | tail -5`,
+    `export COS_X=1 V="${V}"; bun "\${V}" drive all`,
+    `W=${W}; S=$W/.claude/skills/verify-app/scripts/app-verify.ts; nohup caffeinate -i bun $S drive all > /tmp/a.log 2>&1 &\nsleep 590; tail /tmp/a.log`,
+    `V=${V}; for f in chat all; do bun $V drive $f; done`,
+    `V=${V}; F="drive all"; bun $V $F`,
+    `cd ${W}/.claude/skills/verify-app/scripts && ./run.sh all`,
+    `bash ${W}/.claude/skills/verify-app/check.sh --all`,
+    `cat > /tmp/all.sh <<'EOF'\nbun ${V} all\nEOF\nbash /tmp/all.sh`,
+  ];
+  for (const command of whole) {
+    test(`実装する bot では止める: ${command}`, () => expect(devViolation(command, "implement")).toContain("変更に関係する機能の名前"));
+    test(`検証する bot では通す: ${command}`, () => expect(devViolation(command, "verify")).toBeUndefined());
+  }
+
+  const part = [
+    `bun ${V} drive chat scroll`,
+    `V=${V}; for f in chat open; do bun $V drive $f; done; echo all`,
+    `V=${V}; bun $V drive chat > /tmp/all.log; grep -v all /tmp/all.log`,
+    `pgrep -f "${V} drive all"`,
+    `grep -rn all ${V}`,
+    `git -C ${W} add ${V} && git -C ${W} commit -m "app-verify.ts all を直す"`,
+    `cd ${W}/.claude/skills/verify-app/scripts && agent-browser close --all`,
+    `V=${V}; bun $V run chat scroll; bun $V wait`,
+    `cat > /tmp/body.md <<'EOF'\n確かめ方は \`bun ${V} all\`\nEOF`,
+    `python3 - <<'EOF'\ntext = "x"\n# bun ${V} all\nEOF`,
+    `bun install --all && bun ${V} drive chat`,
+  ];
+  for (const command of part) test(`通す: ${command}`, () => expect(devViolation(command, "implement")).toBeUndefined());
+});
+
 describe("検証する bot の Bash", () => {
   for (const command of [
     `git -C ${W} push -u origin 12-fix`,

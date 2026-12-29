@@ -496,7 +496,7 @@ Claude Codeの`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`は使いません。上限�
 - `trust.ts`は、持ち主でない人が書いた文を抜きます
 - `readonly.ts`は、`read`と`manage`のBashを、読むコマンドの一覧にある形だけに絞ります。変数、コマンド置換、ファイルへのリダイレクトなど、読めない形も止めます。設定の`bots.<名前>.scripts`にあるスクリプトだけは通します
 - `delegation.ts`は、botを立てる相手を、定義の`Agent(...)`の一覧に絞ります。確かめるのは`start_bot`を受けたサーバーです。`access.ts`は、4つの道具をCoSと`manage`のbotだけに通し、組み込みの`Agent`を全員に止めます
-- `devguard.ts`は、`implement`と`verify`を絞ります。mainへのpush、強制のpush、マージ、デプロイ、ブランチとworktreeの削除を止めます。`verify`が作れるworktreeは、自分のIDの付いた名前だけです。`implement`がファイルを書けるのは、`<projectsDir>/<repo>.wt/<名前>/`、作業の置き場、一時ディレクトリだけです
+- `devguard.ts`は、`implement`と`verify`を絞ります。mainへのpush、強制のpush、マージ、デプロイ、ブランチとworktreeの削除を止めます。`verify`が作れるworktreeは、自分のIDの付いた名前だけです。`implement`が`.claude/skills/verify-<app>/`の台本に`all`か`--all`を渡すことも止めます。同じ文の中で決まる変数と`for`の値は読みます。引数を省くと全部を流す台本、スクリプトのファイルの中、別の呼び出しで決めた変数は見つけられません。`implement`がファイルを書けるのは、`<projectsDir>/<repo>.wt/<名前>/`、作業の置き場、一時ディレクトリだけです
 - `memory.ts`は、記憶への書き込みを、その呼び出しの写しだけに絞ります
 - `trackerguard.ts`は、担当の台帳のコマンドを絞ります
 - 設定に`bashGuard`があれば、利用者のhookもbotのBashに掛けます
@@ -713,7 +713,7 @@ CLIは、次の形で動く必要があります。
 
 ### 対象のリポジトリの検証の台本
 
-`implementer`と`verifier`は、worktreeの`.claude/skills/verify-<app>/SKILL.md`を探して読み、変更に関係する台本を流します。`all`のような全部を流す指定は使いません。台本が無いリポジトリでは、無いと報告に書きます。台本を作ることと直すことはしません。
+`implementer`と`verifier`は、worktreeの`.claude/skills/verify-<app>/SKILL.md`を探して読み、変更に関係する台本だけを流します。`all`のような全部を流す指定は、`verifier`が1つのPRにつき1回まで使います。`implementer`の`all`は`devguard.ts`が止めます。`verifier`の回数は、サーバーでは数えていません。`dev-manager`が、前の検証で全部を流したかを次の`verifier`に伝えます。台本が無いリポジトリでは、無いと報告に書きます。台本を作ることと直すことはしません。
 
 スキルとしては読み込ませず、定義の指示でファイルを読ませています。セッションのcwdは`~/.cos/space`で、対象のリポジトリとworktreeは1通の途中で決まるので、起動のときに渡す`settingSources`と`additionalDirectories`では指せないからです。
 

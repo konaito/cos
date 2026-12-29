@@ -1,20 +1,23 @@
+import { createHash } from "node:crypto";
 import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { copyDefaults } from "../../../../../src/server/agents.ts";
 import { seedHome } from "../seed.ts";
-import { CLAUDE_DIR, FIXTURES, GH_ANSWER, mainCheckout, PROFILE, PUBLIC_HOST, REPO, RUN_DIR, saveState, SCRIPTS, type State, STATE_FILE } from "./place.ts";
+import { CLAUDE_DIR, evidenceRoot, FIXTURES, GH_ANSWER, mainCheckout, PROFILE, PUBLIC_HOST, REPO, RUN_DIR, saveState, SCRIPTS, type State, STATE_FILE } from "./place.ts";
 import { alive, die, freePort, sh, stopProcess } from "./process.ts";
 import { startServer, stopServer, waitForServer } from "./server.ts";
 
-function stamp(): string {
+export function stamp(): string {
   const now = new Date();
   const pad = (value: number) => String(value).padStart(2, "0");
   return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
 }
 
-function build(script: string): void {
-  const done = sh(["bun", "run", script], { cwd: REPO });
-  if (done.code !== 0) die(`bun run ${script} が失敗した\n${done.stdout}\n${done.stderr}`);
+export function build(): void {
+  for (const script of ["build", "build:site"]) {
+    const done = sh(["bun", "run", script], { cwd: REPO });
+    if (done.code !== 0) die(`bun run ${script} が失敗した\n${done.stdout}\n${done.stderr}`);
+  }
 }
 
 function putFakeClaude(camHome: string): string {
@@ -49,8 +52,9 @@ export async function launch(): Promise<State> {
   rmSync(RUN_DIR, { recursive: true, force: true });
   mkdirSync(RUN_DIR, { recursive: true });
 
-  build("build");
-  build("build:site");
+  // run から立てるときは、run が先に1回だけビルドしている。
+  const laneEvidence = process.env.COS_VERIFY_LANE_EVIDENCE;
+  if (laneEvidence === undefined) build();
 
   const records = process.env.COS_VERIFY_RECORDS ?? join(mainCheckout(), "artifacts", "ui-fixture-home");
   const home = join(RUN_DIR, "home");
@@ -84,8 +88,8 @@ export async function launch(): Promise<State> {
     camHome,
     launcher,
     agentsRoot,
-    session: `cos-verify-${stamp()}`,
-    evidenceDir: join(process.env.COS_VERIFY_EVIDENCE ?? join(mainCheckout(), "artifacts", "verify"), stamp()),
+    session: `cos-verify-${createHash("sha1").update(RUN_DIR).digest("hex").slice(0, 8)}-${stamp()}`,
+    evidenceDir: laneEvidence ?? join(evidenceRoot(), stamp()),
     startedAt: new Date().toISOString(),
     copiedRecords: seeded.copied,
     sitePid: site.pid,
