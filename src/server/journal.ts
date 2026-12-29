@@ -1,4 +1,4 @@
-import type { EventBody, LimitInfo, PersistedBody, RunStatus } from "../shared/protocol.ts";
+import type { Estimate, EventBody, LimitInfo, PersistedBody, RunStatus } from "../shared/protocol.ts";
 import type { runTurn } from "./claude.ts";
 import type { EventLog, TimedEvent } from "./events.ts";
 import { keptOf, type Kept } from "./kept.ts";
@@ -26,6 +26,8 @@ export type CrewPorts = RunListeners & {
   log: EventLog;
   load: () => CrewState;
   save: (patch: CrewState) => void;
+  // bot の所要時間の見込み。
+  estimate?: (botId: string, followUp: boolean) => Estimate;
 };
 
 // 会話の JSON に残す物（kept）が変わる出来事。
@@ -34,8 +36,18 @@ const CHANGES_KEPT = new Set<PersistedBody["kind"]>(["user_queued", "user_cancel
 export class Journal {
   readonly ledger: Ledger;
 
-  constructor(private readonly ports: Pick<CrewPorts, "log" | "save">) {
+  constructor(private readonly ports: Pick<CrewPorts, "log" | "save" | "estimate">) {
     this.ledger = new Ledger(ports.log.read());
+  }
+
+  // 見込みは画面に添えるだけなので、出せなくても bot は始める。
+  estimate(botId: string, followUp: boolean): Estimate | undefined {
+    try {
+      return this.ports.estimate?.(botId, followUp);
+    } catch (error) {
+      console.error(`${botId} の所要時間を集計できない: ${String(error)}`);
+      return undefined;
+    }
   }
 
   append(event: PersistedBody, at?: string): void {

@@ -617,7 +617,7 @@ botの定義とサーバーのコードがあるリポジトリです。checkout
 | 何が持ち主の文かを決める材料と、持ち主の文に添える画像 | `events.ts`、`kept.ts`、`records.ts`、`replay.ts`、`notice.ts`、`mail.ts`、`images.ts` |
 | 同時に動くbotの数の上限 | `slots.ts` |
 | HTTPの入口と、設定を配る | `http.ts`、`routes.ts`、`sse.ts`、`index.ts`、`app.ts`、`conversations.ts`、`conversationstore.ts` |
-| 画面に出すためだけの計算（仕事の一覧と件数、会話の題、道具の出力の切り詰め、消費の合計）。柵と同じプロセスで動く | `display.ts` |
+| 画面に出すためだけの計算（仕事の一覧と件数、会話の題、道具の出力の切り詰め、消費の合計、所要時間の見込み）。柵と同じプロセスで動く | `display.ts` |
 | 記録が無いセッションの続きを止め、端末で続けるコマンドを返す。コマンドは持ち主が端末に貼り、止める理由の文はCoSやマネージャーに届く。柵と同じプロセスで動く | `links.ts` |
 | 権限、合格の控え、botへの指示、後片付けを扱う | `botlives.ts`、`botmaker.ts`、`botruns.ts`、`bots.ts`、`contract.ts`、`crew.ts`、`crewclaims.ts`、`crewtext.ts`、`delegation.ts`、`desk.ts`、`floor.ts`、`journal.ts`、`ledger.ts`、`members.ts`、`replies.ts`、`space.ts` |
 

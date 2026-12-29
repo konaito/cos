@@ -1,4 +1,4 @@
-import type { RunStatus, StreamEvent } from "../../shared/protocol.ts";
+import type { Estimate, RunStatus, StreamEvent } from "../../shared/protocol.ts";
 
 export type TextStep = { kind: "text"; seq: number; at: string; text: string };
 export type ToolStep = {
@@ -35,6 +35,7 @@ export type Job = {
   steps: Step[];
   draft: string;
   detached?: true;
+  estimate?: Estimate;
 };
 
 export function closeJob(job: Job, status: RunStatus, endedAt?: string): Job {

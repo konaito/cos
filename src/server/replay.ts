@@ -322,6 +322,8 @@ export function replayBot(record: ReplayedBot, transcript: Transcript | undefine
           status: record.status === "running" ? "aborted" : record.status,
           reply: transcript ? (lastText?.text ?? "") : "Claude Codeの記録が無いので、中身を出せない",
           durationMs: Math.max(0, Date.parse(endedAt) - Date.parse(startedAt)),
+          // 続きを待っていた時間も含むので、所要時間の集計には使わない。
+          rebuilt: true,
         },
       },
     ],
