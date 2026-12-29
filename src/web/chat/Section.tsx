@@ -1,11 +1,11 @@
 import { ChevronRightIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 
-// reveal が変わるたびに開く。
-export function Section(props: { part: string; label: string; hint?: string; defaultOpen: boolean; reveal?: number; children: ReactNode }) {
+// reveal になったら開く。
+export function Section(props: { part: string; label: string; hint?: string; defaultOpen: boolean; reveal?: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(props.defaultOpen);
   useEffect(() => {
-    if (props.reveal !== undefined) setOpen(true);
+    if (props.reveal) setOpen(true);
   }, [props.reveal]);
   return (
     <details data-part={props.part} open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="group/section">

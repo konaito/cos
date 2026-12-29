@@ -1,8 +1,6 @@
 import { BotMessageSquareIcon } from "lucide-react";
-import { RunningRing } from "@/components/RunningRing";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { Link, paths } from "../lib/router.tsx";
 import type { BotBarState } from "./useBotBar.ts";
 
 const BAR_ID = "bot-bar";
@@ -55,29 +53,6 @@ export function BotBar({ bar }: { bar: BotBarState }) {
         アクティビティ
       </h2>
       <div data-part="bot-bar-scroll" className="min-h-0 overflow-y-auto">
-        <ul className="flex flex-col gap-1 p-2 empty:hidden">
-          {bar.entries.map(({ name, jobs }) => {
-            const [job, ...others] = jobs;
-            return (
-              <li key={name} data-bar-bot={name} data-running-jobs={jobs.length}>
-                <Link
-                  href={paths.conversation(job!.conversationId, job!.jobId)}
-                  onClick={bar.reveal}
-                  className="hover:bg-sidebar-accent focus-visible:ring-sidebar-ring flex items-center gap-2 rounded-md p-2 text-sm outline-none focus-visible:ring-2"
-                >
-                  <RunningRing count={jobs.length} />
-                  <span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
-                    <span className="truncate">{name}</span>
-                    <span className="text-muted-foreground truncate text-xs">
-                      {job!.description}
-                      {others.length > 0 && `、ほか${others.length}件`}
-                    </span>
-                  </span>
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
         <div ref={bar.setHost} />
       </div>
     </aside>

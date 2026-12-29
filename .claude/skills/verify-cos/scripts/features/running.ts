@@ -80,7 +80,7 @@ const WATCH_RINGS = probe<boolean>(`(() => {
   window.__rings = [];
   const push = () => { if (!document.querySelector("[data-conversation-link]")) return; const now = read(); if (JSON.stringify(now) !== JSON.stringify(window.__rings.at(-1))) window.__rings.push(now); };
   push();
-  new MutationObserver(push).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-running-count", "data-running-jobs", "data-conversation-id", "aria-expanded"] });
+  new MutationObserver(push).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-running-count", "data-running-jobs", "data-job-status", "data-conversation-id", "aria-expanded"] });
   return true;
 })()`);
 const RING_LOOK = probe<RingLook>(`(() => {
@@ -132,7 +132,7 @@ async function showCrowd(run: Run, crowd: string): Promise<void> {
   run.check("畳んだまま増えても開き直さず、ボタンには開いている会話の数が出る", !full.bar && full.heading === 12, JSON.stringify(full));
   await shoot(run, "03-two-digits-closed");
   browser.click(TOGGLE_BAR);
-  run.same("開くと、同じ bot が何体動いているかがバーの行で分かる", browser.eval(RINGS).bots, { "char-counter": 12 });
+  run.same("開くと、同じ bot が何体動いているかがバーのカードで分かる", browser.eval(RINGS).bots, { "char-counter": 12 });
   await shoot(run, "04-two-digits-open");
   for (const [width, height, name] of [[900, 800, "middle"], [390, 700, "narrow"]] as const) {
     browser.viewport(width, height, 2);

@@ -32,7 +32,7 @@ type ChatViewProps = {
   serverLimit: ServerState["limit"];
   onActivity: () => void;
   // bot の稼働を出す右のバー。
-  botBar: { host: HTMLElement | null; request: number; report: (conversationId: string | undefined) => void };
+  botBar: { host: HTMLElement | null; report: (conversationId: string | undefined) => void };
 };
 
 export function ChatView({ id, serverLimit, onActivity, botBar }: ChatViewProps) {
@@ -125,7 +125,7 @@ export function ChatView({ id, serverLimit, onActivity, botBar }: ChatViewProps)
                 </div>
               }
             />
-            {botBar.host && createPortal(<JobList jobs={jobs} focus={{ jobId: focusedJob, request: botBar.request }} />, botBar.host)}
+            {botBar.host && createPortal(<JobList jobs={jobs} focusedJobId={focusedJob} />, botBar.host)}
           </JobSessionsContext>
         </StopJobContext>
       </QueueActionsContext>

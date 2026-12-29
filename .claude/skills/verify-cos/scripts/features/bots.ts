@@ -58,7 +58,7 @@ async function driveSidebar(run: Run): Promise<void> {
     browser.eval<{ bots: number; links: number; footers: number; gap: number }>(`(() => {
       const content = document.querySelector('[data-sidebar="content"]');
       const sidebar = content.closest('[data-sidebar="sidebar"]');
-      return { bots: document.querySelectorAll('[data-slot="sidebar"] [data-bot-name], [data-bar-bot]').length, links: sidebar.querySelectorAll('a[href^="/bots"]').length, footers: sidebar.querySelectorAll('[data-sidebar="footer"]').length, gap: Math.round(sidebar.getBoundingClientRect().bottom - content.getBoundingClientRect().bottom) };
+      return { bots: document.querySelectorAll('[data-slot="sidebar"] [data-bot-name], [data-part="bot-bar"] [data-job-id]').length, links: sidebar.querySelectorAll('a[href^="/bots"]').length, footers: sidebar.querySelectorAll('[data-sidebar="footer"]').length, gap: Math.round(sidebar.getBoundingClientRect().bottom - content.getBoundingClientRect().bottom) };
     })()`);
   const bare = (seen: ReturnType<typeof look>) => seen.bots === 0 && seen.links === 0 && seen.footers === 0 && seen.gap === 0;
   browser.open("/");

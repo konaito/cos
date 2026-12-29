@@ -13,9 +13,8 @@ import { ToolStepView } from "./ToolStepView.tsx";
 
 export const StopJobContext = createContext<(jobId: string) => Promise<boolean>>(() => Promise.resolve(false));
 
-// URL の #job-<ID> が指す仕事。request は、同じ仕事への案内をもう一度出すときに増える。
-export type JobFocus = { jobId?: string; request: number };
-export const JobFocusContext = createContext<JobFocus>({ request: 0 });
+// URL の #job-<ID> が指す仕事の ID。
+export const FocusedJobContext = createContext<string | undefined>(undefined);
 
 const CARD_STATE: Record<JobStatus, TaskCardState> = {
   running: "working",
@@ -76,17 +75,17 @@ function Transcript({ job, running }: { job: Job; running: boolean }) {
   );
 }
 
-// カードの開け閉め。reveal は、URL が指す仕事がこの仕事の下にあるときの、案内の番号。
+// カードの開け閉め。reveal は、URL が指す仕事がこの仕事の下にあること。
 function useJobOpen(job: Job) {
   const [chosenOpen, setChosenOpen] = useState<boolean>();
-  const focus = useContext(JobFocusContext);
-  const focused = focus.jobId === job.jobId;
+  const focusedJobId = useContext(FocusedJobContext);
+  const focused = focusedJobId === job.jobId;
   // 指された仕事が下にあるときは、そこまで開く。
-  const reveal = !focused && focus.jobId !== undefined && hasJob(job, focus.jobId) ? focus.request : undefined;
+  const reveal = !focused && focusedJobId !== undefined && hasJob(job, focusedJobId);
   useEffect(() => {
-    if (reveal !== undefined) setChosenOpen(true);
+    if (reveal) setChosenOpen(true);
   }, [reveal]);
-  const open = chosenOpen ?? (job.status === "error" || reveal !== undefined);
+  const open = chosenOpen ?? (job.status === "error" || reveal);
   return { focused, reveal, open, setOpen: setChosenOpen };
 }
 
@@ -168,7 +167,7 @@ export function JobCard({ job }: { job: Job }) {
         part="transcript"
         label="botの会話"
         hint={toolCount > 0 ? `操作${toolCount}回` : undefined}
-        defaultOpen={running || reveal !== undefined}
+        defaultOpen={running || reveal}
         reveal={reveal}
       >
         <Transcript job={job} running={running} />

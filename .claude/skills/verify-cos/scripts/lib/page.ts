@@ -17,7 +17,7 @@ export const BAR = probe<Bar>(`(() => {
     count: toggle ? Number(toggle.dataset.runningCount) : null,
     expanded: toggle?.getAttribute("aria-expanded") ?? null,
     open: bar !== null && !bar.hidden,
-    bots: Object.fromEntries([...document.querySelectorAll("[data-bar-bot]")].map((e) => [e.dataset.barBot, Number(e.dataset.runningJobs)])),
+    bots: [...document.querySelectorAll('[data-part="job-list"] [data-job-id][data-job-status="running"]')].reduce((all, e) => ({ ...all, [e.dataset.botId]: (all[e.dataset.botId] ?? 0) + 1 }), {}),
   };
 })()`);
 export type Bar = { count: number | null; expanded: string | null; open: boolean; bots: Record<string, number> };
