@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import * as fs from "node:fs";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,7 +8,8 @@ import { App } from "../src/server/app.ts";
 import { callerCheck, macos, type CallerCheck } from "../src/server/commandcaller.ts";
 import { loadConfig } from "../src/server/config.ts";
 import { confineProfile } from "../src/server/confine.ts";
-import { isProtected, settingsBackupDir } from "../src/server/guard.ts";
+import type { Policy } from "../src/server/access.ts";
+import { denyAgentsDirWrites, isProtected, settingsBackupDir } from "../src/server/guard.ts";
 import { createFetch } from "../src/server/http.ts";
 import { SETTING_KEYS } from "../src/server/settings.ts";
 import { CONFIG_KEYS } from "../src/server/settingsguard.ts";
@@ -135,6 +137,64 @@ describe("保存する", () => {
     expect(read.exitCode).not.toBe(0);
     expect(read.stdout.toString()).toBe("");
   });
+
+  // rename の直前で止めて、実際に使われた下書きの名前で確かめる。
+  async function atRename(check: (draft: string, target: string) => void | Promise<void>) {
+    const rename = fs.renameSync;
+    let seen: [string, string] | undefined;
+    const spy = spyOn(fs, "renameSync").mockImplementation((from, to) => {
+      seen = [String(from), String(to)];
+    });
+    try {
+      expect((await screen().save({ maxBots: 5 })).status).toBe(200);
+      expect(seen).toBeDefined();
+      await check(...seen!);
+    } finally {
+      spy.mockRestore();
+    }
+    rename(...seen!);
+  }
+
+  function linked() {
+    mkdirSync(join(home, "dotfiles"));
+    const real = join(home, "dotfiles", "settings.json");
+    writeFileSync(real, ORIGINAL);
+    rmSync(file);
+    symlinkSync(real, file);
+  }
+
+  const places = () => ({ agentsRoot: ROOT, home, space: join(home, "space"), settingsFile: file });
+
+  for (const [kind, arrange] of [["普通の設定ファイル", () => {}], ["リンクの設定ファイル", linked]] as const) {
+    test(`${kind}の下書きは、柵の bot が Write、Edit、Bash で指せない`, async () => {
+      arrange();
+      await atRename(async (draft, target) => {
+        const hook = denyAgentsDirWrites({ of: () => ({ access: "fenced", fenced: true }) } as unknown as Policy, places());
+        const call = async (tool_name: string, tool_input: Record<string, unknown>) =>
+          JSON.stringify(await hook({ hook_event_name: "PreToolUse", tool_name, tool_input, cwd: join(home, "space") } as never, undefined, { signal: new AbortController().signal }));
+        for (const path of [draft, `${target}.tmp-1-1`, `${target}.TMP-1-1`]) {
+          expect(isProtected(path, places()), path).toBe(true);
+          for (const tool of ["Write", "Edit"]) expect(await call(tool, { file_path: path }), `${tool} ${path}`).toContain("deny");
+          expect(await call("Bash", { command: `echo x > ${path}` }), path).toContain("deny");
+        }
+      });
+      expect(JSON.parse(readFileSync(file, "utf8")).maxBots).toBe(5);
+    });
+
+    test.skipIf(process.platform !== "darwin" || process.env[CONFINED] !== undefined)(`${kind}の下書きは、包みの中から作ることも書き換えることもできない`, async () => {
+      arrange();
+      await atRename((draft, target) => {
+        const written = readFileSync(draft, "utf8");
+        const made = [`${target}.tmp-1-1`, `${target}.TMP-2-2`];
+        for (const path of [draft, ...made]) {
+          const run = Bun.spawnSync(["/usr/bin/sandbox-exec", "-p", confineProfile(places()), "/bin/sh", "-c", 'echo x >> "$0"', path], { stdout: "ignore", stderr: "ignore" });
+          expect(run.exitCode, path).not.toBe(0);
+        }
+        expect(readFileSync(draft, "utf8")).toBe(written);
+        for (const path of made) expect(existsSync(path), path).toBe(false);
+      });
+    });
+  }
 
   test("ファイルが無ければ作る", async () => {
     rmSync(file);

@@ -623,7 +623,7 @@ CoSに掛かるhookは、次のものを止めません。
 
 保存の口が受けるのは、`settingsscreen.ts`の`EDITABLE_KEYS`にあるキーだけです。いまは`maxBots`だけです。ほかのキーが1つでも混ざった要求は、まとめて断ります。権限を広げる項目（`bots`、`bashGuard`、`github`、`tracker`）と、動かすプログラムや権限の効く場所を決める項目（`service`、`cam`、`projectsDir`）は、画面では見るだけです。
 
-書き換える前の版は`~/.cos/config-backups/`に残します。中身は設定ファイルの写しなので、`guard.ts`と「Bashの包み」は設定ファイルと同じように閉じます。
+書き換える前の版は`~/.cos/config-backups/`に残します。中身は設定ファイルの写しなので、`guard.ts`と「Bashの包み」は設定ファイルと同じように閉じます。保存の下書き（設定ファイルの実体の隣の`<名前>.tmp-…`）も、この頭を持つ名前を同じ2つで閉じます。
 
 権限の項目を画面から変えられないのは、この口を通る相手を人だけだと示せないためです。上の「コマンドを動かす口」にあるとおり、`scripts`でブラウザ操作のCLIを持つbotは、持ち主のふだんのChromeで遠隔操作が有効だと画面のボタンを押せます。制限の無いbotは、手の込んだ細工ができます。同じ経路で`maxBots`の保存もできます。制限の無いbotは、`config.json`の`maxBots`を直接書き換えることもできます。
 
@@ -632,7 +632,7 @@ CoSに掛かるhookは、次のものを止めません。
 botのcwdは指示の置き場（`~/.cos/space`）です。そのため、worktreeの`CLAUDE.md`を相対パスで触る文は、文字列だけでは指示の置き場の`CLAUDE.md`と区別できないことがあります。区別できない文は、止める代わりに、守る場所を開けないようにして動かします。
 
 - Bashは、Claude Codeの`CLAUDE_CODE_SHELL_PREFIX`で、`~/.cos/confine.sh`を通ります。台本は、返事やbotの始まりにサーバーが書き出します。指示のファイルの名前が無い文は、そのまま動きます
-- 包みの中で読み書きを止める場所は、`~/.cos`と`~/.cos/space`の指示のファイルと`.claude/`（記憶を除く）、設定と設定の前の版、モデルの控え、会話の控えと正本（`tool-results/`を除く）、合格の控え、更新の指示、動いているverifierの控え、包みの台本、本体のcheckoutです。本体のcheckoutのうち、`.git/`、`artifacts/`、`node_modules/`は開けます。worktreeの`git`と、検証の証拠に要るためです。`.git/`の`index`、`HEAD`、`hooks/`への書き込みは止めます
+- 包みの中で読み書きを止める場所は、`~/.cos`と`~/.cos/space`の指示のファイルと`.claude/`（記憶を除く）、設定と設定の前の版と保存の下書き、モデルの控え、会話の控えと正本（`tool-results/`を除く）、合格の控え、更新の指示、動いているverifierの控え、包みの台本、本体のcheckoutです。本体のcheckoutのうち、`.git/`、`artifacts/`、`node_modules/`は開けます。worktreeの`git`と、検証の証拠に要るためです。`.git/`の`index`、`HEAD`、`hooks/`への書き込みは止めます
 - 守る場所とその上のフォルダの改名も止めます。包みの中からは、`launchd`、`open`、AppleEventで外のプログラムを起動できません
 - hookが判定をゆずるのは、相対パスをcwdから解いたときだけ指示の置き場に当たる文です。絶対パス、`cd`と`-C`の先、行き先が確実に決まる形で当たる文は、今までどおりhookが理由をつけて止めます
 - 外で動いているプログラムにファイルを開かせられる道具（`agent-browser`、`tmux`、`screen`、`docker`、`podman`、`ssh`）を打つ文と、名前を引用符で切った文も、今までどおりhookが止めます。`agent-browser`の`close`は通します

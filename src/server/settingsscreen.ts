@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import type { BotPermission, SettingRow, SettingsChange, SettingsView } from "../shared/settings.ts";
 import { currentPolicy } from "./claude.ts";
 import type { Config } from "./config.ts";
-import { settingsBackupDir } from "./guard.ts";
+import { settingsBackupDir, settingsDraftPrefix } from "./guard.ts";
 import { parseSettings, type Settings } from "./settings.ts";
 
 export const EDITABLE_KEYS = ["maxBots"] as const satisfies readonly (keyof SettingsChange)[];
@@ -127,7 +127,7 @@ export function saveSettings(config: Config, body: unknown): void {
   };
   if (text !== undefined) write(backupName(config.home), text);
   // 返事のたびに読むファイルなので、書きかけを見せない。
-  const draft = `${target}.tmp-${process.pid}-${Date.now()}`;
+  const draft = `${settingsDraftPrefix(config.settingsFile)}${process.pid}-${Date.now()}`;
   write(draft, `${JSON.stringify(next, null, 2)}\n`);
   renameSync(draft, target);
 }

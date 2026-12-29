@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { approvalsDir } from "./approvals.ts";
 import { looseCommands, programOf } from "./commands.ts";
-import { confineScript, INSTRUCTION_FILES, MEMORIES, modelChoiceFile, settingsBackupDir, type Places } from "./guard.ts";
+import { confineScript, INSTRUCTION_FILES, MEMORIES, modelChoiceFile, settingsBackupDir, settingsDraftPrefix, type Places } from "./guard.ts";
 import { realOrSelf } from "./paths.ts";
 import { projectsDir } from "./transcript.ts";
 import { updateDir } from "./updatefiles.ts";
@@ -79,6 +79,7 @@ export function confineProfile({ agentsRoot, home, space, settingsFile }: Places
     "(deny job-creation lsopen appleevent-send)",
     `(deny file-read-data file-write* file-link file-clone ${[
       ...new Set(closed),
+      `(regex #"^${pattern(settingsDraftPrefix(settingsFile))}")`,
       except(under(instructions), ...MEMORIES.map((name) => under(join(instructions, name)))),
       except(under(records), `(regex #"^${pattern(records)}/[^/]+/[^/]+/tool-results(/|$)")`),
       // worktree の git は本体の .git に書く。検証の証拠は本体の artifacts に置く。
