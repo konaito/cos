@@ -119,7 +119,7 @@ export class Bots {
     const id = `b-${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}`;
     const record: BotRecord = { id, bot, title: oneLine(title, 80) || bot, parentId, startedAt: new Date().toISOString(), status: "running", made: [] };
     const member = this.members.add(record, [letter(prompt)]);
-    this.journal.append({ kind: "job_started", jobId: id, botId: bot, description: record.title, prompt, detached: true, ...(parentId ? { parentJobId: parentId } : {}) });
+    this.journal.append({ kind: "job_started", jobId: id, botId: bot, description: record.title, prompt, detached: true, estimate: this.journal.estimate(bot, false), ...(parentId ? { parentJobId: parentId } : {}) });
     const failed = this.lives.bringUp(member);
     if (failed !== undefined) return { ok: false, text: `${bot}「${record.title}」 id=${id} は動いていない。${failed}` };
     return { ok: true, text: `立てた: ${bot}「${record.title}」 id=${id}。外で動いている。終わると知らせが届くので、待たずに返事を終えてよい。結果はまだ無いので、推測で書かない` };

@@ -1,3 +1,4 @@
+import type { Estimate } from "../../shared/protocol.ts";
 import { ADD_BOT_TOOL, LIST_BOTS_TOOL, START_BOT_TOOL, STOP_BOT_TOOL, TELL_BOT_TOOL } from "../../shared/protocol.ts";
 import type { JobStatus } from "../model/jobs.ts";
 
@@ -28,6 +29,19 @@ export function formatDuration(ms: number): string {
   const minutes = Math.floor(seconds / 60);
   if (minutes < 60) return `${minutes}分${String(seconds % 60).padStart(2, "0")}秒`;
   return `${Math.floor(minutes / 60)}時間${String(minutes % 60).padStart(2, "0")}分`;
+}
+
+// 見込みは幅のある値なので、1分以上は分に丸める。
+function roughly(ms: number): string {
+  if (ms < 59_500) return `${Math.max(1, Math.round(ms / 1000))}秒`;
+  const minutes = Math.round(ms / 60_000);
+  if (minutes < 60) return `${minutes}分`;
+  return `${Math.floor(minutes / 60)}時間${String(minutes % 60).padStart(2, "0")}分`;
+}
+
+export function formatEstimate({ count, medianMs, p90Ms }: Estimate): string {
+  if (medianMs === undefined || p90Ms === undefined) return `実績不足（過去${count}件）`;
+  return `推測 ${roughly(medianMs)} / p90 ${roughly(p90Ms)}（過去${count}件）`;
 }
 
 export function formatRemaining(ms: number): string {

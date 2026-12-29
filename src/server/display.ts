@@ -1,4 +1,4 @@
-import type { JobSummary, LogEvent, RunningJob, RunUsage } from "../shared/protocol.ts";
+import type { Estimate, JobSummary, LogEvent, RunningJob, RunUsage } from "../shared/protocol.ts";
 
 // 画面に出すためだけの計算。見張りと同じプロセスで動くので、持ち主がマージする（authority.ts の mergeableInOwnRepo）。
 // 次の物は置かない。持ち主の文、モデルに届く文、許可と上限の判断に使う値、ファイルとプロセスと通信。
@@ -72,4 +72,55 @@ export function jobStatsOf(jobs: JobSummary[]): { jobCount: number; lastJobAt?: 
       .filter((job) => job.status === "running")
       .map(({ jobId, conversationId, description, startedAt }) => ({ jobId, conversationId, description, startedAt })),
   };
+}
+
+// これより少ないと p90 が最大値と変わらず、1件で大きく動くので、数字を出さない。
+export const MIN_SAMPLES = 5;
+
+export type Sample = { botId: string; followUp: boolean; ms: number };
+type Segment = { botId: string; followUp: boolean; ms?: number; done: boolean; told: boolean };
+
+// 1つの会話のログから、bot の実行にかかった時間を拾う。最初の実行と、tell_bot で続きを頼んだ実行は分ける。
+// 数えるのは、終わった（done）実行だけ。失敗、停止、時間切れは、仕事が終わるまでの時間ではない。
+export function samplesOf(events: LogEvent[]): Sample[] {
+  const samples: Sample[] = [];
+  const segments = new Map<string, Segment>();
+  const take = ({ botId, followUp, ms, done }: Segment) => {
+    if (done && ms !== undefined) samples.push({ botId, followUp, ms });
+  };
+  for (const event of events) {
+    if (event.kind === "job_started") {
+      // detached でないのは、返事と一緒に終わる古い形の記録。
+      if (event.detached) segments.set(event.jobId, { botId: event.botId, followUp: false, ms: 0, done: false, told: false });
+      continue;
+    }
+    if (event.kind !== "job_message" && event.kind !== "job_resumed" && event.kind !== "job_finished") continue;
+    const segment = segments.get(event.jobId);
+    if (!segment) continue;
+    if (event.kind === "job_message") segment.told = true;
+    else if (event.kind === "job_finished") {
+      // 0 や欠けた値、記録から作り直した値は実測ではない。
+      const measured = !event.rebuilt && event.durationMs !== undefined && event.durationMs > 0;
+      segment.ms = measured && segment.ms !== undefined ? segment.ms + event.durationMs! : undefined;
+      segment.done = event.status === "done";
+      segment.told = false;
+    } else if (segment.told) {
+      take(segment);
+      Object.assign(segment, { followUp: true, ms: 0, done: false });
+    } else {
+      // 追加の指示が無いのに続くのは、終わり際に届いた文を読むためで、同じ実行の続き。
+      segment.done = false;
+    }
+  }
+  for (const segment of segments.values()) take(segment);
+  return samples;
+}
+
+// 推測は中央値、p90 は小さい順で9割目の値。
+export function estimateOf(durations: number[]): Estimate {
+  const count = durations.length;
+  if (count < MIN_SAMPLES) return { count };
+  const sorted = [...durations].sort((a, b) => a - b);
+  const medianMs = Math.round((sorted[Math.floor((count - 1) / 2)]! + sorted[Math.floor(count / 2)]!) / 2);
+  return { count, medianMs, p90Ms: sorted[Math.ceil((count * 9) / 10) - 1]! };
 }

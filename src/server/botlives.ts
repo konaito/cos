@@ -50,7 +50,9 @@ export class BotLives {
   }
 
   resume(member: Member, earlier?: string): string | undefined {
-    this.journal.append({ kind: "job_resumed", jobId: member.record.id });
+    // earlier があるのは、終わり際に届いた文を読む続きで、前の見込みのまま。
+    const estimate = earlier === undefined ? this.journal.estimate(member.record.bot, true) : undefined;
+    this.journal.append({ kind: "job_resumed", jobId: member.record.id, estimate });
     return this.bringUp(member, earlier);
   }
 

@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { TaskCard, type TaskCardState } from "@/components/assistant-ui/elements/task-card";
-import { firstLine, formatDuration, STATUS_LABEL } from "../lib/format.ts";
+import { firstLine, formatDuration, formatEstimate, STATUS_LABEL } from "../lib/format.ts";
 import { Link, paths } from "../lib/router.tsx";
 import { useNow } from "../lib/useResource.ts";
 import { childJobs, elapsedOf, hasJob, type Job, type JobStatus } from "../model/jobs.ts";
@@ -146,6 +146,11 @@ export function JobCard({ job }: { job: Job }) {
         <span className="block break-words whitespace-normal">
           <span className="font-medium">{job.botId || "名前なし"}</span>
           <span className="text-muted-foreground ms-2">{job.description}</span>
+          {running && job.estimate && (
+            <span data-part="estimate" className="text-muted-foreground block text-xs font-normal">
+              {formatEstimate(job.estimate)}
+            </span>
+          )}
         </span>
       }
       meta={failed ? STATUS_LABEL[job.status] : undefined}

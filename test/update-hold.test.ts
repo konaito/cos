@@ -10,11 +10,14 @@ import { currentPolicy, runTurn, type TurnRequest, type TurnResult } from "../sr
 import { loadConfig, type Config } from "../src/server/config.ts";
 import { ConversationManager } from "../src/server/conversations.ts";
 import { RESUME_TEXT } from "../src/server/crewtext.ts";
+import { samplesOf } from "../src/server/display.ts";
 import { EventLogs } from "../src/server/events.ts";
 import { floorOf } from "../src/server/floor.ts";
 import { PAUSED } from "../src/server/gate.ts";
 import { letter } from "../src/server/mail.ts";
 import { controlFile, writeJson } from "../src/server/updatefiles.ts";
+import { applyEvents, EMPTY_TIMELINE } from "../src/web/model/timeline.ts";
+import { jobsOf } from "../src/web/model/queries.ts";
 
 const roots: string[] = [];
 afterAll(() => {
@@ -543,6 +546,36 @@ describe("更新のために止めて、続きから動かす", () => {
     const ended = after.manager.log(id).read().find((event) => event.kind === "job_finished");
     expect(ended).toMatchObject({ status: "done" });
     expect(ended?.durationMs).toBeGreaterThanOrEqual(week);
+  });
+
+  test("止めて続きから動いた bot は、所要時間の実績に1件だけ数え、止まっていた時間を足さず、カードの見込みも変えない", async () => {
+    const before = world(async (turn) => (turn.bot === "cos" ? void (await turn.use("start_bot", START)) : work(turn)));
+    const { id } = before.manager.create();
+    before.manager.send(id, "頼む");
+    await until(() => before.turns.length === 2 && !before.manager.get(id)!.replying);
+    before.pause();
+    await until(() => !before.manager.busy());
+    const root = copyOf(before.root);
+    const file = join(root, "conversations", `${id}.json`);
+    const saved = JSON.parse(readFileSync(file, "utf8"));
+    const ranMs = 60 * 60_000;
+    saved.bots[0].paused.ranMs = ranMs;
+    writeFileSync(file, JSON.stringify(saved));
+    await Bun.sleep(50);
+    const continuedAt = Date.now();
+    const after = world(async (turn) => (turn.bot === "cos" ? undefined : "終わり"), root);
+    await after.manager.recover();
+    await until(() => after.turns.length === 2 && !after.manager.busy());
+    const log = [...after.manager.log(id).read()];
+    const jobEvents = log.filter((event) => event.kind === "job_started" || event.kind === "job_resumed" || event.kind === "job_finished");
+    expect(jobEvents.map((event) => event.kind)).toEqual(["job_started", "job_finished"]);
+    const samples = samplesOf(log);
+    expect(samples).toEqual([{ botId: "researcher", followUp: false, ms: expect.any(Number) }]);
+    expect(samples[0]!.ms).toBeGreaterThanOrEqual(ranMs);
+    expect(samples[0]!.ms).toBeLessThanOrEqual(ranMs + Date.now() - continuedAt);
+    const jobIn = (events: typeof log) => applyEvents(EMPTY_TIMELINE, events).items.flatMap((item) => (item.kind === "run" ? jobsOf(item) : []))[0];
+    expect(jobIn(log.filter((event) => event.kind !== "job_finished"))).toMatchObject({ status: "running", estimate: { count: 0 } });
+    expect(jobIn(log)).toMatchObject({ status: "done", estimate: { count: 0 }, durationMs: samples[0]!.ms });
   });
 });
 
