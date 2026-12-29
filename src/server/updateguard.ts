@@ -1,8 +1,9 @@
 import type { HookCallback } from "@anthropic-ai/claude-agent-sdk";
 import { homedir } from "node:os";
 import { basename, resolve } from "node:path";
-import { looseCommands } from "./devguard.ts";
-import { findPath, isInside, mentionsPath } from "./guard.ts";
+import { looseCommands } from "./commands.ts";
+import { denyFinal } from "./hooks.ts";
+import { findPath, isInside, mentionsPath } from "./paths.ts";
 import { updateDir } from "./updatefiles.ts";
 
 const RUNNERS = new Set(["bun", "bunx", "node", "deno", "npm", "pnpm", "yarn"]);
@@ -67,12 +68,6 @@ export function denyUpdateAccess(home: string): HookCallback {
     const target = String(file_path ?? notebook_path ?? path ?? "");
     const touches = input.tool_name === "Bash" ? runsUpdater(String(command ?? ""), input.cwd) || pointsInside(String(command ?? ""), dir, input.cwd) : target !== "" && within(dir, target, input.cwd);
     if (!touches) return {};
-    return {
-      hookSpecificOutput: {
-        hookEventName: "PreToolUse",
-        permissionDecision: "deny",
-        permissionDecisionReason: `CoS の決まりで止めた: サーバーの更新の指示と状態（${dir}）、更新役のコマンド（scripts/update/、bun run updater）は、持ち主と更新役だけが使う。bot は読み書きも実行もしない。別の書き方で回避せず、できなかったこととして報告する`,
-      },
-    };
+    return denyFinal(`サーバーの更新の指示と状態（${dir}）、更新役のコマンド（scripts/update/、bun run updater）は、持ち主と更新役だけが使う。bot は読み書きも実行もしない`);
   };
 }
