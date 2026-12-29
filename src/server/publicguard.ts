@@ -1,9 +1,11 @@
 import type { HookCallback } from "@anthropic-ai/claude-agent-sdk";
+import { ENTRANCE_AGENT } from "../shared/protocol.ts";
 import type { Policy } from "./access.ts";
 import { looseCommands } from "./commands.ts";
 import type { Github } from "./config.ts";
 import { commandOf, denyFinal } from "./hooks.ts";
 import { candidateDirs } from "./paths.ts";
+import { releaseKind } from "./releaseguard.ts";
 import { run, type Visibility } from "./world.ts";
 
 const REPO_CREATE_ENDPOINT = /(^|[\s"'/])(user\/repos|orgs\/[^\s/"']+\/repos)(?=$|[\s"'?])/;
@@ -107,6 +109,8 @@ export function denyPublicRepo(policy: Policy, { ownRepos }: Github): HookCallba
   return async (input) => {
     if (input.hook_event_name !== "PreToolUse" || input.tool_name !== "Bash") return {};
     const command = commandOf(input.tool_input);
+    // 入口の CoS の、画面の許可が要る操作は、guardRelease が決める。ここで断ると、持ち主が押しても通らない。
+    if (input.agent_type === ENTRANCE_AGENT && releaseKind("Bash", input.tool_input)) return {};
     // 実装する bot の push は、宛先と中身を authority.ts の hook が見る。
     const reason =
       publicRepoViolation(command) ??

@@ -22,8 +22,17 @@ function gitViolation(args: string[], role: Role): string | undefined {
   const sub = args[i];
   const rest = args.slice(i + 1);
   if (role === "verify" && ["push", "commit", "merge", "rebase", "reset", "clean", "stash"].includes(sub ?? "")) return `検証する bot は git ${sub} をしない`;
-  if (sub === "worktree" && rest[0] === "remove") return "worktree を消さない";
-  if (sub === "branch" && rest.some((arg) => /^(-[a-zA-Z]*[dD]|--delete)/.test(arg))) return "ブランチを消さない";
+  // 持ち主が頼んだ削除は、実装する bot がする。git が断る物（未コミットの変更、未マージのコミット）は押し切らせない。
+  const forced = rest.some((arg) => /^(-[a-zA-Z]*f|--f)/.test(arg));
+  if (sub === "worktree" && rest[0] === "remove") {
+    if (role === "verify") return "worktree を消さない";
+    if (forced) return "worktree を --force で消さない";
+    if (rest.some((arg) => verifyWorktreeOf(basename(arg)) !== undefined)) return "検証の worktree は消さない。サーバーが片付ける";
+  }
+  if (sub === "branch" && rest.some((arg) => /^(-[a-zA-Z]*[dD]|--delete)/.test(arg))) {
+    if (role === "verify") return "ブランチを消さない";
+    if (forced || rest.some((arg) => /^-[a-zA-Z]*D/.test(arg))) return "ブランチを -D や --force で消さない";
+  }
   if (sub !== "push") return undefined;
   const flags = rest.filter((arg) => arg.startsWith("-"));
   const [remote, ...refs] = rest.filter((arg) => !arg.startsWith("-"));

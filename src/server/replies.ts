@@ -17,7 +17,8 @@ const MAX_STARTS_PER_ASK = 30;
 
 type Cause = "user" | "notices" | "carried";
 // 返事1回ぶんの材料。asked は、最後に渡した持ち主の文が bot を作る頼みか。owned は、途中で足した持ち主の文。
-type Draft = { cause: Cause; letters: Letter[]; asked: boolean; owned: Set<string> };
+// byOwner は、持ち主の文がこの返事に届いたか。CoS の手元の道具は、これが立つまで使えない。
+type Draft = { cause: Cause; letters: Letter[]; asked: boolean; byOwner: boolean; owned: Set<string> };
 type Result = Pick<TurnResult, "sessionId" | "status" | "detail" | "limit" | "turns" | "usage" | "unread" | "paused">;
 
 const restored = (said: Said[]) => said.map(({ text, images }) => letter(text, images));
@@ -32,7 +33,7 @@ export class Replies {
   // サーバーが止まって中断した bot がある間は、持ち主が次に送るまで、CoS は bot を動かさない。
   #noStarts = false;
   // 更新のために途中で止めた返事。続きを始めるまで残る。
-  #paused?: { asked: boolean };
+  #paused?: { asked: boolean; byOwner?: boolean };
   // 返事の始めに渡し、Claude Code が始まったと確かめていない文。知らせはログから戻るので入れない。
   #opening: Letter[] = [];
 
@@ -201,7 +202,7 @@ export class Replies {
 
   #gather(cause: Cause): Draft {
     const letters = this.#carried.splice(0);
-    const draft: Draft = { cause, letters, asked: this.#paused?.asked ?? false, owned: new Set() };
+    const draft: Draft = { cause, letters, asked: this.#paused?.asked ?? false, byOwner: this.#paused?.byOwner ?? false, owned: new Set() };
     this.#paused = undefined;
     if (cause === "user") {
       this.#ownerSpoke();
@@ -215,6 +216,8 @@ export class Replies {
       if (notices.length === 0) this.journal.append({ kind: "notices", jobIds: [] });
       letters.push(...notices);
     }
+    // 読まれずに次の返事へ持ち越した持ち主の文も数える。
+    draft.byOwner ||= letters.some(({ owner }) => owner);
     this.save();
     return draft;
   }
@@ -243,7 +246,7 @@ export class Replies {
     const [messageId, { text, images }] = entry;
     const asked = ownerAsked(text, this.journal.recentTalk());
     this.journal.append({ kind: "user", text, messageId, ...(images ? { images } : {}), ...(during ? { during } : {}) });
-    return { letter: letter(text, images), asked };
+    return { letter: { ...letter(text, images), owner: true }, asked };
   }
 
   #takeNotices(during: boolean): Letter[] {
@@ -255,12 +258,17 @@ export class Replies {
     return [...(jobs.length > 0 ? [letter(noticeText(jobs, stillRunningText(this.members, undefined)))] : []), ...(commands.length > 0 ? [letter(commandText(commands))] : [])];
   }
 
-  #request(draft: Draft, policy: Policy, profile: () => string): Pick<TurnRequest, "bot" | "policy" | "desk" | "more" | "onEvent" | "onSession"> {
+  #request(draft: Draft, policy: Policy, profile: () => string): Pick<TurnRequest, "bot" | "policy" | "desk" | "byOwner" | "more" | "onRead" | "onEvent" | "onSession"> {
     return {
       bot: ENTRANCE_AGENT,
       policy,
       desk: entranceDesk(this.config, policy, this.leadOf(() => policy), () => draft.asked),
+      byOwner: () => draft.byOwner,
       more: () => this.#more(draft),
+      // 途中で足した文は、読まれてから数える。足しただけで立てると、知らせを読んで決めた操作が通る。
+      onRead: (read) => {
+        draft.byOwner ||= read.some(({ owner }) => owner);
+      },
       onEvent: (event) => this.journal.emit(event),
       onSession: ({ sessionId, model, agents }) => {
         this.ports.save({ sessionId });
@@ -273,10 +281,10 @@ export class Replies {
   }
 
   // 更新のために止めた返事を、続きから始められる形で閉じる。
-  #setAside({ letters, asked }: Draft, { sessionId, status, detail, turns, usage, unread }: Result, durationMs: number): void {
+  #setAside({ letters, asked, byOwner }: Draft, { sessionId, status, detail, turns, usage, unread }: Result, durationMs: number): void {
     const read = sessionId !== undefined && letters.some((given) => !unread.includes(given));
     this.#carried = [...(read ? [letter(RESUME_TEXT)] : []), ...unread];
-    this.#paused = { asked };
+    this.#paused = { asked, byOwner };
     this.#noticesWanted = true;
     this.#opening = [];
     this.journal.append({ kind: "run_finished", status, paused: true, detail, turns, usage, durationMs, carried: this.#carried.map(({ text, images }) => ({ text, ...(images ? { images } : {}) })) });
