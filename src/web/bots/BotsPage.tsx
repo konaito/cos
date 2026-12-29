@@ -34,7 +34,7 @@ export function BotsPage({ bots, agentsDir }: { bots: Resource<BotSummary[]>; ag
   return (
     <div className="flex flex-col gap-4" data-page="bots">
       <header className="flex flex-col gap-1">
-        <h1 className="text-2xl font-medium tracking-tight">bot</h1>
+        <h1 className="text-xl font-semibold">bot</h1>
         <p className="text-muted-foreground text-sm">
           チャットで「〇〇するbotを作って」と頼むと増えます。追加した定義の置き場は<code className={cn(chip, "mx-1 break-all")}>{`${agentsDir ?? ".claude/agents"}/local`}</code>です。
         </p>

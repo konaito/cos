@@ -6,7 +6,7 @@ import { useResource } from "../lib/useResource.ts";
 // 別の画面で変えた分を拾う間隔。
 const REFRESH_MS = 60_000;
 const SELECT =
-  "text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 [&>option]:bg-popover [&>option]:text-popover-foreground h-7 min-w-0 cursor-pointer appearance-none truncate rounded-md bg-transparent px-1.5 text-xs outline-none [field-sizing:content] hover:bg-foreground/[0.04] focus-visible:ring-1";
+  "text-muted-foreground hover:text-foreground [&>option]:bg-popover [&>option]:text-popover-foreground h-7 min-w-0 cursor-pointer appearance-none truncate rounded-md bg-transparent px-1.5 text-xs [field-sizing:content] hover:bg-accent";
 
 // CoS のモデルと effort。全部の会話で共通で、次の返事から使う。一覧を取れないときは何も出さない。
 export function ModelPicker() {

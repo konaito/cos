@@ -17,7 +17,7 @@ export function RunningRing({ count, className }: { count: number; className?: s
     <span
       data-part="running-ring"
       data-running-count={count}
-      className={cn("text-foreground/70 relative inline-flex size-[22px] shrink-0 items-center justify-center", className)}
+      className={cn("text-muted-foreground relative inline-flex size-[22px] shrink-0 items-center justify-center", className)}
     >
       <svg aria-hidden viewBox={`0 0 ${SIZE} ${SIZE}`} className="absolute inset-0 size-full! animate-spin [animation-duration:1.6s] motion-reduce:animate-none">
         <circle {...circle} className="opacity-20" />

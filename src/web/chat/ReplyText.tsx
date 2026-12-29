@@ -31,7 +31,7 @@ function BotName({ name }: { name: string }) {
         data-part="bot-name"
         data-bot={name}
         aria-description={role}
-        className="focus-visible:ring-ring/50 cursor-help rounded-sm text-violet-600 outline-none focus-visible:ring-2 dark:text-violet-400"
+        className="text-done cursor-help rounded-sm"
       >
         {name}
       </TooltipTrigger>

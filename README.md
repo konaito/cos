@@ -245,6 +245,7 @@ bun run routing production
 
 - 決まり: `CLAUDE.md`
 - 設計: `docs/design.md`
+- 画面の見た目の決まり: `docs/ui.md`
 - 常駐と自動の更新: `docs/service.md`
 
 ライセンスはMITです。`src/web/components`には、ほかのMITの部品を写したものがあります。元の表示は、同じ場所の`LICENSE`にあります。

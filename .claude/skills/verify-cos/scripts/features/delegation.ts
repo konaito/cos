@@ -16,7 +16,7 @@ async function showRecorded(run: Run): Promise<void> {
   run.same("終わった会話では、アクティビティは閉じていて開くボタンがある", browser.eval(BAR), { count: 0, expanded: "false", open: false, bots: {} });
   run.openActivity();
   run.same("開くと出る", browser.eval(BAR).open, true);
-  run.same("新しい仕事が上に並ぶ", browser.eval<string[]>(`[...document.querySelectorAll('[data-part="job-list"] > [data-job-id]')].map((e) => e.dataset.jobId)`), started.map((event) => event.jobId).reverse());
+  run.same("終わった仕事だけなら、新しい仕事が上に並ぶ", browser.eval<string[]>(`[...document.querySelectorAll('[data-part="job-list"] > [data-job-id]')].map((e) => e.dataset.jobId)`), started.map((event) => event.jobId).reverse());
   run.same("終わったカードは閉じて短くまとまる", browser.eval<string[][]>(`[...document.querySelectorAll("[data-job-id]")].map((e) => [...e.querySelectorAll("[data-part]")].map((p) => p.dataset.part))`), started.map(() => []));
   run.openCards();
   const cards = browser.eval(CARDS);
@@ -183,6 +183,45 @@ async function showRefusedAndFailed(run: Run): Promise<void> {
   browser.screenshot("05-failed");
 }
 
+const TOP_ORDER = probe<string[][]>(`[...document.querySelectorAll('[data-part="job-list"] > [data-job-id]')].map((e) => [e.dataset.jobId, e.dataset.jobStatus])`);
+
+async function orderMixed(run: Run): Promise<void> {
+  const { browser, state } = run;
+  await run.newConversation();
+  await run.send("長いコマンドを頼む");
+  await browser.until("先の bot が動く", TOP_ORDER, (value) => value.length === 1 && value[0]![1] === "running", 30_000);
+  const id = await run.createdId();
+  await run.send("失敗する bot に頼む");
+  const mixed = await browser.until("後の bot だけが終わる", TOP_ORDER, (value) => value.length === 2 && value.some(([, status]) => status === "error"), 20_000);
+  const [older, newer] = readLog(state, id).flatMap((event) => (event.kind === "job_started" ? [event.jobId] : []));
+  run.same("動いている仕事は、後から立てて終わった仕事より上", mixed, [[older, "running"], [newer, "error"]]);
+  browser.screenshot("13-order-mixed");
+
+  await run.settled(60_000);
+  run.same("終わると、終わった側に立てた順で並ぶ", browser.eval(TOP_ORDER), [[newer, "error"], [older, "done"]]);
+
+  await run.send("伝えて");
+  const resumed = await browser.until("追加の指示で先の bot が動き出す", TOP_ORDER, (value) => value.some(([, status]) => status === "running"), 30_000);
+  run.same("動き出した仕事は、上へ戻る", resumed, [[older, "running"], [newer, "error"]]);
+  browser.screenshot("14-order-resumed");
+  await run.settled();
+}
+
+async function orderMixedNested(run: Run): Promise<void> {
+  const { browser } = run;
+  await run.newConversation();
+  await run.send("マネージャーに頼む。文字数と逆順");
+  await browser.until("マネージャーとワーカー2体が動く", CARDS, (value) => value.length === 3 && value.every((card) => card.status === "running"), 30_000);
+  const NESTED = probe<string[][]>(`[...document.querySelectorAll('[data-part="job-list"] [data-part="transcript"] [data-job-id]')].map((e) => [e.dataset.botId, e.dataset.jobStatus, e.querySelector(':scope > [data-slot="task-card-header"] > button').getAttribute("aria-expanded")])`);
+  browser.click('[data-bot-id="counter-manager"] > [data-slot="task-card-header"] > button');
+  browser.click('[data-bot-id="count-worker"] > [data-slot="task-card-header"] > button');
+  browser.click('[data-bot-id="count-worker"] [data-testid="stop-job"]');
+  const moved = await browser.until("先に立てたワーカーだけが止まる", NESTED, (value) => value.some(([, status]) => status === "aborted"), 10_000);
+  run.same("カードの中でも動いているワーカーが上で、下へ移ったカードは開いたまま", moved, [["reverse-worker", "running", "false"], ["count-worker", "aborted", "true"]]);
+  browser.screenshot("15-order-nested-mixed");
+  await run.settled();
+}
+
 export async function driveDelegation(run: Run): Promise<void> {
   await showRecorded(run);
   await showRealRecord(run);
@@ -190,6 +229,8 @@ export async function driveDelegation(run: Run): Promise<void> {
   await runManager(run);
   await followJobLink(run);
   await showRefusedAndFailed(run);
+  await orderMixed(run);
+  await orderMixedNested(run);
   await driveCommandLine(run);
   await driveNested(run);
   run.noErrors();
