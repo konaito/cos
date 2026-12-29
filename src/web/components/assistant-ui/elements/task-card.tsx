@@ -40,7 +40,7 @@ export function TaskStateIcon({
     return (
       <CheckIcon
         aria-hidden
-        className={cn("size-3.5 shrink-0 text-success", className)}
+        className={cn("size-3.5 shrink-0 text-icon-success", className)}
       />
     );
   }
@@ -48,7 +48,7 @@ export function TaskStateIcon({
     return (
       <XIcon
         aria-hidden
-        className={cn("text-destructive size-3.5 shrink-0", className)}
+        className={cn("text-icon-failed size-3.5 shrink-0", className)}
       />
     );
   }

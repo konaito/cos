@@ -24,12 +24,12 @@ const PROBLEM = {
   skipped: { label: "更新を見送り", title: "自動の更新を見送っています。" },
 } as const;
 
-// 対応が要る物（error、warning）は、知らせるだけの物と色と印で見分ける。
+// 対応が要る物（error、warning）は、知らせるだけの物と濃淡、文字の太さ、印で見分ける。
 const TONE = {
   quiet: { icon: InfoIcon, chip: "border-border text-muted-foreground" },
   done: { icon: CircleArrowUpIcon, chip: "border-border text-muted-foreground" },
-  warning: { icon: TriangleAlertIcon, chip: "border-warning bg-warning-muted font-medium [&>svg]:text-warning" },
-  error: { icon: TriangleAlertIcon, chip: "border-destructive bg-destructive-muted font-medium [&>svg]:text-destructive" },
+  warning: { icon: TriangleAlertIcon, chip: "border-border bg-warning-muted font-medium [&>svg]:text-icon-waiting" },
+  error: { icon: TriangleAlertIcon, chip: "border-input bg-destructive-muted font-medium [&>svg]:text-icon-failed" },
 } as const;
 
 type Item = { key: string; tone: keyof typeof TONE; label: string; detail: ReactNode };
