@@ -1,0 +1,178 @@
+import type { AckRequest } from "../shared/attention.ts";
+import type { CancelMessageResponse, ModelChoice, SendMessageRequest, SendMessageResponse, StopRequest, StopResponse } from "../shared/protocol.ts";
+import type { App } from "./app.ts";
+import { toolDetail } from "./brief.ts";
+import { imageFile } from "./images.ts";
+import { sse } from "./sse.ts";
+import { workImage } from "./workimage.ts";
+import { workRoot } from "./workplace.ts";
+
+// /api の1つの要求。path は /api より後ろを / で分けた物。
+type Call = { app: App; request: Request; url: URL; path: string[] };
+
+export function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+  });
+}
+
+const notFound = () => json({ error: "not found" }, 404);
+const noConversation = () => json({ error: "会話が無い" }, 404);
+
+// 読めない本文は undefined にする。
+const bodyOf = async <T>(request: Request) => (await request.json().catch(() => undefined)) as T | null | undefined;
+
+// 立て直しや続きの取り込みに失敗しても、いまある控えは見せる。次に開いたときにもう一度試す。
+async function opened(app: App, id: string): Promise<void> {
+  await app.conversations.open(id).catch((error) => console.error(`会話 ${id} を開けなかった: ${String(error)}`));
+}
+
+// Host、Origin の確かめは http.ts が先に済ませている。
+export function answerApi(call: Call): Response | Promise<Response> {
+  const { method } = call.request;
+  if (method === "GET") return call.path[0] === "conversations" ? readConversation(call) : read(call);
+  if (method !== "POST") return json({ error: "method not allowed" }, 405);
+  if (!(call.request.headers.get("content-type") ?? "").startsWith("application/json")) {
+    return json({ error: "content-type は application/json にする" }, 415);
+  }
+  return call.path[0] === "conversations" ? writeConversation(call) : write(call);
+}
+
+async function read({ app, url, path }: Call): Promise<Response> {
+  const [resource, id, action] = path;
+  if (!id) {
+    if (resource === "state") return json(app.state());
+    if (resource === "bots") return json(app.bots());
+    if (resource === "attention") return json(app.attention.state());
+    if (resource === "models") return readModels(app);
+    if (resource === "files") return readWorkImage(app, url.searchParams.get("path") ?? "");
+  } else if (!action) {
+    if (resource === "bots") {
+      const bot = app.bot(decodeURIComponent(id));
+      return bot ? json(bot) : json({ error: "bot が無い" }, 404);
+    }
+    if (resource === "images") return readImage(app, id);
+  }
+  return notFound();
+}
+
+async function readModels(app: App): Promise<Response> {
+  try {
+    return json(await app.models.settings());
+  } catch (error) {
+    console.error(`モデルの一覧を取れなかった: ${String(error)}`);
+    return json({ error: "モデルの一覧を取れなかった" }, 503);
+  }
+}
+
+function readImage(app: App, name: string): Response {
+  const image = imageFile(app.config.home, name);
+  if (!image) return json({ error: "画像が無い" }, 404);
+  return new Response(Bun.file(image.path), { headers: { "content-type": image.type, "x-content-type-options": "nosniff", "cache-control": "private, max-age=31536000, immutable" } });
+}
+
+function readWorkImage(app: App, path: string): Response {
+  const image = workImage(workRoot(app.config.space), path);
+  if (!image) return json({ error: "画像が無い" }, 404);
+  return new Response(new Uint8Array(image.bytes), {
+    headers: {
+      "content-type": image.type,
+      "x-content-type-options": "nosniff",
+      // SVG を直接開いても、中のスクリプトを動かさず、外へ取りに行かせない。
+      "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
+      "cross-origin-resource-policy": "same-origin",
+      "cache-control": "no-store",
+    },
+  });
+}
+
+async function readConversation({ app, request, url, path }: Call): Promise<Response> {
+  const { conversations } = app;
+  const [, id, action, target, targetAction] = path;
+  if (!id) return json(conversations.list());
+  if (!action) {
+    const conversation = conversations.get(id);
+    return conversation ? json(conversation) : noConversation();
+  }
+  if (action === "log") {
+    if (!conversations.get(id)) return noConversation();
+    const after = Number(url.searchParams.get("after") ?? 0);
+    await opened(app, id);
+    return json(conversations.log(id).read(Number.isFinite(after) ? after : 0));
+  }
+  if (action === "events") {
+    if (!conversations.get(id)) return noConversation();
+    const cursor = request.headers.get("last-event-id") ?? url.searchParams.get("after") ?? "0";
+    await opened(app, id);
+    // 控えを先に流す。端末で続けた分は、読み終わりしだい同じ流れに足す。
+    conversations.catchUp(id).catch((error) => console.error(`端末で続けた分を読めなかった: ${String(error)}`));
+    return sse(conversations.log(id), cursor, request.signal, url.searchParams.get("brief") === "1");
+  }
+  if (action === "tools" && target && !targetAction) {
+    if (!conversations.get(id)) return noConversation();
+    await opened(app, id);
+    const detail = toolDetail(conversations.log(id).read(), decodeURIComponent(target));
+    return detail ? json(detail) : json({ error: "この操作の記録が無い" }, 404);
+  }
+  if (action === "sessions") {
+    const sessions = await conversations.sessions(id);
+    return sessions ? json(sessions) : noConversation();
+  }
+  return notFound();
+}
+
+async function write({ app, request, path }: Call): Promise<Response> {
+  const [resource, id, action] = path;
+  if (resource === "attention" && id === "ack" && !action) {
+    const body = await bodyOf<AckRequest>(request);
+    if (typeof body?.key !== "string" || typeof body.fingerprint !== "string") return json({ error: "key と fingerprint が要る" }, 400);
+    app.attention.ack(body.key, body.fingerprint);
+    return json(app.attention.state());
+  }
+  if (resource === "models" && !id) return chooseModel(app, await bodyOf<ModelChoice>(request));
+  return notFound();
+}
+
+async function chooseModel(app: App, body: ModelChoice | null | undefined): Promise<Response> {
+  if (!body || typeof body !== "object") return json({ error: "本文が無い" }, 400);
+  try {
+    const settings = await app.models.choose(body);
+    return settings ? json(settings) : json({ error: "使えないモデルか effort" }, 400);
+  } catch (error) {
+    console.error(`モデルを選べなかった: ${String(error)}`);
+    return json({ error: `モデルを選べなかった（${String(error).slice(0, 200)}）` }, 503);
+  }
+}
+
+async function writeConversation({ app, request, path }: Call): Promise<Response> {
+  const { conversations } = app;
+  const [, id, action, target, targetAction] = path;
+  if (!id) return json(conversations.create(), 201);
+  if (action === "messages" && target && targetAction === "cancel") {
+    return json({ canceled: conversations.cancel(id, target) } satisfies CancelMessageResponse);
+  }
+  if (action === "jobs" && target && targetAction === "stop") {
+    return json({ stopped: conversations.stopBot(id, target) } satisfies StopResponse);
+  }
+  if (action === "messages" && (!target || (target === "images" && !targetAction))) {
+    return receive(app, id, await bodyOf<SendMessageRequest>(request));
+  }
+  if (action === "stop") {
+    const { scope = "reply" } = (await bodyOf<StopRequest>(request)) ?? {};
+    if (scope !== "reply" && scope !== "all") return json({ error: "scope は reply か all にする" }, 400);
+    return json({ stopped: conversations.stop(id, scope) } satisfies StopResponse);
+  }
+  return notFound();
+}
+
+async function receive(app: App, id: string, body: SendMessageRequest | null | undefined): Promise<Response> {
+  if (!body || typeof body.text !== "string") return json({ error: "text が無い" }, 400);
+  if (body.messageId !== undefined && typeof body.messageId !== "string") return json({ error: "messageId が文字列でない" }, 400);
+  const images: unknown = body.images ?? [];
+  if (!Array.isArray(images) || !images.every((image) => typeof image?.mediaType === "string" && typeof image?.data === "string")) {
+    return json({ error: "images の形が違う" }, 400);
+  }
+  const response: SendMessageResponse = await app.conversations.receive(id, body.text, body.messageId, images);
+  return json(response, response.accepted ? 202 : 409);
+}
