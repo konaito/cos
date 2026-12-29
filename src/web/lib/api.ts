@@ -23,6 +23,7 @@ import {
   type StopScope,
   type ToolDetail,
 } from "../../shared/protocol.ts";
+import { SEARCH_PATH, type SearchRequest, type SearchResponse } from "../../shared/search.ts";
 import { dataUrl, uploadOf } from "./attach.ts";
 import { byRecentUse } from "./bots.ts";
 
@@ -78,8 +79,8 @@ async function unsure<T>(work: Promise<T>): Promise<T> {
   }
 }
 
-async function postJson<T>(path: string, body: unknown): Promise<T> {
-  const response = await post(path, body);
+async function postJson<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
+  const response = await post(path, body, signal);
   if (!response.ok) throw await toApiError(response);
   return (await response.json()) as T;
 }
@@ -135,6 +136,8 @@ export const api = {
   clearCommand: (id: string, commandId: string) => postJson<{ cleared: boolean }>(`${commandsPath(id)}/${encodeURIComponent(commandId)}/clear`, {}),
 
   tool: (id: string, toolId: string, signal?: AbortSignal) => get<ToolDetail>(toolPath(id, toolId), signal),
+
+  search: (query: string, signal: AbortSignal) => postJson<SearchResponse>(SEARCH_PATH, { query } satisfies SearchRequest, signal),
 
   eventsUrl: eventsPath,
 };

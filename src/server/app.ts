@@ -10,7 +10,9 @@ import { jobStatsOf } from "./display.ts";
 import { EventLogs } from "./events.ts";
 import { floorOf } from "./floor.ts";
 import { ModelChoices } from "./models.ts";
+import { ConversationSearch } from "./search.ts";
 import { askTitle } from "./titles.ts";
+import type { SearchResponse } from "../shared/search.ts";
 import { readJson, statusFile } from "./updatefiles.ts";
 
 export class App {
@@ -19,6 +21,7 @@ export class App {
   readonly conversations: ConversationManager;
   readonly models: ModelChoices;
   readonly attention: Attention;
+  private readonly conversationSearch: ConversationSearch;
   private limit?: LimitInfo & { profile: string };
   private loadedLastRun?: Set<string>;
   version?: string;
@@ -29,6 +32,7 @@ export class App {
     this.config = config;
     this.commandCaller = commandCaller ?? callerCheck(config.port, testClients(config.home));
     this.models = new ModelChoices(config);
+    this.conversationSearch = new ConversationSearch(config);
     this.conversations = new ConversationManager(config, this.logs, {
       models: this.models,
       title: (material) => askTitle(config, material),
@@ -52,6 +56,10 @@ export class App {
       },
       { roots: [config.projectsDir, `${config.agentsRoot}.wt`], owner: config.github.owner },
     );
+  }
+
+  search(query: string, signal: AbortSignal): Promise<SearchResponse> {
+    return this.conversationSearch.search(this.conversations.list(), query, signal);
   }
 
   bots(): BotSummary[] {

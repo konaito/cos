@@ -3,12 +3,15 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { AiSearch } from "@/components/AiSearch";
 import { AttentionMark } from "@/components/AttentionMark";
 import { RunningRing } from "@/components/RunningRing";
 import { cn } from "@/lib/utils";
 import { Link } from "@/lib/router";
 import { PlusIcon, SearchIcon, TriangleAlertIcon } from "lucide-react";
 import type { AttentionKind } from "../../../../shared/attention.ts";
+import { SEARCH_QUERY_LIMIT } from "../../../../shared/search.ts";
+import { useAiSearch } from "../../../model/useAiSearch.ts";
 import { Fragment, useMemo, useState, type ComponentPropsWithoutRef, type FC } from "react";
 
 export type ThreadListEntry = {
@@ -61,7 +64,7 @@ export const ThreadListNew: FC<ComponentPropsWithoutRef<typeof Button>> = ({ cla
   );
 };
 
-const ThreadListSearch: FC<{ value: string; onValueChange: (value: string) => void }> = ({ value, onValueChange }) => {
+const ThreadListSearch: FC<{ value: string; onValueChange: (value: string) => void; onSubmit: () => void }> = ({ value, onValueChange, onSubmit }) => {
   return (
     <div data-slot="aui_thread-list-search" className="relative px-0.5 py-1">
       <SearchIcon
@@ -72,6 +75,14 @@ const ThreadListSearch: FC<{ value: string; onValueChange: (value: string) => vo
         type="search"
         value={value}
         onChange={(event) => onValueChange(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+          // WebKit は、変換を確定する Enter を isComposing が false のまま届ける。keyCode は 229 になる。
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+          event.preventDefault();
+          onSubmit();
+        }}
+        maxLength={SEARCH_QUERY_LIMIT}
         aria-label="会話を検索"
         placeholder="会話を検索"
         className="h-8 ps-8 text-sm"
@@ -124,6 +135,8 @@ export const ThreadList: FC<{
 }> = ({ threads, error, activeId }) => {
   const [search, setSearch] = useState("");
   const query = search.trim().toLowerCase();
+  const ai = useAiSearch(search.trim());
+  const titles = useMemo(() => new Map((threads ?? []).map((thread) => [thread.id, thread.title])), [threads]);
   const groups = useMemo(
     () => groupByDay((threads ?? []).filter((thread) => thread.title.toLowerCase().includes(query))),
     [threads, query],
@@ -137,7 +150,7 @@ export const ThreadList: FC<{
 
   return (
     <nav aria-label="会話の一覧" data-slot="aui_thread-list-root" data-part="conversation-list" className="flex flex-col gap-0.5">
-      <ThreadListSearch value={search} onValueChange={setSearch} />
+      <ThreadListSearch value={search} onValueChange={setSearch} onSubmit={ai.run} />
       {groups.length === 0 && (
         <p data-slot="aui_thread-list-empty" className="text-muted-foreground px-2.5 py-4 text-sm">
           見つかりませんでした
@@ -153,6 +166,7 @@ export const ThreadList: FC<{
           ))}
         </Fragment>
       ))}
+      {query !== "" && <AiSearch state={ai.state} onRun={ai.run} activeId={activeId} titles={titles} />}
     </nav>
   );
 };
