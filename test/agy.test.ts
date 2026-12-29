@@ -153,6 +153,9 @@ describe.skipIf(process.platform !== "darwin")("agy を名指しされた読む�
     ["ほかの agent の定義", () => writeFileSync(join(AGENTS, "other.md"), "x")],
     ["置き場の直下の物", () => mkdirSync(join(ROOM, ".gemini"))],
     [".git の中の物", () => writeFileSync(join(ROOM, ".git", "x"), "x")],
+    ["違う中身の HEAD", () => writeFileSync(join(ROOM, ".git", "HEAD"), "x")],
+    ["objects の中の物", () => writeFileSync(join(ROOM, ".git", "objects", "x"), "x")],
+    ["refs の中の物", () => writeFileSync(join(ROOM, ".git", "refs", "x"), "x")],
     ["道具を足した定義", () => writeFileSync(DEFINITION, AGY_AGENT.replace("tools: []", "tools: [view_file]"))],
     ["空の定義", () => writeFileSync(DEFINITION, "")],
   ];
@@ -169,6 +172,9 @@ describe.skipIf(process.platform !== "darwin")("agy を名指しされた読む�
   test.each([
     ["置き場", ""],
     [".git", ".git"],
+    [".git/HEAD", ".git/HEAD"],
+    [".git/objects", ".git/objects"],
+    [".git/refs", ".git/refs"],
     [".agents", ".agents"],
     [".agents/agents", ".agents/agents"],
     ["定義", ".agents/agents/cos-text-only.md"],
@@ -177,10 +183,36 @@ describe.skipIf(process.platform !== "darwin")("agy を名指しされた読む�
     const target = mkdtempSync(join(root, "target-"));
     const path = join(ROOM, part);
     mkdirSync(join(path, ".."), { recursive: true });
-    symlinkSync(part.endsWith(".md") ? join(target, "x.md") : target, path);
+    symlinkSync(/\.md$|HEAD$/.test(part) ? join(target, "x.md") : target, path);
     expect(await denial(run(ok))).toContain("読むコマンドの一覧に無い");
     expect(readdirSync(target)).toEqual([]);
     rmSync(ROOM, { recursive: true });
+  });
+
+  const git = (cwd: string, ...args: string[]) => Bun.spawnSync(["git", "-c", "user.name=x", "-c", "user.email=x@example.invalid", "-C", cwd, ...args], { env: { PATH: process.env.PATH!, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" } });
+
+  test.each(["フォルダ", "ファイル"])("上の repo の .git が%sでも、置き場はそれだけで1つの repo になる", async (kind) => {
+    rmSync(ROOM, { recursive: true, force: true });
+    if (kind === "フォルダ") expect(git(HOME, "init", "-q").exitCode).toBe(0);
+    else {
+      const source = mkdtempSync(join(root, "source-"));
+      expect(git(source, "init", "-q").exitCode).toBe(0);
+      expect(git(source, "commit", "-q", "--allow-empty", "-m", "x").exitCode).toBe(0);
+      expect(git(source, "worktree", "add", "-q", "--force", join(root, "linked"), "-b", "linked").exitCode).toBe(0);
+      writeFileSync(join(HOME, ".git"), readFileSync(join(root, "linked", ".git")));
+    }
+    expect(await denial(run(ok))).toBeUndefined();
+    expect(git(ROOM, "rev-parse", "--show-toplevel").stdout.toString().trim()).toBe(ROOM);
+    rmSync(join(HOME, ".git"), { recursive: true });
+  });
+
+  test("前の形の置き場（空の .git）は、足りない物を足して通す", async () => {
+    rmSync(ROOM, { recursive: true, force: true });
+    mkdirSync(join(ROOM, ".git"), { recursive: true });
+    mkdirSync(AGENTS, { recursive: true });
+    writeFileSync(DEFINITION, AGY_AGENT);
+    expect(await denial(run(ok))).toBeUndefined();
+    expect(git(ROOM, "rev-parse", "--show-toplevel").stdout.toString().trim()).toBe(ROOM);
   });
 
   test("止めたときは、通る形を伝える", async () => {

@@ -41,32 +41,42 @@ const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const quote = (path: string) => `'${path}'`;
 const pathPattern = (path: string) => (/^[\w./-]+$/.test(path) ? `(?:'${escaped(path)}'|${escaped(path)})` : escaped(quote(path)));
 
+// agy が親のフォルダの設定や指示を探すのは、repo の一番上まで。置き場を最小の repo にして、そこで終わらせる。空の .git は repo と見なされない（2026-12-30、agy 1.6.5 で確かめた）。
+const HEAD = "ref: refs/heads/main\n";
+
 const holds = (dir: string, names: string[]) => readdirSync(dir).sort().join("/") === names.join("/");
+const written = (file: string, text: string) => lstatSync(file).isFile() && readFileSync(file, "utf8") === text;
 
 // 足りない物は作る。余分な物、symlink、中身の違う定義があれば、直さずに止める。
 function prepared(room: string): boolean {
   const git = join(room, ".git");
+  const head = join(git, "HEAD");
+  const objects = join(git, "objects");
+  const refs = join(git, "refs");
   const custom = join(room, ".agents");
   const agents = join(custom, "agents");
   const definition = join(agents, `${AGENT}.md`);
   try {
-    // agy の資料では、親のフォルダの .agents/ を探すのは .git のあるフォルダまで。
-    for (const dir of [room, git, custom, agents]) {
+    for (const dir of [room, git, objects, refs, custom, agents]) {
       mkdirSync(dir, { recursive: true });
       if (!lstatSync(dir).isDirectory()) return false;
     }
-    try {
-      writeFileSync(definition, AGY_AGENT, { flag: "wx" });
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") return false;
+    for (const [file, text] of [[head, HEAD], [definition, AGY_AGENT]] as const) {
+      try {
+        writeFileSync(file, text, { flag: "wx" });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") return false;
+      }
     }
     return (
       holds(room, [".agents", ".git"]) &&
-      holds(git, []) &&
+      holds(git, ["HEAD", "objects", "refs"]) &&
+      holds(objects, []) &&
+      holds(refs, []) &&
+      written(head, HEAD) &&
       holds(custom, ["agents"]) &&
       holds(agents, [`${AGENT}.md`]) &&
-      lstatSync(definition).isFile() &&
-      readFileSync(definition, "utf8") === AGY_AGENT
+      written(definition, AGY_AGENT)
     );
   } catch {
     return false;
