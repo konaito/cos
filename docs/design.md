@@ -54,7 +54,7 @@ CoSもマネージャーもワーカーも、同じ形で動きます。
 
 ### 会話ごとに分ける物
 
-botの実体、作業の置き場、経過は会話ごとに別です。別の会話で同じ役を頼むと、必ず別の実体が立ちます。会話をまたいで共有するのは、役の定義、長期の記憶、同時に動く数の枠、verifierの合格の控えです。
+botの実体、作業の置き場、経過は会話ごとに別です。別の会話で同じ役を頼むと、必ず別の実体が立ちます。会話をまたいで共有するのは、役の定義、長期の記憶、同時に動く数（上限を設定したときは、その枠）、verifierの合格の控えです。
 
 ### 知らせ
 
@@ -82,7 +82,7 @@ botが終わると、立てた側の受信箱に知らせが入ります。CoS�
 
 送信の本文の`images`に、形式とbase64を載せます（`src/server/images.ts`）。サーバーは中身を`~/.cos/conversations/images/<SHA-256>.<拡張子>`に置き、会話のログには名前だけを書きます。画面は`GET /api/images/<名前>`で読みます。Claude Codeには、base64の画像のblockを文のblockの前に置いて渡します。返事の途中で足す文も同じ形です。
 
-画像つきの送信は、文だけの送信と口を分けています。公開サイトの画面はmainへのマージで新しくなりますが、サーバーは更新が反映されるまで古いままです。画像を知らないサーバーは、同じ口なら`images`を読み捨てて文だけを受け付けます。分けた口は持たないので404を返し、画面は送信を止めて理由を出し、文と画像を入力欄に戻します。
+画像つきの送信は、文だけの送信と口を分けています。画面はビルドし直して再読み込みすれば新しくなりますが、サーバーは立て直すまで古いままです。画像を知らないサーバーは、同じ口なら`images`を読み捨てて文だけを受け付けます。分けた口は持たないので404を返し、画面は送信を止めて理由を出し、文と画像を入力欄に戻します。
 
 | 上限 | 値 | 超えたとき |
 | --- | --- | --- |
@@ -102,7 +102,7 @@ CoSの返事、botの会話、botの報告の本文に画像の絶対パスが�
 
 - 配るのは、実体が作業の置き場（`~/.cos/space/work/`）の中にある通常のファイルだけです。`..`とシンボリックリンクは、たどった先で判定します
 - PNG、JPEG、GIF、WebP、SVGだけで、拡張子と中身の両方を確かめます。1枚20MBまでです
-- Host、Originの決まりはほかのAPIと同じです。SVGを直接開いてもスクリプトが動かないよう、`sandbox`のCSPと`nosniff`を付けます。サイトの中継はこの見出しを通します
+- Host、Originの決まりはほかのAPIと同じです。SVGを直接開いてもスクリプトが動かないよう、`sandbox`のCSPと`nosniff`を付けます
 - 断る理由は分けずに404を返し、画面は本文の文字だけを残します
 
 ### 失敗と立て直し
@@ -186,66 +186,28 @@ Claude Codeの記録の`ai-title`は使いません。最初の文から付く�
 
 1つのプロセスには1つのログインしか無いので、botごとに空いているアカウントを選ぶこともできません。botの定義、記憶、モデルの指定は、Claude Codeの仕組みをそのまま使っています。
 
-## サイトとサーバー
+## 手元の入口と常駐
 
-外から使うときは、サイトとサーバーを別々に動かします。会話、記憶、botの定義はサーバーの側にだけあります。作り方と設定の値は`docs/setup-site.md`にあります。
-
-```
-ブラウザ
-  │ Cloudflare Access（持ち主のログイン）
-サイト   Worker。JWTを検証し、画面を配信し、/api/*だけを中継する
-  │ Cloudflare Access（サービストークンだけ）
-サーバーの入口   Cloudflare Tunnel。cloudflaredがJWTを検証する
-  │
-127.0.0.1:4517   サーバー。HostとOriginを確かめる
-```
-
-ブラウザから見ると画面とAPIは同じオリジンなので、CORSの許可は足していません。
-
-### サイトのWorker
-
-Voidで動かします。コードは`src/site/`、設定は`void.config.ts`と`vite.site.config.ts`です。`bun run build:site`は、画面を`dist/site-web`、Workerを`dist/ssr`と`dist/client`に出します。サーバーが配信する`dist/web`には触りません。
-
-- `src/site/middleware/01.access.ts`が、画面のファイルも含む全部の要求で`Cf-Access-Jwt-Assertion`を検証します。通すのは、人のログインと検証用のサービストークンです。デプロイ用のトークンは`/__void/`の下だけに通します
-- `src/site/lib/relay.ts`が中継します。サーバーに渡す見出しは`accept`、`content-type`、`last-event-id`、`origin`の4つと、Worker用のサービストークンだけです。`Origin`は補いません
-- 中継先やAccessの値は、`void.config.ts`がビルドのときに環境変数から読みます。値の無いサイトは、どの要求にも500を返します
-- サーバーの応答には`x-cos-server`の見出しが付きます。付いていない応答（Accessのログイン画面、トンネルの停止）と通信の失敗は、`code`が`server_unreachable`の503にそろえます。画面はこの`code`を見て「サーバーにつながりません」と出します
-- 応答の本文は読み切らずに渡すので、SSEは届いた順に流れます
-- `global_fetch_strictly_public`を付けています。付けないと、同じゾーンにあるサーバーの入口へのfetchがAccessを通りません（[Compatibility flags](https://developers.cloudflare.com/workers/configuration/compatibility-flags/)）
-- `workers.dev`とプレビューのURLは出しません
-
-本番のデプロイは、mainへのマージでCloudflare Workers Buildsが`scripts/deploy-workers-builds.sh`を流します。手元からの`void deploy`と、GitHub Actionsのデプロイ用workflowは使いません。dev-managerはCoS自身のどのPRもマージできるので、そのマージでサイトの画面、`src/site/`、デプロイのスクリプトも変わります。型検査が落ちればデプロイは止まります。
-
-Workerのsecret`COS_API_CLIENT_SECRET`は、デプロイでは変わりません。`void secret put`はVoidのログインを求めて止まりました（2026-12-28、Void 1.21.1）。
+サーバーは127.0.0.1だけで待ち受けます。手元のブラウザか、`mac/`のアプリで開きます。
 
 ### 入口の守り
 
-CoSのbotはPRのマージやpushができるので、認証なしで届くと、外からサーバーのMacを操作できます。守りを重ねています。
+CoSのbotはPRのマージやpushができるので、ほかのページやほかの機械から届くと、サーバーのMacを操作できます。サーバーは全部の要求で次を確かめます。
 
-| 段 | 確かめること |
-| --- | --- |
-| サイト用のAccessのアプリ | 持ち主のログイン、検証用とデプロイ用のサービストークン |
-| WorkerのJWTの検証 | 署名、発行者、アプリ、期限、サービストークンの種類 |
-| サーバーの入口用のAccessのアプリ | Worker用と検証用のサービストークン |
-| cloudflaredの`originRequest.access` | 署名とアプリ。AUDを違う値にすると、正しいトークンでも403になる（2026-12-28に確かめた） |
-| サーバー | Hostが`127.0.0.1`か`COS_PUBLIC_HOSTS`の名前と完全に一致すること、Originが`COS_ALLOWED_ORIGINS`にあること |
+- Hostが`127.0.0.1:<ポート>`か`localhost:<ポート>`と完全に一致すること
+- Originが許した手元のOriginであること。Originの無い要求は、GETとHEADだけを通す
 
-| サービストークン | 通る所 |
-| --- | --- |
-| Worker用 | サーバーの入口 |
-| 検証用 | 両方 |
-| デプロイ用 | サイトの`/__void/` |
+`COS_ALLOWED_ORIGINS`で足せるOriginは、`http://127.0.0.1:<ポート>`と`http://localhost:<ポート>`の形だけです。`bun run dev:web`で開いた画面から送るときは、`COS_ALLOWED_ORIGINS=http://127.0.0.1:5174`を付けてサーバーを起動します。
 
 ### 常駐
 
-`scripts/service/`が、サーバーとcloudflaredのLaunchAgent（`<label>.cos.server`、`<label>.cos.tunnel`。`label`は設定の`service.label`）を作ります。トンネルの設定`~/.cloudflared/cos.yml`も、入れるたびに書き直します。
+`scripts/service/`が、サーバーのLaunchAgent（`<label>.cos.server`。`label`は設定の`service.label`）を作ります。使い方は`docs/service.md`にあります。
 
-- LaunchAgentが起こすのは`supervise.ts`で、サーバーとcloudflaredはその子です。`KeepAlive`は付けず、再起動は`supervise.ts`だけが決めます
+- LaunchAgentが起こすのは`supervise.ts`で、サーバーはその子です。`KeepAlive`は付けず、再起動は`supervise.ts`だけが決めます
 - 60秒もたずに終わることが3回続くか、1時間に10回終わると、`launchctl disable`で自分を無効にし、設定の`service.notify`のコマンドで知らせて止まります
-- cloudflaredは、ネットワークがつながるまで待ってから起動します。待つ間は失敗に数えません
 - 状態は`~/Library/Logs/cos/<ラベル>.state.json`、ログは同じ場所の`<ラベル>.log`です
 - launchdが直接起こした`/bin/bash`は`~/Documents`を読めませんでした。bunから起こしたコマンドは読めます（2026-12-28に確かめた）。LaunchAgentの起動コマンドをシェルに替えないでください
-- `--name cos-test --port <ポート>`を付けると、別のラベルで試せます。トンネルは設定にある1本を使うので、本番のトンネルが動いている間は試験用の`tunnel`を入れないでください。要求が両方に分かれます
+- `--name cos-test --port <ポート>`を付けると、別のラベルで試せます
 
 ## 自動の更新
 
@@ -314,7 +276,6 @@ mainにマージされた版は、サーバーの外の更新役（`scripts/upda
 
 - `bun run start`で手で立てたサーバー。常駐のサーバーの代わりに動いていれば、画面で知らせて何もしない
 - 開いたままの画面。再読み込みするまで前の版
-- サイト。mainへのマージで先に新しくなるので、画面は`version`と`update`を返さないサーバーでも動く
 
 ## botを足す
 
@@ -347,11 +308,11 @@ maxTurns: 20
 - `tools`と`disallowedTools`は、設定で狭めたbotにだけ効きます。ほかのbotでは、サーバーが2つを外した定義をSDKの`agents`で渡します。ファイルより先に読まれます。`hooks`は設定に足して渡し、`memory`、`skills`、`mcpServers`、`effort`、`initialPrompt`は引き継ぎます。`permissionMode`は引き継ぎません
 - `maxTurns`でbotのターン数に上限を付けます
 - ほかのbotを呼べるのは、`cos-access: manage`の標準のbotだけです。`tools`に`Agent(<名前>, <名前>)`と書いた相手だけを`start_bot`で立てられ、相手になったbotはCoSからは直接立てられなくなります。`tools`には`mcp__cos__start_bot`などの4つも書きます。`bot-maker`の`Agent(local/*)`は足したbotの全部で、相手になってもCoSから直接立てられます
-- 制限の無いbotは、利用者のスキルを全部使えます。`skills`に名前を書くと、始まりに読み込みます。サーバーはそのスキルを作業場所にもつなぎます。探す先は`~/.agents/skills`と`~/.claude/skills`で、狭めたbotが使える利用者のスキルは、つないだ物だけです
+- 制限の無いbotは、利用者のスキルを全部使えます。`skills`に名前を書くと、始まりに読み込みます。サーバーはそのスキルを作業場所にもつなぎます。探す先は`~/.agents/skills`と`~/.claude/skills`です。狭めたbotは利用者の設定を読まないので、使える利用者のスキルは、作業場所につないだ物（どれかのbotの定義の`skills`に名前がある物）だけです。`none`のbotは`Skill`を使えません
 
 ### bot-makerが作る、直す
 
-合うbotがいない依頼が来ると、CoSは聞き返さずに`bot-maker`を立てます。持ち主が「〇〇するbotを作って」「あのbotを直して」と頼んだときも同じです。`bot-maker`は役が`manage`の標準のbotで、次の順で動きます。
+合うbotがいない依頼が来ると、CoSは聞き返さずに`bot-maker`を立てます。持ち主が「〇〇するbotを作って」「あのbotを直して」「あのbotを消して」と頼んだときも同じです。`bot-maker`は役が`manage`の標準のbotで、次の順で動きます。
 
 1. いまある定義を読み、足りるなら作らない。直せば足りるなら直す
 2. `add_bot`で`local/`に定義を足す
@@ -364,7 +325,7 @@ maxTurns: 20
 
 サーバーが守るのは、次の範囲です。
 
-- CoSが`bot-maker`を立てる、続きを頼む、追加の指示を送るのは、持ち主の文が入った返事だけ。botの知らせだけで始まった返事では断る
+- CoSが`bot-maker`を立てる、続きを頼む、追加の指示を送るのは、持ち主の文が入った返事だけ。botの知らせだけで始まった返事では断る。そのため、`bot-maker`の質問に知らせだけで始まった返事でCoSは答えられず、持ち主に伝えて、持ち主の返事の中で送る
 - `add_bot`は、入口と、ほかのbotからは使えない。上書きと、名前の重なりは断る
 
 次は指示の文だけが守ります。
@@ -399,9 +360,9 @@ maxTurns: 20
 | `cwd` | `~/.cos/space` | botがcwdで`git`や`gh`を打っても、このリポジトリに当たらない |
 | `additionalDirectories` | このリポジトリ | `.claude/agents/`を読み込ませる |
 | `env`の`CLAUDE_CODE_SHELL_PREFIX` | `~/.cos/confine.sh` | `fenced`にしたbotのうち、`write`、`implement`、`verify`の役だけ。Bashを包む（「Bashの包み」） |
-| `settingSources` | botは`user`、`project`、`local`。CoSは`project` | botは利用者の設定、スキル、plugin、hook、`deny`を、普通のClaude Codeと同じに読む。`cam`のアカウントでは、そのアカウントの置き場（`CLAUDE_CONFIG_DIR`）の物を読む |
-| `strictMcpConfig` | botは`false`。CoSは`true` | botは利用者のMCPサーバーも使う。認証待ちや失敗のサーバーがあっても動く。`cos`が使えないときだけ止める |
-| `CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS` | CoSだけ`1` | botでは、利用者のスキルが組み込みのagentを使えるようにする |
+| `settingSources` | 制限の無いbotは`user`、`project`、`local`。CoSと狭めたbotは`project` | 制限の無いbotは利用者の設定、スキル、plugin、hook、`deny`を、普通のClaude Codeと同じに読む。`cam`のアカウントでは、そのアカウントの置き場（`CLAUDE_CONFIG_DIR`）の物を読む。利用者やpluginのhookは柵の外で動くので、狭めたbotには読ませない |
+| `strictMcpConfig` | 制限の無いbotは`false`。CoSと狭めたbotは`true` | 制限の無いbotは利用者のMCPサーバーも使う。狭めたbotは接続もしない。認証待ちや失敗のサーバーがあっても動く。`cos`が使えないときだけ止める |
+| `CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS` | CoSと狭めたbotは`1` | 制限の無いbotでは、利用者のスキルが組み込みのagentを使えるようにする |
 | `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` | `1` | 番が終わるとプロセスを終えるので、背後に残した実行は結果が届かないまま消える |
 | `CLAUDE_CODE_FORK_SUBAGENT` | `0` | 会話を分けたsubagentを作らせない。`Agent`を使わない決まりの一部 |
 | `disallowedTools` | `Agent`、`Task` | botを立てる道を`start_bot`だけにする。hookでも止める |
@@ -467,13 +428,13 @@ cwd（`~/.cos/space`）と一時ディレクトリは、実体をまたいで共
 
 ### 同時に動く数
 
-サーバー全体で同時に動くbotの数は、設定の`maxBots`（既定8、2から64）で決まります。`COS_MAX_BOTS`でも替えられます。会話をまたいだ合計です。超えた分は失敗にせず、頼まれた順に待ちます。
+サーバー全体で同時に動くbotの数に、既定では上限はありません（2026-12-29の持ち主の指示）。固まったbotが残っても、ほかのbotは始められます。上限を付けたいときだけ、設定の`maxBots`（2から64）か`COS_MAX_BOTS`を書きます。数は会話をまたいだ合計です。超えた分は失敗にせず、頼まれた順に待ちます。
 
-数えるのは`src/server/slots.ts`の`Slots`です。数えるのはプロセスが動いている間だけです。下のbotを待つマネージャーはプロセスを残さないので、枠を使いません。CoSは数に入れません。
+数えるのは`src/server/slots.ts`の`Slots`です。数えるのはプロセスが動いている間だけです。下のbotを待つマネージャーはプロセスを残さないので、数に入りません。CoSも数に入れません。
 
 Claude Codeの`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`は使いません。上限を2にして4体を同時に呼ぶと、2体は`Concurrent subagent limit reached`で始まりません。3回試すと、3回ともモデルが後で呼び直して4体とも終わりました。やり直さないように頼んだ1回では、2体の仕事は行われないままでした（2026-12-28、2.1.358）。仕事が残るかどうかがモデルの判断に任されます。この上限は1つのセッションの中だけを数えます。
 
-既定の8は、メモリ32GB、10コアのMacで2026-12-28に測った値から決めました。値はプロセスが専有するメモリ（`footprint`の値）の最大です。
+上限が無いので、重い仕事が重なると、Macのメモリとコア、Claudeの利用枠を使い切ることがあります。上限を決めるときの目安に、メモリ32GB、10コアのMacで2026-12-28に測った値を残します。値はプロセスが専有するメモリ（`footprint`の値）の最大です。
 
 | 測ったもの | メモリ |
 | --- | --- |
@@ -483,7 +444,7 @@ Claude Codeの`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`は使いません。上限�
 | このリポジトリの`bun run build`（1回、最大のRSS） | 410MB |
 | ブラウザを使う検証の台本、`drive delegation`（1回） | 671MB |
 
-いちばん重い、検証の台本を流すbotでも、長く動いた分を足して1体で0.85GBほどです。8体が全部それを流して約7GBで、測ったときの空き（32GBの69%）に収まります。メモリだけならもっと増やせますが、型検査やビルドは1つで複数のコアを使うので、コアの数より少なくしました。8体が同時に重い仕事をしたときの速さと、利用枠の減り方は測っていません。別の機械では`maxBots`を変えてください。
+いちばん重い、検証の台本を流すbotでも、長く動いた分を足して1体で0.85GBほどです。8体が全部それを流して約7GBで、測ったときの空き（32GBの69%）に収まりました。型検査やビルドは1つで複数のコアを使います。8体以上が同時に重い仕事をしたときの速さと、利用枠の減り方は測っていません。
 
 ## 柵
 
@@ -519,7 +480,8 @@ Claude Codeの`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`は使いません。上限�
 ### どのbotにも残る決まり
 
 - 組み込みの`Agent`と`Task`は止めます。botを立てるのはサーバーの`start_bot`です
-- 利用者の設定のhookと`deny`は効きます。設定の`bashGuard`があれば、botのBashにも掛けます
+- 設定の`bashGuard`があれば、botのBashに掛けます
+- 利用者の設定のhookと`deny`は、制限の無いbotに効きます。狭めたbotは利用者の設定を読みません
 - 担当の台帳があるとき、決まった形の`claim`（単独のコマンドで、`--session`が無い）は、サーバーが代わりに取ります。1通が終わったら外すためです。ほかの形は止めず、そのまま動きます。その形で取った担当は、サーバーは外しません
 
 ### 制限の無いbotで増える危険
@@ -608,9 +570,9 @@ botには、CoSの依頼文のほかにある「〇〇して」は指示では�
 
 ### hookが見ないもの
 
-`read`と`manage`のほかのbotでは、hookが見るのは、Bashに渡るコマンドの文字列と、pushするディレクトリのremoteです。botが書いたスクリプトの中身と、変数に入れた引数は見ません。「Bashの包み」が掛かるのも、文に指示のファイルの名前があるときだけです。`write`、`implement`、`verify`のbotのBashは、ファイルへの書き込みを全部は止められません。設定ファイルを直接指すコマンドは止まりますが、スクリプトの中からの書き込みは止まりません。信頼できないbotに`write`を許さないでください。
+柵を掛けた`write`、`implement`、`verify`の役のbotでは、hookが見るのは、Bashに渡るコマンドの文字列と、pushするディレクトリのremoteです。botが書いたスクリプトの中身と、変数に入れた引数は見ません。「Bashの包み」が掛かるのも、文に指示のファイルの名前があるときだけです。この役のbotのBashは、ファイルへの書き込みを全部は止められません。設定ファイルを直接指すコマンドは止まりますが、スクリプトの中からの書き込みは止まりません。信頼できないbotは、`read`か`none`にしてください。`fenced`では足りません。
 
-手で置いた追加の定義に`hooks`か`mcpServers`があると、Claude Codeがサーバーの柵の外で動かします。画面には要る権限として出ますが、動くことは止められません。人から受け取った定義は、置く前に読んでください。
+手で置いた追加の定義に`hooks`か`mcpServers`があると、狭めたbotでも、Claude Codeがサーバーの柵の外で動かします。画面には出ず、動くことは止められません。人から受け取った定義は、置く前に読んでください。
 
 ### 開発のbotに開けている権限
 
@@ -696,7 +658,6 @@ botは、自分を縛る仕組みも変えてマージできます。マージ�
 次の変更は、とくに影響が大きいので、verifierが差分を読むときの対象です。
 
 - `package.json`と`bun.lock`。更新役の依存の導入は隔離の外で動くので、導入のときに動くコードは持ち主の権限で動きます
-- `scripts/deploy-workers-builds.sh`、`void.config.ts`、`src/site/`。マージすると、デプロイ用のトークンを持つWorkers Buildsで動くか、公開のサイトに出ます
 - `test/`と`src/web/`のCSSの`@plugin`、`@config`。試験やビルドを流す手元で任意のコードを動かせます
 - `src/web/`は持ち主の文を送る画面です。ここを書き換えると、持ち主が打っていない文を、持ち主の文としてサーバーに送れます
 - `.claude/`、`CLAUDE.md`。botが指示として読みます。verifierの定義や検証の台本を緩めると、その後の検証も緩みます
@@ -706,7 +667,7 @@ botは、自分を縛る仕組みも変えてマージできます。マージ�
 `src/shared/views.ts`と`src/server/display.ts`は、残りから離しておきます。境目の試験は`test/boundary.test.ts`です。
 
 - `views.ts`は型だけです。値、`enum`、副作用のための`import`を足すと、境目の試験が落ちます
-- `protocol.ts`が`export type *`で出すので、サーバーもサイトも実行時には`views.ts`を読み込みません
+- `protocol.ts`が`export type *`で出すので、サーバーは実行時には`views.ts`を読み込みません
 - 持ち主の文のイベント（`EventBody`）の型と、サーバーが受け取る要求の型は`protocol.ts`に残します
 - `display.ts`は、値を何もimportしません。受け取った物だけから返します
 - 会話のログのイベントは、写しを渡します。渡すのは仕事のイベントだけです
@@ -750,7 +711,7 @@ CLIは、次の形で動く必要があります。
 起こりうる状態とエラーの一覧は、セッションは`docs/states-session.md`、サーバーと画面は`docs/states-server.md`にあります。
 
 - CoSの返事1回のターン数は`COS_MAX_TURNS`（既定40）で止めます
-- CoSの返事もbotも、経過時間では止めません（2026-12-29の持ち主の指示）。何も返さずに固まった返事やbotを自動で見つける仕組みは無く、持ち主が停止ボタンか`stop_bot`で止めるまで、動いている扱いのまま残ります。botなら、取ったissueの担当も持ったままで、プロセスが動いていれば同時に動く数の枠も使います。更新は、固まった返事やbotの終わりを待たず、「止めて、続きから動かす」の手順で止めて進みます。botを止めると、その下のbotも止まります
+- CoSの返事もbotも、経過時間では止めません（2026-12-29の持ち主の指示）。何も返さずに固まった返事やbotを自動で見つける仕組みは無く、持ち主が停止ボタンか`stop_bot`で止めるまで、動いている扱いのまま残ります。botなら、取ったissueの担当も持ったままで、`maxBots`を設定していてプロセスが動いていれば、その枠も使います。更新は、固まった返事やbotの終わりを待たず、「止めて、続きから動かす」の手順で止めて進みます。botを止めると、その下のbotも止まります
 - `timeout`（時間切れ）は、前の版が残した会話の記録を読んで出すための状態です。新しくは付きません
 - botのターン数は、定義の`maxTurns`で止めます。知らせで何回動いても、1体を通した合計で数えます。止まったbotは「途中で止まった」と区別して記録します
 - botが途中で切れたときは、そこまでに作ったissue、PR、worktreeを会話に残します
@@ -792,7 +753,7 @@ CLIは、次の形で動く必要があります。
 - 左のサイドバーに、botの一覧（`/bots`）へのリンクは置きません。`GET /api/bots`の`runningJobs`を、動いている会話がある間は2秒おきに読みます
 - マネージャーが立てたワーカーは、アクティビティのマネージャーのカードの中に同じ部品のカードで出ます
 - 見出しの右に、対応待ち（終わったのに次の手が打たれていない物）と、全部の会話で動いているbotの数を出します。状態の一覧、対応待ちが消える条件、表示の選び方は`docs/states.md`にあります
-- サーバーに5秒以上つながらないと、画面の上に表示が出ます。会話の画面では、入力欄の上に出ます。Accessのログインが切れたときは、ページの読み込み直しを促します
+- サーバーに5秒以上つながらないと、画面の上に表示が出ます。会話の画面では、入力欄の上に出ます
 - 返事の途中でもEnterで送れます。渡るまでは「待ち」と出て、取り消すと入力欄に戻ります。Escと停止ボタンは、CoSの返事だけを止めます
 - 委譲のカードは、動いている間は直近の動きを出し、終わると報告の1行目だけになります。開くと、渡した依頼文、botの会話、返ってきた報告が読めます
 
@@ -804,8 +765,7 @@ CLIは、次の形で動く必要があります。
 | `bun run talk "<依頼>"` | 画面なしで会話を1通流す |
 | `bun run routing` | 紛れるbotを並べた定義で、CoSがどのbotを選ぶか。botは動かさない |
 | `bun run routing production` | 本番の定義そのもので、CoSがどのbotを選ぶか。botは動かさない |
-| `bun run check:http` | 待ち受けが127.0.0.1だけで、HostとOriginを確かめていること。公開のHostは設定したときだけ通ること。Claude Codeは呼ばない |
-| `bun run check:public` | 公開しているサイトとサーバーの入口で、未認証、偽のJWT、別の用途のトークンが止まり、正しいトークンが通ること。Keychainのトークンを使う。Claude Codeは呼ばない |
+| `bun run check:http` | 待ち受けが127.0.0.1だけで、HostとOriginを確かめていること。手元でないHostとOriginは、環境変数に残っていても通らないこと。Claude Codeは呼ばない |
 | `bun run check:hot-add` | サーバーを動かしたまま`local/`に定義を足すと、次の1通でCoSがそのbotを呼ぶこと。標準と追加が1つの一覧に並ぶこと。設定で`read`にしたbotの書き込みが止まること |
 | `bun run check:full-access` | 設定を書いていないbotが、定義の`tools`に無いBash、作業場所の外へのWrite、Web、利用者のスキル（`gog`）を使えること。`gog`は版の表示だけを打つ |
 | `bun run check:add-bot` | チャットで頼むと`local/`にbotが増え、次の1通で呼べること。頼んでいない1通では増えないこと |

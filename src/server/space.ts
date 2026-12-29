@@ -27,7 +27,7 @@ export function foreignAgents(space: string, home = homedir()): string[] {
 }
 
 // bot の frontmatter の skills に名前が出たスキルだけを、作業場所の project スキルとして見せる。
-// 本人設定（user）は読まないので、こうしないと bot は本人のスキルを使えない。
+// 柵を掛けた bot は本人設定（user）を読まないので、こうしないと本人のスキルを使えない。
 export function prepareSpace(config: Config, agents: AgentFile[], sources: string[] = skillSources()): SkillLinks {
   mkdirSync(workRoot(config.space), { recursive: true });
   installConfine(config.home);

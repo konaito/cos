@@ -20,7 +20,7 @@ const stopped = await processes.stopLeftovers().catch((error) => {
 });
 if (stopped > 0) console.log(`前のサーバーが残した claude を${stopped}つ止めた`);
 
-// 待ち受けは 127.0.0.1 だけにする。公開したサイトからは Cloudflare Tunnel を通って届く。
+// 待ち受けは 127.0.0.1 だけにする。
 const server = Bun.serve({
   hostname: "127.0.0.1",
   port: app.config.port,
@@ -42,7 +42,6 @@ setInterval(report, 1000);
 surviveFaults(processes);
 
 console.log(`CoS http://${server.hostname}:${server.port}`);
-if (app.config.publicHosts.length > 0) console.log(`公開の Host ${app.config.publicHosts.join(", ")}`);
 console.log(`bot の定義 ${app.config.agentsDir}`);
 console.log(`作業場所 ${app.config.space}`);
 console.log(`記録 ${app.config.home}`);

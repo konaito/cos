@@ -6,7 +6,6 @@
     "dev": "bun run src/server/index.ts",
     "dev:web": "bunx --bun vite",
     "build": "bunx --bun vite build",
-    "build:site": "bunx --bun vite build --outDir ../../dist/site-web && bunx vite build --config vite.site.config.ts",
     "build:mac": "bash mac/build.sh",
     "start": "bun run build && bun run src/server/index.ts",
     "typecheck": "tsc --noEmit",
@@ -16,7 +15,6 @@
     "service": "bun run scripts/service/cli.ts",
     "updater": "bun run scripts/update/cli.ts",
     "check:http": "bun run scripts/check-http.ts",
-    "check:public": "bun run scripts/check-public.ts",
     "check:full-access": "bun run scripts/check-full-access.ts",
     "check:hot-add": "bun run scripts/check-hot-add.ts",
     "check:add-bot": "bun run scripts/check-add-bot.ts",
@@ -40,7 +38,6 @@
     "@base-ui/react": "^1.10.0",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
-    "jose": "^6.3.1",
     "lucide-react": "^1.96.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -57,7 +54,6 @@
     "tailwindcss": "^4.3.5",
     "tw-animate-css": "^1.5.0",
     "typescript": "^7.1.2",
-    "vite": "^8.4.6",
-    "void": "1.21.1"
+    "vite": "^8.4.6"
   }
 }

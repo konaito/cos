@@ -17,9 +17,6 @@ export async function doctor(): Promise<boolean> {
 
   const serverState = await api<ServerState>(state, "/api/state").catch(() => undefined);
   add("/api/state が返る", serverState !== undefined);
-  const throughSite = await fetch(`${state.siteUrl}/api/state`).then((response) => response.status, () => 0);
-  const nobody = await fetch(`${state.siteUrl}/api/state?as=nobody`).then((response) => response.status, () => 0);
-  add("サイトの Worker を通ってサーバーに届き、JWT が無ければ止まる", throughSite === 200 && nobody === 401, `${throughSite} と ${nobody}`);
   add("作業場所が一時ディレクトリの中", serverState?.space.startsWith(state.runDir) === true, serverState?.space ?? "");
   add("bot の定義の置き場が一時ディレクトリの中", serverState?.agentsDir.startsWith(state.runDir) === true, serverState?.agentsDir ?? "");
 

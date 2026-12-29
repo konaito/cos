@@ -69,7 +69,7 @@ CoSの返事の文にあるbotの名前は色が付き、ホバーするか、�
 | `cam` | 複数のアカウントを使い分ける[cam](https://github.com/konaito/ClaudeAccountManager)の置き場 |
 | `tracker` | issueの担当を取るCLI。`docs/design.md`の「仕事の担当」 |
 | `bashGuard` | 自分のPreToolUse hookをbotのBashにも掛けるときの、スクリプトのパス |
-| `service` | 常駐、トンネル、自動の更新。`docs/setup-site.md` |
+| `service` | 常駐と自動の更新。`docs/service.md` |
 
 `bots.<名前>.access`で、特定のbotだけを狭められます。標準のbotにも効きます。
 
@@ -79,6 +79,8 @@ CoSの返事の文にあるbotの名前は色が付き、ホバーするか、�
 | `read` | ファイルを読む、Web、読むだけのBash。書けるのは自分の記憶だけ |
 | `none` | ファイルを読むことだけ |
 | `fenced` | 定義の役に合わせた柵（`docs/design.md`の「柵」） |
+
+`read`、`none`、`fenced`にしたbotは、利用者の設定、スキル、plugin、MCPサーバーを読みません。使える利用者のスキルは、botの定義の`skills`に名前がある物だけです。
 
 ## モデルとeffortを選ぶ
 
@@ -117,7 +119,7 @@ botの定義は、Claude Codeの[subagent](https://code.claude.com/docs/en/sub-a
 | progress | 自分のプロジェクトと仕事の進み具合を、手元とGitHubから読んで答える |
 | researcher | Webを調べて、出典つきのまとめを返す |
 | skill-publisher | 渡された本文をAgent Skillにして、privateのGitHubリポジトリに上げる |
-| bot-maker | botの定義を作り、小さな仕事で試し、直す。標準のbotは直さない |
+| bot-maker | botの定義を作り、小さな仕事で試し、直し、頼まれたら消す。標準のbotは直さず、消さない |
 
 implementerとverifierは、CoSからではなくdev-managerから呼ばれます。PRで止める依頼ならマージしません。CoS自身のリポジトリのPRも、触ったファイルで分けず、ほかのリポジトリと同じ条件でマージします。botはサーバーのコードと自分の定義も変えられます。[設計](docs/design.md)の「CoS自身のリポジトリ」を読んでください。
 
@@ -129,7 +131,7 @@ botは確認の画面を出さずに動き、既定では制限がありませ�
 - 組み込みの`Agent`は使わない。botを立てるのはマネージャーだけ
 - 番が終わるとプロセスを終えるので、Bashの背後の実行は使わない
 - API鍵の環境変数は引き継がない（従量課金を避ける）
-- 利用者の設定のhookと`deny`は、そのまま効く
+- 利用者の設定のhookと`deny`は、制限の無いbotにそのまま効く
 
 詳しくは`docs/design.md`の「柵」にあります。
 
@@ -149,10 +151,6 @@ git pull && bun install && bun run build && bun run service install server && bu
 - `bun run start`で手で立てたサーバーは、自動では更新しません。画面（`src/web`）だけの変更なら`git pull`と`bun run build`をしてページを再読み込みし、サーバー（`src/server`、`src/shared`）の変更は立て直します
 - 開いたままの画面は、ページを再読み込みするまで前の版です
 
-## 外から使う
-
-Cloudflare WorkersとCloudflare Tunnelで、自分だけがログインできるサイトを出せます。常駐のしかたと合わせて、`docs/setup-site.md`にあります。
-
 ## macOSのアプリで開く
 
 CoSの画面だけを1つの窓に出すアプリを、`mac/`から作れます。タブやアドレスバーはありません。描画にはmacOSのWebKitを使うので、アプリは約0.2MBです。Xcodeのコマンドラインツール（`swiftc`）が要ります。
@@ -167,9 +165,9 @@ bun run build:mac --install  # 作って /Applications に入れる
 | `COS_APP_URL` | 開く先。既定は`http://127.0.0.1:4517`（ポートは`COS_PORT`に合わせる） |
 | `COS_APP_SIGN` | 署名に使う証明書の名前かハッシュ。無ければad-hocで署名する |
 
-入れた後に開く先を変えるときは、`defaults write local.cos.mac url https://cos.example.com`を打って、アプリを開き直します。`defaults delete local.cos.mac url`で元に戻ります。
+入れた後に開く先を変えるときは、`defaults write local.cos.mac url http://127.0.0.1:4600`を打って、アプリを開き直します。`defaults delete local.cos.mac url`で元に戻ります。
 
-Cloudflare Accessのログイン画面は、窓の中で開きます。CoSの外へのリンクは、既定のブラウザで開きます。窓を閉じると、アプリも終わります。
+CoSの外へのリンクは、既定のブラウザで開きます。窓を閉じると、アプリも終わります。
 
 `mac/check.sh <URL>`は、送信、貼り付け、変換の確定、再読み込み、プロセスの停止からの復帰を、窓を前に出さずに確かめます。文を送るので、verify-cosの`launch`が立てた検証用のサーバーのURLを渡します。
 
@@ -188,6 +186,6 @@ bun run routing production
 
 - 決まり: `CLAUDE.md`
 - 設計: `docs/design.md`
-- サイトと常駐: `docs/setup-site.md`
+- 常駐と自動の更新: `docs/service.md`
 
 ライセンスはMITです。`src/web/components`には、ほかのMITの部品を写したものがあります。元の表示は、同じ場所の`LICENSE`にあります。

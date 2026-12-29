@@ -1,7 +1,3 @@
-import type { Settings } from "../../src/server/settings.ts";
-
-export const TUNNEL_EDGE_HOST = "region1.v2.argotunnel.com";
-
 const escapeXml = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 // intervalSeconds があれば、見張らずにその間隔で起こし直す（更新役）。
@@ -33,30 +29,5 @@ ${agent.intervalSeconds ? `  <key>StartInterval</key><integer>${agent.intervalSe
   <key>StandardErrorPath</key><string>${escapeXml(agent.bootLog)}</string>
 </dict>
 </plist>
-`;
-}
-
-export type Tunnel = { tunnelId: string; apiHost: string; accessTeam: string; apiAccessAud: string };
-
-export function tunnelOf(service: Settings["service"]): Tunnel {
-  const { tunnelId, apiHost, accessTeam, apiAccessAud } = service;
-  if (!tunnelId || !apiHost || !accessTeam || !apiAccessAud) throw new Error("設定の service に、tunnelId、apiHost、accessTeam、apiAccessAud の全部が要る");
-  return { tunnelId, apiHost, accessTeam, apiAccessAud };
-}
-
-export function tunnelConfig(port: number, credentialsFile: string, tunnel: Tunnel): string {
-  return `tunnel: ${tunnel.tunnelId}
-credentials-file: ${credentialsFile}
-protocol: http2
-ingress:
-  - hostname: ${tunnel.apiHost}
-    service: http://127.0.0.1:${port}
-    originRequest:
-      access:
-        required: true
-        teamName: ${tunnel.accessTeam}
-        audTag:
-          - ${tunnel.apiAccessAud}
-  - service: http_status:404
 `;
 }
