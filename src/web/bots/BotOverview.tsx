@@ -54,20 +54,11 @@ function SkipReason({ bot }: { bot: BotSummary }) {
   );
 }
 
-function Permission({ bot, settingsFile }: { bot: BotSummary; settingsFile?: string }) {
-  if (bot.clash) {
-    return (
-      <p className="text-destructive text-sm" data-part="clash">
-        {bot.clash}
-      </p>
-    );
-  }
-  if (!bot.missingAccess) return null;
+function Clash({ bot }: { bot: BotSummary }) {
+  if (!bot.clash) return null;
   return (
-    <p className="text-sm" data-part="missing-access">
-      定義の道具の一部は、許していないので止まります。許すには、{settingsFile ?? "設定ファイル"}の
-      <code className={cn(chip, "mx-1")}>{`bots.${bot.name}.access`}</code>に
-      <code className={cn(chip, "mx-1")}>{`"${bot.missingAccess}"`}</code>と書きます。
+    <p className="text-destructive text-sm" data-part="clash">
+      {bot.clash}
     </p>
   );
 }
@@ -100,13 +91,13 @@ function Facts({ bot }: { bot: BotSummary }) {
   );
 }
 
-export function BotOverview({ bot, settingsFile }: { bot: BotSummary; settingsFile?: string }) {
+export function BotOverview({ bot }: { bot: BotSummary }) {
   return (
     <>
       <RunningJobs bot={bot} />
       <p className="text-foreground/80 text-sm leading-relaxed">{bot.description || "説明がありません"}</p>
       <SkipReason bot={bot} />
-      <Permission bot={bot} settingsFile={settingsFile} />
+      <Clash bot={bot} />
       <Facts bot={bot} />
     </>
   );

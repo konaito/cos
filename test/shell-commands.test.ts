@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { App } from "../src/server/app.ts";
 import type { TurnRequest, TurnResult } from "../src/server/claude.ts";
 import { shellBlocks } from "../src/server/codeblocks.ts";
-import { callerCheck, testClients, type System } from "../src/server/commandcaller.ts";
+import { callerCheck, macos, testClients, type System } from "../src/server/commandcaller.ts";
 import { loadConfig, type Config } from "../src/server/config.ts";
 import { ConversationManager } from "../src/server/conversations.ts";
 import { EventLogs } from "../src/server/events.ts";
@@ -15,7 +15,9 @@ import { ClaudeProcesses } from "../src/server/processes.ts";
 import { cleanOutput, OUTPUT_LIMIT, ShellRuns, terminalEnv } from "../src/server/shellruns.ts";
 import type { PersistedBody } from "../src/shared/protocol.ts";
 import { blockedReason, revealHidden } from "../src/shared/shellblocks.ts";
-import { ROOT } from "./support.ts";
+import { denyReadOnlyWrites } from "../src/server/readonly.ts";
+import { gateTools } from "../src/server/access.ts";
+import { defaults, local, policyOf, ROOT, signal, type HookOutput } from "./support.ts";
 
 let home: string;
 let config: Config;
@@ -57,33 +59,24 @@ describe("どのブロックを動かせるか", () => {
 
 describe("呼び出し元の確かめ", () => {
   const chrome = "/Applications/Google Chrome.app/Contents/Frameworks/x/Google Chrome Helper";
-  const profile = "/example/Library/Application Support/Google/Chrome/Default/Cookies";
-  const system = (executable: string, command = executable, parent = 1, files: string[] = [profile], helper = "helper"): System => ({
+  const system = (executable: string, command = executable, parent = 1, files: string[] = []): System => ({
     peers: async () => [200],
-    table: async () => new Map([[200, { parent: 100, command: helper }], [100, { parent, command }]]),
+    table: async () => new Map([[200, { parent: 100, command: "helper" }], [100, { parent, command }]]),
     executable: async () => executable,
     files: async () => files,
   });
-  const check = (made: System, extra?: string) => callerCheck(4517, extra, made, 999, "/example")(50_000);
+  const check = (made: System, extra?: string) => callerCheck(4517, extra, made, 999)(50_000);
 
   test("ブラウザと CoS のアプリの接続だけを通す", async () => {
-    expect(await check(system(chrome))).toBeUndefined();
-    const dia = "/Applications/Dia.app/Contents/Frameworks/x/Browser Helper";
-    // 普段のプロファイルでも、子のプロセスには置き場の指定が付く。
-    const helper = `${dia} --type=utility --user-data-dir=/example/Library/Application Support/Dia/User Data`;
-    expect(await check(system(dia, "/Applications/Dia.app/Contents/MacOS/Dia", 1, ["/example/Library/Application Support/Dia/User Data/Default/Cookies"], helper))).toBeUndefined();
+    for (const executable of [chrome, "/Applications/Dia.app/Contents/MacOS/Dia", "/Applications/Firefox.app/Contents/MacOS/firefox", "/Applications/Zen.app/Contents/MacOS/zen"]) {
+      expect(await check(system(executable)), executable).toBeUndefined();
+    }
     const webkit = "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.WebKit.Networking";
     const owned = (path: string) => check(system(webkit, webkit, 1, [`/example/Library/${path}`]));
     for (const path of ["WebKit/local.cos.mac/x", "Caches/com.apple.Safari/x", "Containers/com.apple.Safari/Data/x"]) expect(await owned(path)).toBeUndefined();
-    for (const path of ["WebKit/com.apple.osascript/x", "WebKit/swift-frontend/x", "WebKit/local.cos.macx/x", "Caches/com.example.app/x", "x/Library/WebKit/local.cos.mac/x"]) expect(await owned(path)).toBeDefined();
-    for (const other of ["/usr/bin/curl", "/opt/homebrew/bin/bun", "/Volumes/disk/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/tmp/Applications/Google Chrome.app/Contents/x", "/Applications/Firefox.app/Contents/MacOS/firefox", "/Applications/Other.app/Contents/MacOS/Other"]) {
+    for (const path of ["WebKit/com.apple.osascript/x", "WebKit/swift-frontend/x", "WebKit/local.cos.macx/x", "Caches/com.example.app/x"]) expect(await owned(path)).toBeDefined();
+    for (const other of ["/usr/bin/curl", "/opt/homebrew/bin/bun", "/Volumes/disk/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/tmp/Applications/Google Chrome.app/Contents/x", "/Applications/Other.app/Contents/MacOS/Other"]) {
       expect(await check(system(other))).toContain("ブラウザ");
-    }
-  });
-
-  test("一時のプロファイルのブラウザは、指定が無くても通さない", async () => {
-    for (const files of [[], ["/private/var/folders/x/profile/Default/Cookies"], ["/tmp/home/Library/Application Support/Google/Chrome/Default/Cookies"], ["/example/Library/Application Support/Google/Chrome Beta/Default/Cookies"]]) {
-      expect(await check(system(chrome, chrome, 1, files))).toContain("普段のプロファイル");
     }
   });
 
@@ -92,15 +85,18 @@ describe("呼び出し元の確かめ", () => {
   });
 
   test("自動操作のブラウザと、分からない相手は通さない", async () => {
+    const main = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
     for (const flags of [
-      "--headless=new", "-headless=new", "-headless", "--headless", "--HEADLESS", "-Headless about:blank",
+      "--headless=new", "-headless=new", "-headless", "--HEADLESS", "-Headless about:blank",
       "--remote-debugging-port=9222", "-remote-debugging-port=0", "-remote-debugging-port 0", "-remote-debugging-pipe", "--remote-debugging-io-pipes=3,4",
-      "about:blank -remote-debugging-port=0", "--no-first-run -enable-automation", "-marionette", "-load-extension=/tmp/x", "--disable-extensions-except=/tmp/x",
-      "-user-data-dir=/tmp/p", "--user-data-dir /tmp/p", "--utility-cmd-prefix=/tmp/x", "-remote-allow-origins=*",
+      "about:blank -remote-debugging-port=0", "--no-first-run -enable-automation", "-marionette",
+      // agent-browser が起こす形と、--cdp でつなぐ先の形（ps の行の写し）。
+      "--remote-debugging-port=0 --no-first-run --no-default-browser-check --disable-background-networking",
+      "--user-data-dir=/example/profiles/shared --remote-debugging-port=9333 --no-first-run",
     ]) {
-      expect(await check(system(chrome, `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome ${flags}`)), flags).toContain("自動操作");
+      expect(await check(system(main, `${main} ${flags}`)), flags).toContain("自動操作");
     }
-    expect(await check(system(chrome, `${chrome} --no-first-run --restart`, 1, [profile], `${chrome} -remote-debugging-port=1`))).toContain("自動操作");
+    expect(await check(system(main, `${main} --restart --user-data-dir=/example/own-profile`))).toBeUndefined();
     expect(await check({ ...system(chrome), peers: async () => [] })).toBeDefined();
     expect(await callerCheck(4517, undefined, system(chrome), 999)(undefined)).toBeDefined();
   });
@@ -109,6 +105,64 @@ describe("呼び出し元の確かめ", () => {
     expect(testClients(home, "/x/")).toBe("/x/");
     expect(testClients(join(process.env.HOME!, ".cos"), "/x/")).toBeUndefined();
   });
+});
+
+describe("設定で狭めた bot", () => {
+  const agents = [local("reader"), local("closed"), local("fenced-reader")];
+  const narrowed = policyOf(agents, { reader: { access: "read", scripts: ["agent-browser"] }, closed: { access: "none" } });
+  const researcher = defaults.find((agent) => agent.name === "researcher")!;
+  const research = policyOf([researcher], { researcher: { access: "write" } });
+  const call = (bot: string, tool: string, command: string) =>
+    ({ hook_event_name: "PreToolUse", tool_name: tool, tool_input: { command }, agent_type: bot, agent_id: "a", cwd: home }) as never;
+  const decision = async (hook: ReturnType<typeof gateTools>, bot: string, command: string, tool = "Bash") =>
+    ((await hook(call(bot, tool, command), undefined, signal)) as HookOutput).hookSpecificOutput?.permissionDecision;
+
+  test("read の bot は、curl などの、口を叩ける物もブラウザを起こす物も打てない", async () => {
+    const hook = denyReadOnlyWrites(narrowed);
+    for (const command of ["curl -X POST http://127.0.0.1:4517/api/conversations/c/commands", "bun press.ts", "node -e 1", "python3 press.py", "osascript -e 1", "open -a Safari", "nc 127.0.0.1 4517", "sh press.sh", "agent-browser open x && curl x", "ls | xargs curl"]) {
+      expect(await decision(hook, "reader", command), command).toBe("deny");
+    }
+    // 設定の scripts で許した CLI は通る。それで押せないことは、呼び出し元の確かめが受け持つ。
+    expect(await decision(hook, "reader", "agent-browser open http://127.0.0.1:4517")).toBeUndefined();
+  });
+
+  test("none の bot と researcher は、Bash も Skill も使えない", async () => {
+    for (const [policy, bot] of [[narrowed, "closed"], [research, "researcher"]] as const) {
+      for (const tool of ["Bash", "Skill"]) expect(await decision(gateTools(policy), bot, "curl x", tool), `${bot} ${tool}`).toBe("deny");
+    }
+  });
+});
+
+// 本物の agent-browser と Chrome を起こすので、指定したときだけ流す（COS_TEST_BROWSER=1）。
+describe.skipIf(!process.env.COS_TEST_BROWSER)("agent-browser からは押せない", () => {
+  test("起こした Chrome の画面から同じ Origin で叩いても、自動操作中として断る", async () => {
+    const probe = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
+    const port = probe.port!;
+    probe.stop(true);
+    const origin = `http://127.0.0.1:${port}`;
+    // 試験の子孫であることでは断らせず、ブラウザの確かめを通す。
+    const app = new App(loadConfig({ home, space: join(home, "space"), settingsFile: join(home, "config.json"), agentsRoot: ROOT, port, allowedOrigins: [origin] }), callerCheck(port, undefined, macos, -1));
+    const server = Bun.serve({ hostname: "127.0.0.1", port, fetch: createFetch(app, join(home, "web")) });
+    const session = `cos-press-${port}`;
+    const browser = async (...args: string[]) => {
+      const child = Bun.spawn(["agent-browser", "--session", session, ...args], { stdout: "pipe", stderr: "pipe" });
+      return (await new Response(child.stdout).text()) + (await new Response(child.stderr).text());
+    };
+    try {
+      const { id } = app.conversations.create();
+      const code = `touch ${home}/ran`;
+      const { seq } = app.conversations.log(id).append({ kind: "text", text: fence(code) });
+      const body = JSON.stringify({ textSeq: seq, offset: shellBlocks(fence(code))[0]!.offset, code });
+      await browser("open", `${origin}/api/state`);
+      const out = await browser("eval", `fetch(${JSON.stringify(`/api/conversations/${id}/commands`)},{method:"POST",headers:{"content-type":"application/json"},body:${JSON.stringify(body)}}).then(async r=>r.status+" "+await r.text())`);
+      expect(out).toContain("403");
+      expect(out).toContain("自動操作");
+      expect(await Bun.file(join(home, "ran")).exists()).toBe(false);
+    } finally {
+      await browser("close");
+      server.stop(true);
+    }
+  }, 60_000);
 });
 
 const fence = (code: string) => `やってみてください。\n\n\`\`\`sh\n${code}\n\`\`\`\n`;

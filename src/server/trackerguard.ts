@@ -87,6 +87,22 @@ async function targetViolation(call: Target & { text?: string }, world: World): 
   return leak ? `${call.repo} は public で、記録の文に ${leak}` : undefined;
 }
 
+// 柵の無い bot には何も止めない。担当だけは、1通が終わったら外せるように、決まった形ならサーバーが取る。ほかの形はそのまま動く。
+export function serveClaims(tracker: Tracker | undefined, claims: Claims | undefined, self?: string): HookCallback {
+  return async (input) => {
+    if (input.hook_event_name !== "PreToolUse" || input.tool_name !== "Bash" || tracker === undefined || !claims) return {};
+    const parsed = parseSimpleCommands(commandOf(input.tool_input));
+    if ("unreadable" in parsed || parsed.segments.length !== 1) return {};
+    const [name, script, verb, ref = "", ...rest] = parsed.segments[0]!;
+    const match = /^([\w-]+\/[\w.-]+)#([1-9]\d*)$/.exec(ref);
+    if (name !== "bun" || script !== tracker.script || verb !== "claim" || !match || rest.length > 0) return {};
+    const { code, text } = await claims.claim(match[1]!, Number(match[2]), input.agent_id ?? self);
+    if (code === 0) return showInstead(input.tool_input as object, text);
+    const what = code === ALREADY_TAKEN ? "この issue の仕事には触らず、担当がいたと報告して終える" : "担当を取れないまま着手しない";
+    return showInstead(input.tool_input as object, `担当を取れなかった。${what}\n${text.slice(0, 300)}`);
+  };
+}
+
 export function guardTracker(policy: Policy, tracker: Tracker | undefined, claims: Claims | undefined, world: World, self?: string): HookCallback {
   return async (input) => {
     if (input.hook_event_name !== "PreToolUse" || input.tool_name !== "Bash" || tracker === undefined) return {};

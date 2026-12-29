@@ -12,9 +12,11 @@ import { api, connectionProblem, type ConnectionProblem } from "../lib/api.ts";
 import { conversationIdOf, Link, parseRoute, paths, useLocation, type Route } from "../lib/router.tsx";
 import { CONVERSATIONS_KEY, parseConversations, useRemembered } from "../lib/remembered.ts";
 import { useResource, useSteady } from "../lib/useResource.ts";
+import { AckHere } from "./AckHere.tsx";
 import { AppSidebar } from "./AppSidebar.tsx";
 import { AttentionButton } from "./Attention.tsx";
 import { BotBar, BotBarToggle } from "./BotBar.tsx";
+import { PermitNotice } from "./PermitNotice.tsx";
 import { UpdateNotice, WaitingNotice } from "./UpdateNotice.tsx";
 import { useBotBar } from "./useBotBar.ts";
 
@@ -89,6 +91,7 @@ export function App() {
             </p>
             <WaitingNotice update={state.data?.update} place="header" className="min-w-0 md:min-w-min md:*:whitespace-nowrap max-md:absolute max-md:inset-x-4 max-md:bottom-1 max-sm:inset-x-2" />
             <div className="ms-auto flex shrink-0 items-center gap-2 max-sm:gap-1">
+              <AckHere attention={attention} conversationId={conversationId} />
               <AttentionButton attention={attention} limit={state.data?.limit} />
               <BotBarToggle bar={botBar} />
             </div>
@@ -99,6 +102,7 @@ export function App() {
             </div>
           )}
           <UpdateNotice update={state.data?.update} />
+          <PermitNotice />
           <div className="min-h-0 flex-1">
             {route.name === "home" || route.name === "conversation" ? (
               <ChatView
@@ -115,7 +119,7 @@ export function App() {
               <div className="h-full overflow-y-auto">
                 <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-6 py-8">
                   <LimitBanner serverLimit={state.data?.limit} />
-                  {route.name === "bots" && <BotsPage bots={bots} agentsDir={state.data?.agentsDir} settingsFile={state.data?.settingsFile} />}
+                  {route.name === "bots" && <BotsPage bots={bots} agentsDir={state.data?.agentsDir} />}
                   {route.name === "bot" && <BotDetailPage key={route.botName} name={route.botName} />}
                   {route.name === "unknown" && (
                     <div className="flex flex-col gap-2" data-page="unknown">

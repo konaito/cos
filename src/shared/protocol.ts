@@ -7,6 +7,9 @@ export type CommandStatus = "done" | "failed" | "stopped" | "lost";
 export type RunCommandRequest = { textSeq: number; offset: number; code: string };
 export type RunCommandResponse = { commandId: string };
 export const commandsPath = (conversationId: string) => `/api/conversations/${conversationId}/commands`;
+// 持ち主の1回の許可を待っている操作。
+export type Permit = { id: string; bot: string; kind: string; command: string; cwd: string; askedAt: string };
+export type PermitDecision = { allow: boolean };
 
 export type LimitInfo = {
   limitType?: string;

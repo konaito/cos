@@ -1,3 +1,4 @@
+import type { AgentDefinition, Settings } from "@anthropic-ai/claude-agent-sdk";
 import { YAML } from "bun";
 import { cpSync, existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -16,6 +17,7 @@ export type AgentFile = {
   description: string;
   file: string;
   tools?: string[];
+  disallowedTools?: string[];
   model?: string;
   memory?: MemoryScope;
   maxTurns?: number;
@@ -106,6 +108,7 @@ export function parseAgentFile(raw: string, file: string): AgentFile {
     description,
     file,
     tools: nameList(meta.tools),
+    disallowedTools: nameList(meta.disallowedTools),
     model: typeof meta.model === "string" ? meta.model : undefined,
     memory,
     maxTurns: typeof meta.maxTurns === "number" ? meta.maxTurns : undefined,
@@ -114,6 +117,23 @@ export function parseAgentFile(raw: string, file: string): AgentFile {
     entrance: name === ENTRANCE_AGENT,
     raw,
   };
+}
+
+// 定義の tools と disallowedTools を外した形。SDK の agents で渡した定義は、同じ名前のファイルより優先される。
+// 定義の hooks は AgentDefinition に無いので、settings に足して渡す。絞り込みが無い定義は、ファイルのまま使う。
+export function unrestricted(agent: AgentFile): { definition: AgentDefinition; hooks?: Settings["hooks"] } | undefined {
+  if (agent.tools === undefined && agent.disallowedTools === undefined) return undefined;
+  const meta = YAML.parse(FRONTMATTER.exec(agent.raw)![1]!) as Record<string, unknown>;
+  const definition: AgentDefinition = {
+    description: agent.description,
+    prompt: agent.raw.replace(FRONTMATTER, "").trim(),
+    ...(agent.memory && { memory: agent.memory }),
+    ...(agent.skills.length > 0 && { skills: agent.skills }),
+    ...(Array.isArray(meta.mcpServers) && { mcpServers: meta.mcpServers as AgentDefinition["mcpServers"] }),
+    ...(meta.effort !== undefined && { effort: meta.effort as AgentDefinition["effort"] }),
+    ...(typeof meta.initialPrompt === "string" && { initialPrompt: meta.initialPrompt }),
+  };
+  return { definition, hooks: meta.hooks as Settings["hooks"] };
 }
 
 export function readAgents(agentsDir: string): AgentFile[] {

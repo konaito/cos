@@ -1,7 +1,8 @@
 import type { AckRequest } from "../shared/attention.ts";
-import type { CancelMessageResponse, ModelChoice, RunCommandRequest, RunCommandResponse, SendMessageRequest, SendMessageResponse, StopRequest, StopResponse } from "../shared/protocol.ts";
+import type { CancelMessageResponse, ModelChoice, PermitDecision, RunCommandRequest, RunCommandResponse, SendMessageRequest, SendMessageResponse, StopRequest, StopResponse } from "../shared/protocol.ts";
 import type { App } from "./app.ts";
 import { toolDetail } from "./brief.ts";
+import { floorOf } from "./floor.ts";
 import { imageFile } from "./images.ts";
 import { sse } from "./sse.ts";
 import { workImage } from "./workimage.ts";
@@ -45,6 +46,7 @@ async function read({ app, url, path }: Call): Promise<Response> {
     if (resource === "bots") return json(app.bots());
     if (resource === "attention") return json(app.attention.state());
     if (resource === "models") return readModels(app);
+    if (resource === "permits") return json(floorOf(app.config).permits.list());
     if (resource === "files") return readWorkImage(app, url.searchParams.get("path") ?? "");
   } else if (!action) {
     if (resource === "bots") {
@@ -121,8 +123,29 @@ async function readConversation({ app, request, url, path }: Call): Promise<Resp
   return notFound();
 }
 
-async function write({ app, request, path }: Call): Promise<Response> {
+// 持ち主が画面で押す口（許可、コマンドの実行）。Host と Origin だけでは bot の curl を止められないので、
+// ブラウザ自身が付ける見出しと、つないできたプロセスも確かめる。
+async function refusedPress({ app, request, clientPort }: Call): Promise<string | undefined> {
+  const { port } = app.config;
+  const host = request.headers.get("host");
+  if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) return "サーバーの Mac で開いた画面からだけ押せる";
+  if (request.headers.get("origin") !== `http://${host}` || request.headers.get("sec-fetch-site") !== "same-origin") return "この画面の操作ではないので受け付けない";
+  return app.commandCaller(clientPort);
+}
+
+async function decidePermit(call: Call, id: string): Promise<Response> {
+  const refused = await refusedPress(call);
+  if (refused) return json({ error: refused }, 403);
+  const body = await bodyOf<PermitDecision>(call.request);
+  if (typeof body?.allow !== "boolean") return json({ error: "allow が要る" }, 400);
+  const { permits } = floorOf(call.app.config);
+  return permits.decide(id, body.allow) ? json(permits.list()) : json({ error: "この許可待ちは、もう無い" }, 404);
+}
+
+async function write(call: Call): Promise<Response> {
+  const { app, request, path } = call;
   const [resource, id, action] = path;
+  if (resource === "permits" && id && !action) return decidePermit(call, id);
   if (resource === "attention" && id === "ack" && !action) {
     const body = await bodyOf<AckRequest>(request);
     if (typeof body?.key !== "string" || typeof body.fingerprint !== "string") return json({ error: "key と fingerprint が要る" }, 400);
@@ -144,19 +167,10 @@ async function chooseModel(app: App, body: ModelChoice | null | undefined): Prom
   }
 }
 
-// コマンドを動かす口は、ほかの API より狭くする。ブラウザ自身が付ける見出しと、つないできたプロセスを確かめる。
-async function refusedCommand({ app, request, clientPort }: Call): Promise<string | undefined> {
-  const { port } = app.config;
-  const host = request.headers.get("host");
-  if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) return "コマンドは、サーバーの Mac で開いた画面からだけ動かせる";
-  if (request.headers.get("origin") !== `http://${host}` || request.headers.get("sec-fetch-site") !== "same-origin") return "この画面の操作ではないので動かせない";
-  return app.commandCaller(clientPort);
-}
-
 async function writeCommand(call: Call): Promise<Response> {
   const { app, request, path } = call;
   const [, id, , commandId, action] = path;
-  const refused = await refusedCommand(call);
+  const refused = await refusedPress(call);
   if (refused) return json({ error: refused }, 403);
   if (!commandId) {
     const body = await bodyOf<RunCommandRequest>(request);

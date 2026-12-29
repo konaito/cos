@@ -43,10 +43,12 @@ function createHandler(app: App, webRoot: string) {
 
 export function createFetch(app: App, webRoot: string) {
   const handle = createHandler(app, webRoot);
-  return (request: Request, server?: { requestIP: (request: Request) => { port: number } | null }): Promise<Response> =>
+  return async (request: Request, server?: { requestIP: (request: Request) => { port: number } | null }): Promise<Response> => {
+    const clientPort = server?.requestIP(request)?.port;
     // 投げたままにすると、画面に理由が出ない。
-    handle(request, server?.requestIP(request)?.port).catch((error) => {
+    return handle(request, clientPort).catch((error) => {
       console.error(`${request.method} ${new URL(request.url).pathname} に失敗した: ${String(error)}`);
       return json({ error: `サーバーの中で失敗した（${String(error).slice(0, 300)}）` }, 500);
     });
+  };
 }

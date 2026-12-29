@@ -1,7 +1,7 @@
 import { query, type HookCallback, type McpSdkServerConfigWithInstance, type Options } from "@anthropic-ai/claude-agent-sdk";
 import { ENTRANCE_AGENT, type EventBody } from "../shared/protocol.ts";
 import { gateTools, Policy } from "./access.ts";
-import { readAgents } from "./agents.ts";
+import { readAgents, unrestricted } from "./agents.ts";
 import { denyApprovalsAccess } from "./approvals.ts";
 import { guardAuthority } from "./authority.ts";
 import type { Claims } from "./claims.ts";
@@ -14,11 +14,13 @@ import { PAUSED, type Pause } from "./gate.ts";
 import { denyAgentsDirWrites } from "./guard.ts";
 import { Mail, type Letter } from "./mail.ts";
 import { guardMemory } from "./memory.ts";
-import { denyPublicRepo } from "./publicguard.ts";
+import { denyPublicRepo, publicRepoViolation } from "./publicguard.ts";
+import { guardRelease, PERMIT_WAIT_MS } from "./releaseguard.ts";
 import { denyReadOnlyWrites } from "./readonly.ts";
 import { MessageReducer, type Outcome } from "./reducer.ts";
 import { readSettings } from "./settings.ts";
-import { guardTracker } from "./trackerguard.ts";
+import { guardSettings } from "./settingsguard.ts";
+import { guardTracker, serveClaims } from "./trackerguard.ts";
 import { denyUpdateAccess } from "./updateguard.ts";
 import { withholdOutsiders } from "./trust.ts";
 import { realWorld } from "./world.ts";
@@ -66,49 +68,70 @@ export function currentPolicy(config: Config): Policy {
 
 export function sessionOptions(config: Config, launcher: string | undefined, { bot, id, policy, claims, desk, rules, maxTurns, chosen }: Who): Options {
   const world = realWorld(config);
-  const { approvals } = floorOf(config);
+  const { approvals, permits } = floorOf(config);
   const model = policy.agents.find((agent) => agent.name === bot)?.model;
   const ownModel = model === "inherit" ? undefined : model;
   const choice = bot === ENTRANCE_AGENT ? chosen : undefined;
-  const confined = ["write", "implement", "verify"].includes(policy.of(bot).access) ? confinement(config) : undefined;
-  const shellHooks = {
-    ...(confined && { SessionStart: [{ hooks: [{ type: "command" as const, command: CHECK }] }] }),
+  const { access, fenced } = policy.of(bot);
+  const agent = policy.agents.find((candidate) => candidate.name === bot);
+  const open = !fenced && agent ? unrestricted(agent) : undefined;
+  const confined = fenced && ["write", "implement", "verify"].includes(access) ? confinement(config) : undefined;
+  const flagHooks = {
+    ...open?.hooks,
+    ...(confined && { SessionStart: [...(open?.hooks?.SessionStart ?? []), { hooks: [{ type: "command" as const, command: CHECK }] }] }),
     ...(config.bashGuard && {
-      PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command" as const, command: `/usr/bin/python3 ${JSON.stringify(config.bashGuard)}` }] }],
+      PreToolUse: [...(open?.hooks?.PreToolUse ?? []), { matcher: "Bash", hooks: [{ type: "command" as const, command: `/usr/bin/python3 ${JSON.stringify(config.bashGuard)}` }] }],
     }),
   };
+  const fences: NonNullable<Options["hooks"]>["PreToolUse"] = [
+    { matcher: "Bash|Read|Write|Edit|NotebookEdit|Grep|Glob", hooks: [denyUpdateAccess(config.home)], onFailure: "block" },
+    { matcher: "Bash", hooks: [denyPublicRepo(policy, config.github)], timeout: 120, onFailure: "block" },
+    { matcher: "Bash", hooks: [guardAuthority(policy, config.space, approvals, world)], timeout: 120, onFailure: "block" },
+    { matcher: "Bash|WebFetch", hooks: [withholdOutsiders(world)], timeout: 120, onFailure: "block" },
+    // 担当を取る CLI は gh を何回か呼ぶ。
+    { matcher: "Bash", hooks: [guardTracker(policy, config.tracker, claims, world, id)], timeout: 200, onFailure: "block" },
+    {
+      matcher: "Write|Edit|NotebookEdit|Bash",
+      hooks: [denyReadOnlyWrites(policy, config.tracker), denyDevWorker(policy, config.space, config.projectsDir, id), denyAgentsDirWrites(policy, config, confined?.covers), guardMemory(policy, config.space, id)],
+      onFailure: "block",
+    },
+  ];
+  // 柵を掛けた bot の public の作成は denyPublicRepo が断るので、許可を待たせない。
+  const refused = (command: string) => fenced && publicRepoViolation(command) !== undefined;
+  // 柵の無い bot にも掛ける3つの止め。researcher の読むだけは access.ts の門が見る。
+  const stops: NonNullable<Options["hooks"]>["PreToolUse"] = [
+    { matcher: "Bash|Read|Write|Edit|NotebookEdit|Grep|Glob", hooks: [denyApprovalsAccess(config.home)], onFailure: "block" },
+    { matcher: "Bash|Write|Edit|NotebookEdit", hooks: [guardSettings(config)], onFailure: "block" },
+    // 持ち主が押すのを待つので、長くする。
+    { matcher: "Bash|mcp__.*", hooks: [guardRelease(permits, PERMIT_WAIT_MS, refused)], timeout: PERMIT_WAIT_MS / 1000 + 30, onFailure: "block" },
+  ];
+  const env = { ...sessionEnv(process.env, config.camHome === undefined), ...confined?.env };
+  // 利用者の skill が組み込みの agent を使うことがある。Agent の道具は止めたままにする。
+  if (!fenced) delete env.CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS;
   return {
     cwd: config.space,
     additionalDirectories: [config.agentsRoot],
     agent: bot,
-    // 利用者の設定（user）を読むと、利用者の hook が道具を止めることがあり、plugin の agent と道具が混ざる。
-    settingSources: ["project"],
+    ...(open && { agents: { [bot]: open.definition } }),
+    // 柵を掛ける bot（窓口の CoS を含む）には、利用者の設定、スキル、plugin、MCP を読ませない。
+    // 利用者と plugin の hook は柵の外で動き、MCP の道具は cos の柵が知らない。
+    settingSources: fenced ? ["project"] : ["user", "project", "local"],
     settingsDelivery: "initialize",
-    settings: Object.keys(shellHooks).length > 0 ? { hooks: shellHooks } : undefined,
-    env: { ...sessionEnv(process.env, config.camHome === undefined), ...confined?.env },
+    settings: Object.keys(flagHooks).length > 0 ? { hooks: flagHooks } : undefined,
+    env,
     pathToClaudeCodeExecutable: launcher,
     systemPrompt: rules === undefined ? undefined : { type: "preset", preset: "claude_code", append: rules },
     disallowedTools: ["Agent", "Task"],
-    strictMcpConfig: true,
+    strictMcpConfig: fenced,
     mcpServers: desk ? { cos: desk } : {},
     hooks: {
       PreToolUse: [
-        { hooks: [gateTools(policy)], onFailure: "block" },
-        { matcher: "Bash|Read|Write|Edit|NotebookEdit|Grep|Glob", hooks: [denyApprovalsAccess(config.home)], onFailure: "block" },
-        { matcher: "Bash|Read|Write|Edit|NotebookEdit|Grep|Glob", hooks: [denyUpdateAccess(config.home)], onFailure: "block" },
-        { matcher: "Bash", hooks: [denyPublicRepo(policy, config.github)], timeout: 120, onFailure: "block" },
-        { matcher: "Bash", hooks: [guardAuthority(policy, config.space, approvals, world)], timeout: 120, onFailure: "block" },
-        { matcher: "Bash|WebFetch", hooks: [withholdOutsiders(world)], timeout: 120, onFailure: "block" },
-        // 担当を取る CLI は gh を何回か呼ぶ。
-        { matcher: "Bash", hooks: [guardTracker(policy, config.tracker, claims, world, id)], timeout: 200, onFailure: "block" },
-        {
-          matcher: "Write|Edit|NotebookEdit|Bash",
-          hooks: [denyReadOnlyWrites(policy, config.tracker), denyDevWorker(policy, config.space, config.projectsDir, id), denyAgentsDirWrites(policy, config, confined?.covers), guardMemory(policy, config.space, id)],
-          onFailure: "block",
-        },
+        { hooks: [gateTools(policy, bot)], onFailure: "block" },
+        ...stops,
+        ...(fenced ? fences : [{ matcher: "Bash", hooks: [serveClaims(config.tracker, claims, id)], timeout: 200 }]),
       ],
     },
-    // 確認を出す相手がいないので、止めるのは上の hook だけで行う。
+    // 確認を出す相手がいないので、cos が止めるのは上の hook だけ。利用者の設定を読む bot には、その hook と deny も効く。
     permissionMode: "bypassPermissions",
     allowDangerouslySkipPermissions: true,
     maxTurns: maxTurns ?? config.maxTurns,

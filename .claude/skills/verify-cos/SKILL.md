@@ -18,7 +18,7 @@ bun $V run bots chat
 
 `run`には、変えた所に当たる機能だけを渡す。機能の一覧と手順は[features/README.md](features/README.md)にある。
 
-全部を流す`all`は、PRを検証する人が、1つのPRにつき1回まで流す。変更が画面全体に及ぶときや、当たる機能を絞れないときに使う。実装した人は流さない。CoSの実装のbotが`all`を渡すと、サーバーのhookが止める。
+全部を流す`all`は、PRを検証する人が、1つのPRにつき1回まで流す。変更が画面全体に及ぶときや、当たる機能を絞れないときに使う。実装した人は流さない。CoSの実装のbotも`all`は渡さない。
 
 ## Run
 
@@ -84,7 +84,7 @@ bun .claude/skills/verify-cos/scripts/cos-verify.ts doctor
 ## Drive
 
 ```sh
-caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|commands|delegation|limits|bots|running|pipeline|records|open|scroll|connection|attention|sending>
+caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|commands|delegation|limits|bots|running|pipeline|records|open|scroll|connection|attention|sending|ack>
 ```
 
 `scroll`は、広い画面の`scroll-wide`と狭い画面の`scroll-narrow`をまとめた名前。片方だけも渡せる。機能を渡さない`drive`は、使い方を出して終わる。
@@ -120,6 +120,7 @@ caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|co
 | 会話の一覧 | `[data-conversation-link]`。対応待ちの印は`[data-attention-mark]` |
 | 対応待ち | `[data-testid="attention-button"][data-count][data-top][data-running-bots][data-unsure]`、種類ごとの数は`[data-attention-count]` |
 | 対応待ちの一覧 | `[data-part="attention-panel"]`、`[data-attention-item][data-attention-kind][data-check]`、`[data-testid="attention-ack"]` |
+| 開いている会話を対応済みにする（見出し） | `[data-testid="attention-ack-here"][data-count]`、失敗は`[data-part="attention-ack-here-error"]` |
 | botの一覧の行 | `[data-bot-name][data-loadable][data-entrance][data-job-count][data-memory-file-count]` |
 | botの詳細 | `[data-part="definition"]`、`[data-memory-file]`、`[data-part="jobs"] [data-job-id]` |
 

@@ -1,3 +1,4 @@
+import { driveAck } from "../features/ack.ts";
 import { driveAttention } from "../features/attention.ts";
 import { driveBots } from "../features/bots.ts";
 import { driveChat } from "../features/chat.ts";
@@ -38,6 +39,7 @@ const DRIVERS: Record<string, (run: Run) => Promise<void>> = {
   connection: driveConnection,
   attention: driveAttention,
   sending: driveSending,
+  ack: driveAck,
 };
 export const FEATURES = Object.keys(DRIVERS);
 const GROUPS: Record<string, string[]> = { scroll: ["scroll-wide", "scroll-narrow"] };
