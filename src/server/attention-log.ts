@@ -69,6 +69,7 @@ export function readLog(events: readonly LogEvent[], { isRunning, owner }: LogCo
   const prs = new Map<string, string>();
   const canceled = new Set(events.flatMap((event) => (event.kind === "user_canceled" ? [event.messageId] : [])));
   const runFailures: Mark[] = [];
+  let lastSuccess = "";
   let finished: Mark | undefined;
 
   const mentioned = (text: string, at: string) => {
@@ -106,10 +107,9 @@ export function readLog(events: readonly LogEvent[], { isRunning, owner }: LogCo
       case "job_started":
         jobs.set(event.jobId, { label: `${event.botId}「${event.description}」`, top: event.parentJobId === undefined, at, done: false, endedOnce: false });
         break;
-      // 失敗は、続きが done で終わるまで残す。
       case "job_resumed": {
         const job = jobs.get(event.jobId);
-        if (job) Object.assign(job, { done: false, at });
+        if (job) Object.assign(job, { done: false, failed: undefined, at });
         break;
       }
       case "job_finished": {
@@ -125,9 +125,12 @@ export function readLog(events: readonly LogEvent[], { isRunning, owner }: LogCo
         else job.failed = { at, text: `${job.label}が${FAILURE[event.status]}`, jobId: event.jobId };
         break;
       }
-      // 返事の失敗は、後の返事がうまくいっても消さない。失敗した依頼がやり直されたかは分からない。
       case "run_finished":
-        if (event.status === "done") finished = { at, text: "返事が終わった" };
+        if (event.status === "done") {
+          finished = { at, text: "返事が終わった" };
+          // ターミナルで続けた分は、古い時刻のまま後から届く。
+          if (at > lastSuccess) lastSuccess = at;
+        }
         // それ以外の aborted は、持ち主が自分で止めた返事。
         else if (event.status !== "aborted" || event.interrupted) runFailures.push(runFailure(event.status, event.detail, at));
         break;
@@ -136,8 +139,11 @@ export function readLog(events: readonly LogEvent[], { isRunning, owner }: LogCo
     }
   }
 
+  // サーバーの知らせは返事の直後に足すので、成功した返事と同じ時刻になることがある。
+  const unresolved = runFailures.filter((failure) => failure.at >= lastSuccess);
+
   return {
-    failed: [...jobFailures(jobs, isRunning), ...runFailures].sort((a, b) => a.at.localeCompare(b.at)),
+    failed: [...jobFailures(jobs, isRunning), ...unresolved].sort((a, b) => a.at.localeCompare(b.at)),
     review: finished,
     prs: [...prs].map(([value, at]) => ({ value, at })),
     adds: [...commands.values()].flatMap((call) => addOf(call, jobs, isRunning) ?? []),

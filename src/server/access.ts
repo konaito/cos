@@ -26,6 +26,7 @@ export type Grant = {
   // 担当の台帳を使える範囲。claim は、読むコマンドに加えて担当と記録。
   tracker: "none" | "read" | "claim";
   scripts: string[];
+  agy?: string;
   notes?: string;
   memoryDir?: string;
   // 定義の cos-access: research。Web と手元を読むだけで、コマンドも動かさない。
@@ -67,6 +68,7 @@ export class Policy {
         tools: agent.tools,
         tracker: agent.origin === "default" && (agent.declaredTracker === "read" || agent.declaredTracker === "claim") ? agent.declaredTracker : "none",
         scripts: settings?.scripts ?? [],
+        agy: settings?.agy,
         notes: settings?.notes,
         memoryDir: memoryDirOf(space, agent),
       });

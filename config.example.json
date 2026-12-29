@@ -8,6 +8,7 @@
   },
   "projectsDir": "~/projects",
   "bots": {
-    "progress": { "notes": "この bot に足したい事情を書く" }
+    "progress": { "notes": "この bot に足したい事情を書く" },
+    "proofreader": { "access": "read", "agy": "~/.local/bin/agy" }
   }
 }
