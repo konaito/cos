@@ -110,7 +110,7 @@ export const api = {
   async send(id: string, messageId: string, text: string, images: string[] = []): Promise<void> {
     const body: SendMessageRequest = { text, messageId, ...(images.length > 0 ? { images: images.map(uploadOf) } : {}) };
     const response = await unsure(post(messagesPath(id, images.length), body, AbortSignal.timeout(SEND_TIMEOUT_MS)));
-    if (response.status === 404 && images.length > 0) throw new Error("サーバーが古い版で、画像を受け取れません。サーバーを更新して立て直すか、画像を外して送ってください");
+    if (response.status === 404 && images.length > 0) throw new Error("サーバーが古いバージョンで、画像を受け取れません。サーバーを更新して立て直すか、画像を外して送ってください");
     if (!response.ok && response.status !== 409) throw await toApiError(response);
     const result = await unsure(response.json() as Promise<SendMessageResponse>);
     if (!result.accepted) throw new Error(result.reason);
