@@ -16,7 +16,8 @@ Claude CodeベースのChief of Staffです。Webのチャットで入口の1体
 
 ## 柵を変えるとき
 
-- 設定に何も書いていないbotは、`claude --dangerously-skip-permissions`でできることが全部できます。柵を掛けるのは、持ち主が設定の`bots.<名前>.access`で`none`、`read`、`fenced`にしたbotだけです
+- 設定に何も書いていないbotは、`claude --dangerously-skip-permissions`でできることが全部できます。柵を掛けるのは、入口のCoSと、持ち主が設定の`bots.<名前>.access`で`none`、`read`、`fenced`にしたbotです
 - 名前の一覧をコードに書きません。botの役（マネージャー、実装、検証）は定義の`cos-access`、狭める指定は設定ファイルで決めます。守ってほしい手順は、定義の指示文に書きます
 - 柵を掛けたbotでは、確かめられないとき（通信の失敗、読めない形、設定が無い）は、止める側にします
+- 入口のCoSの`Bash`と`Read`は、持ち主の文が届いた返事でだけ通します。botの知らせだけで始まった返事に広げるかは、持ち主が決めます
 - 防げる範囲を変えたら、`docs/design.md`の「柵」も直します
