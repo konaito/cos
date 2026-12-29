@@ -1,4 +1,3 @@
-import { lookup } from "node:dns/promises";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -10,16 +9,15 @@ import { afterExit, EMPTY_HISTORY } from "./policy.ts";
 const LOG_MAX_BYTES = 5 * 1024 * 1024;
 const LAST_ERROR_CHARS = 500;
 const STOP_GRACE_MS = 10_000;
-const DNS_RETRY_MS = 10_000;
 const RETRY_SCALE = Number(process.env.COS_SERVICE_RETRY_SCALE ?? 1);
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { label: { type: "string" }, dir: { type: "string" }, "wait-dns": { type: "string" } },
+  options: { label: { type: "string" }, dir: { type: "string" } },
 });
 const { label, dir } = values;
 if (!label || !dir || positionals.length === 0) {
-  console.error("使い方: supervise.ts --label <名前> --dir <置き場> [--wait-dns <ホスト>] -- <コマンド>");
+  console.error("使い方: supervise.ts --label <名前> --dir <置き場> -- <コマンド>");
   process.exit(2);
 }
 
@@ -27,7 +25,7 @@ mkdirSync(dir, { recursive: true, mode: 0o700 });
 const log = new CappedLog(join(dir, `${label}.log`), LOG_MAX_BYTES);
 const statePath = join(dir, `${label}.state.json`);
 
-type State = { state: "waiting_network" | "running" | "retrying" | "given_up" | "stopped"; pid?: number; failures: number; lastError?: string; updatedAt: string };
+type State = { state: "running" | "retrying" | "given_up" | "stopped"; pid?: number; failures: number; lastError?: string; updatedAt: string };
 const lastErrorBefore = existsSync(statePath) ? (JSON.parse(readFileSync(statePath, "utf8")) as State).lastError : undefined;
 let state: State = { state: "retrying", failures: 0, lastError: lastErrorBefore, updatedAt: "" };
 
@@ -58,17 +56,6 @@ function pause(ms: number): Promise<void> {
       resolve();
     };
   });
-}
-
-async function waitForNetwork(host: string): Promise<void> {
-  let announced = false;
-  while (!stopping) {
-    if (await lookup(host).then(() => true, () => false)) return;
-    if (!announced) log.line(`${host} を引けない。ネットワークを待つ`);
-    announced = true;
-    save({ state: "waiting_network", pid: undefined });
-    await pause(DNS_RETRY_MS);
-  }
 }
 
 async function pipe(stream: ReadableStream<Uint8Array>, keep: (text: string) => void): Promise<void> {
@@ -104,9 +91,6 @@ async function disableSelf(): Promise<void> {
 
 let history = EMPTY_HISTORY;
 while (!stopping) {
-  if (values["wait-dns"]) await waitForNetwork(values["wait-dns"]);
-  if (stopping) break;
-
   const startedAt = Date.now();
   let tail = "";
   const keep = (text: string) => {

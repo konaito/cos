@@ -3,11 +3,11 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { cosHome, readSettings } from "../../src/server/settings.ts";
-import { plist, TUNNEL_EDGE_HOST, tunnelConfig, tunnelOf } from "./files.ts";
+import { plist } from "./files.ts";
 
-const USAGE = `使い方: bun run service <install|uninstall|status> <server|tunnel|update|all> [--port 4517] [--name cos] [--env COS_X=値]
+const USAGE = `使い方: bun run service <install|uninstall|status> <server|update|all> [--port 4517] [--name cos] [--env COS_X=値]
   update は、main の新しいコミットを自動で反映する更新役。server と同じ --port と --name で入れる
-  --name は試験用。cos のほかの名前にすると、別のラベルと別のトンネル設定で入る`;
+  --name は試験用。cos のほかの名前にすると、別のラベルで入る`;
 
 const { values, positionals } = parseArgs({
   args: Bun.argv.slice(2),
@@ -19,7 +19,7 @@ const { values, positionals } = parseArgs({
   },
 });
 const [action, target] = positionals;
-const KINDS = ["server", "tunnel", "update"] as const;
+const KINDS = ["server", "update"] as const;
 type Kind = (typeof KINDS)[number];
 const kinds = KINDS.filter((kind) => target === "all" || target === kind);
 const port = Number(values.port);
@@ -35,7 +35,6 @@ const logDir = join(home, "Library", "Logs", values.name);
 const domain = `gui/${process.getuid?.()}`;
 const labelOf = (kind: Kind) => `${service.label ?? "local"}.${values.name}.${kind}`;
 const plistOf = (kind: Kind) => join(home, "Library", "LaunchAgents", `${labelOf(kind)}.plist`);
-const tunnelConfigPath = join(home, ".cloudflared", `${values.name}.yml`);
 
 function run(command: string[]): { code: number; out: string } {
   const result = Bun.spawnSync(command, { stdout: "pipe", stderr: "pipe" });
@@ -73,7 +72,6 @@ type Unit = {
   // supervise.ts に渡す引数。無い物は launchd が直接、間隔を置いて起こす。
   supervisor?: string[];
   intervalSeconds?: number;
-  remove?: () => void;
   statePath: string;
   healthy: (state: string) => boolean;
 };
@@ -90,8 +88,6 @@ const UNITS: Record<Kind, Unit> = {
       command: [need("bun"), "run", "src/server/index.ts"],
       env: {
         COS_PORT: String(port),
-        ...(service.apiHost ? { COS_PUBLIC_HOSTS: service.apiHost } : {}),
-        ...(service.siteOrigin ? { COS_ALLOWED_ORIGINS: service.siteOrigin } : {}),
         ...extraEnv(),
       },
     }),
@@ -101,21 +97,6 @@ const UNITS: Record<Kind, Unit> = {
     },
     supervisor: [],
     statePath: supervisedState("server"),
-    healthy: saysRunning,
-  },
-  tunnel: {
-    launch: () => ({ command: [need("cloudflared"), "tunnel", "--config", tunnelConfigPath, "--no-autoupdate", "run"], env: {} }),
-    prepare: () => {
-      const tunnel = tunnelOf(service);
-      const credentials = join(home, ".cloudflared", `${tunnel.tunnelId}.json`);
-      if (!existsSync(credentials)) throw new Error(`トンネルの認証ファイルが無い: ${credentials}`);
-      writeFileSync(tunnelConfigPath, tunnelConfig(port, credentials, tunnel), { mode: 0o600 });
-      const check = run([need("cloudflared"), "tunnel", "--config", tunnelConfigPath, "ingress", "validate"]);
-      if (check.code !== 0) throw new Error(`トンネルの設定が通らない: ${check.out}`);
-    },
-    supervisor: ["--wait-dns", TUNNEL_EDGE_HOST],
-    remove: () => rmSync(tunnelConfigPath, { force: true }),
-    statePath: supervisedState("tunnel"),
     healthy: saysRunning,
   },
   update: {
@@ -167,7 +148,6 @@ async function uninstall(kind: Kind): Promise<void> {
   const label = labelOf(kind);
   await bootout(label);
   rmSync(plistOf(kind), { force: true });
-  UNITS[kind].remove?.();
   console.log(`外した: ${label}（ログは ${logDir} に残る）`);
 }
 

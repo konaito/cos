@@ -3,7 +3,6 @@
 set -euo pipefail
 
 server=${1:?CoS の URL を渡す}
-login=${COS_CHECK_LOGIN_URL:-}
 repo=$(cd "$(dirname "$0")/.." && pwd)
 id=local.cos.mac.check
 out=${COS_CHECK_OUT:-$repo/artifacts/mac}
@@ -51,7 +50,6 @@ first_then_restart() {
 jobs=()
 first_then_restart & jobs+=($!)
 run unreachable http://127.0.0.1:45179 & jobs+=($!)
-if [ -n "$login" ]; then run login "$login" & jobs+=($!); fi
 status=0
 for job in "${jobs[@]}"; do wait "$job" || status=1; done
 exit $status

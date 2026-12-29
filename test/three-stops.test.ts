@@ -201,6 +201,9 @@ describe("公開、削除、本番反映", () => {
     "npm run deploy:production",
     "bash scripts/deploy-workers-builds.sh",
     "bun scripts/deploy.ts",
+    "npm run deploy:dry-run-then-prod",
+    "bun run dry-run:deploy",
+    "make deploy-dry deploy",
     "gh workflow run deploy.yml",
     "cd /tmp/x && wrangler deploy",
     `bash -c "vercel --prod"`,
@@ -227,6 +230,11 @@ describe("公開、削除、本番反映", () => {
     "bun install && npm install && bun run build && bun test test/deploy.test.ts",
     "cat scripts/deploy-workers-builds.sh && grep -r 'wrangler deploy' .",
     "wrangler deploy --dry-run",
+    "bun run deploy:dry",
+    "npm run deploy:prod:dry-run",
+    "pnpm deploy:dryRun",
+    "make deploy-dry",
+    "bash scripts/deploy-dry-run.sh",
     "wrangler dev",
     "wrangler d1 delete db --local",
     "vercel",
@@ -241,6 +249,16 @@ describe("公開、削除、本番反映", () => {
     expect(releaseKind("mcp__mine__deployWorker", {})).toBeString();
     expect(releaseKind("mcp__mine__list_deployments", {})).toBeUndefined();
     expect(releaseKind("mcp__cos__stop_bot", {})).toBeUndefined();
+  });
+
+  test("柵を掛けた bot の public の作成は、許可を待たせずに断る", async () => {
+    const { permits } = floorOf(config);
+    const command = "gh repo create a/fenced --public";
+    writeFileSync(config.settingsFile, JSON.stringify({ bots: { implementer: { access: "fenced" } } }));
+    const output = await through("implementer", "Bash", { command });
+    writeFileSync(config.settingsFile, JSON.stringify(settings));
+    expect(output?.permissionDecision).toBe("deny");
+    expect(permits.list().filter((entry) => entry.command === command)).toEqual([]);
   });
 
   test("柵の無い bot でも待ち、押されると同じ操作が1回だけ通る", async () => {

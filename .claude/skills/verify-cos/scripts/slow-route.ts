@@ -19,7 +19,7 @@ type Options = { target: string; web?: string; kbps: number; delayMs: number };
 
 const CHUNK = 4096;
 
-// 公開の経路の代わり。どの接続も1本の回線を分け合い、API の帯域と遅延を絞る。画面のファイルは絞らない。web を渡すと、画面だけは別のビルドを配る。
+// 遅い経路の代わり。どの接続も1本の回線を分け合い、API の帯域と遅延を絞る。画面のファイルは絞らない。web を渡すと、画面だけは別のビルドを配る。
 export function startSlowRoute({ target, web, kbps, delayMs }: Options): SlowRoute {
   const bytesPerMs = (kbps * 1000) / 8 / 1000;
   let freeAt = 0;

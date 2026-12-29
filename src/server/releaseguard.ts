@@ -16,6 +16,9 @@ const PUBLIC = "public への公開";
 const DELETE = "外のサービスやリポジトリのデータの削除";
 const DEPLOY = "本番へのデプロイ";
 
+// 名前の終わりが dry、dry-run の物は、試し実行。途中にあるだけ（dry-run の後に本番など）なら数えない。
+const rehearses = (name: string) => /[:._-]dry([-_]?run)?(\.(sh|ts|js|mjs|py))?$/i.test(name);
+
 // npx などで呼んだ形を、中のコマンドにする。
 function unrun(words: string[]): string[] {
   const [first = "", second = "", ...rest] = words;
@@ -122,13 +125,13 @@ function segmentKind(segment: string[]): string | undefined {
   if (["npm", "pnpm", "yarn", "bun"].includes(name)) {
     const words = args.filter((arg) => !arg.startsWith("-"));
     const script = words[0] === "run" ? words[1] : words[0];
-    if (script !== undefined && /^deploy($|[:._-])|[:._-]deploy($|[:._-])/.test(script) && !/\.(test|spec)\./.test(script)) return DEPLOY;
+    if (script !== undefined && /^deploy($|[:._-])|[:._-]deploy($|[:._-])/.test(script) && !/\.(test|spec)\./.test(script) && !rehearses(script)) return DEPLOY;
     if (name !== "bun") return undefined;
   }
-  if (name === "make" || name === "just") return has(args, /^deploy/) ? DEPLOY : undefined;
+  if (name === "make" || name === "just") return args.some((arg) => /^deploy/.test(arg) && !rehearses(arg)) ? DEPLOY : undefined;
   // deploy で始まる名前のスクリプトを、直接か shell で動かす形。
   const script = /^(bash|sh|zsh|bun|node)$/.test(name) ? args.find((arg) => !arg.startsWith("-") && arg !== "run") : path.includes("/") ? path : undefined;
-  if (script !== undefined && /(^|\/)deploy[\w-]*\.(sh|ts|js|mjs|py)$/.test(script)) return DEPLOY;
+  if (script !== undefined && /(^|\/)deploy[\w-]*\.(sh|ts|js|mjs|py)$/.test(script) && !rehearses(script)) return DEPLOY;
   if (!SERVICE_CLIS.has(name) || has(args, /^--local$/)) return undefined;
   if (deploys(name, args)) return DEPLOY;
   return args.some((arg) => !arg.startsWith("-") && (DELETES.test(arg) || (name === "aws" && /^(delete|terminate)-/.test(arg)))) ? DELETE : undefined;
@@ -153,13 +156,15 @@ export function releaseKind(tool: string, input: unknown): string | undefined {
 // 押されるのを待つ長さ。過ぎても依頼は残り、後から押すと、同じ操作が1回だけ通る。
 export const PERMIT_WAIT_MS = 540_000;
 
-export function guardRelease(permits: Permits, waitMs = PERMIT_WAIT_MS): HookCallback {
+// refused は、ほかの柵が必ず断る操作。押してもらっても通らないので、待たない。
+export function guardRelease(permits: Permits, waitMs = PERMIT_WAIT_MS, refused: (command: string) => boolean = () => false): HookCallback {
   return async (input, _id, { signal }) => {
     if (input.hook_event_name !== "PreToolUse") return {};
     const kind = releaseKind(input.tool_name, input.tool_input);
     if (!kind) return {};
     const bot = input.agent_type ?? "bot";
     const command = input.tool_name === "Bash" ? String((input.tool_input as { command?: unknown }).command ?? "") : `${input.tool_name} ${JSON.stringify(input.tool_input)}`;
+    if (input.tool_name === "Bash" && refused(command)) return {};
     const answer = await permits.ask({ bot, kind, command, cwd: input.cwd }, signal, waitMs);
     if (answer === "allowed") return {};
     return denyFinal(

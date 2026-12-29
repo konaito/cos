@@ -14,7 +14,7 @@ import { PAUSED, type Pause } from "./gate.ts";
 import { denyAgentsDirWrites } from "./guard.ts";
 import { Mail, type Letter } from "./mail.ts";
 import { guardMemory } from "./memory.ts";
-import { denyPublicRepo } from "./publicguard.ts";
+import { denyPublicRepo, publicRepoViolation } from "./publicguard.ts";
 import { guardRelease, PERMIT_WAIT_MS } from "./releaseguard.ts";
 import { denyReadOnlyWrites } from "./readonly.ts";
 import { MessageReducer, type Outcome } from "./reducer.ts";
@@ -96,12 +96,14 @@ export function sessionOptions(config: Config, launcher: string | undefined, { b
       onFailure: "block",
     },
   ];
+  // 柵を掛けた bot の public の作成は denyPublicRepo が断るので、許可を待たせない。
+  const refused = (command: string) => fenced && publicRepoViolation(command) !== undefined;
   // 柵の無い bot にも掛ける3つの止め。researcher の読むだけは access.ts の門が見る。
   const stops: NonNullable<Options["hooks"]>["PreToolUse"] = [
     { matcher: "Bash|Read|Write|Edit|NotebookEdit|Grep|Glob", hooks: [denyApprovalsAccess(config.home)], onFailure: "block" },
     { matcher: "Bash|Write|Edit|NotebookEdit", hooks: [guardSettings(config)], onFailure: "block" },
     // 持ち主が押すのを待つので、長くする。
-    { matcher: "Bash|mcp__.*", hooks: [guardRelease(permits)], timeout: PERMIT_WAIT_MS / 1000 + 30, onFailure: "block" },
+    { matcher: "Bash|mcp__.*", hooks: [guardRelease(permits, PERMIT_WAIT_MS, refused)], timeout: PERMIT_WAIT_MS / 1000 + 30, onFailure: "block" },
   ];
   const env = { ...sessionEnv(process.env, config.camHome === undefined), ...confined?.env };
   // 利用者の skill が組み込みの agent を使うことがある。Agent の道具は止めたままにする。
