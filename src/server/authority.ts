@@ -62,7 +62,6 @@ async function ownRepoMergeViolation(repo: string, number: number, pr: PrFacts, 
 
 type Merge = { repo: string; number: number; head: string };
 
-// 決まった形のマージだけを読む。形が違えば、止める理由を返す。
 function readMerge(command: string, github: Github): Merge | string {
   const form = `gh pr merge <番号> -R ${github.owner}/<repo> --squash --match-head-commit <verifier が合格にした head の40桁> --author-email ${github.commitEmail}`;
   const args = singleGh(command, "pr", "merge");

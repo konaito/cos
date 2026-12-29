@@ -1,6 +1,5 @@
 import type { HookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
 
-// PreToolUse の hook が、道具の入力を読む所と、返す形。
 export const commandOf = (toolInput: unknown) => String((toolInput as { command?: unknown }).command ?? "");
 
 export function writeTarget(toolInput: unknown): string {
@@ -16,7 +15,6 @@ const GIVE_UP = "別の書き方で回避せず、できなかったこととし
 export const denyFinal = (reason: string) => deny(`${reason}。${GIVE_UP}`);
 export const denyFixable = (reason: string) => deny(`${reason}。形を直せと書いてあるとき以外は、${GIVE_UP}`);
 
-// bot のコマンドを、サーバーが用意した文を表示するだけの物に替える。
 export function showInstead(toolInput: object, text: string): HookJSONOutput {
   return {
     hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput: { ...toolInput, command: `printf '%s\\n' '${text.replaceAll("'", `'\\''`)}'` } },

@@ -47,7 +47,6 @@ function pushesOf(command: string, cwd: string, home: string): Push[] | string {
   return pushes;
 }
 
-// public の repo へ出すコミットの、名義と中身。
 async function exposedBy({ dir, remote, branches }: Push, repo: string, world: World): Promise<string | undefined> {
   for (const branch of branches) {
     const outgoing = await world.outgoing(dir, remote, branch);

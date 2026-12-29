@@ -2,10 +2,9 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import type { Config, Github } from "./config.ts";
 
-// GitHub と手元の git から読む事実。柵の判断は World だけを見るので、試験では中身を差し替えられる。
 export type Visibility = "PUBLIC" | "PRIVATE" | "INTERNAL" | "MISSING";
 export type RepoFacts = { nameWithOwner: string; visibility: Visibility; isFork: boolean; defaultBranch: string };
-export type Check = { name: string; state: "passed" | "failed" | "pending" };
+type Check = { name: string; state: "passed" | "failed" | "pending" };
 export type PrFacts = {
   state: string;
   isDraft: boolean;

@@ -68,7 +68,6 @@ const pick = (call: Call, ...names: string[]) => names.map((name) => call.values
 const THREAD_URL = /^https:\/\/github\.com\/([\w-]+\/[\w.-]+)\/(issues|pull)\/(\d+)/i;
 const REPO = /^[\w-]+\/[\w.-]+$/;
 
-// gh の1件の指し方。URL か、-R と番号かブランチ。変数などで読めなければ undefined。
 function targetOf(call: Call): { repo: string; selector: string } | undefined {
   const given = call.words[2] ?? "";
   const url = THREAD_URL.exec(given);
