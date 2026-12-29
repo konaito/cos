@@ -24,12 +24,12 @@ const PATTERNS: [RegExp, string][] = [
   [/(?<![\w-])(-u|--user)([ \t=]+["']?)[^\s"':]*:[^\s"']+/g, `$1$2${HIDDEN}`],
 ];
 
-const NAMED = /(?<![\w.-])([\w.-]+)(?![\w.-])(\\*["'`]?\s*(?:=>|[:=]|%3[Dd])[ \t]*|(?=[ \t])(?<=(?<![\w.-])-[\w.-]+)[ \t]+(?!-))/g;
+const NAMED = /(?<![\w.-])([\w.-]+)(?![\w.-])(\\*["'`]?\s*(?:=>|[!=]==?|:=|[:=]|%3[Dd])[ \t]*|(?=[ \t])(?<=(?<![\w.-])-[\w.-]+)[ \t]+(?!-))/g;
 const VALUE = /(\\+["'`])((?:(?!\1)[^\r\n])+)|(["'`])((?:\\.|(?!\3)[^\\\r\n])+)|((?:[^\s"'`&,;（）、。]|[,;&](?!$|[\s"'`]|[\w.-]+[=:]))+)/y;
 const SECRET_NAME = /(?:token|secret|password|passwd|passphrase|pwd|credential|signature|(?:api|access|secret|private|client|auth)key|^sig)(s?)$/;
 const PASS_NAME = /(?:^|[_.-])pass(?:[_.-]?\d+)?$/i;
 const NAME_TAIL = /(?:value|base64|b64|base|production|prod|staging|dev|test|old|new|v\d+|\d)$/;
-const SIGNATURE_VALUE = /(?:\\*["'`])?(?=[\w+/%=.-]{8})[A-Za-z_+/%=.-]{0,128}\d/y;
+const TOKENLIKE_VALUE = /(?:\\*["'`])?(?=[\w+/%=.-]{8})[A-Za-z_+/%=.-]{0,128}\d/y;
 const BRACKETS = /"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[{[]|[}\]]|[\r\n]/g;
 
 function secretName(name: string) {
@@ -61,9 +61,10 @@ function hideNamed(text: string): string {
     const secret = secretName(name!);
     if (found.index < from || !secret) continue;
     const at = found.index + all.length;
-    // thinking.signature: Field required のような語は、署名ではなくエラーの文。
-    SIGNATURE_VALUE.lastIndex = at;
-    if (/^sig(nature)?$/.test(secret.word) && !SIGNATURE_VALUE.test(text)) continue;
+    // thinking.signature: Field required や max_tokens: Field required の語は、秘密ではなくエラーの文。
+    TOKENLIKE_VALUE.lastIndex = at;
+    const mayBeProse = /^sig(nature)?$/.test(secret.word) || (secret.plural && !/["'`\\{[]/.test(text.charAt(at)));
+    if (mayBeProse && !TOKENLIKE_VALUE.test(text)) continue;
     let start = at;
     let hidden: string;
     if ((text[at] === "{" || text[at] === "[") && !text.startsWith("[伏せた", at)) {

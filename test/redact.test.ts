@@ -52,6 +52,10 @@ const shapes = [
   `HDR_Bearer ${V}`,
   `API_TOKENS=${V},${W}`,
   `access_token%3D${V}`,
+  `token == "${V}"`,
+  `token === '${V}'`,
+  `password != ${V}`,
+  `token := ${V}`,
   `GET /cb?code=4/0A${V}`,
   `GET host/cb?state=x&code=9${V}`,
   `"tokens": ["${V}", "${W}"]`,
@@ -93,6 +97,9 @@ describe("認証情報を伏せる", () => {
     "error.signature: Invalid",
     "bypass: true、compass=north、tokens: [1, 2]、secrets: {}",
     'GET /v1?code=401&status=529 {"url":"https://api.invalid","status":401} <https://api.invalid>',
+    "max_tokens: Field required",
+    "thinking.budget_tokens: Input should be greater than or equal to 1024",
+    '{"type":"invalid_request_error","message":"max_tokens: Field required"}',
   ])("エラーの中身は残す: %s", (text) => {
     expect(redact(text)).toBe(text);
   });
@@ -110,7 +117,7 @@ describe("認証情報を伏せる", () => {
     expect(redact(text)).toBe(expected);
   });
 
-  test.each(["a", "a.", "a:", "x-", "//a:", ",a:", "a<", "token={", "?a=\"", "sig=", "//a:", "://"])("%s の長いくり返しでも、すぐ返る", (unit) => {
+  test.each(["a", "a.", "a:", "x-", "//a:", ",a:", "a<", "token={", "?a=\"", "sig=", "://", "tokens="])("%s の長いくり返しでも、すぐ返る", (unit) => {
     const started = performance.now();
     redact(unit.repeat(40_000 / unit.length));
     expect(performance.now() - started).toBeLessThan(1000);
