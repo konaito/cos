@@ -12,6 +12,8 @@ import { QUIET_MS, replaySession } from "../src/server/replay.ts";
 import { Book, SESSION } from "./transcript-fixture.ts";
 import { EventLogs } from "../src/server/events.ts";
 import { floorOf } from "../src/server/floor.ts";
+import { copyDefaults } from "../src/server/agents.ts";
+import { addBot } from "../src/server/botmaker.ts";
 import type { LogEvent, PersistedBody } from "../src/shared/protocol.ts";
 
 const roots: string[] = [];
@@ -528,6 +530,46 @@ describe("bot-maker を動かせる返事", () => {
     expect(told.map((answer) => answer.isError)).toEqual([true]);
     expect(told[0]!.text).toContain("持ち主の文が入った返事でだけ");
   });
+});
+
+test("動いている bot は消せず、消した bot は続きから動かさない", async () => {
+  const stopped = Promise.withResolvers<void>();
+  const removed: { text: string; isError: boolean }[] = [];
+  const told: { text: string; isError: boolean }[] = [];
+  let writer = "";
+  const { manager, config, root } = setup(async (request) => {
+    const haiku = { bot: "haiku-maker", title: "詠む", prompt: "詠む" };
+    if (request.bot === "haiku-maker") {
+      request.onSession?.({ sessionId: "s-haiku", model: "m", agents: [] });
+      await stopped.promise;
+    } else if (request.bot === "bot-maker") {
+      const tools = (request.desk!.instance as unknown as { _registeredTools: Record<"remove_bot", Tools["start_bot"]> })._registeredTools;
+      const remove = async () => {
+        const { content, isError } = await tools.remove_bot.handler({ name: "haiku-maker" }, {});
+        removed.push({ text: content[0]!.text, isError: isError === true });
+      };
+      await remove();
+      stopped.resolve();
+      while (floorOf(config).members.values().some((members) => members.live.some((member) => member.record.bot === "haiku-maker"))) await Bun.sleep(5);
+      await remove();
+    } else if (textsOf(request).includes("頼む")) {
+      writer = (await call(toolsOf(request), "start_bot", haiku)).text.match(/id=(b-[\w-]+)/)![1]!;
+      await call(toolsOf(request), "start_bot", { bot: "bot-maker", title: "消す", prompt: "消す" });
+    } else if (textsOf(request).includes("続き")) told.push(await call(toolsOf(request), "tell_bot", { id: writer, text: "もう1句" }));
+  });
+  const agentsDir = join(root, "agents");
+  copyDefaults(join(import.meta.dir, "..", ".claude", "agents"), agentsDir);
+  config.agentsDir = agentsDir;
+  expect(addBot({ name: "haiku-maker", description: "俳句を作る", tools: ["Read"], maxTurns: 5, instructions: "詠む。" }, config).ok).toBe(true);
+  const { id } = manager.create();
+  manager.send(id, "頼む");
+  await manager.settled(id);
+  expect(removed.map((answer) => answer.isError)).toEqual([true, false]);
+  expect(removed[0]!.text).toContain("動いている");
+  manager.send(id, "続き");
+  await manager.settled(id);
+  expect(told.map((answer) => answer.isError)).toEqual([true]);
+  expect(told[0]!.text).toContain("定義が無い");
 });
 
 test("返事の後始末で失敗しても、サーバーを落とさず、次の1通を受ける", async () => {
