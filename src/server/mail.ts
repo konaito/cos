@@ -2,7 +2,8 @@ import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { imageBlock } from "./images.ts";
 
 // 受信箱の1件。持ち主の文、bot への依頼、bot が終わった知らせのどれか。
-export type Letter = { id: string; text: string; images?: string[] };
+// owner は、持ち主が送った文。
+export type Letter = { id: string; text: string; images?: string[]; owner?: true };
 export const letter = (text: string, images?: string[]): Letter => ({ id: crypto.randomUUID(), text, ...(images?.length ? { images } : {}) });
 
 // 画像は文の前に置く。画像だけの1通には、文の block を足さない（空の文は API が断る）。
