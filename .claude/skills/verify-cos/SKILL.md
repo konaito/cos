@@ -85,8 +85,8 @@ caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|de
 | 稼働のカードの置き場 | 右のバーの中の`[data-part="job-list"]`。新しい仕事が上。会話の中（`[data-conversation-id]`の下）には無い。閉じたバーの中身は`hidden`のまま残る |
 | 閉じたカードの中 | 動いている間は`[data-part="live"]` |
 | アクティビティの開閉 | `[data-testid="toggle-bot-bar"][aria-expanded][data-running-count]`。開いている会話にbotの仕事があるときにある。動いていなければ数は0 |
-| アクティビティ（右のバー） | `[data-part="bot-bar"]`。閉じている間は`hidden`。中の`[data-bar-bot][data-running-jobs]`が、実行中のbotの行 |
-| 動いているbotの数の丸 | `[data-part="running-ring"][data-running-count]`。会話の一覧の行と、バーのbotの行の中に出る。0は、CoSだけが動いていることを表す |
+| アクティビティ（右のバー） | `[data-part="bot-bar"]`。閉じている間は`hidden`。中身は稼働のカードだけで、実行中は`[data-job-status="running"]` |
+| 動いているbotの数の丸 | `[data-part="running-ring"][data-running-count]`。会話の一覧の行の中に出る。0は、CoSだけが動いていることを表す |
 | 開いたカードの中 | `[data-part="prompt"]`、`[data-part="transcript"]`、`[data-part="reply"]`、`[data-tool-id]` |
 | 終わり方の表示 | `[data-part="run-notice"][data-status]`、途中で切れた記録は`data-interrupted="true"` |
 | サーバーとの切断 | 会話の外は`[data-part="connection-problem"][data-problem]`、会話の中は`[data-part="connection-lost"]`と会話の根の`data-connection` |

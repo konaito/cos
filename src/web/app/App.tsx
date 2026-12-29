@@ -101,7 +101,7 @@ export function App() {
                 id={route.name === "conversation" ? route.id : undefined}
                 serverLimit={state.data?.limit}
                 onActivity={onActivity}
-                botBar={{ host: botBar.host, request: botBar.request, report: botBar.report }}
+                botBar={{ host: botBar.host, report: botBar.report }}
               />
             ) : (
               <div className="h-full overflow-y-auto">

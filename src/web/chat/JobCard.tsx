@@ -16,9 +16,8 @@ import { ToolDetailNotice } from "./ToolDetailNotice.tsx";
 
 export const StopJobContext = createContext<(jobId: string) => Promise<boolean>>(() => Promise.resolve(false));
 
-// URL の #job-<ID> が指す仕事。request は、同じ仕事への案内をもう一度出すときに増える。
-export type JobFocus = { jobId?: string; request: number };
-const JobFocusContext = createContext<JobFocus>({ request: 0 });
+// URL の #job-<ID> が指す仕事の ID。
+const FocusedJobContext = createContext<string | undefined>(undefined);
 
 const CARD_STATE: Record<JobStatus, TaskCardState> = {
   running: "working",
@@ -72,10 +71,10 @@ export function ToolStepView({ step, running }: { step: ToolStep; running: boole
   );
 }
 
-function Section(props: { part: string; label: string; hint?: string; defaultOpen: boolean; reveal?: number; children: ReactNode }) {
+function Section(props: { part: string; label: string; hint?: string; defaultOpen: boolean; reveal?: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(props.defaultOpen);
   useEffect(() => {
-    if (props.reveal !== undefined) setOpen(true);
+    if (props.reveal) setOpen(true);
   }, [props.reveal]);
   return (
     <details data-part={props.part} open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="group/section">
@@ -193,14 +192,14 @@ export function JobCard({ job }: { job: Job }) {
   const running = job.status === "running";
   const failed = !running && job.status !== "done";
   const [chosenOpen, setChosenOpen] = useState<boolean>();
-  const focus = useContext(JobFocusContext);
-  const focused = focus.jobId === job.jobId;
+  const focusedJobId = useContext(FocusedJobContext);
+  const focused = focusedJobId === job.jobId;
   // 指された仕事が下にあるときは、そこまで開く。
-  const reveal = !focused && focus.jobId !== undefined && hasJob(job, focus.jobId) ? focus.request : undefined;
+  const reveal = !focused && focusedJobId !== undefined && hasJob(job, focusedJobId);
   useEffect(() => {
-    if (reveal !== undefined) setChosenOpen(true);
+    if (reveal) setChosenOpen(true);
   }, [reveal]);
-  const open = chosenOpen ?? (job.status === "error" || reveal !== undefined);
+  const open = chosenOpen ?? (job.status === "error" || reveal);
   const now = useNow(1000, running);
   const elapsed = elapsedOf(job, now);
   const toolCount = job.steps.filter((step) => step.kind === "tool").length;
@@ -252,7 +251,7 @@ export function JobCard({ job }: { job: Job }) {
         part="transcript"
         label="botの会話"
         hint={toolCount > 0 ? `操作${toolCount}回` : undefined}
-        defaultOpen={running || reveal !== undefined}
+        defaultOpen={running || reveal}
         reveal={reveal}
       >
         <Transcript job={job} running={running} />
@@ -283,22 +282,21 @@ export function JobCard({ job }: { job: Job }) {
 }
 
 // 右のバーに並べる仕事のカード。新しい仕事を上にする。
-export function JobList({ jobs, focus }: { jobs: Job[]; focus: JobFocus }) {
-  const { jobId, request } = focus;
+export function JobList({ jobs, focusedJobId: jobId }: { jobs: Job[]; focusedJobId?: string }) {
   const present = jobId !== undefined && jobs.some((job) => hasJob(job, jobId));
   useEffect(() => {
     if (!present) return;
     const timer = setTimeout(() => document.getElementById(`job-${jobId}`)?.scrollIntoView({ block: "start", behavior: "instant" }), 120);
     return () => clearTimeout(timer);
-  }, [present, jobId, request]);
+  }, [present, jobId]);
   if (jobs.length === 0) return null;
   return (
-    <JobFocusContext value={focus}>
+    <FocusedJobContext value={jobId}>
       <div data-part="job-list" className="flex flex-col gap-2 p-2">
         {jobs.toReversed().map((job) => (
           <JobCard key={job.jobId} job={job} />
         ))}
       </div>
-    </JobFocusContext>
+    </FocusedJobContext>
   );
 }

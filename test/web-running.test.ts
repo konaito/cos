@@ -56,7 +56,7 @@ describe("会話ごとの、動いている bot の数", () => {
   });
 });
 
-describe("bot の行に出す仕事", () => {
+describe("開いている会話で動いている仕事", () => {
   const both = [conversation("a"), conversation("b")];
 
   test("開いている会話の仕事だけになる", () => {

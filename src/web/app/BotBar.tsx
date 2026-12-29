@@ -1,11 +1,9 @@
 import { BotMessageSquareIcon } from "lucide-react";
 import { useEffect, useState } from "react";
-import { RunningRing } from "@/components/RunningRing";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { BotSummary, ConversationSummary } from "../../shared/protocol.ts";
-import { Link, paths } from "../lib/router.tsx";
-import { countRunning, runningJobsIn, stillCollapsed, withId, withoutId } from "../lib/running.ts";
+import { countRunning, stillCollapsed, withId, withoutId } from "../lib/running.ts";
 
 const BAR_ID = "bot-bar";
 const accent = "text-violet-600 dark:text-violet-400";
@@ -18,13 +16,9 @@ export function useBotBar(conversationId: string | undefined, hash: string, conv
   // 会話の画面が、仕事のある会話の ID を知らせる。
   const [withJobs, report] = useState<string>();
   const [host, setHost] = useState<HTMLElement | null>(null);
-  const [request, setRequest] = useState(0);
   useEffect(() => setCollapsed((current) => stillCollapsed(current, conversations, bots)), [conversations, bots]);
 
   const count = countRunning(conversationId, conversations, bots);
-  const entries = (bots ?? [])
-    .map((bot) => ({ name: bot.name, jobs: runningJobsIn(conversationId, conversations, bot) }))
-    .filter((entry) => entry.jobs.length > 0);
   const available = conversationId !== undefined && (count > 0 || withJobs === conversationId);
   const opensItself = count > 0 && !collapsed.has(conversationId!);
   const open = available && (opensItself || kept.has(conversationId));
@@ -36,15 +30,14 @@ export function useBotBar(conversationId: string | undefined, hash: string, conv
     if (conversationId === undefined || !hash.startsWith("#job-")) return;
     setKept((current) => withId(current, conversationId));
     setCollapsed((current) => withoutId(current, conversationId));
-  }, [conversationId, hash, request]);
+  }, [conversationId, hash]);
 
   const toggle = () => {
     const id = conversationId!;
     setKept((current) => (open ? withoutId(current, id) : withId(current, id)));
     setCollapsed((current) => (open && count > 0 ? withId(current, id) : withoutId(current, id)));
   };
-  const reveal = () => setRequest((value) => value + 1);
-  return { count, entries, available, open, toggle, host, setHost, request, reveal, report };
+  return { count, available, open, toggle, host, setHost, report };
 }
 
 type BotBarState = ReturnType<typeof useBotBar>;
@@ -96,29 +89,6 @@ export function BotBar({ bar }: { bar: BotBarState }) {
         アクティビティ
       </h2>
       <div data-part="bot-bar-scroll" className="min-h-0 overflow-y-auto">
-        <ul className="flex flex-col gap-1 p-2 empty:hidden">
-          {bar.entries.map(({ name, jobs }) => {
-            const [job, ...others] = jobs;
-            return (
-              <li key={name} data-bar-bot={name} data-running-jobs={jobs.length}>
-                <Link
-                  href={paths.conversation(job!.conversationId, job!.jobId)}
-                  onClick={bar.reveal}
-                  className="hover:bg-sidebar-accent focus-visible:ring-sidebar-ring flex items-center gap-2 rounded-md p-2 text-sm outline-none focus-visible:ring-2"
-                >
-                  <RunningRing count={jobs.length} />
-                  <span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
-                    <span className="truncate">{name}</span>
-                    <span className="text-muted-foreground truncate text-xs">
-                      {job!.description}
-                      {others.length > 0 && `、ほか${others.length}件`}
-                    </span>
-                  </span>
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
         <div ref={bar.setHost} />
       </div>
     </aside>
