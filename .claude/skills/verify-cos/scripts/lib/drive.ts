@@ -39,7 +39,10 @@ const DRIVERS: Record<string, (run: Run) => Promise<void>> = {
 export const FEATURES = Object.keys(DRIVERS);
 
 type Retried = { feature: string; interfaceChanges: number; failedSteps: string[] };
-type Report = { url: string; startedAt: string; writtenAt: string; retried?: Retried[]; checks: Check[] };
+type Took = { feature: string; seconds: number; browserCalls: number; browserSeconds: number };
+type Report = { url: string; startedAt: string; writtenAt: string; retried?: Retried[]; took?: Took[]; checks: Check[] };
+
+const seconds = (ms: number) => Math.round(ms / 100) / 10;
 
 async function driveOnce(run: Run): Promise<void> {
   try {
@@ -56,22 +59,31 @@ async function driveOnce(run: Run): Promise<void> {
   }
 }
 
-async function driveFeature(state: State, feature: string, retried: Retried[]): Promise<Check[]> {
+async function driveFeature(state: State, feature: string, retried: Retried[], took: Took[]): Promise<Check[]> {
+  const began = performance.now();
+  const time: Took = { feature, seconds: 0, browserCalls: 0, browserSeconds: 0 };
+  took.push(time);
   for (let attempt = 1; ; attempt++) {
     const watch = new NetworkWatch();
     const run = new Run(state, feature);
     await driveOnce(run);
     const interfaceChanges = watch.stop();
+    time.seconds = seconds(performance.now() - began);
+    time.browserCalls += run.browser.calls;
+    time.browserSeconds = seconds(time.browserSeconds * 1000 + run.browser.callMs);
     const failedSteps = run.checks.filter((check) => !check.ok).map((check) => check.step);
     const networkMoved = interfaceChanges > 0 || run.browser.networkErrors > 0;
-    if (failedSteps.length === 0 || !networkMoved || attempt >= FEATURE_ATTEMPTS) return run.checks;
+    if (failedSteps.length === 0 || !networkMoved || attempt >= FEATURE_ATTEMPTS) {
+      console.log(`TIME ${feature} / ${time.seconds}秒（agent-browser ${time.browserCalls}回で${time.browserSeconds}秒）`);
+      return run.checks;
+    }
     console.log(`RETRY ${feature} / ネットワークのインターフェースが変わった間に外れたので、この機能を最初からやり直す（変化${interfaceChanges}回）`);
     retried.push({ feature, interfaceChanges, failedSteps });
   }
 }
 
 // 同じ launch で前に流した、ほかの機能の結果は残す。
-function writeReport(state: State, features: string[], checks: Check[], retried: Retried[]): void {
+function writeReport(state: State, features: string[], checks: Check[], retried: Retried[], took: Took[]): void {
   const file = join(state.evidenceDir, "report.json");
   const earlier: Partial<Report> = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Report) : {};
   const report: Report = {
@@ -79,6 +91,7 @@ function writeReport(state: State, features: string[], checks: Check[], retried:
     startedAt: state.startedAt,
     writtenAt: new Date().toISOString(),
     retried: [...(earlier.retried ?? []), ...retried],
+    took: [...(earlier.took ?? []).filter(({ feature }) => !features.includes(feature)), ...took],
     checks: [...(earlier.checks ?? []).filter((check) => !features.includes(check.feature)), ...checks],
   };
   writeFileSync(file, JSON.stringify(report, null, 2));
@@ -93,9 +106,10 @@ export async function drive(names: string[]): Promise<boolean> {
 
   const checks: Check[] = [];
   const retried: Retried[] = [];
-  for (const feature of features) checks.push(...(await driveFeature(state, feature, retried)));
+  const took: Took[] = [];
+  for (const feature of features) checks.push(...(await driveFeature(state, feature, retried, took)));
 
-  writeReport(state, features, checks, retried);
+  writeReport(state, features, checks, retried, took);
   const failed = checks.filter((check) => !check.ok);
   console.log(`drive: ${checks.length - failed.length}/${checks.length} が通った。証拠 ${state.evidenceDir}`);
   return failed.length === 0;

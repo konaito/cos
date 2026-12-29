@@ -17,6 +17,8 @@ const SIZE = probe<[number, number]>("[innerWidth, innerHeight]");
 
 export class Browser {
   networkErrors = 0;
+  calls = 0;
+  callMs = 0;
 
   constructor(
     private readonly state: State,
@@ -25,7 +27,10 @@ export class Browser {
 
   private ab(args: string[], repeatable = false): string {
     for (let attempt = 1; ; attempt++) {
+      const began = performance.now();
       const result = sh(["agent-browser", "--session", this.state.session, ...args], { timeoutMs: 60_000 });
+      this.calls++;
+      this.callMs += performance.now() - began;
       if (result.code === 0) return result.stdout;
       const message = result.stderr || result.stdout;
       if (message.includes("ERR_NETWORK_CHANGED")) this.networkErrors++;
