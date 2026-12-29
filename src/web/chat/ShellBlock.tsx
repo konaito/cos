@@ -11,7 +11,7 @@ import { CommandsContext, TextSeqContext } from "./commandContext.ts";
 
 const STATUS_TEXT = { running: "実行中", done: "成功", failed: "失敗", stopped: "停止", lost: "結果不明" } as const;
 
-// 会話のシェルのコードブロック。左に再生ボタンがあり、出力は下に続けて出す。
+// 会話のシェルのコードブロック。出力は下に続けて出す。
 export function ShellBlock({ node, language, code }: SyntaxHighlighterProps) {
   const context = useContext(CommandsContext);
   const textSeq = useContext(TextSeqContext);
@@ -35,33 +35,30 @@ export function ShellBlock({ node, language, code }: SyntaxHighlighterProps) {
   return (
     // relative が無いと、ボタンの読み上げ用の文字（absolute）が外へ抜けて、会話欄の下に空白が出る。
     <div data-part="shell-block" data-command-status={command?.status ?? "none"} data-blocked={blocked?.reason} className="relative mt-3 min-w-0 first:mt-0">
-      <div className="bg-muted flex items-center justify-between rounded-t-xl border border-b-0 px-3.5 py-1.5 text-xs">
-        <span className="text-muted-foreground font-medium lowercase">{language}</span>
-        <TooltipIconButton tooltip="コピー" onClick={() => !isCopied && copyToClipboard(code)}>
-          {isCopied ? <CheckIcon /> : <CopyIcon />}
-        </TooltipIconButton>
-      </div>
-      <div className={cn("bg-muted flex min-w-0 border", command && !command.cleared ? "" : "rounded-b-xl")}>
-        {runnable && (
-          <div className="flex w-11 shrink-0 flex-col items-center gap-1.5 border-r py-2.5">
-            {running ? (
-              <TooltipIconButton tooltip="停止" variant="default" className="size-7" data-testid="stop-command" onClick={() => void context.stop(command.commandId)}>
-                <SquareIcon className="size-3 fill-current" />
+      <div data-part="shell-header" className="bg-muted flex items-center justify-between gap-2 rounded-t-xl border border-b-0 px-3.5 py-1.5 text-xs">
+        <span data-part="shell-language" className="text-muted-foreground min-w-0 truncate font-medium lowercase">{language}</span>
+        <div className="flex shrink-0 items-center gap-1">
+          {runnable && command && <StatusMark command={command} />}
+          {runnable &&
+            (running ? (
+              <TooltipIconButton tooltip="停止" data-testid="stop-command" onClick={() => void context.stop(command.commandId)}>
+                <SquareIcon />
               </TooltipIconButton>
             ) : (
-              <TooltipIconButton tooltip={command ? "もう一度実行" : "このコマンドを実行"} variant="outline" className="size-7" data-testid="run-command" disabled={textSeq === undefined || starting} onClick={() => void run()}>
-                <PlayIcon className="size-3.5 translate-x-px fill-current" />
+              <TooltipIconButton tooltip={command ? "もう一度実行" : "このコマンドを実行"} data-testid="run-command" disabled={textSeq === undefined || starting} onClick={() => void run()}>
+                <PlayIcon />
               </TooltipIconButton>
-            )}
-            {command && <StatusMark command={command} />}
-          </div>
-        )}
-        {/* 動かすコマンドは、横に隠さず折り返して全部見せる。 */}
-        {/* 右から左の文字（ヘブライ、アラビアなど）で並びが入れ替わらないように、打たれる順のまま左から出す。 */}
-        <pre data-part="shell-code" dir="ltr" style={{ unicodeBidi: "bidi-override" }} className="min-w-0 flex-1 p-3.5 font-mono text-xs leading-relaxed break-all whitespace-pre-wrap">
-          <code>{revealHidden(source).text}</code>
-        </pre>
+            ))}
+          <TooltipIconButton tooltip="コピー" data-testid="copy-command" onClick={() => !isCopied && copyToClipboard(code)}>
+            {isCopied ? <CheckIcon /> : <CopyIcon />}
+          </TooltipIconButton>
+        </div>
       </div>
+      {/* 動かすコマンドは、横に隠さず折り返して全部見せる。 */}
+      {/* 右から左の文字（ヘブライ、アラビアなど）で並びが入れ替わらないように、打たれる順のまま左から出す。 */}
+      <pre data-part="shell-code" dir="ltr" style={{ unicodeBidi: "bidi-override" }} className={cn("bg-muted min-w-0 border p-3.5 font-mono text-xs leading-relaxed break-all whitespace-pre-wrap", command && !command.cleared ? "" : "rounded-b-xl")}>
+        <code>{revealHidden(source).text}</code>
+      </pre>
       {blocked && blocked.reason !== "placeholder" && blocked.reason !== "empty" && (
         <p data-part="shell-blocked" className={cn("mt-1 text-xs", blocked.reason === "hidden" ? "text-destructive" : "text-muted-foreground")}>
           {blocked.message}
@@ -74,8 +71,8 @@ export function ShellBlock({ node, language, code }: SyntaxHighlighterProps) {
 
 function StatusMark({ command }: { command: CommandState }) {
   const label = STATUS_TEXT[command.status];
-  if (command.status === "running") return <span role="status" aria-label={label} className="border-input border-t-foreground size-3.5 animate-spin rounded-full border-2 motion-reduce:animate-none" />;
-  return command.status === "done" ? <CheckIcon aria-label={label} className="text-success size-4" /> : <XIcon aria-label={label} className="text-destructive size-4" />;
+  if (command.status === "running") return <span data-part="command-mark" role="status" aria-label={label} className="border-input border-t-foreground size-3.5 animate-spin rounded-full border-2 motion-reduce:animate-none" />;
+  return command.status === "done" ? <CheckIcon data-part="command-mark" aria-label={label} className="text-success size-4" /> : <XIcon data-part="command-mark" aria-label={label} className="text-destructive size-4" />;
 }
 
 function useElapsed(command: CommandState): string {

@@ -220,6 +220,9 @@ export async function runTurn(config: Config, request: TurnRequest, { ask = quer
       if (over) return;
       const { events, stop } = reducer.handle(message);
       if (message.type === "assistant") replied = true;
+      if ((message.type === "system" && message.subtype === "api_retry") || (message.type === "assistant" && message.error)) {
+        if (reducer.apiError) console.warn(`${request.id ?? request.bot}: ${reducer.apiError}`);
+      }
       if (!announced && reducer.sessionId) {
         announced = true;
         request.onSession?.({ sessionId: reducer.sessionId, model: reducer.model, agents: reducer.agents });
