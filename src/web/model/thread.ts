@@ -9,7 +9,7 @@ type Part = Exclude<ThreadMessageLike["content"], string>[number];
 type JsonObject = Extract<Part, { type: "tool-call" }>["args"];
 
 export type RunMeta = { run: RunItem };
-type UserMeta = { images?: string[] };
+type UserMeta = { images?: string[]; previews?: string[]; sending?: true };
 export type DelegateArtifact = { kind: "job"; job: Job };
 export type ToolArtifact = { kind: "tool"; step: ToolStep };
 
@@ -54,8 +54,9 @@ function toolPart(step: ToolStep): Part {
 export function convertItem(item: Item): ThreadMessageLike {
   if (item.kind === "user") {
     // 画像は content に入れない。assistant-ui は、相対の URL の画像を捨てる。
-    const custom: UserMeta = { images: item.images };
-    return { role: "user", id: item.id, createdAt: new Date(item.at), content: item.text === "" ? [] : [{ type: "text", text: item.text }], metadata: { custom } };
+    const custom: UserMeta = { images: item.images, previews: item.previews, sending: item.sending };
+    // 送信中の表示と記録から出す表示を同じ ID にして、部品を作り直させない。
+    return { role: "user", id: item.messageId === undefined ? item.id : `message-${item.messageId}`, createdAt: new Date(item.at), content: item.text === "" ? [] : [{ type: "text", text: item.text }], metadata: { custom } };
   }
   const content: Part[] = item.parts.map((part) => {
     if (part.kind === "text") return { type: "text", text: part.text };
@@ -72,17 +73,4 @@ export function convertItem(item: Item): ThreadMessageLike {
     content,
     metadata: { custom: meta },
   };
-}
-
-type QueueItem = { id: string; prompt: string; parts: { type: "text"; text: string }[] };
-
-// 入力欄の上に並べる待ちの文。まだ記録に無い文は、返事の途中か、前に待ちがあるときだけ足す。
-export function queueItemsOf(timeline: Timeline, unrecorded: readonly QueuedMessage[]): QueueItem[] {
-  const { queued } = timeline;
-  const holding = conversationStatus(timeline) === "running" || queued.length > 0;
-  const sending = holding ? unrecorded.filter((message) => messageState(timeline, message.messageId) === undefined) : [];
-  return [...queued, ...sending].map(({ messageId, text, images }) => {
-    const shown = images ? `${text}（画像${images.length}枚）` : text;
-    return { id: messageId, prompt: shown, parts: [{ type: "text", text: shown }] };
-  });
 }

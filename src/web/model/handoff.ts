@@ -1,9 +1,10 @@
 import type { DraftImage } from "../lib/attach.ts";
-import { joinDraft } from "./outbox.ts";
+import { joinDraft, type OutboxMessage } from "./outbox.ts";
 
 // 入力欄に書きかけの物。
 export type Draft = { text: string; images: DraftImage[] };
-type Handoff = { draft: Draft; error?: string };
+// sent は、新しい会話で送り終えた文。出来た会話の画面は、記録が届くまでこれを出し続ける。
+type Handoff = { draft: Draft; error?: string; sent?: readonly OutboxMessage[] };
 
 // 新しい会話の画面の、下書きと引き継ぎの置き場。
 export const NEW_CONVERSATION = "";
@@ -21,7 +22,11 @@ export const handoffs = {
   },
   // 前に戻ってきた文があれば、その前に足す。
   giveBack(place: string, back: Draft, error?: string): void {
-    waiting.set(place, { draft: joinDrafts(back, waiting.get(place)?.draft ?? EMPTY_DRAFT), error });
+    const earlier = waiting.get(place);
+    waiting.set(place, { ...earlier, draft: joinDrafts(back, earlier?.draft ?? EMPTY_DRAFT), error });
+  },
+  sentTo(place: string): readonly OutboxMessage[] {
+    return waiting.get(place)?.sent ?? [];
   },
   take(place: string): Handoff | undefined {
     const handoff = waiting.get(place);

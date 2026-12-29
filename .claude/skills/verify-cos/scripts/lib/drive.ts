@@ -10,6 +10,7 @@ import { drivePipeline } from "../features/pipeline.ts";
 import { driveRecords } from "../features/records.ts";
 import { driveRunning } from "../features/running.ts";
 import { driveScroll } from "../features/scroll.ts";
+import { driveSending } from "../features/sending.ts";
 import { driveSite } from "../features/site.ts";
 import { NetworkWatch } from "./network.ts";
 import { PAGE_DIAGNOSTICS } from "./page.ts";
@@ -33,6 +34,7 @@ const DRIVERS: Record<string, (run: Run) => Promise<void>> = {
   scroll: driveScroll,
   site: driveSite,
   attention: driveAttention,
+  sending: driveSending,
 };
 export const FEATURES = Object.keys(DRIVERS);
 

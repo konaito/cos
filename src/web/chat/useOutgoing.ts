@@ -7,10 +7,10 @@ import { navigate, paths } from "../lib/router.tsx";
 import { useLatest } from "../lib/useLatest.ts";
 import { drafts } from "../model/drafts.ts";
 import { handoffs, NEW_CONVERSATION } from "../model/handoff.ts";
-import { Outbox, retrying } from "../model/outbox.ts";
+import { Outbox, retrying, type OutboxMessage } from "../model/outbox.ts";
 import { messageState } from "../model/queries.ts";
-import { queueItemsOf } from "../model/thread.ts";
-import type { Item, QueuedMessage, Timeline } from "../model/timeline.ts";
+import { placeMessages, queueItemOf } from "../model/sending.ts";
+import type { Item, Timeline } from "../model/timeline.ts";
 import type { QueueActions } from "./QueuedMessages.tsx";
 import type { ChatScreen } from "./useChatScreen.ts";
 
@@ -32,12 +32,18 @@ function imagesOf(message: NewMessage): string[] {
   return (message.attachments ?? []).flatMap((attachment) => attachment.content.flatMap((part) => (part.type === "image" ? [part.image] : [])));
 }
 
-type Outgoing = { send: (message: NewMessage) => void; queue: QueueAdapter; queueActions: QueueActions };
+// messages は、会話に出す発言。すぐ渡る文は、記録が届く前から末尾に入る。
+type Outgoing = { messages: Item[]; send: (message: NewMessage) => void; queue: QueueAdapter; queueActions: QueueActions };
 
 // 文を送り、CoS に渡るまでの待ちの文を取り消すか、入力欄に戻す。
 export function useOutgoing(id: string | undefined, timeline: Timeline, onActivity: () => void, screen: ChatScreen): Outgoing {
   const { conversationId, mounted, composer, giveBack, showProblem } = screen;
-  const [unrecorded, setUnrecorded] = useState<readonly QueuedMessage[]>([]);
+  const [unrecorded, setUnrecorded] = useState<readonly OutboxMessage[]>([]);
+  const [carried] = useState(() => handoffs.sentTo(id ?? NEW_CONVERSATION));
+  const sent = useMemo(() => [...carried, ...unrecorded], [carried, unrecorded]);
+  const outgoing = useRef<readonly OutboxMessage[]>([]);
+  // 送った画像は、記録に移った後も手元の物を出す。
+  const [previews] = useState(() => new Map(carried.flatMap(({ messageId, images }) => (images ? [[messageId, images] as const] : []))));
   const [leaving, setLeaving] = useState<ReadonlySet<string>>(new Set());
   const failure = useRef<string>(undefined);
   const latest = useLatest({ timeline, onActivity });
@@ -53,12 +59,16 @@ export function useOutgoing(id: string | undefined, timeline: Timeline, onActivi
         isRetryable: isUnreachable,
         isRecorded: (messageId) => messageState(latest.current.timeline, messageId) !== undefined,
         wait,
-        onChange: setUnrecorded,
+        onChange: (messages) => {
+          for (const { messageId, images } of messages) if (images) previews.set(messageId, images);
+          outgoing.current = messages;
+          setUnrecorded(messages);
+        },
         onDrained: () => {
           latest.current.onActivity();
           const created = conversationId.current;
           if (id !== undefined || created === undefined || !mounted.current) return;
-          handoffs.leave(created, { draft: composer.current.read(), error: failure.current });
+          handoffs.leave(created, { draft: composer.current.read(), error: failure.current, sent: outgoing.current.filter((message) => message.delivered) });
           // 書きかけは出来た会話へ移すので、新しい会話の側には残さない。
           drafts.write(NEW_CONVERSATION, "");
           navigate(paths.conversation(created));
@@ -84,7 +94,7 @@ export function useOutgoing(id: string | undefined, timeline: Timeline, onActivi
 
   const takeBack = useCallback(
     async (messageId: string, restore: boolean) => {
-      const found = [...latest.current.timeline.queued, ...unrecorded].find((message) => message.messageId === messageId);
+      const found = [...latest.current.timeline.queued, ...sent].find((message) => message.messageId === messageId);
       if (found === undefined) return;
       showProblem(undefined);
       setLeaving((ids) => new Set(ids).add(messageId));
@@ -107,10 +117,18 @@ export function useOutgoing(id: string | undefined, timeline: Timeline, onActivi
         keep(`取り消せませんでした（${reasonText(reason)}）`);
       }
     },
-    [outbox, unrecorded, giveBack, conversationId, latest, showProblem],
+    [outbox, sent, giveBack, conversationId, latest, showProblem],
   );
 
-  const items = useMemo(() => queueItemsOf(timeline, unrecorded), [timeline, unrecorded]);
+  const { bubble, rows } = useMemo(() => placeMessages(timeline, sent), [timeline, sent]);
+  const messages = useMemo(() => {
+    const items = timeline.items.map((item) => {
+      const kept = item.kind === "user" && item.messageId !== undefined ? previews.get(item.messageId) : undefined;
+      return kept ? { ...item, previews: kept } : item;
+    });
+    return bubble ? [...items, bubble] : items;
+  }, [timeline.items, bubble, previews]);
+  const items = useMemo(() => rows.map(queueItemOf), [rows]);
   const queue = useMemo<QueueAdapter>(
     () => ({
       items,
@@ -123,6 +141,9 @@ export function useOutgoing(id: string | undefined, timeline: Timeline, onActivi
     }),
     [items, send, takeBack],
   );
-  const queueActions = useMemo(() => ({ leaving, edit: (messageId: string) => void takeBack(messageId, true) }), [leaving, takeBack]);
-  return { send, queue, queueActions };
+  const queueActions = useMemo(
+    () => ({ leaving, edit: (messageId: string) => void takeBack(messageId, true), sending: new Set(rows.flatMap((row) => (row.sending ? [row.messageId] : []))), previews }),
+    [leaving, takeBack, rows, previews],
+  );
+  return { messages, send, queue, queueActions };
 }
