@@ -59,8 +59,8 @@ function scan(command: string, variables: boolean): Scanned {
     const found = home ?? (variables ? /^\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))/.exec(rest) : null);
     if (!found) return { unreadable: "コマンド置換か変数の展開" };
     const length = found[0].length;
-    // zsh は "$a[x]" の添字の中を計算し、"$a:h" は値を書き換える。
-    if (variables && !found[0].endsWith("}") && (home ? /^\[/ : /^(\[|:[A-Za-z&])/).test(command.slice(i + length))) return { unreadable: "変数の後ろに [ や :h を続ける形（${名前} と書く）" };
+    // {} の無い形では、zsh は "$a[x]" の添字の中を計算し、$a:s,x,y, は値を書き換え、$aé は aé という名前を読む。
+    if (!found[0].endsWith("}") && /^(\[|:[A-Za-z&]|[^\x00-\x7f])/.test(command.slice(i + length))) return { unreadable: "変数の後ろに [ や :h や ASCII でない文字を続ける形（${名前} と書く）" };
     if (home) add(homedir(), quoted);
     else (word ??= []).push({ variable: (found[1] ?? found[2])!, quoted });
     return length;

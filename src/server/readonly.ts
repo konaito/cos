@@ -31,10 +31,13 @@ const GIT_READS: Record<string, Check> = {
   blame: anyArgs,
   "show-ref": anyArgs,
   "check-ignore": anyArgs,
-  // --filters と --textconv は、設定にあるプログラムを起動する。
-  "cat-file": without(/^--(fi|textc)/),
+  // --filters と --textconv は、設定にあるプログラムを起動する。git は --te のような省略形も受けるので、使える形を並べる。
+  "cat-file": (args) => {
+    const hit = args.find((arg) => arg.startsWith("-") && !/^(-[tsep]|--batch|--batch-check|--batch=.*|--batch-check=.*|--batch-all-objects|--buffer|--unordered|--follow-symlinks)$/.test(arg));
+    return hit === undefined ? undefined : `git cat-file の ${hit} は使えない`;
+  },
   // -O は、見つかったファイルを指定のプログラムで開く。
-  grep: without(/^(-[a-zA-Z0-9]*O|--op|--textc)/),
+  grep: without(/^(-[a-zA-Z0-9]*O|--op)/),
   tag: (args) => {
     const listing = args.includes("-l") || args.includes("--list");
     const flag = /^(-l|-i|-n\d*|--list|--ignore-case|--(contains|merged|no-merged)|--(contains|no-contains|merged|no-merged|sort|format|points-at)=.+)$/;
@@ -66,7 +69,7 @@ function checkGit(args: string[]): string | undefined {
   const check = Object.hasOwn(GIT_READS, sub) ? GIT_READS[sub] : undefined;
   if (!check) return `git ${sub} は読むコマンドの一覧に無い`;
   const rest = args.slice(i + 1);
-  return without(/^--(ou|ext|textconv)/)(rest) ?? check(rest);
+  return without(/^--(ou|ext|textc)/)(rest) ?? check(rest);
 }
 
 const GH_READS: Record<string, ReadonlySet<string>> = {
@@ -124,7 +127,7 @@ export function checkGh(args: string[]): string | undefined {
   if (group === "api") return checkGhApi(args.slice(1));
   if (group === "auth" && verb === "status") return checkGhAuthStatus(args.slice(2));
   if (!Object.hasOwn(GH_READS, group) || !GH_READS[group]!.has(verb)) return `gh ${group} ${verb} は読むコマンドの一覧に無い`;
-  return without(/^(--web|-[a-zA-Z]*w[a-zA-Z]*)$/)(args.slice(2));
+  return without(/^(--web|-[a-zA-Z]*w[a-zA-Z]*)(=.*)?$/)(args.slice(2));
 }
 
 // 読むコマンドのほかに、設定で許したスクリプトと、担当の台帳の読むコマンド。
@@ -188,7 +191,7 @@ const COMMANDS: Record<string, Check> = {
   jq: anyArgs,
   date: (args) => (args.every((arg) => /^[+-]/.test(arg)) ? undefined : "date は表示だけ"),
   uniq: (args) => (args.every((arg) => arg.startsWith("-")) ? undefined : "uniq はパイプの中だけで使う"),
-  sort: without(/^(-[a-zA-Z]*o|--o|--compress|--files0|-T|--temp)/),
+  sort: without(/^(-[a-zA-Z]*o|--o|--co|--fi|-T|--te)/),
   rg: without(/^--(pre|hostname-bin)/),
   find: without(/^-(exec|execdir|ok|okdir|delete|fls|fprint.*)$/),
   git: checkGit,
@@ -207,11 +210,14 @@ const VARIABLE = /^([a-z][a-z0-9]*|[A-Z]|REPO|PR)$/;
 const SPECIAL = new Set(
   "argc argv aliases builtins cdpath commands dirstack fignore fpath functions galiases histchars history historywords jobdirs jobstates jobtexts keymaps mailpath manpath modules nameddirs options parameters path patchars pipestatus prompt psvar reswords saliases signals status sysparams termcap terminfo userdirs usergroups watch widgets".split(" "),
 );
-// 引用符の外で展開しても、分割もグロブもされない値。
-const UNSPLIT = /^[\p{L}\p{N}_@%+=:,./-]+$/u;
+// ほかの柵は展開する前の文を読む。値で置き場の名前、コマンド、フラグを組み立てられないように、for の一覧と代入の値は数字だけにする。
+const VALUE = /^[0-9]+$/;
+// for の中の最初のコマンドは do に続くので、ほかの柵には名前が do に見える。cd のように名前で追うコマンドは入れない。
+const IN_LOOP: ReadonlySet<string> = new Set(["gh", "git", "echo", "jq", "grep", "head", "tail", "wc"]);
 const EXPANSION_LIMIT = 200;
 
-type Run = { variables: Map<string, string>; extras: Extras; steps: number };
+type Unrolled = { words: string[]; inLoop: boolean };
+type Run = { variables: Map<string, string>; commands: Unrolled[]; expanded: boolean; steps: number };
 type Expanded = { value: string } | { reason: string };
 
 const plain = (word: Word | undefined) => {
@@ -221,25 +227,27 @@ const plain = (word: Word | undefined) => {
 const separated = (clause: Clause) => clause.before.every((operator) => operator === ";" || operator === "\n");
 const assignable = (name: string) => VARIABLE.test(name) && !SPECIAL.has(name);
 
-function expand(word: Word, { variables }: Run): Expanded {
+// joins は、変数をほかの文字とつないでよいか。引数をパスやフラグとして読まない echo だけ。
+function expand(word: Word, run: Run, joins = false): Expanded {
+  const parts = word.filter((part) => !("text" in part) || part.text !== "");
   let value = "";
-  for (const part of word) {
+  for (const part of parts) {
     if ("text" in part) {
       value += part.text;
       continue;
     }
-    const found = variables.get(part.variable);
+    if (!joins && parts.length > 1) return { reason: `$${part.variable} はほかの文字とつなげず、1つの引数にする（echo では使える）` };
+    const found = run.variables.get(part.variable);
     if (found === undefined) return { reason: `$${part.variable} の値が、同じ文の中で決まらない` };
-    if (!part.quoted && !UNSPLIT.test(found)) return { reason: `$${part.variable} は引用符で囲まないと、値が分かれるか変わる` };
+    run.expanded = true;
     value += found;
   }
   return { value };
 }
 
-// for の一覧と代入の値。書いたとおりにならない形（グロブなど）は受けない。
-function literal(word: Word, run: Run): Expanded {
-  const changes = word.some((part) => "text" in part && !part.quoted && /[*?[\]^~]|^=/.test(part.text));
-  return changes ? { reason: "for の一覧と代入の値は、そのまま書いた語だけ" } : expand(word, run);
+function number(word: Word, run: Run): Expanded {
+  const expanded = expand(word, run);
+  return "value" in expanded && !VALUE.test(expanded.value) ? { reason: "for の一覧と代入の値は、数字だけ" } : expanded;
 }
 
 function assignment(word: Word): { name: string; value: Word } | undefined {
@@ -260,36 +268,37 @@ function doneOf(clauses: Clause[], start: number): number {
   return -1;
 }
 
-// start の位置の for を、値の数だけ本体を繰り返して確かめる。
-function loopViolation(clauses: Clause[], start: number, end: number, run: Run): string | undefined {
+// start の位置の for を、値の数だけ本体を繰り返して開く。
+function unrollLoop(clauses: Clause[], start: number, end: number, run: Run): string | undefined {
   const [, nameWord, inWord, ...items] = clauses[start]!.words;
   const name = plain(nameWord) ?? "";
   const first = clauses[start + 1]!;
   const last = clauses[end]!;
   if (plain(inWord) !== "in" || items.length === 0 || plain(first.words[0]) !== "do" || !separated(first) || !separated(last) || last.words.length !== 1) return "for は for n in 1 2; do …; done の形だけ読める";
   if (!assignable(name)) return `for の変数名 ${name} は使えない（小文字の名前にする）`;
+  run.expanded = true;
   const body = [{ words: first.words.slice(1), before: first.before }, ...clauses.slice(start + 2, end)].filter((clause) => clause.words.length > 0);
   for (const item of items) {
     if (++run.steps > EXPANSION_LIMIT) return "繰り返しが多すぎて確かめられない";
-    const expanded = literal(item, run);
+    const expanded = number(item, run);
     if ("reason" in expanded) return expanded.reason;
     run.variables.set(name, expanded.value);
-    const reason = clausesViolation(body, run, true);
+    const reason = unrollClauses(body, run, true);
     if (reason) return reason;
   }
-  // ループが動かないこともあるので、後ろでは値が決まらない。
+  // ループの後の値は追わない。
   run.variables.delete(name);
   return undefined;
 }
 
-function clausesViolation(clauses: Clause[], run: Run, inLoop: boolean): string | undefined {
+function unrollClauses(clauses: Clause[], run: Run, inLoop: boolean): string | undefined {
   for (let i = 0; i < clauses.length; i++) {
     const clause = clauses[i]!;
     if (++run.steps > EXPANSION_LIMIT) return "繰り返しが多すぎて確かめられない";
     if (plain(clause.words[0]) === "for") {
       const end = doneOf(clauses, i);
       if (end < 0) return "for に対応する done が無い";
-      const reason = loopViolation(clauses, i, end, run);
+      const reason = unrollLoop(clauses, i, end, run);
       if (reason) return reason;
       i = end;
       continue;
@@ -300,28 +309,55 @@ function clausesViolation(clauses: Clause[], run: Run, inLoop: boolean): string 
       if (inLoop || !separated(clause) || clauses[i + 1]?.before.includes("|")) return "代入は、; か改行で区切った文の初めにだけ書ける";
       for (const { name, value } of assignments) {
         if (!assignable(name)) return `変数 ${name} への代入は使えない（小文字の名前にする）`;
-        const expanded = literal(value, run);
+        const expanded = number(value, run);
         if ("reason" in expanded) return expanded.reason;
         run.variables.set(name, expanded.value);
+        run.expanded = true;
       }
       continue;
     }
-    const segment: string[] = [];
+    const words: string[] = [];
     for (const word of clause.words) {
-      const expanded = expand(word, run);
+      const expanded = expand(word, run, words[0] === "echo");
       if ("reason" in expanded) return expanded.reason;
-      segment.push(expanded.value);
+      words.push(expanded.value);
     }
-    const reason = segmentViolation(segment, run.extras);
-    if (reason) return reason;
+    run.commands.push({ words, inLoop });
   }
   return undefined;
 }
 
-export function writeViolation(command: string, extras: Extras = {}): string | undefined {
+// 変数と for を開いて、実際に動くコマンドを順に並べる。
+function unroll(command: string): Run | { reason: string } {
   const parsed = parseWithVariables(command);
-  if ("unreadable" in parsed) return `${parsed.unreadable}があり、読むだけのコマンドだと確かめられない`;
-  return clausesViolation(parsed.clauses, { variables: new Map(), extras, steps: 0 }, false);
+  if ("unreadable" in parsed) return { reason: `${parsed.unreadable}があり、読むだけのコマンドだと確かめられない` };
+  const run: Run = { variables: new Map(), commands: [], expanded: false, steps: 0 };
+  const reason = unrollClauses(parsed.clauses, run, false);
+  return reason ? { reason } : run;
+}
+
+const quote = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`;
+
+// read や export などのシェルの組み込みは、変数を書き換える。読むコマンドと別のプロセスで動くものは書き換えない。
+const keepsVariables = ({ words }: Unrolled) => segmentViolation(words) === undefined || RUNNERS.has(words[0]!) || words[0]!.includes("/");
+
+// 変数か for を使う文を、開いた後の文にする。開けない文と、使わない文は undefined。
+// exact は、開いた値のとおりに動くと言えること。言えないときは、開く前の文も調べる。
+export function unrolledCommand(command: string): { text: string; exact: boolean } | undefined {
+  const result = unroll(command);
+  if ("reason" in result || !result.expanded) return undefined;
+  return { text: result.commands.map(({ words }) => words.map(quote).join(" ")).join("\n"), exact: result.commands.every(keepsVariables) };
+}
+
+export function writeViolation(command: string, extras: Extras = {}): string | undefined {
+  const result = unroll(command);
+  if ("reason" in result) return result.reason;
+  for (const { words, inLoop } of result.commands) {
+    if (inLoop && !IN_LOOP.has(words[0]!)) return `for の中で使えるのは ${[...IN_LOOP].join("、")} だけ`;
+    const reason = segmentViolation(words, extras);
+    if (reason) return reason;
+  }
+  return undefined;
 }
 
 export function denyReadOnlyWrites(policy: Policy, tracker?: Tracker): HookCallback {
@@ -335,6 +371,6 @@ export function denyReadOnlyWrites(policy: Policy, tracker?: Tracker): HookCallb
     if (access === "manage" && singleGh(command, "pr", "merge")) return {};
     const reason = writeViolation(command, { tracker: reach === "none" ? undefined : tracker, scripts });
     if (!reason) return {};
-    return deny(`${reason}。${bot} は読むだけの bot。読むコマンドは、コマンド置換、環境変数、ファイルへのリダイレクトを使わない形で打つ（for の一覧と変数の値は、そのまま書けば使える）。書き込みは別の書き方で回避せず、できなかったこととして報告する`);
+    return deny(`${reason}。${bot} は読むだけの bot。読むコマンドは、コマンド置換、環境変数、ファイルへのリダイレクトを使わない形で打つ（for の一覧と変数の値は、数字なら使える）。書き込みは別の書き方で回避せず、できなかったこととして報告する`);
   };
 }
