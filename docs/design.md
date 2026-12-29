@@ -285,7 +285,7 @@ mainにマージされた版は、サーバーの外の更新役（`scripts/upda
 
 それ以外は持ち主を待ちます。`.claude/`、`CLAUDE.md`、`.`で始まる名前、`*.config.*`、`tsconfig.json`、`bunfig.toml`、`scripts/`、`src/server/updatefiles.ts`、上の表で自動としていない新しいファイルです。1つでも混ざれば、その版の全部が待ちます。
 
-`src/server/`には柵のコードもあり、持ち主の確認なしで入れ替わります。`src/shared/`の`protocol.ts`も、柵が実行時に読み込みます。持ち主が2026-12-29に、そうなると分かったうえで選びました。botが自分でマージできる範囲（「CoS自身のリポジトリ」）は広げていません。`src/server/`のPRは、今までどおり持ち主がマージします。
+`src/server/`には柵のコードもあり、持ち主の確認なしで入れ替わります。持ち主が2026-12-29に、そうなると分かったうえで選びました。`src/shared/`の`protocol.ts`も、柵が実行時に読み込むので、同じように入れ替わります。botが自分でマージできる範囲（「CoS自身のリポジトリ」）は広げていません。`src/server/`のPRは、今までどおり持ち主がマージします。
 
 更新の仕組みは待つ側に残します。`scripts/update/`と、更新役が`src/server/`から読み込む`updatefiles.ts`です。`src/shared/`から読み込むのは型だけで、実行時に読み込むファイルはありません。更新役が読み込むファイルが`src/server/`か`src/shared/`で増えて、それが自動の側にあると、`test/update-policy.test.ts`が落ちます。
 
