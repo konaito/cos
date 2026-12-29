@@ -10,6 +10,7 @@ import { conversationStatus, lastRun, rootJobs, runningJobsOf } from "../model/q
 import { convertItem } from "../model/thread.ts";
 import type { Item } from "../model/timeline.ts";
 import { useConversation } from "../model/useConversation.ts";
+import { CommandsContext } from "./commandContext.ts";
 import { ATTACHMENTS, composerOf } from "./composer.ts";
 import { StopJobContext } from "./JobCard.tsx";
 import { JobList } from "./JobList.tsx";
@@ -22,6 +23,7 @@ import { CopyResumeCommand, JobSessionsContext, SessionNotice, useSessions } fro
 import { StopButton } from "./StopButton.tsx";
 import { useAttaching } from "./useAttaching.ts";
 import { useChatScreen } from "./useChatScreen.ts";
+import { useCommands } from "./useCommands.ts";
 import { useDraftKeeping } from "./useDraftKeeping.ts";
 import { useMarkRead } from "./useMarkRead.ts";
 import { useOutgoing } from "./useOutgoing.ts";
@@ -54,6 +56,7 @@ export function ChatView({ id, serverLimit, bots, onActivity, botBar, unread, on
   const runningJobs = runningJobsOf(timeline);
   const screen = useChatScreen(id);
   const { problem } = screen;
+  const commands = useCommands(timeline.commands, screen);
   const { sessions, reload } = useSessions(id, `${status} ${runningJobs} ${problem ?? ""}`);
   const link = sessions?.entrance;
   const blocked = link?.state === "missing" || link?.state === "unreadable";
@@ -103,6 +106,7 @@ export function ChatView({ id, serverLimit, bots, onActivity, botBar, unread, on
         <StopJobContext value={stopJob}>
           <JobSessionsContext value={sessions?.jobs ?? NO_JOBS}>
             <BotRolesProvider value={botRoles}>
+              <CommandsContext value={commands}>
               <Thread
                 {...dropHandlers}
                 data-conversation-id={id ?? ""}
@@ -136,6 +140,7 @@ export function ChatView({ id, serverLimit, bots, onActivity, botBar, unread, on
                   </div>
                 }
               />
+              </CommandsContext>
             </BotRolesProvider>
             {botBar.host && createPortal(<JobList jobs={jobs} focusedJobId={focusedJob} />, botBar.host)}
           </JobSessionsContext>

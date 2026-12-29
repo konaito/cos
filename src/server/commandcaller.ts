@@ -22,7 +22,8 @@ const BROWSERS = [/^\/Applications\/(Google Chrome( Beta| Canary| Dev)?|Chromium
 // これを見ないと、数行のスクリプトで出した WKWebView が通る。
 const WEBKIT = /^\/System\/.+\/com\.apple\.WebKit\.Networking$/;
 const WEBKIT_OWNERS = /\/Library\/(Containers\/com\.apple\.Safari[^/]*|(WebKit|Caches|HTTPStorages)\/(com\.apple\.Safari(\.WebApp\.[^/]+)?|local\.cos\.mac))(\/|$)/;
-const AUTOMATED = /\s--(headless|remote-debugging-port|remote-debugging-pipe|remote-debugging-address|enable-automation|marionette)\b/;
+// Chrome は - 1つの指定も受け付ける。大文字も断る。
+const AUTOMATED = /\s-{1,2}(headless|remote-debugging-[a-z-]+|enable-automation|marionette)(?=[=\s]|$)/i;
 
 async function output(command: string[]): Promise<string> {
   const child = Bun.spawn(command, { stdout: "pipe", stderr: "ignore", env: { LC_ALL: "en_US.UTF-8" } });

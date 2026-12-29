@@ -1,5 +1,6 @@
 import type { AckRequest, AttentionState } from "../../shared/attention.ts";
 import {
+  commandsPath,
   eventsPath,
   messagesPath,
   toolPath,
@@ -10,6 +11,8 @@ import {
   type ConversationSummary,
   type ModelChoice,
   type ModelSettings,
+  type RunCommandRequest,
+  type RunCommandResponse,
   type Permit,
   type PermitDecision,
   type SendMessageRequest,
@@ -126,6 +129,10 @@ export const api = {
 
   stopJob: async (id: string, jobId: string) =>
     (await postJson<StopResponse>(`/api/conversations/${id}/jobs/${encodeURIComponent(jobId)}/stop`, {})).stopped,
+
+  runCommand: (id: string, body: RunCommandRequest) => postJson<RunCommandResponse>(commandsPath(id), body),
+  stopCommand: (id: string, commandId: string) => postJson<StopResponse>(`${commandsPath(id)}/${encodeURIComponent(commandId)}/stop`, {}),
+  clearCommand: (id: string, commandId: string) => postJson<{ cleared: boolean }>(`${commandsPath(id)}/${encodeURIComponent(commandId)}/clear`, {}),
 
   tool: (id: string, toolId: string, signal?: AbortSignal) => get<ToolDetail>(toolPath(id, toolId), signal),
 
