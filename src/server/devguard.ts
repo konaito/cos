@@ -49,12 +49,16 @@ function expandVariables(command: string): string {
   return fill(command);
 }
 
+// PR の本文や文書に書いた語は実行されない。シェルに渡すか、.sh のファイルに書く分だけを読む。
+const withoutDocuments = (command: string) =>
+  command.replace(/^(.*<<-?\s*(["']?)(\w+)\2.*)\n[\s\S]*?\n\s*\3(?=\s|$)/gm, (whole, opening: string) => (/\b(ba|z)?sh\b/.test(opening) ? whole : opening));
+
 const VERIFY_SKILL = /(^|\/)\.claude\/skills\/verify-[^/]+(\/|$)/;
 const NOT_RUNNERS = new Set(["git", "gh", "pgrep", "pkill", "agent-browser"]);
 
 function runsWholeVerification(command: string): boolean {
   let inSkill = false;
-  for (const words of looseCommands(expandVariables(command))) {
+  for (const words of looseCommands(expandVariables(withoutDocuments(command)))) {
     const name = programOf(words[0] ?? "");
     if (name === "cd") inSkill = VERIFY_SKILL.test(words[1] ?? "");
     if (TEXT_COMMANDS.has(name) || NOT_RUNNERS.has(name)) continue;

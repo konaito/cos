@@ -99,6 +99,8 @@ describe("検証の台本を全部流す指定", () => {
     `git -C ${W} add ${V} && git -C ${W} commit -m "app-verify.ts all を直す"`,
     `cd ${W}/.claude/skills/verify-app/scripts && agent-browser close --all`,
     `V=${V}; bun $V run chat scroll; bun $V wait`,
+    `cat > /tmp/body.md <<'EOF'\n確かめ方は \`bun ${V} all\`\nEOF`,
+    `python3 - <<'EOF'\ntext = "x"\n# bun ${V} all\nEOF`,
     `bun install --all && bun ${V} drive chat`,
   ];
   for (const command of part) test(`通す: ${command}`, () => expect(devViolation(command, "implement")).toBeUndefined());

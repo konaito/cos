@@ -88,6 +88,7 @@ export function checkFeatures(names: string[]): string[] {
   const wanted = names.flatMap((name) => (name === "all" ? FEATURES : (GROUPS[name] ?? [name])));
   const unknown = wanted.filter((name) => !FEATURES.includes(name));
   if (unknown.length > 0) die(`知らない機能: ${unknown.join(", ")}（使えるのは ${[...Object.keys(GROUPS), ...FEATURES].join(", ")}, all）`);
+  if (!names.includes("all") && FEATURES.every((name) => wanted.includes(name))) die("全部の機能を並べて渡さない。変更に関係する機能だけを渡す。全部を流す必要があるなら all を渡す");
   return FEATURES.filter((name) => wanted.includes(name));
 }
 

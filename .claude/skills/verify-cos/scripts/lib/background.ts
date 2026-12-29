@@ -1,5 +1,5 @@
 import { closeSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { mergeReports } from "./report.ts";
 import { build, stamp } from "./launch.ts";
 import { evidenceRoot, RUN_DIR, SCRIPTS } from "./place.ts";
@@ -16,7 +16,7 @@ const RESULT_FILE = join(JOB_DIR, "result.json");
 const LANES = Number(process.env.COS_VERIFY_LANES ?? "4");
 // 同じ Mac で流れている全部の worktree を合わせた、同時に動く機能の数。
 const SLOTS = 6;
-const SLOT_DIR = join(dirname(RUN_DIR), "slots");
+const SLOT_DIR = "/tmp/cos-verify/slots";
 // Bash の1回の上限は10分。
 const WAIT_MS = 9 * 60_000;
 export const STILL_RUNNING = 3;
