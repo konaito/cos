@@ -3,7 +3,7 @@ import { useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { Thread, ThreadWelcome } from "@/components/assistant-ui/elements/thread.aui";
 import type { AttentionItem } from "../../shared/attention.ts";
-import type { ServerState } from "../../shared/protocol.ts";
+import type { BotSummary, ServerState } from "../../shared/protocol.ts";
 import { Notice } from "../components/Notice.tsx";
 import { useLocation } from "../lib/router.tsx";
 import { conversationStatus, lastRun, rootJobs, runningJobsOf } from "../model/queries.ts";
@@ -17,6 +17,7 @@ import { LimitBanner } from "./LimitBanner.tsx";
 import { MESSAGE_PARTS } from "./messageParts.tsx";
 import { ModelPicker } from "./ModelPicker.tsx";
 import { QueueActionsContext, QueuedMessages } from "./QueuedMessages.tsx";
+import { BotRolesProvider, useBotRoles } from "./ReplyText.tsx";
 import { CopyResumeCommand, JobSessionsContext, SessionNotice, useSessions } from "./SessionLink.tsx";
 import { StopButton } from "./StopButton.tsx";
 import { useAttaching } from "./useAttaching.ts";
@@ -32,6 +33,8 @@ const NO_JOBS = {};
 type ChatViewProps = {
   id: string | undefined;
   serverLimit: ServerState["limit"];
+  // 返事の中の名前に役割を出すための、bot の一覧。
+  bots: BotSummary[] | undefined;
   onActivity: () => void;
   // bot の稼働を出す右のバー。
   botBar: { host: HTMLElement | null; report: (conversationId: string | undefined) => void };
@@ -40,8 +43,9 @@ type ChatViewProps = {
   onRead: () => void;
 };
 
-export function ChatView({ id, serverLimit, onActivity, botBar, unread, onRead }: ChatViewProps) {
+export function ChatView({ id, serverLimit, bots, onActivity, botBar, unread, onRead }: ChatViewProps) {
   const snapshot = useConversation(id);
+  const botRoles = useBotRoles(bots);
   const { hash } = useLocation();
   const { timeline } = snapshot;
   useMarkRead(unread, timeline.finishedAt, onRead);
@@ -98,39 +102,41 @@ export function ChatView({ id, serverLimit, onActivity, botBar, unread, onRead }
       <QueueActionsContext value={queueActions}>
         <StopJobContext value={stopJob}>
           <JobSessionsContext value={sessions?.jobs ?? NO_JOBS}>
-            <Thread
-              {...dropHandlers}
-              data-conversation-id={id ?? ""}
-              data-run-status={status}
-              data-running-jobs={runningJobs}
-              data-loaded={String(snapshot.loaded)}
-              data-connection={snapshot.connection}
-              data-session-state={link?.state}
-              components={MESSAGE_PARTS}
-              loading={!snapshot.loaded}
-              loadingNote={<WaitingNote waiting={snapshot.waiting} filled={false} />}
-              scrollToBottomOnInitialize
-              welcome={<ThreadWelcome>何を進めますか？</ThreadWelcome>}
-              composerQueue={<QueuedMessages />}
-              composerActions={
-                <>
-                  <ModelPicker />
-                  {runningJobs > 0 && <StopButton label="全部止める" data-testid="stop-all" onStop={stopAll} />}
-                  {status !== "running" && <CopyResumeCommand link={link} target="cos" />}
-                </>
-              }
-              composerHeader={
-                <div className="flex flex-col gap-2 empty:hidden">
-                  {snapshot.loaded && snapshot.connection !== "lost" && <WaitingNote waiting={snapshot.waiting} filled />}
-                  {snapshot.connection === "lost" && (
-                    <Notice tone="error" role="alert" data-part="connection-lost" title="サーバーにつながりません。接続が戻ると続きを読み込みます。" />
-                  )}
-                  <LimitBanner serverLimit={serverLimit} run={run} />
-                  <SessionNotice link={link} onStartNew={startNew} onReload={reload} />
-                  {problem && !blocked && <Notice tone="error" role="alert" data-part="send-error" title={problem} />}
-                </div>
-              }
-            />
+            <BotRolesProvider value={botRoles}>
+              <Thread
+                {...dropHandlers}
+                data-conversation-id={id ?? ""}
+                data-run-status={status}
+                data-running-jobs={runningJobs}
+                data-loaded={String(snapshot.loaded)}
+                data-connection={snapshot.connection}
+                data-session-state={link?.state}
+                components={MESSAGE_PARTS}
+                loading={!snapshot.loaded}
+                loadingNote={<WaitingNote waiting={snapshot.waiting} filled={false} />}
+                scrollToBottomOnInitialize
+                welcome={<ThreadWelcome>何を進めますか？</ThreadWelcome>}
+                composerQueue={<QueuedMessages />}
+                composerActions={
+                  <>
+                    <ModelPicker />
+                    {runningJobs > 0 && <StopButton label="全部止める" data-testid="stop-all" onStop={stopAll} />}
+                    {status !== "running" && <CopyResumeCommand link={link} target="cos" />}
+                  </>
+                }
+                composerHeader={
+                  <div className="flex flex-col gap-2 empty:hidden">
+                    {snapshot.loaded && snapshot.connection !== "lost" && <WaitingNote waiting={snapshot.waiting} filled />}
+                    {snapshot.connection === "lost" && (
+                      <Notice tone="error" role="alert" data-part="connection-lost" title="サーバーにつながりません。接続が戻ると続きを読み込みます。" />
+                    )}
+                    <LimitBanner serverLimit={serverLimit} run={run} />
+                    <SessionNotice link={link} onStartNew={startNew} onReload={reload} />
+                    {problem && !blocked && <Notice tone="error" role="alert" data-part="send-error" title={problem} />}
+                  </div>
+                }
+              />
+            </BotRolesProvider>
             {botBar.host && createPortal(<JobList jobs={jobs} focusedJobId={focusedJob} />, botBar.host)}
           </JobSessionsContext>
         </StopJobContext>
