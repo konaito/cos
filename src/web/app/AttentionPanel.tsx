@@ -9,7 +9,7 @@ import { Notice } from "../components/Notice.tsx";
 import { api } from "../lib/api.ts";
 import { formatWhen } from "../lib/format.ts";
 import { Link, paths } from "../lib/router.tsx";
-import type { AttentionSummary } from "./attentionSummary.ts";
+import { canAck, type AttentionSummary } from "./attentionSummary.ts";
 
 type AttentionPanelProps = {
   summary: AttentionSummary;
@@ -74,7 +74,6 @@ function Group({ name, mark, title, count, children }: { name: string; mark?: At
   );
 }
 
-// 未読は、会話の末尾を見ると消える。ほかは仕事が残っている印なので、片付くか、ここのボタンで消す。
 function Row({ item, showKind, onNavigate, onAcked }: { item: AttentionItem; showKind?: boolean; onNavigate: () => void; onAcked: () => void }) {
   const [failed, setFailed] = useState(false);
   const ack = () => {
@@ -102,7 +101,7 @@ function Row({ item, showKind, onNavigate, onAcked }: { item: AttentionItem; sho
             PR を開く
           </a>
         )}
-        {item.kind !== "review" && (
+        {canAck(item) && (
           <Button variant="outline" size="sm" data-testid="attention-ack" className="ms-auto" onClick={ack}>
             対応済みにする
           </Button>

@@ -34,7 +34,7 @@ type Entry = { key: string; kind: string; check: string; href: string };
 const kindsOf = (list: Entry[]) => list.map((entry) => entry.kind);
 
 // 対応待ちの一覧。検証用の過去の会話の分も出るので、行は自分の会話の物だけを読む。
-class Panel {
+export class Panel {
   constructor(
     readonly run: Run,
     readonly id: string,
@@ -59,7 +59,7 @@ class Panel {
   }
 }
 
-function leaveUnshippedWork(home: string): { projects: string; worktree: string } {
+export function leaveUnshippedWork(home: string): { projects: string; worktree: string } {
   const projects = join(home, "projects");
   const main = join(projects, "demo");
   const worktree = join(projects, "demo.wt", "fix");
