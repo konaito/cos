@@ -1,4 +1,5 @@
 import { imagePath, type LimitInfo, type RunStatus, type StreamEvent } from "../../shared/protocol.ts";
+import { applyCommand, type Commands } from "./commands.ts";
 import {
   closeJob,
   hasJob,
@@ -51,9 +52,9 @@ const pictured = (names: string[] | undefined) => (names?.length ? { images: nam
 
 // finishedAt は、受け取った返事と bot の終わりの時刻。未読の元の完了が画面に届いたかを、消すときに使う。
 // ターミナルで続けた分は古い時刻のまま後から届くので、時刻の新しさでは分からない。
-export type Timeline = { items: Item[]; queued: readonly QueuedMessage[]; canceled: readonly string[]; lastSeq: number; finishedAt: readonly string[] };
+export type Timeline = { items: Item[]; queued: readonly QueuedMessage[]; canceled: readonly string[]; lastSeq: number; finishedAt: readonly string[]; commands: Commands };
 
-export const EMPTY_TIMELINE: Timeline = { items: [], queued: [], canceled: [], lastSeq: 0, finishedAt: [] };
+export const EMPTY_TIMELINE: Timeline = { items: [], queued: [], canceled: [], lastSeq: 0, finishedAt: [], commands: {} };
 
 function openRunIndex(items: Item[]): number {
   const last = items.length - 1;
@@ -183,7 +184,7 @@ export function applyEvent(timeline: Timeline, event: StreamEvent): Timeline {
       return event.during ? insertDuring(dequeued, user) : beginRun(dequeued, seq, at, [user]);
     }
     case "notices":
-      return event.during ? next : beginRun(next, seq, at, [], event.jobIds.length > 0 ? { fromNotices: true } : {});
+      return event.during ? next : beginRun(next, seq, at, [], event.jobIds.length + (event.commandIds?.length ?? 0) > 0 ? { fromNotices: true } : {});
     case "run_started":
       return withOpenRun(next, at, (run) => ({ ...run, profile: event.profile, model: event.model, agents: event.agents }));
     case "text":
@@ -231,6 +232,11 @@ export function applyEvent(timeline: Timeline, event: StreamEvent): Timeline {
         durationMs: event.durationMs,
         draft: "",
       }));
+    case "command_started":
+    case "command_output":
+    case "command_finished":
+    case "command_cleared":
+      return { ...next, commands: applyCommand(next.commands, event) };
     case "run_finished":
       return {
         ...next,

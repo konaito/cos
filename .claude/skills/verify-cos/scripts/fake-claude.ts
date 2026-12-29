@@ -202,6 +202,18 @@ const PLAIN = "どういたしまして。また何かあれば言って。\n\n-
 const SLOW = "ゆっくり書いている。".repeat(60);
 const LONG = Array.from({ length: 30 }, (_, i) => `段落${i + 1}。長い返事の確かめに使う文を、画面の高さを超えるまで続けて書いている。`).join("\n\n");
 const CROWD = 12;
+const block = (code: string, language = "sh") => `\n\n\`\`\`${language}\n${code}\n\`\`\``;
+const COMMANDS = [
+  "試すコマンドです。",
+  block("echo 始め\nsleep 3\necho 終わり", "bash"),
+  block("ls /cos-no-such-directory"),
+  block("echo 待つ\nsleep 30\necho ここは出ない", "zsh"),
+  block(`for i in $(seq 1 200); do echo "行 $i"; done\necho ${"長いコマンドは折り返して全部出る ".repeat(4)}`),
+  block("curl <アドレス>"),
+  block("sudo ls /var/root"),
+  block("echo abc\u202edef"),
+  block("print(1)", "python"),
+].join("");
 // 改行を含み、省いて受け取る長さ（120字）も箱の幅も超えるコマンド。
 const LONG_COMMAND = `echo ${"abcdefghij ".repeat(16)}\n  && echo ${"klmnopqrst ".repeat(8)}\n  && echo ここがコマンドの終わり`;
 const SHORT_TOOLS = 3;
@@ -217,7 +229,9 @@ async function replyAsCos(letters: Letter[]): Promise<void> {
   // 会話の題を作る呼び出し。記録を残さない指定で来る。「題の確かめ」を含む会話にだけ題を返し、ほかは今の題のままにする。
   if (TITLING) return void out(result(text.includes("題の確かめ") ? "偽の題" : "NONE"));
   await pause(200);
+  if (text.startsWith("【サーバーからの知らせ】持ち主が")) return finish("コマンドの結果を受け取った。");
   if (text.startsWith("【サーバーからの知らせ】")) return finish("botの報告が届いた。まとめるとこうなる。");
+  if (text.includes("コマンド例")) return finish(COMMANDS);
   if (text.includes("上限")) {
     await replay("sdk-usage-limit.jsonl", resetsLater);
     return;

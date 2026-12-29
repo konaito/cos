@@ -56,7 +56,7 @@ const detail = (update: Props["update"], connection?: Props["connection"]) =>
   renderToStaticMarkup(<UpdateDetail update={update} connection={connection} />).replace(/<[^>]*>/g, "");
 
 test("開いた中身に、状態ごとの全文を出す", () => {
-  expect(detail({ holding: false, phase: "waiting" })).toBe("新しい版があります。手が空いたら更新します。");
+  expect(detail({ holding: false, phase: "waiting" })).toBe("新しいバージョンがあります。手が空いたら更新します。");
   expect(detail({ holding: true, phase: "waiting" })).toBe(
     "更新のため、新しい依頼の開始を後に回しています。送った文は残り、更新の後に自動で始まります。",
   );
@@ -70,9 +70,9 @@ test("開いた中身に、状態ごとの全文を出す", () => {
 
 test("反映していない状態は、全文、理由、打つコマンドを出す", () => {
   const titles = {
-    needs_owner: "新しい版は、確認して許すまで反映しません。",
-    failed: "新しい版の確かめが通らないので、反映していません。",
-    rolled_back: "新しい版が起動できず、戻しました。",
+    needs_owner: "新しいバージョンは、確認して許すまで反映しません。",
+    failed: "新しいバージョンの確かめが通らないので、反映していません。",
+    rolled_back: "新しいバージョンが起動できず、戻しました。",
     skipped: "自動の更新を見送っています。",
   } as const;
   for (const [phase, title] of Object.entries(titles) as [keyof typeof titles, string][]) {

@@ -18,9 +18,9 @@ const CONNECTION = {
 } as const;
 
 const PROBLEM = {
-  needs_owner: { label: "更新の許可待ち", title: "新しい版は、確認して許すまで反映しません。" },
-  failed: { label: "反映できず", title: "新しい版の確かめが通らないので、反映していません。" },
-  rolled_back: { label: "更新を戻した", title: "新しい版が起動できず、戻しました。" },
+  needs_owner: { label: "更新の許可待ち", title: "新しいバージョンは、確認して許すまで反映しません。" },
+  failed: { label: "反映できず", title: "新しいバージョンの確かめが通らないので、反映していません。" },
+  rolled_back: { label: "更新を戻した", title: "新しいバージョンが起動できず、戻しました。" },
   skipped: { label: "更新を見送り", title: "自動の更新を見送っています。" },
 } as const;
 
@@ -65,7 +65,7 @@ function itemsOf(update: UpdateState | undefined, connection: ConnectionProblem 
   }
   const note = (key: string, tone: "quiet" | "done", label: string, text: string) => items.push({ key, tone, label, detail: <p>{text}</p> });
   if (holding) note("holding", "quiet", "依頼を後回し中", "更新のため、新しい依頼の開始を後に回しています。送った文は残り、更新の後に自動で始まります。");
-  else if (phase === "waiting") note("waiting", "quiet", "更新待ち", "新しい版があります。手が空いたら更新します。");
+  else if (phase === "waiting") note("waiting", "quiet", "更新待ち", "新しいバージョンがあります。手が空いたら更新します。");
   else if (phase === "current" && applied && Date.now() - Date.parse(applied.at) < APPLIED_SHOWN_MS) {
     const when = new Date(applied.at).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
     note("applied", "done", "更新しました", `${applied.version.slice(0, 7)} に更新しました（${when}）。`);
