@@ -156,15 +156,12 @@ type Run = {
   events: TimedEvent[];
 };
 
-
 function finishedBody({ status, interrupted, detail, limit, turns, usage, durationMs, held, carried }: KeptRun): PersistedBody {
   return { kind: "run_finished", status, interrupted, detail, limit, turns, usage, durationMs, held, carried };
 }
 
 function endOf(run: Run): { at: string; status: RunStatus; body: PersistedBody } {
-  if (run.kept) {
-    return { at: run.kept.endedAt, status: run.kept.status, body: finishedBody(run.kept) };
-  }
+  if (run.kept) return { at: run.kept.endedAt, status: run.kept.status, body: finishedBody(run.kept) };
   const failed = run.reducer.outcome;
   const status = run.interrupted ? "aborted" : (failed?.status ?? (run.ended ? "done" : "aborted"));
   const durationMs = Math.max(0, Date.parse(run.lastAt) - Date.parse(run.startedAt));
@@ -193,73 +190,101 @@ export type ReplayOptions = {
   keep?: KeepImage;
 };
 
-// CoS のセッションの記録を、画面の控えと同じ形のイベントに直す。
-export function replaySession(transcript: Transcript, { runs = [], jobs = new Set(), terminalOnly = false, after, now = Date.now(), keep }: ReplayOptions = {}): Replay {
-  const skipped: Record<string, number> = {};
-  const steps = mergeByTime([stepsOf(transcript.entries, undefined, skipped), ...transcript.subagents.map((agent) => stepsOf(agent.entries, agent.toolUseId, skipped))]).filter(
-    ({ at, entry }) => !terminalOnly || (isTerminal(entry) && (after === undefined || at > after)),
-  );
-  const events: TimedEvent[] = [];
-  let until = after;
-  let clock = 0;
-  let run: Run | undefined;
-  const used = new Set<KeptRun>();
-  const finish = () => {
-    if (!run) return;
-    events.push(...closed(run));
-    if (run.terminal && (until === undefined || run.lastAt > until)) until = run.lastAt;
-    run = undefined;
-  };
-  const begin = ({ at, entry }: Step): Run => {
-    finish();
-    const kept = runs.find((candidate) => candidate.ask === undefined && candidate.startedAt <= at && at <= candidate.endedAt);
-    if (kept) used.add(kept);
-    return { reducer: new MessageReducer(() => clock), kept, sessionId: transcript.sessionId, startedAt: at, lastAt: at, terminal: isTerminal(entry), ended: false, interrupted: false, announcedAt: 0, events: [] };
-  };
+// 記録の行を1つずつ受け取り、返事ごとに区切って、画面の控えと同じ形のイベントに直す。
+class Replayer {
+  readonly events: TimedEvent[] = [];
+  // 記録の行と組になった、会話の JSON の返事。
+  readonly used = new Set<KeptRun>();
+  #run?: Run;
+  #clock = 0;
 
-  for (const step of steps) {
-    const { at, entry, parent } = step;
-    clock = Date.parse(at);
-    const words = parent === undefined ? heard(entry, jobs, keep) : { kind: "none" as const };
-    if (words.kind === "ask" || words.kind === "notice") {
-      const pictures = words.kind === "ask" && words.images ? { images: words.images } : {};
-      const during = run !== undefined && (run.kept ? at <= run.kept.endedAt : entry.type === "attachment" && !run.ended);
-      if (!during) run = begin(step);
-      // 終わった bot の知らせは持ち主の文の前に渡るが、画面では持ち主の文から始まる。
-      if (during && words.kind === "ask" && run!.kept && run!.events.every(({ body }) => body.kind === "notices" && !body.during)) {
-        run!.events = [{ at: run!.startedAt, body: { kind: "user", text: words.text, ...pictures } }, ...run!.events.map(({ at, body }): TimedEvent => ({ at, body: { ...body, during } as PersistedBody }))];
-        continue;
-      }
-      const mark = during ? { during } : {};
-      run!.events.push({ at, body: words.kind === "ask" ? { kind: "user", text: words.text, ...pictures, ...mark } : { kind: "notices", jobIds: noticedJobs(words.text, jobs), ...mark } });
-      if (!during) run!.announcedAt = 1;
-      run!.lastAt = at;
-      continue;
+  constructor(
+    private readonly sessionId: string,
+    private readonly runs: KeptRun[],
+    private readonly jobs: ReadonlySet<string>,
+    private readonly keep: KeepImage | undefined,
+    public until: string | undefined,
+  ) {}
+
+  add(step: Step): void {
+    this.#clock = Date.parse(step.at);
+    const words = step.parent === undefined ? heard(step.entry, this.jobs, this.keep) : { kind: "none" as const };
+    if (words.kind === "ask" || words.kind === "notice") this.#told(step, words);
+    else if (words.kind === "none") this.#worked(step);
+    else if (this.#run) Object.assign(this.#run, { interrupted: true, lastAt: step.at });
+  }
+
+  // まだ終わっていないかもしれない返事が、最後に残っている。
+  unfinished(now: number): boolean {
+    const run = this.#run;
+    return run !== undefined && run.kept === undefined && !run.ended && !run.interrupted && run.reducer.outcome === undefined && now - Date.parse(run.lastAt) < QUIET_MS;
+  }
+
+  finish(): void {
+    const run = this.#run;
+    if (!run) return;
+    this.events.push(...closed(run));
+    if (run.terminal && (this.until === undefined || run.lastAt > this.until)) this.until = run.lastAt;
+    this.#run = undefined;
+  }
+
+  #begin({ at, entry }: Step): Run {
+    this.finish();
+    const kept = this.runs.find((candidate) => candidate.ask === undefined && candidate.startedAt <= at && at <= candidate.endedAt);
+    if (kept) this.used.add(kept);
+    return (this.#run = { reducer: new MessageReducer(() => this.#clock), kept, sessionId: this.sessionId, startedAt: at, lastAt: at, terminal: isTerminal(entry), ended: false, interrupted: false, announcedAt: 0, events: [] });
+  }
+
+  // 持ち主の文か、終わった bot の知らせ。返事の途中でなければ、ここから次の返事が始まる。
+  #told(step: Step, words: Extract<Said, { text: string }>): void {
+    const { at, entry } = step;
+    const current = this.#run;
+    const during = current !== undefined && (current.kept ? at <= current.kept.endedAt : entry.type === "attachment" && !current.ended);
+    const run = during ? current : this.#begin(step);
+    const asked = words.kind === "ask" ? { kind: "user" as const, text: words.text, ...(words.images ? { images: words.images } : {}) } : undefined;
+    // 終わった bot の知らせは持ち主の文の前に渡るが、画面では持ち主の文から始まる。
+    if (during && asked && run.kept && run.events.every(({ body }) => body.kind === "notices" && !body.during)) {
+      run.events = [{ at: run.startedAt, body: asked }, ...run.events.map(({ at, body }): TimedEvent => ({ at, body: { ...body, during } as PersistedBody }))];
+      return;
     }
-    if (words.kind === "interrupted") {
-      if (run) Object.assign(run, { interrupted: true, lastAt: at });
-      continue;
-    }
-    if (entry.type !== "assistant" && !blocksOf(entry).some((block) => block.type === "tool_result")) continue;
-    run ??= begin(step);
+    run.events.push({ at, body: { ...(asked ?? { kind: "notices", jobIds: noticedJobs(words.text, this.jobs) }), ...(during ? { during } : {}) } });
+    if (!during) run.announcedAt = 1;
     run.lastAt = at;
-    if (entry.type === "assistant" && parent === undefined) {
+  }
+
+  // 発言か、道具の呼び出しと答え。
+  #worked(step: Step): void {
+    const { at, entry, parent } = step;
+    if (entry.type !== "assistant" && !blocksOf(entry).some((block) => block.type === "tool_result")) return;
+    const run = this.#run ?? this.#begin(step);
+    run.lastAt = at;
+    if (parent === undefined && entry.type === "assistant") {
       const message = entry.message as { model?: string; stop_reason?: string | null };
       if (message.model && message.model !== "<synthetic>") run.model ??= message.model;
       run.ended = ENDS.has(message.stop_reason ?? "") && blocksOf(entry).some((block) => block.type === "text");
     } else if (parent === undefined) run.ended = false;
     for (const body of run.reducer.handle(asMessage(step)).events) run.events.push({ at, body: body as PersistedBody });
   }
+}
 
-  const held = run !== undefined && run.kept === undefined && !run.ended && !run.interrupted && run.reducer.outcome === undefined && now - Date.parse(run.lastAt) < QUIET_MS;
-  if (!held) finish();
-  const unstarted = runs.flatMap((kept): TimedEvent[] => {
-    // 記録に行が無い返事でも、待たせた印と残った文は落とさない。
-    if (terminalOnly || (kept.ask === undefined && (used.has(kept) || (!kept.held && !kept.carried)))) return [];
-    const opening: PersistedBody = kept.ask === undefined ? { kind: "notices", jobIds: [] } : { kind: "user", text: kept.ask, images: kept.askImages };
-    return [{ at: kept.startedAt, body: opening }, { at: kept.endedAt, body: finishedBody(kept) }];
-  });
-  return { events: mergeByTime([events, unstarted]), until, held, skipped };
+// 記録に行が無い返事。待たせた印と残った文は落とさない。
+function withoutLines(kept: KeptRun): TimedEvent[] {
+  const opening: PersistedBody = kept.ask === undefined ? { kind: "notices", jobIds: [] } : { kind: "user", text: kept.ask, images: kept.askImages };
+  return [{ at: kept.startedAt, body: opening }, { at: kept.endedAt, body: finishedBody(kept) }];
+}
+
+// CoS のセッションの記録を、画面の控えと同じ形のイベントに直す。
+export function replaySession(transcript: Transcript, { runs = [], jobs = new Set(), terminalOnly = false, after, now = Date.now(), keep }: ReplayOptions = {}): Replay {
+  const skipped: Record<string, number> = {};
+  const steps = mergeByTime([stepsOf(transcript.entries, undefined, skipped), ...transcript.subagents.map((agent) => stepsOf(agent.entries, agent.toolUseId, skipped))]).filter(
+    ({ at, entry }) => !terminalOnly || (isTerminal(entry) && (after === undefined || at > after)),
+  );
+  const replayer = new Replayer(transcript.sessionId, runs, jobs, keep, after);
+  for (const step of steps) replayer.add(step);
+  const held = replayer.unfinished(now);
+  if (!held) replayer.finish();
+  const unstarted = terminalOnly ? [] : runs.filter((kept) => kept.ask !== undefined || (!replayer.used.has(kept) && (kept.held || kept.carried)));
+  return { events: mergeByTime([replayer.events, unstarted.flatMap(withoutLines)]), until: replayer.until, held, skipped };
 }
 
 export type ReplayedBot = { id: string; bot: string; title: string; parentId?: string; startedAt: string; status: RunStatus | "running" };
