@@ -73,8 +73,6 @@ export function sessionOptions(config: Config, launcher: string | undefined, { b
   const ownModel = model === "inherit" ? undefined : model;
   const choice = bot === ENTRANCE_AGENT ? chosen : undefined;
   const { access, fenced } = policy.of(bot);
-  // 窓口の CoS は自分で作業しないので、利用者の設定と MCP は読ませない。
-  const entrance = bot === ENTRANCE_AGENT;
   const agent = policy.agents.find((candidate) => candidate.name === bot);
   const open = !fenced && agent ? unrestricted(agent) : undefined;
   const confined = fenced && ["write", "implement", "verify"].includes(access) ? confinement(config) : undefined;
@@ -107,20 +105,22 @@ export function sessionOptions(config: Config, launcher: string | undefined, { b
   ];
   const env = { ...sessionEnv(process.env, config.camHome === undefined), ...confined?.env };
   // 利用者の skill が組み込みの agent を使うことがある。Agent の道具は止めたままにする。
-  if (!entrance) delete env.CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS;
+  if (!fenced) delete env.CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS;
   return {
     cwd: config.space,
     additionalDirectories: [config.agentsRoot],
     agent: bot,
     ...(open && { agents: { [bot]: open.definition } }),
-    settingSources: entrance ? ["project"] : ["user", "project", "local"],
+    // 柵を掛ける bot（窓口の CoS を含む）には、利用者の設定、スキル、plugin、MCP を読ませない。
+    // 利用者と plugin の hook は柵の外で動き、MCP の道具は cos の柵が知らない。
+    settingSources: fenced ? ["project"] : ["user", "project", "local"],
     settingsDelivery: "initialize",
     settings: Object.keys(flagHooks).length > 0 ? { hooks: flagHooks } : undefined,
     env,
     pathToClaudeCodeExecutable: launcher,
     systemPrompt: rules === undefined ? undefined : { type: "preset", preset: "claude_code", append: rules },
     disallowedTools: ["Agent", "Task"],
-    strictMcpConfig: entrance,
+    strictMcpConfig: fenced,
     mcpServers: desk ? { cos: desk } : {},
     hooks: {
       PreToolUse: [
@@ -129,7 +129,7 @@ export function sessionOptions(config: Config, launcher: string | undefined, { b
         ...(fenced ? fences : [{ matcher: "Bash", hooks: [serveClaims(config.tracker, claims, id)], timeout: 200 }]),
       ],
     },
-    // 確認を出す相手がいないので、cos が止めるのは上の hook だけ。利用者の設定の hook と deny は、そのまま効く。
+    // 確認を出す相手がいないので、cos が止めるのは上の hook だけ。利用者の設定を読む bot には、その hook と deny も効く。
     permissionMode: "bypassPermissions",
     allowDangerouslySkipPermissions: true,
     maxTurns: maxTurns ?? config.maxTurns,
