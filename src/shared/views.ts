@@ -8,6 +8,8 @@ export type BotSummary = {
   access: BotAccess;
   // 定義が求めているのに、設定で許されていない権限。
   missingAccess?: "read" | "write";
+  // 設定で "read" に狭めていて、使えない道具があるときの説明。
+  narrowed?: string;
   clash?: string;
   description: string;
   file: string;

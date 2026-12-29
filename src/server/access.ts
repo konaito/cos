@@ -92,6 +92,25 @@ export class Policy {
     return this.#blocked.get(name);
   }
 
+  // 使えない道具があることと、直し方。
+  narrowedNote(name: string): string | undefined {
+    const what = this.narrowed(name);
+    return what && `設定ファイルの bots.${name}.access が "read" なので、${what}。意図して狭めたのでなければ、持ち主が "write" と書く`;
+  }
+
+  // 設定で "read" に狭めた追加の bot が、定義の道具のうち使えない物。立てるのは止めない。
+  narrowed(name: string): string | undefined {
+    const agent = this.agents.find((each) => each.name === name && each.origin === "local");
+    if (!agent || !this.is(name, "read")) return undefined;
+    const cut = agent.tools === undefined ? ["ファイルを書く道具"] : agent.tools.filter((tool) => !READER_TOOLS.has(tool));
+    const memory = agent.memory !== undefined && (agent.tools === undefined || cut.some((tool) => FILE_WRITES.has(tool)));
+    const parts = [
+      cut.length > 0 ? `定義の道具のうち ${cut.join("、")} は使えない${memory ? "（自分の記憶への書き込みは除く）" : ""}` : "",
+      agent.tools === undefined || agent.tools.includes("Bash") ? "Bash は読むコマンドと scripts の範囲だけ" : "",
+    ].filter(Boolean);
+    return parts.length > 0 ? parts.join("。") : undefined;
+  }
+
   is(name: string | undefined, access: BotAccess): boolean {
     return this.of(name).access === access;
   }

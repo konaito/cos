@@ -29,8 +29,15 @@ export function mayLead(bot: string, policy: Policy): boolean {
 
 const answer = ({ ok, text }: Reply) => ({ content: [{ type: "text" as const, text }], isError: !ok });
 
+function noteOf(policy: Policy, bot: string): string {
+  const blocked = policy.blocked(bot);
+  if (blocked) return `（いまは立てられない。${blocked}）`;
+  const narrowed = policy.narrowedNote(bot);
+  return narrowed ? `（${narrowed}）` : "";
+}
+
 export const catalogOf = (lead: string, policy: Policy) => botsFor(lead, policy)
-  .map((bot) => `- ${bot.name}: ${bot.description}${policy.blocked(bot.name) ? `（いまは立てられない。${policy.blocked(bot.name)}）` : ""}`)
+  .map((bot) => `- ${bot.name}: ${bot.description}${noteOf(policy, bot.name)}`)
   .join("\n");
 
 function leadTools(lead: Lead, catalog: string) {

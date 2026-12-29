@@ -97,6 +97,7 @@ export class App {
       origin: agent.origin,
       access: policy.of(agent.name).access,
       missingAccess: policy.missing(agent),
+      narrowed: policy.narrowed(agent.name),
       clash: clash && agent.loadable ? `同じ name の定義が重なっています（${clash.files.join("、")}）。${clash.replacesDefault ? "片方の name を変えるか消すまで、依頼を始めません" : "どちらが読まれるか決まらないので、権限は付きません"}` : undefined,
       description: agent.description,
       file: agent.file,

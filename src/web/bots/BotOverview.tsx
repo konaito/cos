@@ -65,7 +65,7 @@ function Permission({ bot, settingsFile }: { bot: BotSummary; settingsFile?: str
   if (!bot.missingAccess) return null;
   return (
     <p className="text-sm" data-part="missing-access">
-      {bot.access === "none" ? "定義の道具を使う権限が無いので、立てられません。" : "定義の道具の一部は、許していないので止まります。"}許すには、{settingsFile ?? "設定ファイル"}の
+      {bot.access === "none" ? "定義の道具を使う権限が無いので、立てられません。" : bot.narrowed ? `${bot.narrowed}。` : "定義の道具の一部は、許していないので止まります。"}許すには、{settingsFile ?? "設定ファイル"}の
       <code className={cn(chip, "mx-1")}>{`bots.${bot.name}.access`}</code>に
       <code className={cn(chip, "mx-1")}>{`"${bot.missingAccess}"`}</code>と書きます。
     </p>

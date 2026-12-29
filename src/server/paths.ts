@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { looseCommands, parseSimpleCommands } from "./commands.ts";
 
@@ -18,6 +18,51 @@ export function isInside(root: string, target: string, cwd: string): boolean {
   const resolvedRoot = realOrSelf(resolve(root));
   const resolvedTarget = realOrSelf(isAbsolute(target) ? target : resolve(cwd, target));
   return resolvedTarget === resolvedRoot || resolvedTarget.startsWith(resolvedRoot + sep);
+}
+
+// 同じ物かは inode で見る。macOS は大文字と小文字を区別せず、/System/Volumes/Data という別名もある。
+function idOf(path: string): string | undefined {
+  try {
+    const { dev, ino } = statSync(path);
+    return `${dev}:${ino}`;
+  } catch {
+    return undefined;
+  }
+}
+
+// inner が outer そのものか、その下か。まだ無い場所は、大文字小文字を無視した名前で比べる。
+function under(outer: string, inner: string): boolean {
+  const real = realOrSelf(resolve(inner));
+  const wanted = realOrSelf(resolve(outer));
+  const id = idOf(wanted);
+  for (const start of [real, join("/System/Volumes/Data", real)]) {
+    for (let current = start; ; current = dirname(current)) {
+      if (current.toLowerCase() === wanted.toLowerCase() || (id !== undefined && idOf(current) === id)) return true;
+      if (current === dirname(current)) break;
+    }
+  }
+  return false;
+}
+
+const expandHome = (path: string) => path.replace(/^(~|\$HOME|\$\{HOME\})(?=$|\/)/, process.env.HOME ?? "~");
+
+export const isKept = (dir: string, target: string, cwd: string) => under(dir, resolve(cwd, expandHome(target)));
+
+const WILD = /[*?[{]/;
+const CLIMBS = /(^|[/{,])\.\.($|[/},])/;
+
+// Grep と Glob が dir の中を読めるか。起点が dir の中のときに加えて、親のフォルダのときも中まで届く。
+export function searchReaches(dir: string, tool: "Grep" | "Glob", input: { path?: unknown; pattern?: unknown }, cwd: string): boolean {
+  let base = resolve(cwd, expandHome(String(input.path ?? "")));
+  if (tool === "Glob") {
+    // Glob は pattern の側でも場所を指せる。ワイルドカードより前までを起点にする。
+    const parts = expandHome(String(input.pattern ?? "")).split("/");
+    const wild = parts.findIndex((part) => WILD.test(part));
+    const fixed = wild === -1 ? parts : parts.slice(0, wild);
+    if (wild !== -1 && CLIMBS.test(parts.slice(wild).join("/"))) return true;
+    if (fixed.length > 0) base = resolve(base, fixed.join("/") || "/");
+  }
+  return under(dir, base) || under(base, dir);
 }
 
 const PATH_END = /[\s"'`/;|&()<>]/;

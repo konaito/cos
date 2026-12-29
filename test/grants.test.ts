@@ -116,6 +116,23 @@ describe("add_bot で足した bot", () => {
     expect(await denied(config, bot.name, "Bash", { command: "bun --version" })).toContain("読むだけ");
   });
 
+  test("\"read\" に狭めた bot は、立てる前と一覧で、使えない道具と直し方が分かる", () => {
+    const config = place({ bots: { [bot.name]: { access: "read" } } });
+    addBot(bot, config);
+    const policy = currentPolicy(config);
+    expect(policy.blocked(bot.name)).toBeUndefined();
+    expect(policy.narrowed(bot.name)).toBe("定義の道具のうち Write、Edit は使えない。Bash は読むコマンドと scripts の範囲だけ");
+    expect(catalogOf(ENTRANCE_AGENT, policy)).toContain('意図して狭めたのでなければ、持ち主が "write" と書く');
+  });
+
+  test("Bash を読むコマンドだけに使う \"read\" の bot は、立てられるまま", () => {
+    const config = place({ bots: { "log-reader": { access: "read" } } });
+    write(config, "log-reader", "tools: Read, Bash");
+    const policy = currentPolicy(config);
+    expect(policy.blocked("log-reader")).toBeUndefined();
+    expect(policy.narrowed("log-reader")).toBe("Bash は読むコマンドと scripts の範囲だけ");
+  });
+
   test("先に設定で狭めてあれば、返事もそう言う", () => {
     const config = place({ bots: { [bot.name]: { access: "none" } } });
     expect(addBot(bot, config).text).toContain('"none" になる');
@@ -161,6 +178,52 @@ describe("add_bot で足した bot", () => {
     expect(readGrants(config.home).size).toBe(0);
     seedGrants(config);
     expect(readGrants(config.home).size).toBe(0);
+  });
+});
+
+describe("控えの置き場を親のフォルダから探す", () => {
+  test("権限の無い bot の Grep と Glob は、置き場の親を指しても止まる", async () => {
+    const config = place();
+    write(config, "hand-made", "tools: Read, Grep, Glob");
+    mkdirSync(join(config.home, "grants"));
+    mkdirSync(join(config.home, "approvals"));
+    for (const [tool, input] of [
+      ["Grep", { pattern: ".", path: config.home }],
+      ["Grep", { pattern: ".", path: ".." }],
+      ["Grep", { pattern: ".", path: join(config.home, "..") }],
+      ["Grep", { pattern: ".", path: "/" }],
+      ["Glob", { pattern: "**/key", path: config.home }],
+      ["Glob", { pattern: "../**/key" }],
+      ["Glob", { pattern: `${config.home}/**/key` }],
+      ["Glob", { pattern: "*/../../grants/*" }],
+    ] as const) {
+      expect([tool, input, await denied(config, "hand-made", tool, input)]).not.toEqual([tool, input, undefined]);
+    }
+    for (const [tool, input] of [
+      ["Grep", { pattern: "x" }],
+      ["Glob", { pattern: "**/*.md" }],
+      ["Grep", { pattern: "x", path: join(config.home, "projects") }],
+    ] as const) {
+      expect([tool, input, await denied(config, "hand-made", tool, input)]).toEqual([tool, input, undefined]);
+    }
+  });
+
+  // 大文字と小文字を区別しないのは macOS。
+  test.skipIf(process.platform !== "darwin")("大文字で指しても止まる", async () => {
+    const config = place();
+    addBot(bot, config);
+    mkdirSync(join(config.home, "approvals"));
+    for (const [tool, input] of [
+      ["Read", { file_path: "../GRANTS/key" }],
+      ["Read", { file_path: "../APPROVALS/key" }],
+      ["Grep", { pattern: ".", path: "../Grants" }],
+      ["Grep", { pattern: ".", path: config.home.toUpperCase() }],
+      ["Glob", { pattern: "../GRANTS/*" }],
+      ["Bash", { command: "cat ../GRANTS/key" }],
+      ["Bash", { command: "cat ../Approvals/$F" }],
+    ] as const) {
+      expect([tool, input, await denied(config, bot.name, tool, input)]).not.toEqual([tool, input, undefined]);
+    }
   });
 });
 

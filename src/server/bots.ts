@@ -124,7 +124,8 @@ export class Bots {
     this.journal.append({ kind: "job_started", jobId: id, botId: bot, description: record.title, prompt, detached: true, estimate: this.journal.estimate(bot, false), ...(parentId ? { parentJobId: parentId } : {}) });
     const failed = this.lives.bringUp(member);
     if (failed !== undefined) return { ok: false, text: `${bot}「${record.title}」 id=${id} は動いていない。${failed}` };
-    return { ok: true, text: `立てた: ${bot}「${record.title}」 id=${id}。外で動いている。終わると知らせが届くので、待たずに返事を終えてよい。結果はまだ無いので、推測で書かない` };
+    const narrowed = leadPolicy.narrowedNote(bot);
+    return { ok: true, text: `立てた: ${bot}「${record.title}」 id=${id}。外で動いている。終わると知らせが届くので、待たずに返事を終えてよい。結果はまだ無いので、推測で書かない${narrowed ? `。注意: ${narrowed}` : ""}` };
   }
 
   #tell(member: Member, text: string, policy: () => Policy): Reply {
