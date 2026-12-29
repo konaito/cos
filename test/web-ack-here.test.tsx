@@ -19,8 +19,8 @@ test("対象は、開いている会話の、未読でない対応待ちだけ",
 test("対象があれば、件数の分かる名前のボタンを出す", () => {
   const html = shown(items, "c-1");
   expect(html).toContain('data-testid="attention-ack-here"');
-  expect(html).toContain('aria-label="この会話の対応待ち3件を対応済みにする"');
-  expect(html).toContain('title="この会話の対応待ち3件を対応済みにする"');
+  expect(html).toContain('aria-label="この会話の対応待ち3件を対応済みにする（⌘D）"');
+  expect(html).toContain('title="この会話の対応待ち3件を対応済みにする（⌘D）"');
 });
 
 test("会話を開いていない、対応待ちが無い、未読だけのときは、ボタンを出さない", () => {

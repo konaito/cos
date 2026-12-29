@@ -207,6 +207,9 @@ final class CoS: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
             hidden.allowsKeyEquivalentWhenHidden = true
             return hidden
         }
+        let fullScreen = item("フルスクリーンにする", #selector(NSWindow.toggleFullScreen(_:)), "f")
+        fullScreen.keyEquivalentModifierMask = [.command, .control]
+        fullScreen.target = window
         add(CoS.name, [
             item("\(CoS.name)を隠す", #selector(NSApplication.hide(_:)), "h"),
             .separator(),
@@ -229,6 +232,8 @@ final class CoS: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         ] + unshiftedZoomIn + [
             own("縮小", #selector(zoomOut), "-"),
             own("実際のサイズ", #selector(resetZoom), "0"),
+            .separator(),
+            fullScreen,
         ])
         add("ウインドウ", [
             item("しまう", #selector(NSWindow.performMiniaturize(_:)), "m"),

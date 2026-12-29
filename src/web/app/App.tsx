@@ -16,6 +16,7 @@ import { AppSidebar } from "./AppSidebar.tsx";
 import { AttentionButton } from "./Attention.tsx";
 import { BotBar, BotBarToggle } from "./BotBar.tsx";
 import { PermitNotice } from "./PermitNotice.tsx";
+import { Shortcuts } from "./Shortcuts.tsx";
 import { UpdateStatus } from "./UpdateStatus.tsx";
 import { useBotBar } from "./useBotBar.ts";
 
@@ -75,6 +76,7 @@ export function App() {
   return (
     <TooltipProvider>
       <SidebarProvider className="relative h-dvh" data-route={route.name}>
+        <Shortcuts conversationId={conversationId} conversations={conversations.data} />
         <AppSidebar route={route} conversations={conversations} bots={bots.data} attention={attention.data?.items} update={state.data?.update} connection={connection} />
         <SidebarInset className="min-w-0 overflow-hidden">
           <header className="relative flex h-12 shrink-0 items-center gap-2 border-b px-4 max-sm:gap-1.5 max-sm:px-2">

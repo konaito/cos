@@ -17,7 +17,7 @@ export function AckHere({ attention, conversationId }: AckHereProps) {
 
 function AckHereButton({ items, onAcked }: { items: AttentionItem[]; onAcked: () => void }) {
   const [failed, setFailed] = useState(false);
-  const label = `この会話の対応待ち${items.length}件を対応済みにする`;
+  const label = `この会話の対応待ち${items.length}件を対応済みにする（⌘D）`;
   const ack = async () => {
     setFailed(false);
     const results = await Promise.allSettled(items.map((item) => api.ack({ key: item.key, fingerprint: item.fingerprint })));
