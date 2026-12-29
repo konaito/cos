@@ -275,7 +275,8 @@ const AssistantMessage: FC = () => {
     <MessagePrimitive.Root
       data-slot="aui_assistant-message-root"
       data-role="assistant"
-      className="relative"
+      // 返事の終わりは、メタ情報の行が無くても分かるように、下を広く空ける。
+      className="relative not-last:mb-4"
     >
       <div
         data-slot="aui_assistant-message-content"
