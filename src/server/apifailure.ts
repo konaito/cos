@@ -1,4 +1,5 @@
 import type { SDKAssistantMessageError, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { redact, SECRET_PREFIX } from "./redact.ts";
 
 type Retry = Extract<SDKMessage, { type: "system"; subtype: "api_retry" }>;
 // api_error、api_error_params などは、SDK の型に無いが、諦めた返事には付いて届く（2026-12-29、2.1.358）。
@@ -11,7 +12,7 @@ export function isTransient({ error, error_status: status }: Pick<Retry, "error"
   return error === "unknown" && (status === null || status === 408 || status === 409 || status >= 500);
 }
 
-const code = (value: unknown) => (typeof value === "string" && /^[A-Za-z0-9_.-]{1,80}$/.test(value) && !/^(sk-|gh[pousr]_|eyJ)/.test(value) ? value : undefined);
+const code = (value: unknown) => (typeof value === "string" && /^[A-Za-z0-9_.-]{1,80}$/.test(value) && !SECRET_PREFIX.test(value) && redact(value) === value ? value : undefined);
 
 function duration(ms: number): string {
   const seconds = Math.round(ms / 1000);
