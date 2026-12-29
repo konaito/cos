@@ -92,7 +92,7 @@ function useJobOpen(job: Job) {
 function Reply({ job, running }: { job: Job; running: boolean }) {
   if (running) {
     return (
-      <p data-part="reply" data-pending="true" className="text-muted-foreground ps-5.5 text-[13.5px]">
+      <p data-part="reply" data-pending="true" className="text-muted-foreground ps-5.5 text-sm">
         報告はまだ届いていません
       </p>
     );
@@ -127,7 +127,7 @@ export function JobCard({ job }: { job: Job }) {
       <RunningChildren job={job} />
     </>
   ) : (
-    summary !== "" && <p className="line-clamp-4 text-[13px] break-words">{summary}</p>
+    summary !== "" && <p className="line-clamp-4 text-xs break-words">{summary}</p>
   );
 
   return (

@@ -94,7 +94,7 @@ export function ChatView({ id, serverLimit, bots, onActivity, botBar, unread, on
   if (snapshot.missing) {
     return (
       <div className="mx-auto flex w-full max-w-[44rem] flex-col gap-2 px-6 py-10" data-page="conversation-missing" data-missing-conversation={id}>
-        <h1 className="text-2xl font-medium tracking-tight">会話が見つかりません</h1>
+        <h1 className="text-xl font-semibold">会話が見つかりません</h1>
         <p className="text-muted-foreground text-sm">左の一覧から選ぶか、新しい会話を始めてください。</p>
       </div>
     );

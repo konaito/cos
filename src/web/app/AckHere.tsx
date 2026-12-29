@@ -26,7 +26,7 @@ function AckHereButton({ items, onAcked }: { items: AttentionItem[]; onAcked: ()
   };
   return (
     <>
-      <Button variant="outline" data-testid="attention-ack-here" data-count={items.length} aria-label={label} title={label} onClick={ack} className="rounded-full max-lg:w-8 max-lg:px-0 max-sm:w-7">
+      <Button variant="outline" data-testid="attention-ack-here" data-count={items.length} aria-label={label} title={label} onClick={ack} className="max-lg:w-8 max-lg:px-0 max-sm:w-7">
         <CheckIcon aria-hidden />
         <span className="max-lg:hidden">対応済みにする</span>
       </Button>

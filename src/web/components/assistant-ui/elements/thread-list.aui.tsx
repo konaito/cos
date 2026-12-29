@@ -50,7 +50,7 @@ export const ThreadListNew: FC<ComponentPropsWithoutRef<typeof Button>> = ({ cla
     <Button
       variant="ghost"
       data-slot="aui_thread-list-new"
-      className={cn("hover:bg-muted data-active:bg-muted h-8 w-full justify-start gap-2 rounded-md px-2.5 text-sm font-normal", className)}
+      className={cn("border-border bg-background data-active:selected-marker data-active:hover:bg-sidebar-active h-8 w-full justify-start gap-2 px-2.5 text-sm font-medium", className)}
       {...props}
     >
       <PlusIcon data-slot="aui_thread-list-new-icon" className="size-4 shrink-0" />
@@ -102,7 +102,7 @@ const ThreadListItem: FC<{ thread: ThreadListEntry; active: boolean }> = ({ thre
       data-status={thread.status}
       data-active={active ? "true" : undefined}
       aria-current={active ? "page" : undefined}
-      className="hover:bg-muted data-active:bg-sidebar-active focus-visible:ring-ring/50 flex h-8 items-center rounded-md px-2.5 text-sm transition-colors outline-none focus-visible:ring-1"
+      className="hover:bg-accent data-active:selected-marker data-active:hover:bg-sidebar-active flex h-8 items-center rounded-md px-2.5 text-sm transition-colors"
     >
       {thread.running && <RunningRing count={thread.runningBots} className="me-1.5" />}
       <span data-slot="aui_thread-list-item-title" className="min-w-0 flex-1 truncate">
@@ -111,7 +111,7 @@ const ThreadListItem: FC<{ thread: ThreadListEntry; active: boolean }> = ({ thre
       {thread.attention ? (
         <AttentionMark kind={thread.attention.kind} label={thread.attention.label} className="ms-1.5" />
       ) : (
-        thread.problem && <TriangleAlertIcon role="img" aria-label={thread.problem} className="ms-1.5 size-3.5 shrink-0 text-amber-600" />
+        thread.problem && <TriangleAlertIcon role="img" aria-label={thread.problem} className="ms-1.5 size-3.5 shrink-0 text-warning" />
       )}
     </Link>
   );

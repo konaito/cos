@@ -35,21 +35,21 @@ export function ShellBlock({ node, language, code }: SyntaxHighlighterProps) {
   return (
     // relative が無いと、ボタンの読み上げ用の文字（absolute）が外へ抜けて、会話欄の下に空白が出る。
     <div data-part="shell-block" data-command-status={command?.status ?? "none"} data-blocked={blocked?.reason} className="relative mt-3 min-w-0 first:mt-0">
-      <div className="border-border/50 bg-muted/50 flex items-center justify-between rounded-t-xl border border-b-0 px-3.5 py-1.5 text-xs">
+      <div className="bg-muted flex items-center justify-between rounded-t-xl border border-b-0 px-3.5 py-1.5 text-xs">
         <span className="text-muted-foreground font-medium lowercase">{language}</span>
         <TooltipIconButton tooltip="コピー" onClick={() => !isCopied && copyToClipboard(code)}>
           {isCopied ? <CheckIcon /> : <CopyIcon />}
         </TooltipIconButton>
       </div>
-      <div className={cn("border-border/50 bg-muted/30 flex min-w-0 border", command && !command.cleared ? "" : "rounded-b-xl")}>
+      <div className={cn("bg-muted flex min-w-0 border", command && !command.cleared ? "" : "rounded-b-xl")}>
         {runnable && (
-          <div className="border-border/50 flex w-11 shrink-0 flex-col items-center gap-1.5 border-r py-2.5">
+          <div className="flex w-11 shrink-0 flex-col items-center gap-1.5 border-r py-2.5">
             {running ? (
-              <TooltipIconButton tooltip="停止" variant="default" className="size-7 rounded-full" data-testid="stop-command" onClick={() => void context.stop(command.commandId)}>
+              <TooltipIconButton tooltip="停止" variant="default" className="size-7" data-testid="stop-command" onClick={() => void context.stop(command.commandId)}>
                 <SquareIcon className="size-3 fill-current" />
               </TooltipIconButton>
             ) : (
-              <TooltipIconButton tooltip={command ? "もう一度実行" : "このコマンドを実行"} variant="outline" className="size-7 rounded-full" data-testid="run-command" disabled={textSeq === undefined || starting} onClick={() => void run()}>
+              <TooltipIconButton tooltip={command ? "もう一度実行" : "このコマンドを実行"} variant="outline" className="size-7" data-testid="run-command" disabled={textSeq === undefined || starting} onClick={() => void run()}>
                 <PlayIcon className="size-3.5 translate-x-px fill-current" />
               </TooltipIconButton>
             )}
@@ -58,7 +58,7 @@ export function ShellBlock({ node, language, code }: SyntaxHighlighterProps) {
         )}
         {/* 動かすコマンドは、横に隠さず折り返して全部見せる。 */}
         {/* 右から左の文字（ヘブライ、アラビアなど）で並びが入れ替わらないように、打たれる順のまま左から出す。 */}
-        <pre data-part="shell-code" dir="ltr" style={{ unicodeBidi: "bidi-override" }} className="min-w-0 flex-1 p-3.5 font-mono text-[13px] leading-relaxed break-all whitespace-pre-wrap">
+        <pre data-part="shell-code" dir="ltr" style={{ unicodeBidi: "bidi-override" }} className="min-w-0 flex-1 p-3.5 font-mono text-xs leading-relaxed break-all whitespace-pre-wrap">
           <code>{revealHidden(source).text}</code>
         </pre>
       </div>
@@ -74,8 +74,8 @@ export function ShellBlock({ node, language, code }: SyntaxHighlighterProps) {
 
 function StatusMark({ command }: { command: CommandState }) {
   const label = STATUS_TEXT[command.status];
-  if (command.status === "running") return <span role="status" aria-label={label} className="border-muted-foreground/40 border-t-foreground size-3.5 animate-spin rounded-full border-2 motion-reduce:animate-none" />;
-  return command.status === "done" ? <CheckIcon aria-label={label} className="size-4 text-emerald-600 dark:text-emerald-400" /> : <XIcon aria-label={label} className="text-destructive size-4" />;
+  if (command.status === "running") return <span role="status" aria-label={label} className="border-input border-t-foreground size-3.5 animate-spin rounded-full border-2 motion-reduce:animate-none" />;
+  return command.status === "done" ? <CheckIcon aria-label={label} className="text-success size-4" /> : <XIcon aria-label={label} className="text-destructive size-4" />;
 }
 
 function useElapsed(command: CommandState): string {
@@ -104,7 +104,7 @@ function OutputCell({ command, onClear }: { command: CommandState; onClear: () =
   const facts = [STATUS_TEXT[command.status], command.exitCode === undefined ? undefined : `終了コード ${command.exitCode}`, command.status === "lost" ? undefined : elapsed, command.reason].filter(Boolean);
 
   return (
-    <div data-part="command-output" className="border-border/50 relative min-w-0 rounded-b-xl border border-t-0">
+    <div data-part="command-output" className="relative min-w-0 rounded-b-xl border border-t-0">
       <div className="flex items-center gap-1 px-2 py-1 text-xs">
         <TooltipIconButton tooltip={open ? "出力をたたむ" : "出力を開く"} aria-expanded={open} data-testid="toggle-output" onClick={() => setOpen(!open)}>
           {open ? <ChevronDownIcon /> : <ChevronRightIcon />}
@@ -127,7 +127,7 @@ function OutputCell({ command, onClear }: { command: CommandState; onClear: () =
             const { scrollTop, scrollHeight, clientHeight } = event.currentTarget;
             follow.current = scrollHeight - scrollTop - clientHeight < 8;
           }}
-          className="border-border/50 focus-visible:ring-ring/50 relative max-h-72 overflow-auto border-t px-3.5 py-2.5 font-mono text-xs leading-relaxed break-all whitespace-pre-wrap outline-none focus-visible:ring-1 focus-visible:ring-inset"
+          className="relative max-h-72 overflow-auto border-t px-3.5 py-2.5 font-mono text-xs leading-relaxed break-all whitespace-pre-wrap"
         >
           {output === "" && !command.tail ? <span className="text-muted-foreground">（出力なし）</span> : output}
           {command.tail !== undefined && `\n\n…（${command.omitted ?? 0}字を省いた）…\n\n${overwriteReturns(command.tail)}`}

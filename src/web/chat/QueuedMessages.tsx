@@ -24,9 +24,9 @@ function QueuedMessage() {
   return (
     <div data-queued-message={messageId} data-sending={unsent || undefined} className="flex items-start gap-2 px-2.5 py-1 text-sm">
       <span className="text-muted-foreground shrink-0">{unsent ? "送信中" : "待ち"}</span>
-      <QueueItemPrimitive.Text className={cn("line-clamp-2 min-w-0 flex-1 break-words whitespace-pre-wrap", unsent && "opacity-50")} />
+      <QueueItemPrimitive.Text className={cn("line-clamp-2 min-w-0 flex-1 break-words whitespace-pre-wrap", unsent && "opacity-70")} />
       {images && (
-        <span data-part="queued-images" className={cn("flex shrink-0 gap-1", unsent && "opacity-50")}>
+        <span data-part="queued-images" className={cn("flex shrink-0 gap-1", unsent && "opacity-70")}>
           {images.map((src, index) => (
             <img key={index} src={src} alt={`添えた画像${index + 1}`} className="size-8 rounded border object-cover" />
           ))}
