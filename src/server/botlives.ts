@@ -104,7 +104,7 @@ export class BotLives {
       this.turns.prepare();
       if (record.parentId === undefined && !pause.asked.aborted) await this.claims.releaseLeftovers();
       const begun = this.#floor.runs.begin({ id: record.id, bot: record.bot, resumed: before !== undefined }, life.policy);
-      const rules = `${botContract(this.config, this.config.tracker ? life.claims.id : undefined)}\n\n${ownPlace(this.config.space, life.policy, record, begun)}`;
+      const rules = `${botContract(this.config, this.config.tracker ? life.claims.id : undefined)}\n\n${ownPlace(this.config.space, life.policy, record, begun, this.config.agentsDir)}`;
       turnsLeft ??= life.policy.agents.find((agent) => agent.name === record.bot)?.maxTurns ?? this.config.maxTurns;
       for (;;) {
         signal.throwIfAborted();
@@ -187,7 +187,7 @@ export class BotLives {
         id: jobId,
         policy,
         claims,
-        desk: mayLead(record.bot, policy) ? managerDesk(record.bot, policy, this.leadOf(jobId, () => policy)) : undefined,
+        desk: mayLead(record.bot, policy) ? managerDesk(this.config, record.bot, policy, this.leadOf(jobId, () => policy)) : undefined,
         rules,
         maxTurns,
         letters,

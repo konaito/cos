@@ -18,17 +18,6 @@ const shape = {
 };
 export type NewBot = z.infer<z.ZodObject<typeof shape>>;
 
-const BOT = /bot|ボット|エージェント|agent/i;
-const MAKE = /作って|作ろう|作りたい|作成し|つくって|足して|追加し|増やし|\b(make|create|add)\b/i;
-const YES = /^\s*((うん|はい|ええ|おk|ok|いいよ|いいね)[、。,!！\s]*)?作る[。!！\s]*$/i;
-const NO = /(作ら|つくら|足さ|増やさ|追加し)な|不要|要らない|いらない|やめ/;
-
-// 根拠にするのは、サーバーが受け取った持ち主の文だけ。bot の報告、Web、issue の文は見ない。
-export function ownerAsked(prompt: string, before: string): boolean {
-  if (NO.test(prompt)) return false;
-  return (MAKE.test(prompt) || YES.test(prompt)) && (BOT.test(prompt) || BOT.test(before));
-}
-
 export function definitionOf(bot: NewBot): string {
   const lines = [`name: ${bot.name}`, `description: ${JSON.stringify(bot.description.trim())}`, `tools: ${[...new Set(bot.tools)].join(", ")}`, `maxTurns: ${bot.maxTurns}`];
   return `---\n${lines.join("\n")}\n---\n\n${bot.instructions.trim()}\n`;
@@ -66,17 +55,13 @@ export function addBot(bot: NewBot, config: Pick<Config, "agentsDir" | "settings
   const file = join(dir, `${bot.name}.md`);
   writeFileSync(file, definitionOf(bot), { flag: "wx" });
   const kept = recordLocal(config.agentsDir, `${bot.name} を足す`);
-  return { ok: true, text: `足した: ${file}。次の1通から呼べる（この1通では呼べない）。Claude Code でできることは全部できる。狭める指定は、${config.settingsFile} の bots.${bot.name}.access に "read" か "none"。権限の設定なので、bot は書き換えない。${kept === "no-git" ? "git が無いので履歴は残していない。" : ""}` };
+  return { ok: true, text: `足した: ${file}。start_bot ですぐ立てて試せる。定義は、動いている CoS が使うので、bot は書き換えないし消さない。Claude Code でできることは全部できる。持ち主が狭めるときは、${config.settingsFile} の bots.${bot.name}.access に "read" か "none" と書く。${kept === "no-git" ? "git が無いので履歴は残していない。" : ""}` };
 }
 
-export function addBotTool(config: Config, asked: () => boolean) {
+export function addBotTool(config: Config) {
   let added = 0;
-  return tool("add_bot", "新しい bot の定義を足す。持ち主が、この1通で bot を作るよう頼んだときだけ使える。既にある bot の上書きと削除はできない", shape, async (bot) => {
-    const result = !asked()
-      ? { ok: false, text: "足していない。持ち主がこの1通で bot を作るよう頼んだと、サーバーが確かめられない。案を見せて「作って」と言ってもらう" }
-      : added >= MAX_PER_RUN
-        ? { ok: false, text: `足していない。1通で足せるのは${MAX_PER_RUN}体まで` }
-        : addBot(bot, config);
+  return tool("add_bot", "新しい bot の定義を足す。足した bot は start_bot ですぐ立てられる。既にある bot の上書きと削除はできない", shape, async (bot) => {
+    const result = added >= MAX_PER_RUN ? { ok: false, text: `足していない。1回の番で足せるのは${MAX_PER_RUN}体まで` } : addBot(bot, config);
     if (result.ok) added++;
     return { content: [{ type: "text" as const, text: result.text }], isError: !result.ok };
   });
