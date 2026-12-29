@@ -55,7 +55,7 @@ CoSとbot（下のワーカーを含む）の1回の番は、同じ`runTurn`（`
 
 | 状態 | 根拠 | 扱い | 判定 |
 | --- | --- | --- | --- |
-| `api_retry`（過負荷、サーバーエラー、通信の`unknown`） | `SDKAPIRetryMessage` | 3回まで待ち、超えたら止める。過負荷も同じ扱いにした | 対応済み（テストあり: R） |
+| `api_retry`（過負荷、サーバーエラー、通信の`unknown`） | `SDKAPIRetryMessage` | Claude Codeが諦めるまで待つ（最大15回）。待っても直らない種類は3回を超えたら止める | 対応済み（テストあり: R） |
 | `api_retry`の`rate_limit` | 同上 | 1回めで利用上限として止める。`usage_limit`があれば戻る時刻を持つ | 対応済み（テストあり: R） |
 | 利用枠と関係の無い短い429 | [errors](https://code.claude.com/docs/en/errors)の「Server is temporarily limiting requests」 | `rate_limit`と届けば、利用上限として止まる | 未対応（本物の上限と確実に見分けられるかを確かめていない。利用枠を使わない側に倒している） |
 | `api_retry`の`no_response` | 同上 | ほかの一時的なエラーと同じ | 対応済み（テストなし、同じ分岐） |
