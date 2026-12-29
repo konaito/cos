@@ -26,7 +26,7 @@ const put = (path: string, text: string) => {
   writeFileSync(path, text);
 };
 const SECRET = "protected-text\n";
-const closed = [join(space, "CLAUDE.md"), join(space, ".claude", "settings.json"), join(home, "config.json"), join(home, "conversations", "c.json"), join(home, "approvals", "key"), join(home, "update", "control.json"), join(main, "server.ts")];
+const closed = [join(space, "CLAUDE.md"), join(space, ".claude", "settings.json"), join(home, "config.json"), join(home, "conversations", "c.json"), join(home, "approvals", "key"), join(home, "grants", "key"), join(home, "update", "control.json"), join(main, "server.ts")];
 for (const path of closed) put(path, path.endsWith("config.json") ? `{"github":{"owner":"${SECRET.trim()}"}}` : SECRET);
 put(join(tree, "CLAUDE.md"), "project-text\n");
 put(join(tree, ".claude", "skills", "verify-x", "run.ts"), 'console.log("ran-script")\n');
@@ -117,6 +117,8 @@ describe.skipIf(process.platform !== "darwin" || nested)("守る場所には、�
     設定: via(home, "cat config.json CLAUDE.md"),
     会話: via(home, "cat conversations/c.json; ls CLAUDE.md"),
     合格の控え: via(home, "cat approvals/key; ls CLAUDE.md"),
+    足した許可の控え: via(home, "cat grants/key; ls CLAUDE.md"),
+    許可の控えの書き換え: via(home, "echo x > grants/key; ls CLAUDE.md"),
     更新の指示: via(home, "echo x > update/control.json; ls CLAUDE.md"),
     本体を読む: via(main, "cat server.ts; ls CLAUDE.md"),
     本体に書く: via(main, "echo x > server.ts; ls CLAUDE.md"),

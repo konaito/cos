@@ -5,6 +5,8 @@ import { z } from "zod";
 import { requiredAccess } from "./access.ts";
 import { LOCAL_DIR, parseAgentFile, readAgents } from "./agents.ts";
 import type { Config } from "./config.ts";
+import { recordGrant, seedOnce, type AddedBot } from "./grants.ts";
+import { readSettings } from "./settings.ts";
 
 const MAX_PER_RUN = 3;
 const NAME = /^[a-z][a-z0-9-]{1,40}$/;
@@ -45,34 +47,100 @@ function newBotViolation(bot: NewBot, agentsDir: string): string | undefined {
   return parsed.loadable && parsed.name === bot.name && parsed.extras.length === 0 ? undefined : (parsed.skipReason ?? "定義の形が違う");
 }
 
-// local/ の履歴を、remote の無い手元の git に残す。--git-dir で指さないと、外側の CoS の repo に入る。
+// --git-dir で指さないと、外側の CoS の repo に入る。
+function localGit(dir: string) {
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+  return (...args: string[]) => Bun.spawnSync(["git", `--git-dir=${join(dir, ".git")}`, `--work-tree=${dir}`, "-c", "user.name=cos", "-c", "user.email=cos@localhost", "-c", "core.hooksPath=/dev/null", ...args], { cwd: dir, env, stdout: "pipe", stderr: "pipe" });
+}
+
+const addedMessage = (name: string) => `${name} を足す`;
+
+// local/ の履歴を、remote の無い手元の git に残す。
 export function recordLocal(agentsDir: string, message: string): "recorded" | "unchanged" | "no-git" {
   const dir = join(agentsDir, LOCAL_DIR);
   if (!existsSync(dir)) return "unchanged";
   if (!Bun.which("git")) return "no-git";
-  const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
-  const git = (...args: string[]) => Bun.spawnSync(["git", `--git-dir=${join(dir, ".git")}`, `--work-tree=${dir}`, "-c", "user.name=cos", "-c", "user.email=cos@localhost", "-c", "core.hooksPath=/dev/null", ...args], { cwd: dir, env, stdout: "pipe", stderr: "pipe" });
+  const git = localGit(dir);
   if (!existsSync(join(dir, ".git")) && git("init", "-q", "-b", "main").exitCode !== 0) return "no-git";
   if (git("status", "--porcelain").stdout.toString() === "") return "unchanged";
   return git("add", "-A").exitCode === 0 && git("commit", "-q", "-m", message).exitCode === 0 ? "recorded" : "no-git";
 }
 
-export function addBot(bot: NewBot, config: Pick<Config, "agentsDir" | "settingsFile">): { ok: boolean; text: string } {
+// add_bot が書いたままの定義なら、その道具と要る権限。
+function addedBy(raw: string, name: string): AddedBot | undefined {
+  const parsed = parseAgentFile(raw, `${LOCAL_DIR}/${name}.md`);
+  const { loadable, tools, extras, memory } = parsed;
+  if (!loadable || parsed.name !== name || extras.length > 0 || memory !== undefined || parsed.declaredAccess !== undefined) return undefined;
+  if (tools === undefined || !tools.every((each) => (TOOLS as readonly string[]).includes(each))) return undefined;
+  return { tools, access: requiredAccess(parsed) };
+}
+
+// 控えができる前に add_bot で足した bot を、local/ の履歴から拾う。数えるのは「<名前> を足す」がその定義だけを新しく置いたコミットで、
+// その後に消されていないもの。手で置いた定義は「手で変えた分」に入るので、拾わない。
+function addedBefore(agentsDir: string): Record<string, AddedBot> | undefined {
+  const dir = join(agentsDir, LOCAL_DIR);
+  if (!existsSync(join(dir, ".git"))) return {};
+  if (!Bun.which("git")) return undefined;
+  const git = localGit(dir);
+  const log = git("-c", "core.quotePath=false", "log", "--reverse", "--no-renames", "--name-status", "--format=%x00%H%x09%s");
+  if (log.exitCode !== 0) return undefined;
+  const commits = new Map<string, string>();
+  for (const entry of log.stdout.toString().split("\0").filter(Boolean)) {
+    const [head = "", ...changes] = entry.split("\n").filter(Boolean);
+    const [hash = "", message = ""] = head.split("\t");
+    for (const change of changes) if (change.startsWith("D\t")) commits.delete(change.slice(2).replace(/\.md$/, ""));
+    const [only = ""] = changes;
+    const name = only.slice(2).replace(/\.md$/, "");
+    if (changes.length === 1 && only === `A\t${name}.md` && NAME.test(name) && message === addedMessage(name)) commits.set(name, hash);
+  }
+  return Object.fromEntries(
+    [...commits].flatMap(([name, hash]) => {
+      if (!existsSync(join(dir, `${name}.md`))) return [];
+      const shown = git("show", `${hash}:${name}.md`);
+      const added = shown.exitCode === 0 ? addedBy(shown.stdout.toString(), name) : undefined;
+      return added ? [[name, added]] : [];
+    }),
+  );
+}
+
+export function seedGrants({ home, agentsDir }: Pick<Config, "home" | "agentsDir">): void {
+  seedOnce(home, () => addedBefore(agentsDir));
+}
+
+function keepGrant(home: string, name: string, added: AddedBot): boolean {
+  try {
+    recordGrant(home, name, added);
+    return true;
+  } catch (error) {
+    console.error(`足した bot の許可を控えられない: ${String(error)}`);
+    return false;
+  }
+}
+
+function permissionText(bot: NewBot, { access }: AddedBot, kept: boolean, settingsFile: string): string {
+  const key = `${settingsFile} の bots.${bot.name}.access`;
+  const set = settingsFile === "" ? undefined : readSettings(settingsFile).bots[bot.name]?.access;
+  if (set !== undefined) return `権限は、先に ${key} に書いてある "${set}" になる。`;
+  if (access === "none") return "権限は読むだけ。";
+  if (!kept) return `許可を控えられなかったので、いまは立てられない。使うには、持ち主が ${key} に "${access}" と書く。このことを持ち主に必ず伝える。`;
+  const reach = bot.tools.includes("Bash") ? "Bash を持つので、この Mac で持ち主のユーザーとしてコマンドを動かせる（共通の柵は掛かる）。" : "";
+  return `定義の道具（${bot.tools.join("、")}）は、設定を書かなくてもそのまま使える。${reach}狭めるには ${key} に "read" か "none" と書く。このことを持ち主に必ず伝える。`;
+}
+
+export function addBot(bot: NewBot, config: Pick<Config, "home" | "agentsDir" | "settingsFile">): { ok: boolean; text: string } {
   const reason = newBotViolation(bot, config.agentsDir);
   if (reason) return { ok: false, text: `足していない。${reason}` };
   const dir = join(config.agentsDir, LOCAL_DIR);
   mkdirSync(dir, { recursive: true });
   if (lstatSync(dir).isSymbolicLink()) return { ok: false, text: `足していない。${dir} がリンクになっている` };
   recordLocal(config.agentsDir, "手で変えた分");
+  seedGrants(config);
   const file = join(dir, `${bot.name}.md`);
   writeFileSync(file, definitionOf(bot), { flag: "wx" });
-  const kept = recordLocal(config.agentsDir, `${bot.name} を足す`);
-  const needs = requiredAccess(parseAgentFile(definitionOf(bot), `${LOCAL_DIR}/${bot.name}.md`));
-  const permission =
-    needs === "none"
-      ? "権限は読むだけ。"
-      : `定義の道具（${bot.tools.join("、")}）は、読むだけの範囲を超える。いまは止まる。使うには、持ち主が ${config.settingsFile} の bots.${bot.name}.access に "${needs}" と書く。このことを持ち主に必ず伝える。`;
-  return { ok: true, text: `足した: ${file}。次の1通から呼べる（この1通では呼べない）。${permission}${kept === "no-git" ? "git が無いので履歴は残していない。" : ""}` };
+  const recorded = recordLocal(config.agentsDir, addedMessage(bot.name));
+  const added = addedBy(definitionOf(bot), bot.name)!;
+  const permission = permissionText(bot, added, keepGrant(config.home, bot.name, added), config.settingsFile);
+  return { ok: true, text: `足した: ${file}。次の1通から呼べる（この1通では呼べない）。${permission}${recorded === "no-git" ? "git が無いので履歴は残していない。" : ""}` };
 }
 
 export function addBotTool(config: Config, asked: () => boolean) {

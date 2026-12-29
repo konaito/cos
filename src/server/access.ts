@@ -1,6 +1,7 @@
 import type { HookCallback } from "@anthropic-ai/claude-agent-sdk";
 import { ADD_BOT_TOOL, ENTRANCE_AGENT, LEAD_TOOLS, type BotAccess } from "../shared/protocol.ts";
 import { clashes, memoryDirOf, type AgentFile } from "./agents.ts";
+import type { AddedBot } from "./grants.ts";
 import { denyFinal, writeTarget } from "./hooks.ts";
 import { isInside } from "./paths.ts";
 import type { BotSettings } from "./settings.ts";
@@ -12,6 +13,7 @@ const FILE_WRITES: ReadonlySet<string> = new Set(["Write", "Edit", "NotebookEdit
 const DELEGATION: ReadonlySet<string> = new Set(["Agent", "Task"]);
 const LEADING: ReadonlySet<string> = new Set(LEAD_TOOLS);
 const READER_TOOLS: ReadonlySet<string> = new Set([...LOCAL_READS, ...WEB_READS, "Bash", "Skill", "ToolSearch"]);
+const RANK = { none: 0, read: 1, write: 2 } as const;
 
 export type Grant = {
   access: BotAccess;
@@ -28,26 +30,45 @@ const NOTHING: Grant = { access: "none", tracker: "none", scripts: [] };
 // 手元のファイルと Web の両方を読める bot は、読んだ中身を URL に載せて外へ出せる。
 export function requiredAccess(agent: Pick<AgentFile, "tools" | "memory" | "extras">): "none" | "read" | "write" {
   if (agent.tools === undefined || agent.extras.length > 0) return "write";
-  if (agent.tools.some((tool) => !READER_TOOLS.has(tool))) return "write";
+  // read の Bash は読むコマンドの一覧に絞られるので、定義の Bash をそのまま使うには write が要る。
+  if (agent.tools.some((tool) => tool === "Bash" || !READER_TOOLS.has(tool))) return "write";
   const narrow = agent.tools.every((tool) => LOCAL_READS.has(tool)) || agent.tools.every((tool) => WEB_READS.has(tool));
   return narrow && agent.memory === undefined ? "none" : "read";
 }
 
+// add_bot で足したときの範囲に収まる定義だけ、いまの定義に要る権限を返す。指示の文は見ない。
+function addedAccess(agent: AgentFile, added: AddedBot | undefined): "none" | "read" | "write" | undefined {
+  if (!added || agent.file !== `local/${agent.name}.md` || agent.extras.length > 0 || agent.tools === undefined) return undefined;
+  if (agent.tools.some((tool) => !added.tools.includes(tool))) return undefined;
+  const needs = requiredAccess(agent);
+  return RANK[needs] <= RANK[added.access] ? needs : undefined;
+}
+
+function whyBlocked(agent: AgentFile, declared: string | undefined, added: AddedBot | undefined): string {
+  if (declared !== undefined) return `設定ファイルの bots.${agent.name}.access が "${declared}"`;
+  if (agent.extras.length > 0) return `定義に ${agent.extras.join("、")} がある`;
+  if (added) return "add_bot で足したときより、定義の道具か要る権限が増えた";
+  return "add_bot で足した控えが無い（手で置いた定義は、自動では許さない）";
+}
+
 // どの bot に何を許すかの表。1通の始まりに1回作り、途中で定義や設定が変わっても、その1通では広がらない。
-// 権限は、リポジトリの定義なら frontmatter の cos-access、local の定義なら設定ファイルの bots.<名前>.access だけで決まる。
+// 権限は、リポジトリの定義なら frontmatter の cos-access で決まる。local の定義は、設定ファイルの bots.<名前>.access が先で、
+// 書いていなければ add_bot の控え（grants.ts）で決まる。
 export class Policy {
   readonly #grants = new Map<string, Grant>();
+  readonly #blocked = new Map<string, string>();
 
   constructor(
     readonly agents: AgentFile[],
     bots: Record<string, BotSettings>,
     space: string,
+    added: ReadonlyMap<string, AddedBot> = new Map(),
   ) {
     const clashing = new Set(clashes(agents).map((clash) => clash.name));
     for (const agent of agents) {
       if (!agent.loadable || clashing.has(agent.name)) continue;
       const settings = Object.hasOwn(bots, agent.name) ? bots[agent.name] : undefined;
-      const declared = agent.origin === "default" ? agent.declaredAccess : settings?.access;
+      const declared = agent.origin === "default" ? agent.declaredAccess : (settings?.access ?? addedAccess(agent, added.get(agent.name)));
       this.#grants.set(agent.name, {
         access: DEFAULT_ACCESS.has(declared ?? "") ? (declared as BotAccess) : "none",
         tools: agent.tools,
@@ -56,11 +77,19 @@ export class Policy {
         notes: settings?.notes,
         memoryDir: memoryDirOf(space, agent),
       });
+      if (agent.origin === "local" && this.of(agent.name).access === "none" && requiredAccess(agent) !== "none") {
+        this.#blocked.set(agent.name, `${whyBlocked(agent, settings?.access, added.get(agent.name))}。使うには、持ち主が設定ファイルの bots.${agent.name}.access に "${requiredAccess(agent)}" と書く`);
+      }
     }
   }
 
   of(name: string | undefined): Grant {
     return this.#grants.get(name ?? "") ?? NOTHING;
+  }
+
+  // 定義の道具に要る権限が何も無くて、立てても途中で止まる bot の、理由と直し方。
+  blocked(name: string): string | undefined {
+    return this.#blocked.get(name);
   }
 
   is(name: string | undefined, access: BotAccess): boolean {

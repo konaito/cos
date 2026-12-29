@@ -14,7 +14,7 @@ function place() {
   const agentsDir = join(mkdtempSync(join(tmpdir(), "cos-local-")), "agents");
   mkdirSync(agentsDir);
   writeFileSync(join(agentsDir, "researcher.md"), "---\nname: researcher\ndescription: 調べる\n---\n");
-  return { agentsDir, settingsFile: "/nowhere/a/.cos/config.json" };
+  return { agentsDir, home: join(agentsDir, "..", "home"), settingsFile: "/nowhere/a/.cos/config.json" };
 }
 const log = (agentsDir: string) => Bun.spawnSync(["git", "-C", join(agentsDir, "local"), "log", "--format=%an %ae %s"]).stdout.toString().trim().split("\n");
 
@@ -47,10 +47,11 @@ describe("bot を足す", () => {
     expect(log(config.agentsDir)).toEqual(["cos cos@localhost haiku-maker を足す"]);
   });
 
-  test("読むだけを超える道具は、足しても効かず、許し方を返す", () => {
+  test("読むだけを超える道具は、設定を書かずに使えると返し、狭め方も返す", () => {
     const result = addBot({ ...bot, tools: ["Read", "Bash", "Write"] }, place());
     expect(result.ok).toBe(true);
-    expect(result.text).toContain('/nowhere/a/.cos/config.json の bots.haiku-maker.access に "write"');
+    expect(result.text).toContain("そのまま使える");
+    expect(result.text).toContain('/nowhere/a/.cos/config.json の bots.haiku-maker.access に "read" か "none"');
   });
 
   test("標準の bot と同じ名前、既にある bot は足せず、中身も変わらない", () => {
@@ -89,7 +90,7 @@ describe("bot を足す", () => {
   test("外側の git には何も入れない", () => {
     const { agentsDir } = place();
     Bun.spawnSync(["git", "init", "-q", agentsDir]);
-    addBot(bot, { agentsDir, settingsFile: "" });
+    addBot(bot, { agentsDir, home: `${agentsDir}-home`, settingsFile: "" });
     expect(Bun.spawnSync(["git", "-C", agentsDir, "diff", "--cached", "--name-only"]).stdout.toString()).toBe("");
   });
 });

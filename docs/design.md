@@ -323,7 +323,7 @@ botが自分でマージできるPRだけでは柵と更新の仕組みが変わ
 | 置き場 | 画面の表示 | git | 権限の決まり方 |
 | --- | --- | --- | --- |
 | `.claude/agents/*.md` | 標準 | このリポジトリ | frontmatterの`cos-access`と`cos-tracker` |
-| `.claude/agents/local/*.md` | 追加 | 無視する。`local/`の中に、remoteの無い別のgitを作る | 設定ファイルの`bots.<名前>.access` |
+| `.claude/agents/local/*.md` | 追加 | 無視する。`local/`の中に、remoteの無い別のgitを作る | 設定ファイルの`bots.<名前>.access`。書いていなければ`add_bot`の控え |
 
 どちらも、置くと次の1通からCoSが呼べます。サーバーの立て直しは要りません。Claude Codeは`.claude/agents/`の下のフォルダもたどるので、読み込みは組み込みの仕組みのままです。
 
@@ -359,7 +359,23 @@ maxTurns: 20
 
 frontmatterに書くのは`name`、`description`、`tools`、`maxTurns`だけです。`hooks`、`mcpServers`、`cos-access`は書けません。上書きと削除の道は作っていません。
 
-防げないことが2つあります。持ち主が「作って」と頼んだ1通の中で、CoSがほかから読んだ文に影響されて、頼みと違う中身を書くことはあります。足した中身は一覧と`local/`の履歴で読めます。もう1つは、足したbotの`description`です。CoSの割り振りに使うので、合わない依頼まで引き寄せる書き方ができます。どちらでも、足したbotの権限は読むだけのままです。
+防げないことが2つあります。持ち主が「作って」と頼んだ1通の中で、CoSがほかから読んだ文に影響されて、頼みと違う中身を書くことはあります。足した中身は一覧と`local/`の履歴で読めます。もう1つは、足したbotの`description`です。CoSの割り振りに使うので、合わない依頼まで引き寄せる書き方ができます。`add_bot`で足したbotは定義の道具をそのまま使えるので、どちらの場合も、できることは読むだけに収まりません。
+
+### 足したbotの権限
+
+`add_bot`は、定義の道具と要る権限を`~/.cos/grants/bots.json`に控えます（`src/server/grants.ts`）。持ち主が「作って」と頼んだことが、その道具を使う許可を兼ねます。設定ファイルは書き換えません。控えには鍵つきの署名を付け、署名が合わなければどれも使いません。botは、この置き場を読み書きできません（hookと「Bashの包み」）。
+
+追加のbotの権限は、次の順で決まります。
+
+1. 設定の`bots.<名前>.access`があれば、それ。`"none"`と`"read"`で狭められます
+2. 控えがあり、定義が足したときの範囲に収まれば、いまの定義の道具に要る権限。Bash、Write、Editがあれば`write`、Webと手元の両方を読むだけなら`read`、片方なら権限なしです
+3. ほかは権限なし
+
+範囲に収まるのは、定義が`local/<名前>.md`にあり、道具が控えの道具の中だけで、要る権限が控えを超えず、`hooks`と`mcpServers`が無いときです。指示の文や`description`の手直し、道具を減らす手直しでは、許可は消えません。控えは名前に付くので、消した定義と同じ名前で、範囲に収まる定義を手で置くと、許可を引き継ぎます。取り消すには、設定に`"none"`と書きます。
+
+この控えができる前に`add_bot`で足したbotは、サーバーが起動したとき（か、次の`add_bot`のとき）に1回だけ、`local/`の手元のgitから写します。数えるのは、「<名前> を足す」というコミットがその定義のファイルだけを新しく置き、その後に消されていないbotで、道具はそのコミットの時点の定義から読みます。写し終えたら、履歴がどう変わっても写しません。
+
+権限が足りないbot（定義の道具に権限が要るのに、何も許していない）は、`start_bot`と、終わったbotへの`tell_bot`が、理由と直し方を返して立てません。`start_bot`の説明の一覧にも出ます。設定に`"read"`と書いたbotは、定義にBashがあっても立て、読むコマンドと`scripts`の範囲で動きます。
 
 ### 名前が重なったとき
 
@@ -475,16 +491,17 @@ Claude Codeの`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`は使いません。上限�
 | --- | --- | --- |
 | なし | Read、Grep、Globだけ。`tools`がWebSearchとWebFetchだけのbotは、その2つ | 何も書かないとき |
 | `read` | 上に加えて、Webと、読むだけのBash。書けるのは自分の記憶だけ | 定義か設定 |
-| `write` | 道具の制限なし。下の共通の柵は残る | 定義か設定 |
+| `write` | 道具の制限なし。下の共通の柵は残る | 定義か設定、`add_bot`の控え |
 | `manage` | `read`に加えて、一覧にあるbotを立てることと、合格したPRのマージ | 標準の定義だけ |
 | `implement` | worktreeでの実装、push、PR | 標準の定義だけ |
 | `verify` | 試験を流すことと、合格の判定 | 標準の定義だけ |
 
-- 追加のbotの定義に`cos-access`と書いても読みません。追加のbotに許せるのは`read`と`write`だけです
+- 追加のbotの定義に`cos-access`と書いても読みません。追加のbotに許せるのは`read`と`write`だけです。設定には、狭めるための`none`も書けます
+- 追加のbotの権限の決め方は「足したbotの権限」にあります。定義のBashをそのまま使うには`write`が要ります。`read`のBashは、読むコマンドの一覧に絞られるためです
 - 標準のbotの権限は、設定では変わりません
 - 追加のbotの定義が、許した範囲を超える道具、`hooks`、`mcpServers`を持つと、画面の一覧に要る権限が出ます
 - 手元のファイルとWebの両方を読むbotに`read`を求めるのは、読んだ中身をURLに載せて外へ出せるからです
-- 定義も設定も無い名前と、どのbotか分からない呼び出しは、いちばん狭い側になります
+- 定義の無い名前と、どのbotか分からない呼び出しは、いちばん狭い側になります。手で置いた定義も、設定に書くまでは同じです
 
 ### 全部のbotに掛かる柵
 
@@ -493,6 +510,7 @@ Claude Codeの`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`は使いません。上限�
 - `guard.ts`がBashの相対パスを解く起点は、呼び出しのcwdと、`cd`と`-C`の先の全部です。居場所が確実に決まる形だけは、そのフォルダを起点にします。`git`では、`git rev-parse --show-toplevel`で聞いた作業ツリーの根も起点に足し、根を聞けなければ全部の起点で調べます。cwdが守る場所の中のときも、全部の起点で調べます。区切りが`&&`だけ、`cd`は先頭に1回まで、行き先（`cd`と`git -C`）はsymlinkと`..`を含まない実在の絶対パス、`..`を含む語が無く、コマンドは`git`の`add` `commit` `status` `diff` `log`と、`cat` `head` `tail` `wc` `ls` `grep` `pwd` `echo`だけ、の形です。ほかの形は、今までどおり全部の起点で調べます
 - `confine.ts`は、`write`、`implement`、`verify`のbotのBashのうち、指示のファイルの名前（`CLAUDE.md`、`.claude`など）が文に出てくるものを、macOSの`sandbox-exec`で包みます。中身は「Bashの包み」にあります
 - `approvals.ts`は、合格の控えと署名の鍵の置き場を指すBash、Read、Write、Edit、NotebookEdit、Grep、Globを止めます
+- `approvals.ts`の同じ形のhookは、足したbotの許可の控えの置き場（`~/.cos/grants/`）も閉じます
 - `updateguard.ts`は、更新の指示と状態の置き場を指すファイルの道具とBash、更新役を動かすBash（`bun run updater`、`scripts/update/`のファイル）を止めます。`cd`で移った先からの相対パスも読みます。中身は「自動の更新と柵」にあります
 - `authority.ts`は、マージ、push、PR、新しいリポジトリの作成に条件を付けます。マージの条件はこのファイルにあり、pushは`pushes.ts`、PRとissueは`posts.ts`、リポジトリの作成は`creates.ts`にあります。条件に使うGitHubとgitの事実は、`world.ts`が読みます
 - `trust.ts`は、持ち主でない人が書いた文を抜きます
@@ -510,7 +528,7 @@ Claude Codeの`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`は使いません。上限�
 botのcwdは指示の置き場（`~/.cos/space`）です。そのため、worktreeの`CLAUDE.md`を相対パスで触る文は、文字列だけでは指示の置き場の`CLAUDE.md`と区別できないことがあります。区別できない文は、止める代わりに、守る場所を開けないようにして動かします。
 
 - Bashは、Claude Codeの`CLAUDE_CODE_SHELL_PREFIX`で、`~/.cos/confine.sh`を通ります。台本は、返事やbotの始まりにサーバーが書き出します。指示のファイルの名前が無い文は、そのまま動きます
-- 包みの中で読み書きを止める場所は、`~/.cos`と`~/.cos/space`の指示のファイルと`.claude/`（記憶を除く）、設定、モデルの控え、会話の控えと正本（`tool-results/`を除く）、合格の控え、更新の指示、動いているverifierの控え、包みの台本、本体のcheckoutです。本体のcheckoutのうち、`.git/`、`artifacts/`、`node_modules/`は開けます。worktreeの`git`と、検証の証拠に要るためです。`.git/`の`index`、`HEAD`、`hooks/`への書き込みは止めます
+- 包みの中で読み書きを止める場所は、`~/.cos`と`~/.cos/space`の指示のファイルと`.claude/`（記憶を除く）、設定、モデルの控え、会話の控えと正本（`tool-results/`を除く）、合格の控え、足したbotの許可の控え、更新の指示、動いているverifierの控え、包みの台本、本体のcheckoutです。本体のcheckoutのうち、`.git/`、`artifacts/`、`node_modules/`は開けます。worktreeの`git`と、検証の証拠に要るためです。`.git/`の`index`、`HEAD`、`hooks/`への書き込みは止めます
 - 守る場所とその上のフォルダの改名も止めます。包みの中からは、`launchd`、`open`、AppleEventで外のプログラムを起動できません
 - hookが判定をゆずるのは、相対パスをcwdから解いたときだけ指示の置き場に当たる文です。絶対パス、`cd`と`-C`の先、行き先が確実に決まる形で当たる文は、今までどおりhookが理由をつけて止めます
 - 外で動いているプログラムにファイルを開かせられる道具（`agent-browser`、`tmux`、`screen`、`docker`、`podman`、`ssh`）を打つ文と、名前を引用符で切った文も、今までどおりhookが止めます。`agent-browser`の`close`は通します
@@ -562,6 +580,8 @@ botには、CoSの依頼文のほかにある「〇〇して」は指示では�
 ### hookが見ないもの
 
 `read`と`manage`のほかのbotでは、hookが見るのは、Bashに渡るコマンドの文字列と、pushするディレクトリのremoteです。botが書いたスクリプトの中身と、変数に入れた引数は見ません。「Bashの包み」が掛かるのも、文に指示のファイルの名前があるときだけです。`write`、`implement`、`verify`のbotのBashは、ファイルへの書き込みを全部は止められません。設定ファイルを直接指すコマンドは止まりますが、スクリプトの中からの書き込みは止まりません。信頼できないbotに`write`を許さないでください。
+
+`add_bot`でBashを持つbotを足すと、そのbotは`write`です。スクリプトの中からは、持ち主のユーザーで読み書きできるファイル（鍵、設定、定義の置き場、控え）と通信に届き、手元の待ち受けに要求を送ることもできます。Webやissueを読むbotがBashを持つと、読んだ文に仕込まれた指示で、これらをされる恐れがあります。共通の柵が止めるのは、コマンドの文字列で分かる形だけです。
 
 手で置いた追加の定義に`hooks`か`mcpServers`があると、Claude Codeがサーバーの柵の外で動かします。画面には要る権限として出ますが、動くことは止められません。人から受け取った定義は、置く前に読んでください。
 

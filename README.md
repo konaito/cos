@@ -45,7 +45,7 @@ bun run start
 
 ## 設定
 
-設定が無くても、会話と、読むだけのbotは動きます。GitHubに書き込むbotは、持ち主が誰かを設定に書くまで止まります。
+設定が無くても、会話と、読むだけのbot、チャットで足したbotは動きます。GitHubに書き込むbotは、持ち主が誰かを設定に書くまで止まります。
 
 `config.example.json`を`~/.cos/config.json`に写して直します。このファイルはbotからは書けません。次の1通から効くのは`bots`だけで、ほかの項目はサーバーを立て直すと効きます。
 
@@ -57,7 +57,7 @@ bun run start
 | `github.ownRepos` | このCoS自身のリポジトリ。書かなければcheckoutのoriginから引く |
 | `github.privatePatterns` | publicのリポジトリに出してはいけない文字列の正規表現 |
 | `projectsDir` | リポジトリの置き場。既定は`~/.cos/projects` |
-| `bots.<名前>.access` | 追加したbotに許す権限。`read`か`write` |
+| `bots.<名前>.access` | 追加したbotに許す権限。`none`、`read`、`write`。書けば、チャットで足したときの許可より先 |
 | `bots.<名前>.notes` | そのbotにだけ渡す追記 |
 | `bots.<名前>.scripts` | 読むだけのbotに動かしてよいスクリプトの絶対パス |
 | `cam` | 複数のアカウントを使い分ける[cam](https://github.com/konaito/ClaudeAccountManager)の置き場 |
@@ -83,7 +83,9 @@ botの定義は、Claude Codeの[subagent](https://code.claude.com/docs/en/sub-a
 - チャットで「俳句を書くbotを作って」と頼む
 - `.claude/agents/local/<名前>.md`を自分で置く
 
-足したbotにできるのは、読むだけです。ファイルを書く、Bashを使う、手元のファイルとWebの両方を読むといった道具は、定義に書いても止まります。要る権限は画面のbotの一覧に出ます。許すときは、`~/.cos/config.json`の`bots.<名前>.access`に書きます。
+チャットで足したbotは、定義の道具（Bash、Write、Editを含む）を、設定を書かずに使えます。許可はサーバーが`~/.cos/grants/`に控えます。Bashを持つbotは、このMacで持ち主のユーザーとしてコマンドを動かせます（[設計](docs/design.md)の「足したbotの権限」と「hookが見ないもの」）。
+
+手で置いたbot、足した後に道具を増やした定義、`hooks`か`mcpServers`を書いた定義は、自動では許しません。権限が要るのに無いbotは、立てずに理由と直し方を返します。許すときは、`~/.cos/config.json`の`bots.<名前>.access`に`"read"`か`"write"`と書きます。狭めるときは`"read"`か`"none"`と書きます。
 
 標準のbotと同じ`name`のbotは足せません。手で置くと、CoSは依頼を始めずに、重なっているファイルを画面に出します。
 

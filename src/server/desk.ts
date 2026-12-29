@@ -29,7 +29,9 @@ export function mayLead(bot: string, policy: Policy): boolean {
 
 const answer = ({ ok, text }: Reply) => ({ content: [{ type: "text" as const, text }], isError: !ok });
 
-export const catalogOf = (lead: string, policy: Policy) => botsFor(lead, policy).map((bot) => `- ${bot.name}: ${bot.description}`).join("\n");
+export const catalogOf = (lead: string, policy: Policy) => botsFor(lead, policy)
+  .map((bot) => `- ${bot.name}: ${bot.description}${policy.blocked(bot.name) ? `（いまは立てられない。${policy.blocked(bot.name)}）` : ""}`)
+  .join("\n");
 
 function leadTools(lead: Lead, catalog: string) {
   const id = z.string().describe("start_bot が返した ID");

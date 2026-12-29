@@ -2,7 +2,7 @@ import { query, type HookCallback, type McpSdkServerConfigWithInstance, type Opt
 import { ENTRANCE_AGENT, type EventBody } from "../shared/protocol.ts";
 import { gateTools, Policy } from "./access.ts";
 import { readAgents } from "./agents.ts";
-import { denyApprovalsAccess } from "./approvals.ts";
+import { denyApprovalsAccess, denyKeptDir } from "./approvals.ts";
 import { guardAuthority } from "./authority.ts";
 import type { Claims } from "./claims.ts";
 import type { Config, Effort } from "./config.ts";
@@ -10,6 +10,7 @@ import { CHECK, confinement } from "./confine.ts";
 import { denyDevWorker } from "./devguard.ts";
 import { sessionEnv } from "./env.ts";
 import { floorOf } from "./floor.ts";
+import { grantsDir, readGrants } from "./grants.ts";
 import { PAUSED, type Pause } from "./gate.ts";
 import { denyAgentsDirWrites } from "./guard.ts";
 import { Mail, type Letter } from "./mail.ts";
@@ -61,7 +62,7 @@ const STDERR_TAIL = 2000;
 const STOP_GRACE_MS = 10_000;
 
 export function currentPolicy(config: Config): Policy {
-  return new Policy(readAgents(config.agentsDir), readSettings(config.settingsFile).bots, config.space);
+  return new Policy(readAgents(config.agentsDir), readSettings(config.settingsFile).bots, config.space, readGrants(config.home));
 }
 
 export function sessionOptions(config: Config, launcher: string | undefined, { bot, id, policy, claims, desk, rules, maxTurns, chosen }: Who): Options {
@@ -95,6 +96,7 @@ export function sessionOptions(config: Config, launcher: string | undefined, { b
       PreToolUse: [
         { hooks: [gateTools(policy)], onFailure: "block" },
         { matcher: "Bash|Read|Write|Edit|NotebookEdit|Grep|Glob", hooks: [denyApprovalsAccess(config.home)], onFailure: "block" },
+        { matcher: "Bash|Read|Write|Edit|NotebookEdit|Grep|Glob", hooks: [denyKeptDir(grantsDir(config.home), "足した bot の許可の控え")], onFailure: "block" },
         { matcher: "Bash|Read|Write|Edit|NotebookEdit|Grep|Glob", hooks: [denyUpdateAccess(config.home)], onFailure: "block" },
         { matcher: "Bash", hooks: [denyPublicRepo(policy, config.github)], timeout: 120, onFailure: "block" },
         { matcher: "Bash", hooks: [guardAuthority(policy, config.space, approvals, world)], timeout: 120, onFailure: "block" },

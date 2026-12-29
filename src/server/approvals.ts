@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { z } from "zod";
 import { looseCommands } from "./commands.ts";
 import { denyFinal } from "./hooks.ts";
@@ -187,18 +187,20 @@ function pointsInside(command: string, dir: string, cwd: string): boolean {
   return looseCommands(command)
     .flat()
     .flatMap((word) => word.split(/[=<>]/))
-    .filter((word) => word.includes("approvals"))
+    .filter((word) => word.includes(basename(dir)))
     .some((word) => isInside(dir, word.replace(/^(~|\$HOME|\$\{HOME\})(?=\/)/, homedir()), cwd));
 }
 
-export function denyApprovalsAccess(home: string): HookCallback {
-  const dir = approvalsDir(home);
+// サーバーだけが読み書きする控えの置き場を、bot のファイルの道具と Bash から閉じる。
+export function denyKeptDir(dir: string, what: string): HookCallback {
   return async (input) => {
     if (input.hook_event_name !== "PreToolUse") return {};
     const { command, file_path, notebook_path, path } = input.tool_input as Record<string, unknown>;
     const target = String(file_path ?? notebook_path ?? path ?? "");
     const touches = input.tool_name === "Bash" ? pointsInside(String(command ?? ""), dir, input.cwd) : target !== "" && isInside(dir, target, input.cwd);
     if (!touches) return {};
-    return denyFinal(`${dir} は verifier の合格の控えと署名の鍵の置き場。読み書きするのはサーバーだけで、bot は触らない`);
+    return denyFinal(`${dir} は ${what}と署名の鍵の置き場。読み書きするのはサーバーだけで、bot は触らない`);
   };
 }
+
+export const denyApprovalsAccess = (home: string) => denyKeptDir(approvalsDir(home), "verifier の合格の控え");

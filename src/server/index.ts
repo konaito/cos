@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { App } from "./app.ts";
 import { createFetch } from "./http.ts";
 import { floorOf } from "./floor.ts";
+import { seedGrants } from "./botmaker.ts";
 import { headOf } from "./version.ts";
 import { currentPolicy } from "./claude.ts";
 import { surviveFaults } from "./processes.ts";
@@ -19,6 +20,13 @@ const stopped = await processes.stopLeftovers().catch((error) => {
   return 0;
 });
 if (stopped > 0) console.log(`前のサーバーが残した claude を${stopped}つ止めた`);
+
+// 許可の控えができる前に add_bot で足した bot を写す。bot が動き出す前に済ませる。
+try {
+  seedGrants(app.config);
+} catch (error) {
+  console.error(`足した bot の許可を写せなかった: ${String(error)}`);
+}
 
 // 待ち受けは 127.0.0.1 だけにする。公開したサイトからは Cloudflare Tunnel を通って届く。
 const server = Bun.serve({

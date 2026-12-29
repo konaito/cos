@@ -95,7 +95,7 @@ export class Bots {
       list: () => listingText(this.members, parentId),
       tell: (id, text) => {
         const member = own(id);
-        return member ? this.#tell(member, text) : unknown(id);
+        return member ? this.#tell(member, text, policy) : unknown(id);
       },
       stop: async (id) => {
         const member = own(id);
@@ -113,6 +113,8 @@ export class Bots {
     if (lead && !lead.life) return { ok: false, text: "立てていない。頼んだ側がもう終わっている" };
     const reason = delegationViolation({ agentType: lead ? lead.record.bot : ENTRANCE_AGENT }, bot, leadPolicy);
     if (reason) return { ok: false, text: `CoS の決まりで止めた: ${reason}` };
+    const blocked = leadPolicy.blocked(bot);
+    if (blocked) return { ok: false, text: `立てていない。${bot} は権限が足りない: ${blocked}。このことを持ち主に伝える` };
     if (prompt.trim() === "") return { ok: false, text: "立てていない。prompt が空" };
     const refused = parentId === undefined ? this.front.spendStart() : undefined;
     if (refused) return refused;
@@ -125,11 +127,13 @@ export class Bots {
     return { ok: true, text: `立てた: ${bot}「${record.title}」 id=${id}。外で動いている。終わると知らせが届くので、待たずに返事を終えてよい。結果はまだ無いので、推測で書かない` };
   }
 
-  #tell(member: Member, text: string): Reply {
+  #tell(member: Member, text: string, policy: () => Policy): Reply {
     if (text.trim() === "") return { ok: false, text: "送っていない。文が空" };
     const { record } = member;
     if (!member.life && record.sessionId === undefined && member.inbox.length === 0) return { ok: false, text: `${record.id} は動き出す前に止まったので、続きが無い。start_bot で立て直す` };
     const waiting = this.members.unstarted.has(record.id);
+    const blocked = !member.life && !waiting ? policy().blocked(record.bot) : undefined;
+    if (blocked) return { ok: false, text: `送っていない。${record.bot} は権限が足りない: ${blocked}。このことを持ち主に伝える` };
     const refused = !member.life && !waiting && record.parentId === undefined ? this.front.spendStart() : undefined;
     if (refused) return refused;
     this.journal.append({ kind: "job_message", jobId: record.id, text });
