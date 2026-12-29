@@ -151,15 +151,15 @@ describe("失敗と中断", () => {
     expect(await kinds(setup(world))).toEqual(["review"]);
   });
 
-  test("CoS の返事の失敗は出て、次の返事がうまくいっても残る。持ち主が止めた返事は出さない", async () => {
+  test("止まったままの返事の失敗は、時間が経っても立て直しても残り、対応済みで消える", async () => {
+    let now = 0;
     const world: World = { log: events(ask(), replied("usage_limit")), running: false };
-    const subject = setup(world);
+    const subject = setup(world, { now: () => now });
     expect(await kinds(subject)).toEqual(["failed"]);
-    world.log.push(...events(ask(), replied()));
-    expect(await kinds(subject)).toEqual(["failed", "review"]);
+    now += 30 * 24 * 3600_000;
+    expect(await kinds(subject.restart())).toEqual(["failed"]);
     subject.ack("failed");
-    world.log.push(...events(ask(), replied("aborted")));
-    expect(await kinds(subject)).toEqual([]);
+    expect(await kinds(subject.restart())).toEqual([]);
   });
 
   test("控えが壊れた会話は、確かめられないと出す", async () => {
@@ -296,25 +296,60 @@ describe("ほかの仕事が動いていても出る", () => {
   });
 });
 
-describe("失敗した返事と bot が、何もしないのに消えない", () => {
-  test("知らせで始まった返事の成功でも、別の依頼の成功でも消えず、対応済みで消える", async () => {
-    const world: World = { log: events(ask("マージして"), started("j"), replied("error"), finished("j"), { kind: "notices", jobIds: ["j"] }, replied()), running: false };
-    const subject = setup(world);
-    expect(await kinds(subject)).toEqual(["failed", "review"]);
-    world.log.push(...events(ask("別の話"), replied()));
-    expect(await kinds(subject.restart())).toContain("failed");
-    subject.ack("failed");
-    expect(await kinds(subject.restart())).not.toContain("failed");
-  });
-
-  test("失敗した bot は、続きを頼んだだけでは消えず、done で終わると消える", async () => {
-    const world: World = { log: events(started("j"), finished("j", "error"), { kind: "job_resumed", jobId: "j" }), running: true, live: ["j"] };
+describe("解消した失敗は、一覧から消える", () => {
+  test("返事の失敗は、後の返事が成功すると消える。控えは書き換えないので、立て直しても同じ", async () => {
+    const world: World = { log: events(ask(), replied("error"), ask(), replied("usage_limit")), running: false };
     const subject = setup(world);
     expect(await kinds(subject)).toEqual(["failed"]);
-    expect(await kinds(subject.restart())).toEqual(["failed"]);
-    world.log.push(...events(finished("j")));
-    world.live = [];
+    world.log.push(...events(ask(), replied()));
+    const kept = structuredClone(world.log);
     expect(await kinds(subject)).toEqual(["review"]);
+    expect(await kinds(subject.restart())).toEqual(["review"]);
+    expect(world.log).toEqual(kept);
+  });
+
+  test("成功の後にまた失敗すると、新しい失敗だけを出す", async () => {
+    const world: World = { log: events(ask(), replied("error"), ask(), replied(), ask(), replied("error")), running: false };
+    const item = (await setup(world).look()).find((candidate) => candidate.kind === "failed");
+    expect(item?.since).toBe(world.log.at(-1)!.at);
+    expect(item?.text).not.toContain("ほか");
+  });
+
+  test("持ち主が止めた返事は、成功ではないので、前の失敗を消さない", async () => {
+    const world: World = { log: events(ask(), replied("error"), ask(), replied("aborted")), running: false };
+    expect(await kinds(setup(world))).toEqual(["failed"]);
+  });
+
+  test("失敗より前の時刻の成功が後から控えに届いても、消えない", async () => {
+    const [success, failure] = events(replied(), replied("error"));
+    const world: World = { log: [failure!, success!], running: false };
+    expect(await kinds(setup(world))).toContain("failed");
+  });
+
+  test("返事の成功では、bot の失敗は消えない", async () => {
+    const world: World = { log: events(started("j"), finished("j", "error"), replied("error"), ask(), replied()), running: false };
+    const item = (await setup(world).look()).find((candidate) => candidate.kind === "failed");
+    expect(item?.jobId).toBe("j");
+    expect(item?.text).not.toContain("ほか");
+  });
+
+  test("失敗した bot は、続きが動き出すと消え、また失敗すると出る", async () => {
+    const world: World = { log: events(started("j"), finished("j", "error")), running: false };
+    const subject = setup(world);
+    expect(await kinds(subject)).toEqual(["failed"]);
+    world.log.push(...events({ kind: "job_resumed", jobId: "j" }));
+    world.running = true;
+    world.live = ["j"];
+    expect(await kinds(subject)).toEqual([]);
+    expect(await kinds(subject.restart())).toEqual([]);
+    world.log.push(...events(finished("j", "aborted")));
+    world.live = [];
+    expect(await kinds(subject)).toEqual(["failed"]);
+  });
+
+  test("下の bot の失敗は、上の bot がそのあと仕事を終えれば出ない", async () => {
+    const world: World = { log: events(started("m"), started("w", "m"), finished("w", "error"), finished("m", "error"), { kind: "job_resumed", jobId: "m" }, finished("m")), running: false };
+    expect(await kinds(setup(world))).toEqual(["review"]);
   });
 
   test("対応済みの失敗の続きが、終わりを残さずに止まると、また出る", async () => {
