@@ -10,8 +10,9 @@ export const statusFile = (home: string) => join(updateDir(home), "status.json")
 export const approvalFile = (home: string) => join(updateDir(home), "approval.json");
 
 // 更新役の指示。until を過ぎたら無いのと同じにする。更新役が消えても、後回しが解ける。
-// when_idle は手が空いたら開始を止め、drain はすぐ開始を止めて、動いている分が終わるのを待つ。
-export type Control = { id: string; mode: "when_idle" | "drain"; until: number };
+// when_idle は手が空いたら開始を止める。drain はすぐ開始を止め、動いている分には触らない。
+// pause はすぐ開始を止め、動いている分も続きから動かせる形で止める。pause を知らない版のサーバーは、when_idle として扱う。
+export type Control = { id: string; mode: "when_idle" | "drain" | "pause"; until: number };
 // closed は、新しい仕事を始めない状態で、動いている仕事も無い。
 export type ServerStatus = { pid: number; version?: string; closed: boolean; controlId?: string; updatedAt: number };
 

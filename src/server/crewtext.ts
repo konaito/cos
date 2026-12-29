@@ -51,6 +51,9 @@ export function listingText(members: Members, parentId: string | undefined): str
   return own.map((member) => describe(member, "")).join("\n");
 }
 
+// 更新で途中で止めた CoS と bot に、続きを始めるときに渡す。
+export const RESUME_TEXT = `${NOTICE_HEAD}サーバーの更新のために、途中で止めた。更新は終わり、同じ会話の続きから動いている。新しい依頼ではない。止まった所から仕事を続ける。更新のために動かせなかった操作は、もう一度行ってよい。最後の操作の結果が無いか途中で切れているときは、いまの状態（ファイル、git、PR など）を見て、済んでいない分だけをやり直す。`;
+
 const madeLines = (made: string[]) => made.map((item) => `- 作った物: ${item}`);
 const unreadText = (count: number) => `読む前に終わったので、届いていない文が${count}件ある`;
 

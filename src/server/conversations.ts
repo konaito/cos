@@ -63,7 +63,19 @@ export class ConversationManager {
 
   // CoS の返事か bot が、どれかの会話で動いている。
   busy(): boolean {
-    return [...this.#crews.values()].some((crew) => crew.running);
+    return [...this.#crews.values()].some((crew) => crew.busy);
+  }
+
+  // 更新のために止めてあり、立て直した後に続きから動く bot。記憶の写しと worktree を片付けない。
+  pausedBots(): Set<string> {
+    const paused = this.#store.ids().flatMap((id) => {
+      try {
+        return (this.#store.read(id)?.bots ?? []).flatMap((bot) => (bot.paused ? [bot.id] : []));
+      } catch {
+        return [];
+      }
+    });
+    return new Set(paused);
   }
 
   // 記録にだけ残った画像を、画面が読める場所へ戻す。

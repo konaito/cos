@@ -20,6 +20,9 @@ export function claimRunner(script: string | undefined, cwd: string): ClaimRunne
 // サーバーの中で、いまどの仕事がどの issue を持っているか。台帳の確かめと書き込みの間に、別の仕事が割り込むのを防ぐ。
 export type ClaimBoard = Map<string, Claims>;
 
+// 更新のために止めた仕事が持つ担当。sessions は、取った bot とその担当の組。
+export type HeldClaims = { id: string; sessions: { session: string; bot?: string }[]; unsure: string[] };
+
 const takenBy = (issue: string, who: string): ClaimResult => ({ code: ALREADY_TAKEN, text: `${issue} は、いま${who}が担当している` });
 
 // 1通の依頼で取った担当。取るのも外すのもサーバーが行い、bot が途中で止まっても外せるようにする。
@@ -28,6 +31,8 @@ export class Claims {
   readonly #held: Set<string>;
   // 取った bot。終わった bot は消し、直しを頼まれた次の bot が続きを持てるようにする。
   readonly #holders = new Map<string, string | undefined>();
+  // 取れたと分かっている担当。取っている途中の分は入れない。
+  readonly #confirmed = new Set<string>();
   #closed = false;
 
   constructor(
@@ -66,7 +71,8 @@ export class Claims {
     const taking = this.#run(["claim", `${repo}#${number}`, "--session", session]);
     this.#taken.set(session, taking);
     const result = await taking;
-    if (result.code !== 0) {
+    if (result.code === 0) this.#confirmed.add(session);
+    else {
       this.#taken.delete(session);
       this.#holders.delete(session);
       this.board.delete(issue);
@@ -77,6 +83,25 @@ export class Claims {
 
   botEnded(bot: string): void {
     for (const [session, holder] of this.#holders) if (holder === bot) this.#holders.set(session, undefined);
+  }
+
+  // 担当を外さずに手放す。続きを動かすときに resume で受け取る。
+  suspend(): HeldClaims {
+    this.#closed = true;
+    for (const [issue, owner] of this.board) if (owner === this) this.board.delete(issue);
+    const sessions = [...this.#held].filter((session) => this.#confirmed.has(session)).map((session) => ({ session, bot: this.#holders.get(session) }));
+    return { id: this.id, sessions, unsure: [...this.#held].filter((session) => !this.#confirmed.has(session)) };
+  }
+
+  // 取れたと分かっている担当は、台帳に聞き直さない。ほかの担当は、取り直しか、終わりの片付けに任せる。
+  resume({ sessions, unsure }: HeldClaims): void {
+    for (const { session, bot } of sessions) {
+      this.#held.add(session);
+      this.#confirmed.add(session);
+      this.#taken.set(session, Promise.resolve({ code: 0, text: "" }));
+      this.#holders.set(session, bot);
+    }
+    for (const session of unsure) this.#held.add(session);
   }
 
   // 外せなかったセッションを返す。残った分は控えに残り、次の機会に外し直す。

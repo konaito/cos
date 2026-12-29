@@ -23,6 +23,12 @@ export function openMemory(memoryDir: string, id: string): string {
   return copy;
 }
 
+// 更新で止まった bot の写し。取り直すと、書きかけの記憶が消える。
+export function keptMemory(memoryDir: string, id: string): string | undefined {
+  const copy = memoryCopy(memoryDir, id);
+  return existsSync(copy) ? copy : undefined;
+}
+
 export function leftoverMemories(memoryDir: string): string[] {
   const running = join(memoryDir, RUNNING_DIR);
   return existsSync(running) ? readdirSync(running) : [];
