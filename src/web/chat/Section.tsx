@@ -9,13 +9,13 @@ export function Section(props: { part: string; label: string; hint?: string; def
   }, [props.reveal]);
   return (
     <details data-part={props.part} open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="group/section">
-      <summary className="text-muted-foreground hover:text-foreground flex cursor-pointer list-none items-center gap-2 rounded-md py-1 text-sm transition-colors">
+      <summary className="text-muted-foreground hover:text-foreground flex cursor-pointer list-none items-center gap-2 rounded-md py-1 text-xs transition-colors">
         <ChevronRightIcon
           aria-hidden
           className="size-3.5 shrink-0 transition-transform duration-200 group-open/section:rotate-90 motion-reduce:transition-none"
         />
         <span className="shrink-0">{props.label}</span>
-        {props.hint && <span className="ms-auto shrink-0 text-xs">{props.hint}</span>}
+        {props.hint && <span className="ms-auto shrink-0">{props.hint}</span>}
       </summary>
       <div className="ps-5.5 pt-1.5 pb-2">{props.children}</div>
     </details>
