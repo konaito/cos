@@ -3,7 +3,7 @@ import { TaskCard, type TaskCardState } from "@/components/assistant-ui/elements
 import { firstLine, formatDuration, formatEstimate, STATUS_LABEL } from "../lib/format.ts";
 import { Link, paths } from "../lib/router.tsx";
 import { useNow } from "../lib/useResource.ts";
-import { childJobs, elapsedOf, hasJob, type Job, type JobStatus } from "../model/jobs.ts";
+import { childJobs, elapsedOf, hasJob, runningJobStepsFirst, type Job, type JobStatus } from "../model/jobs.ts";
 import { LiveActivity } from "./LiveActivity.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { Section } from "./Section.tsx";
@@ -53,8 +53,8 @@ function Transcript({ job, running }: { job: Job; running: boolean }) {
   }
   return (
     <ol className="flex flex-col gap-1.5 text-sm">
-      {job.steps.map((step) => (
-        <li key={step.seq}>
+      {runningJobStepsFirst(job.steps).map((step) => (
+        <li key={step.kind === "job" ? step.job.jobId : step.seq}>
           {step.kind === "tool" ? (
             <ToolStepView step={step} running={running} />
           ) : step.kind === "job" ? (
