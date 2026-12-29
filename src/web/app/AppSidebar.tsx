@@ -11,7 +11,7 @@ import {
 import { ATTENTION_LABEL, type AttentionItem } from "../../shared/attention.ts";
 import type { BotSummary, ConversationSummary } from "../../shared/protocol.ts";
 import { STATUS_LABEL } from "../lib/format.ts";
-import { Link, navigate, paths, type Route } from "../lib/router.tsx";
+import { conversationIdOf, Link, navigate, paths, type Route } from "../lib/router.tsx";
 import { countRunning } from "../lib/running.ts";
 import type { Resource } from "../lib/useResource.ts";
 
@@ -49,7 +49,7 @@ export function AppSidebar({
   bots: BotSummary[] | undefined;
   attention?: AttentionItem[];
 }) {
-  const openId = route.name === "conversation" ? route.id : undefined;
+  const openId = conversationIdOf(route);
   return (
     <Sidebar>
       <SidebarHeader>
