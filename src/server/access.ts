@@ -4,6 +4,7 @@ import { clashes, memoryDirOf, type AgentFile } from "./agents.ts";
 import { denyFinal, writeTarget } from "./hooks.ts";
 import { isInside } from "./paths.ts";
 import type { BotSettings } from "./settings.ts";
+import { inOwnWork } from "./workplace.ts";
 
 const DEFAULT_ACCESS: ReadonlySet<string> = new Set(["read", "write", "manage", "implement", "verify"]);
 const LOCAL_READS: ReadonlySet<string> = new Set(["Read", "Grep", "Glob"]);
@@ -54,7 +55,7 @@ export class Policy {
   constructor(
     readonly agents: AgentFile[],
     bots: Record<string, BotSettings>,
-    space: string,
+    readonly space: string,
   ) {
     const clashing = new Set(clashes(agents).map((clash) => clash.name));
     for (const agent of agents) {
@@ -104,8 +105,8 @@ function entranceViolation(tool: string, byOwner: boolean): string | undefined {
   return byOwner ? undefined : `この返事は bot の知らせだけで始まったので、${tool} は使えない。要る操作は、何をするかを持ち主に伝える。持ち主の文が届いた返事で使える`;
 }
 
-// byOwner は、いまの返事に持ち主の文が届いているか。分からないときは false。
-export function toolViolation(tool: string, input: unknown, cwd: string, bot: string | undefined, isMain: boolean, policy: Policy, byOwner = false): string | undefined {
+// byOwner は、いまの返事に持ち主の文が届いているか。分からないときは false。callId は、サーバーが bot に付けた呼び出しの ID。
+export function toolViolation(tool: string, input: unknown, cwd: string, bot: string | undefined, isMain: boolean, policy: Policy, byOwner = false, callId?: string): string | undefined {
   if (DELEGATION.has(tool)) return `組み込みの ${tool} は使わない。bot を立てるのは start_bot`;
   if (bot === ENTRANCE_AGENT && isMain) return entranceViolation(tool, byOwner);
   if (tool === ADD_BOT_TOOL) return bot === BOT_MAKER ? undefined : `bot を足せるのは ${BOT_MAKER} だけ`;
@@ -121,7 +122,9 @@ export function toolViolation(tool: string, input: unknown, cwd: string, bot: st
   if (FILE_WRITES.has(tool)) {
     const target = writeTarget(input ?? {});
     if (memoryDir !== undefined && target !== "" && isInside(memoryDir, target, cwd)) return undefined;
-    return `${tool} はファイルを書く道具。${bot} が書けるのは自分の記憶だけ`;
+    const reader = access === "read" && !research;
+    if (reader && bot !== undefined && callId !== undefined && inOwnWork(policy.space, bot, callId, target)) return undefined;
+    return `${tool} はファイルを書く道具。${bot} が書けるのは${reader ? "、自分の記憶と、この呼び出し専用の作業の置き場の文書（.md、.txt、.json、.csv など。. で始まる名前は除く）" : "自分の記憶"}だけ`;
   }
   // Skill は、読み込むときにコマンドを動かせる。
   if (research && (tool === "Bash" || tool === "Skill")) return `${bot} は調べものの bot。Web と手元を読むだけで、コマンドは動かさない`;
@@ -129,11 +132,13 @@ export function toolViolation(tool: string, input: unknown, cwd: string, bot: st
 }
 
 // session はこのセッションの bot。柵の無い bot の中で動くもの（skill の fork など）は、agent_type が違っても柵を掛けない。
-export function gateTools(policy: Policy, session?: string, byOwner: () => boolean = () => false): HookCallback {
+export function gateTools(policy: Policy, session?: string, byOwner: () => boolean = () => false, callId?: string): HookCallback {
   return async (input) => {
     if (input.hook_event_name !== "PreToolUse") return {};
     const bot = session !== undefined && !policy.of(session).fenced ? session : input.agent_type;
-    const reason = toolViolation(input.tool_name, input.tool_input, input.cwd, bot, input.agent_id === undefined, policy, byOwner());
+    // 置き場はセッションの bot の物。中で動く別の名前のものには渡さない。
+    const own = bot === session ? callId : undefined;
+    const reason = toolViolation(input.tool_name, input.tool_input, input.cwd, bot, input.agent_id === undefined, policy, byOwner(), own);
     return reason ? denyFinal(reason) : {};
   };
 }
