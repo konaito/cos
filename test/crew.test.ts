@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, jest, test } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -60,7 +60,7 @@ function world(script: Script, patch: Partial<Config> = {}, home = "") {
       return { ...base, status: "done", text: "", ...(typeof out === "string" ? { text: out } : out) } as TurnResult;
     } catch (error) {
       if (!signal.aborted) throw error;
-      return { ...base, status: signal.reason === "timeout" ? "timeout" : "aborted", detail: "止められた", text: "" };
+      return { ...base, status: "aborted", detail: "止められた", text: "" };
     }
   };
   const manager = new ConversationManager(config, new EventLogs(), { turn, link: async () => ({ state: "none" }) });
@@ -225,19 +225,47 @@ describe("1体ごとに切り離す", () => {
     expect(manager.get(id)!.lastStatus).toBe("done");
   });
 
-  test("時間切れのマネージャーは、下の bot ごと止まる", async () => {
-    const { manager } = world(
-      async ({ bot, use, wait, text }) => {
-        if (bot === "cos") return text === "頼む" ? void (await use("start_bot", { bot: "dev-manager", title: "開発", prompt: "開発" })) : "見た";
-        if (bot === "dev-manager") return void (await use("start_bot", { bot: "implementer", title: "実装", prompt: "実装" }));
-        await wait(new Promise(() => {}));
-      },
-      { timeoutMs: 150 },
-    );
+  test("時間が何日経っても、CoS の返事、マネージャー、下の bot は止まらない", async () => {
+    jest.useFakeTimers();
+    try {
+      const hold = gate();
+      const { manager, turns } = world(async ({ bot, text, use, wait }) => {
+        if (bot === "cos" && text === "頼む") await use("start_bot", { bot: "dev-manager", title: "開発", prompt: "開発" });
+        else if (bot === "dev-manager" && text === "開発") return void (await use("start_bot", { bot: "implementer", title: "実装", prompt: "実装" }));
+        else if (bot !== "implementer") return "済み";
+        await wait(hold.promise);
+      });
+      const { id } = manager.create();
+      manager.send(id, "頼む");
+      // 偽の時計の間は Bun.sleep で待つ until を使わず、約束の処理だけを回す。
+      for (let i = 0; i < 1000 && turns.length < 3; i++) await Promise.resolve();
+      expect(turns.map((turn) => turn.bot).sort()).toEqual(["cos", "dev-manager", "implementer"]);
+      jest.advanceTimersByTime(7 * 24 * 60 * 60_000);
+      expect(turns.map((turn) => turn.signal.aborted)).toEqual([false, false, false]);
+      expect(manager.get(id)).toMatchObject({ replying: true, running: true });
+      expect(manager.jobs().map((job) => job.status)).toEqual(["running", "running"]);
+      jest.useRealTimers();
+      hold.resolve();
+      await manager.settled(id);
+      expect(manager.jobs().map((job) => job.status)).toEqual(["done", "done"]);
+      expect(manager.get(id)!.lastStatus).toBe("done");
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("マネージャーを止めると、下の bot ごと止まる", async () => {
+    const { manager } = world(async ({ bot, use, wait, text }) => {
+      if (bot === "cos") return text === "頼む" ? void (await use("start_bot", { bot: "dev-manager", title: "開発", prompt: "開発" })) : "見た";
+      if (bot === "dev-manager") return void (await use("start_bot", { bot: "implementer", title: "実装", prompt: "実装" }));
+      await wait(new Promise(() => {}));
+    });
     const { id } = manager.create();
     manager.send(id, "頼む");
+    await until(() => manager.jobs().length === 2 && !manager.get(id)!.replying);
+    expect(manager.stopBot(id, manager.jobs().find((job) => job.botId === "dev-manager")!.jobId)).toBe(true);
     await manager.settled(id);
-    expect(Object.fromEntries(manager.jobs().map((job) => [job.botId, job.status]))).toEqual({ "dev-manager": "timeout", implementer: "aborted" });
+    expect(Object.fromEntries(manager.jobs().map((job) => [job.botId, job.status]))).toEqual({ "dev-manager": "aborted", implementer: "aborted" });
   });
 
   test("全部止めると、CoS の返事と、マネージャーの下の bot まで止まる", async () => {

@@ -75,7 +75,7 @@ describe("名前の重なり", () => {
     copyDefaults(join(ROOT, ".claude", "agents"), agentsDir);
     writeFileSync(join(agentsDir, "local", "mine.md"), twin.raw);
     const home = join(root, "home");
-    const config = { home, space: join(home, "space"), agentsRoot: join(root, "defs"), agentsDir, settingsFile: join(home, "config.json"), claude: "/bin/false", github: { trusted: [], ownRepos: [], privatePatterns: [] }, maxTurns: 1, maxBots: 2, timeoutMs: 5000 } as unknown as Config;
+    const config = { home, space: join(home, "space"), agentsRoot: join(root, "defs"), agentsDir, settingsFile: join(home, "config.json"), claude: "/bin/false", github: { trusted: [], ownRepos: [], privatePatterns: [] }, maxTurns: 1, maxBots: 2 } as unknown as Config;
     const manager = new ConversationManager(config, new EventLogs());
     const conversation = manager.create();
     const sent = manager.send(conversation.id, "こんにちは");

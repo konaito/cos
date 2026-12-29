@@ -94,7 +94,6 @@ export class BotLives {
     const { record } = member;
     const { signal } = life.abort;
     const { pause } = this.#floor.gate;
-    const timer = setTimeout(() => life.abort.abort("timeout"), Math.max(1, this.config.timeoutMs - (before?.ranMs ?? 0)));
     const ending: Ending = { status: "done", detail: "", text: before?.text ?? "" };
     let turnsLeft = before?.turnsLeft;
     let paused = false;
@@ -136,10 +135,7 @@ export class BotLives {
     } catch (error) {
       if (error === PAUSED && !signal.aborted) paused = true;
       else if (!signal.aborted) cut("error", String(error));
-      else if (signal.reason === "timeout") cut("timeout", "時間の上限に達したので止めた");
       else cut("aborted", "止められた");
-    } finally {
-      clearTimeout(timer);
     }
     if (paused) this.#suspend(member, life, { ranMs: Date.now() - life.startedAt, turnsLeft, text: ending.text });
     else await this.#retire(member, life, ending);

@@ -429,7 +429,7 @@ describe("bot の始まりと終わりの失敗", () => {
     expect(of(manager.log(id).read(), "job_finished")[0]).toMatchObject({ status: "aborted" });
   });
 
-  test.each(["timeout", "aborted"] as const)("同時の数の空きを待っている bot は、%s で待ちから外れる", async (status) => {
+  test.each(["画面の停止", "stop_bot"] as const)("同時の数の空きを待っている bot は、%s で待ちから外れる", async (how) => {
     const release = Promise.withResolvers<void>();
     const ran: string[] = [];
     let waiting = "";
@@ -444,18 +444,17 @@ describe("bot の始まりと終わりの失敗", () => {
       const start = (title: string) => call(tools, "start_bot", { bot: "researcher", title, prompt: title });
       await start("a");
       await start("b");
-      // 時間の上限は bot の始まりに読むので、後から立てる1体にだけ短くする。
-      if (status === "timeout") config.timeoutMs = 20;
       waiting = (await start("c")).text.match(/id=(b-[\w-]+)/)![1]!;
+      if (how === "stop_bot") await call(tools, "stop_bot", { id: waiting });
     });
     config.maxBots = 2;
     const { id } = manager.create();
     manager.send(id, "頼む");
     const ended = () => of(manager.log(id).read(), "job_finished");
     while (waiting === "") await Bun.sleep(1);
-    if (status === "aborted") manager.stopBot(id, waiting);
+    if (how === "画面の停止") manager.stopBot(id, waiting);
     while (ended().length === 0) await Bun.sleep(1);
-    expect(ended()[0]).toMatchObject({ jobId: waiting, status });
+    expect(ended()[0]).toMatchObject({ jobId: waiting, status: "aborted" });
     release.resolve();
     await manager.settled(id);
     expect(ran.sort()).toEqual(["a", "b"]);

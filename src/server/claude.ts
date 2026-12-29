@@ -1,5 +1,5 @@
 import { query, type HookCallback, type McpSdkServerConfigWithInstance, type Options } from "@anthropic-ai/claude-agent-sdk";
-import { ENTRANCE_AGENT, type EventBody, type RunStatus } from "../shared/protocol.ts";
+import { ENTRANCE_AGENT, type EventBody } from "../shared/protocol.ts";
 import { gateTools, Policy } from "./access.ts";
 import { readAgents } from "./agents.ts";
 import { denyApprovalsAccess } from "./approvals.ts";
@@ -46,7 +46,6 @@ export type TurnRequest = Who & {
   onRead?: (letters: Letter[]) => void;
   launcher?: string;
   resume?: string;
-  // abort の理由は timeout か aborted。
   signal: AbortSignal;
   // サーバーの更新のために、続きから動かせる形で止める合図。
   pause?: Pause;
@@ -224,10 +223,9 @@ export async function runTurn(config: Config, request: TurnRequest, { ask = quer
   // 合図の後でも、最後まで終えた返事と、利用上限で止まった返事は、そのままの結果にする。
   const paused = pausing && !signal.aborted && !stopped && reducer.outcome?.status !== "done" && reducer.outcome?.status !== "usage_limit";
   if (signal.aborted || paused) {
-    const status: RunStatus = signal.reason === "timeout" ? "timeout" : "aborted";
     const usage = reducer.outcome?.usage;
     reducer.outcome = undefined;
-    reducer.fail(status, paused ? PAUSED.message : status === "timeout" ? "時間の上限に達したので止めた" : "止められた");
+    reducer.fail("aborted", paused ? PAUSED.message : "止められた");
     reducer.outcome!.usage = usage;
   } else if (!reducer.outcome) {
     reducer.fail("error", `結果が届かないまま終わった${stderrTail ? `\n${stderrTail.trim()}` : ""}`);
