@@ -28,9 +28,11 @@ const pathPattern = (path: string) => (/^[\w./-]+$/.test(path) ? `(?:'${escaped(
 
 function bare(room: string): boolean {
   try {
-    // .git があると、agy は親のフォルダの .agents/ を探さない。
+    mkdirSync(room, { recursive: true });
+    if (!lstatSync(room).isDirectory()) return false;
+    // agy の資料では、親のフォルダの .agents/ を探すのは .git のあるフォルダまで。
     mkdirSync(join(room, ".git"), { recursive: true });
-    return lstatSync(room).isDirectory() && readdirSync(room).every((name) => name === ".git");
+    return readdirSync(room).every((name) => name === ".git");
   } catch {
     return false;
   }

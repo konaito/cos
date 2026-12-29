@@ -140,6 +140,7 @@ describe.skipIf(process.platform !== "darwin")("agy を名指しされた読む�
     rmSync(ROOM, { recursive: true });
     symlinkSync(config.space, ROOM);
     expect(await denial(run(ok))).toContain("読むコマンドの一覧に無い");
+    expect(existsSync(join(config.space, ".git"))).toBe(false);
     rmSync(ROOM);
     expect(await denial(run(ok))).toBeUndefined();
   });
