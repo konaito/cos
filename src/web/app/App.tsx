@@ -105,6 +105,7 @@ export function App() {
                 key={route.name === "conversation" ? route.id : "new"}
                 id={conversationId}
                 serverLimit={state.data?.limit}
+                bots={bots.data}
                 onActivity={onActivity}
                 botBar={{ host: botBar.host, report: botBar.report }}
                 unread={attention.data?.items.find((item) => item.kind === "review" && item.conversationId === conversationId)}

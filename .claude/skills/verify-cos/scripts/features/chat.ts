@@ -7,6 +7,7 @@ import { COMPOSER_READY, COMPOSING_ENTER, type Connection, CONNECTION, CONVERSAT
 import { PROFILE, RUN_DIR } from "../lib/place.ts";
 import { sleep } from "../lib/process.ts";
 import { Run } from "../lib/run.ts";
+import { writeSeed } from "../seed.ts";
 import { api, readLog } from "../lib/server.ts";
 import { probe } from "../lib/browser.ts";
 
@@ -133,9 +134,68 @@ export async function driveChat(run: Run): Promise<void> {
   await driveModelPicker(run);
   await driveDrafts(run);
   await driveImages(run);
+  await driveBotNames(run);
   await driveTitle(run);
   run.noErrors();
   run.offline();
+}
+
+const BOT_NAMES_ID = "c-seed-bot-names";
+type BotNames = { marked: string[]; shown: string[]; overflow: number; color: string; textColor: string };
+const BOT_NAMES = probe<BotNames>(`(() => { const names = [...document.querySelectorAll('[data-part="bot-name"]')]; const shown = [...document.querySelectorAll('[data-part="bot-role"][data-open]')].filter((e) => { const box = e.getBoundingClientRect(); return box.width > 0 && box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight; }).map((e) => e.textContent); return { marked: names.map((e) => e.dataset.bot), shown, overflow: document.documentElement.scrollWidth - innerWidth, color: names[0] ? getComputedStyle(names[0]).color : "", textColor: names[0] ? getComputedStyle(names[0].parentElement).color : "" }; })()`);
+
+// 返事の中の bot の名前に色が付き、ホバー、キーボード、タップで役割が出る。
+async function driveBotNames(run: Run): Promise<void> {
+  const { browser, state } = run;
+  const at = new Date().toISOString();
+  const text = "reverser に頼み、note-writer の結果も待っています。`reverser` と /tmp/reverser と no-description と other-bot と work in progress はそのままです。";
+  writeSeed(state.home, {
+    id: BOT_NAMES_ID,
+    title: "bot の名前",
+    lastStatus: "done",
+    events: [
+      { kind: "user", text: "reverser に頼んで", seq: 1, at },
+      { kind: "text", text, seq: 2, at },
+      { kind: "run_finished", status: "done", durationMs: 1, seq: 3, at },
+    ],
+  });
+  await run.openConversation(BOT_NAMES_ID);
+  const marked = await browser.until("bot の名前", BOT_NAMES, (value) => value.marked.length === 2);
+  run.same("返事の中の bot の名前にだけ付き、後から足した bot にも付く", marked!.marked, ["reverser", "note-writer"]);
+  run.check("名前の色が周りの文と違う", marked!.color !== marked!.textColor, JSON.stringify(marked));
+
+  const reverser = '[data-part="bot-name"][data-bot="reverser"]';
+  const role = "渡された文字列を逆順にして返す。";
+  const shows = (what: string, expected: string[]) => browser.until(what, BOT_NAMES, (value) => JSON.stringify(value.shown) === JSON.stringify(expected));
+  browser.hover(reverser);
+  await shows("ホバーで役割", [role]);
+  run.check("ホバーすると、定義の最初の1文が出る", true);
+  browser.screenshot("13-bot-role");
+  browser.hover(INPUT);
+  await shows("ホバーを外す", []);
+
+  browser.focus(INPUT);
+  for (let i = 0; i < 40 && browser.eval<string>(`document.activeElement?.dataset.bot ?? ""`) !== "reverser"; i++) browser.press("Shift+Tab");
+  await shows("キーボードのフォーカスで役割", [role]);
+  run.check("キーボードのフォーカスでも役割が出る", true);
+  browser.press("Escape");
+  await shows("Esc で閉じる", []);
+
+  const size = browser.size();
+  browser.viewport(375, 740);
+  browser.dark(true);
+  await sleep(600);
+  // ホバーの無い画面のタップは、click だけが届く。
+  browser.eval(`(document.querySelector('${reverser}').click(), true)`);
+  const narrow = await shows("タップで役割", [role]);
+  run.check("狭い画面とダークテーマで、押すと役割が画面の中に出る", narrow!.overflow === 0 && narrow!.color !== narrow!.textColor, JSON.stringify(narrow));
+  await sleep(600);
+  browser.screenshot("14-bot-role-narrow-dark");
+  browser.click('[data-part="page-title"]');
+  await shows("ほかの所を押して閉じる", []);
+  run.check("ほかの所を押すと閉じる", true);
+  browser.dark(false);
+  browser.viewport(...size);
 }
 
 // 返事の後に別の呼び出しで作った題が、開いたままの一覧に出て、立て直さなくても API に残る。

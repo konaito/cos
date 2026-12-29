@@ -56,6 +56,10 @@ export class Browser {
     this.ab(["click", selector]);
   }
 
+  hover(selector: string): void {
+    this.ab(["hover", selector]);
+  }
+
   focus(selector: string): void {
     this.ab(["focus", selector]);
   }
