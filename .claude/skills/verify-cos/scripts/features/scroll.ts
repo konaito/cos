@@ -20,6 +20,7 @@ const WATCH_PLACE = probe<boolean>(`(() => { const at = () => ${PLACE}; const fi
 // ホイールを回す所。狭い画面では右上にアクティビティが重なり、コピーのボタンの上ではスクロールしないことがあるので、下の帯のすぐ上に見えている段落にする。
 const WHEEL_AT = probe<{ x: number; y: number }>(`(() => { const limit = document.querySelector(".aui-thread-viewport-footer").getBoundingClientRect().top - 10; const line = [...${VIEW}.querySelectorAll(".aui-md-p")].map((e) => e.getBoundingClientRect()).filter((box) => box.bottom < limit).at(-1); return { x: Math.round(line.left + 10), y: Math.round(line.top + line.height / 2) }; })()`);
 type Seen = { top: [number, number]; gap: [number, number] };
+const PLACES = probe<Seen>("window.__places");
 // 次に開く会話の記録を、先の4割だけ届けて、残りは __release() まで待たせる。
 const HOLD_EVENTS = (count: number) => `(() => { const Real = window.EventSource; const held = []; let open = true; window.__release = () => { open = false; window.EventSource = Real; held.splice(0).forEach((run) => run()); return true; }; window.EventSource = class extends Real { set onmessage(handler) { let seen = 0; super.onmessage = (event) => { if (open && ++seen > ${count}) held.push(() => handler(event)); else handler(event); }; } }; return true; })()`;
 
@@ -108,152 +109,228 @@ async function driveLatePictures(direct: Run, width: number): Promise<void> {
   }
 }
 
-export async function driveScroll(run: Run): Promise<void> {
-  const { browser, state } = run;
-  const LINES = Array.from({ length: 12 }, (_, i) => `${i + 1}行目の書きかけ`).join("\n");
-  const loaded = (id: string) => browser.until(`会話 ${id} の読み込み`, ROOT, (root) => root?.id === id && root.loaded === "true");
-  const other = async (id: string, text: string) => {
-    const response = await fetch(`${state.url}/api/conversations/${id}/messages`, { method: "POST", headers: { "content-type": "application/json", origin: state.url }, body: JSON.stringify({ messageId: crypto.randomUUID(), text }) });
-    if (!response.ok) throw new Error(`別の接続からの送信が失敗した: ${response.status}`);
-  };
-  const running = (id: string) => browser.until("返事が始まる", ROOT, (root) => root?.id === id && root.status === "running");
+const LINES = Array.from({ length: 12 }, (_, i) => `${i + 1}行目の書きかけ`).join("\n");
 
+// 1つの幅で長い会話を読む人。末尾にいるか、位置が動いていないかを見る。
+class Reader {
+  readonly id: string;
+  readonly split: string;
+
+  constructor(
+    readonly run: Run,
+    readonly width: number,
+  ) {
+    this.id = `c-seed-long-${width}`;
+    this.split = `c-seed-split-${width}`;
+    writeSeed(run.state.home, longSeed(this.id));
+    writeSeed(run.state.home, longSeed(this.split));
+  }
+
+  async loaded(id: string): Promise<void> {
+    await this.run.browser.until(`会話 ${id} の読み込み`, ROOT, (root) => root?.id === id && root.loaded === "true");
+  }
+
+  async replying(): Promise<void> {
+    await this.run.browser.until("返事が始まる", ROOT, (root) => root?.id === this.id && root.status === "running");
+  }
+
+  async sendFromElsewhere(text: string): Promise<void> {
+    const response = await fetch(`${this.run.state.url}/api/conversations/${this.id}/messages`, { method: "POST", headers: { "content-type": "application/json", origin: this.run.state.url }, body: JSON.stringify({ messageId: crypto.randomUUID(), text }) });
+    if (!response.ok) throw new Error(`別の接続からの送信が失敗した: ${response.status}`);
+  }
+
+  wheel(delta: number): void {
+    const at = this.run.browser.eval(WHEEL_AT);
+    this.run.browser.mouse(at.x, at.y, delta);
+  }
+
+  jumpButton(): boolean {
+    return this.run.browser.eval<boolean>(`!document.querySelector(".aui-thread-scroll-to-bottom").disabled`);
+  }
+
+  async atEnd(step: string): Promise<void> {
+    const place = await still(this.run);
+    this.run.check(`${this.width}px ${step}: 末尾までの残りが 0px`, place.gap <= 1, `残り ${place.gap}px`);
+  }
+
+  unmoved(step: string): void {
+    const seen = this.run.browser.eval(PLACES);
+    this.run.check(`${this.width}px 上を読んでいる時、${step}で位置が動かない`, seen.top[1] - seen.top[0] <= 1, `scrollTop ${seen.top[0]}〜${seen.top[1]}`);
+  }
+
+  followed(step: string): void {
+    const seen = this.run.browser.eval(PLACES);
+    this.run.check(`${this.width}px ${step}: 途中もずっと末尾`, seen.gap[1] <= 1, `残りの最大 ${seen.gap[1]}px`);
+  }
+}
+
+async function openLong(reader: Reader): Promise<void> {
+  const { run, width, id } = reader;
+  const { browser } = run;
+  await run.openConversation(id);
+  run.same(`${width}px 開いた直後に、薄い状態から出る発言や道具の行が無い`, browser.eval(FADING), 0);
+  await reader.atEnd("長い会話を開く");
+
+  browser.navigate("/c/c-seed-plain");
+  await reader.loaded("c-seed-plain");
+  browser.navigate(`/c/${id}`);
+  await reader.loaded(id);
+  await reader.atEnd("切り替え");
+  browser.open(`/c/${id}`);
+  await reader.loaded(id);
+  await reader.atEnd("再読み込み");
+}
+
+async function receiveInPieces(reader: Reader): Promise<void> {
+  const { run, width, split } = reader;
+  const { browser, state } = run;
+  browser.navigate("/c/c-seed-plain");
+  await reader.loaded("c-seed-plain");
+  // 一度開いた会話は続きだけを受け取るので、まだ開いていない会話を使う。
+  browser.eval(HOLD_EVENTS(Math.floor(readLog(state, split).length * 0.4)));
+  browser.navigate(`/c/${split}`);
+  const early = await browser.until("先の分が出る", USERS, (count) => count > 0);
+  run.check(`${width}px 記録の残りはまだ届いていない`, early < 21, `${early}件`);
+  await reader.atEnd("記録の先の分だけ届いた");
+  browser.eval("window.__release()");
+  await browser.until("残りが出る", USERS, (count) => count === 21);
+  await reader.atEnd("記録の残りが後から届いた");
+}
+
+async function growComposer(reader: Reader): Promise<void> {
+  const { run, id } = reader;
+  const { browser } = run;
+  browser.navigate(`/c/${id}`);
+  browser.fill(INPUT, LINES);
+  await reader.atEnd("末尾で入力欄を12行に伸ばす");
+  browser.open(`/c/${id}`);
+  await reader.loaded(id);
+  await reader.atEnd("下書き12行の復元");
+  run.clearInput();
+  await reader.atEnd("入力欄が縮む");
+}
+
+async function followOwnReply(reader: Reader): Promise<void> {
+  const { run } = reader;
+  const { browser } = run;
+  browser.eval(WATCH_PLACE);
+  await run.send("長文を書いて");
+  await reader.atEnd("自分が送った直後");
+  await run.status("done", 60_000);
+  reader.followed("長い返事が流れる間");
+  await reader.atEnd("返事の後");
+}
+
+async function stayWhileOthersWrite(reader: Reader): Promise<void> {
+  const { run, width } = reader;
+  const { browser } = run;
+  for (const delta of [-80, -900]) {
+    browser.eval(`(${VIEW}.scrollTo({ top: ${VIEW}.scrollHeight, behavior: "instant" }), true)`);
+    await still(run);
+    run.same(`${width}px 末尾では「↓」を出さない`, reader.jumpButton(), false);
+    reader.wheel(delta);
+    const up = await still(run);
+    run.check(`${width}px ホイールで ${-delta}px 上へ動かせる`, up.gap > 20, `残り ${up.gap}px`);
+    run.same(`${width}px ${-delta}px 上では「↓」が出る`, reader.jumpButton(), true);
+
+    browser.eval(WATCH_PLACE);
+    await reader.sendFromElsewhere("ゆっくり書いて");
+    await reader.replying();
+    await run.status("done", 60_000);
+    await still(run);
+    reader.unmoved(`別の接続からの文と返事の流れ（${-delta}px 上）`);
+  }
+}
+
+async function stayWhileComposerGrows(reader: Reader): Promise<void> {
+  const { run } = reader;
+  const { browser } = run;
+  browser.eval(WATCH_PLACE);
+  browser.fill(INPUT, LINES);
+  await still(run);
+  run.clearInput();
+  await still(run);
+  reader.unmoved("入力欄の高さの変化");
+}
+
+async function stayWhileBotsReport(reader: Reader): Promise<void> {
+  const { run, width, id } = reader;
+  const { browser, state } = run;
+  await reader.sendFromElsewhere("3体に頼む");
+  await reader.replying();
+  await run.status("done");
+  const before = await still(run);
+  reader.wheel(before.gap < 500 ? -900 : -10);
+  await still(run);
+  browser.eval(WATCH_PLACE);
+  const replies = () => readLog(state, id).filter((event) => event.kind === "run_started").length;
+  const startedRuns = replies();
+  await run.settled(150_000);
+  run.check(`${width}px bot の報告で返事が始まった`, replies() > startedRuns, `${startedRuns} → ${replies()}`);
+  await still(run);
+  reader.unmoved("bot の報告で始まる返事");
+}
+
+async function jumpToEnd(reader: Reader): Promise<void> {
+  const { run } = reader;
+  const { browser } = run;
+  browser.click(".aui-thread-scroll-to-bottom");
+  await reader.atEnd("「↓」を押す");
+  browser.eval(WATCH_PLACE);
+  await reader.sendFromElsewhere("長文を書いて");
+  await reader.replying();
+  await run.status("done", 60_000);
+  await reader.atEnd("「↓」の後はまた追う");
+}
+
+async function openWhileBotsRun(reader: Reader): Promise<void> {
+  const { run, width, id } = reader;
+  const { browser } = run;
+  await reader.sendFromElsewhere("3体に頼む");
+  await reader.replying();
+  browser.navigate("/c/c-seed-plain");
+  await reader.loaded("c-seed-plain");
+  browser.navigate(`/c/${id}`);
+  await reader.loaded(id);
+  await browser.until<number>("bot の途中の行が出る", `document.querySelectorAll('[data-part="live"] > li').length`, (count) => count > 0);
+  run.same(`${width}px bot が動く会話を開いた直後に、薄い状態から出る行が無い`, browser.eval(FADING), 0);
+  await reader.atEnd("bot が動く会話を開く");
+  await run.settled(150_000);
+  await reader.atEnd("bot が動く会話を開いて待つ");
+  browser.screenshot(`01-end-${width}`);
+}
+
+async function followJobLink(reader: Reader): Promise<void> {
+  const { run, width, id } = reader;
+  const { browser, state } = run;
+  const jobId = readLog(state, id).find((event) => event.kind === "job_started")!;
+  const anchor = jobId.kind === "job_started" ? `job-${jobId.jobId}` : "";
+  browser.navigate("/c/c-seed-plain");
+  await reader.loaded("c-seed-plain");
+  browser.navigate(`/c/${id}#${anchor}`);
+  await reader.loaded(id);
+  await sleep(1500);
+  const card = browser.eval<{ top: number; from: number; to: number }>(`(() => { const list = document.querySelector('[data-part="bot-bar-scroll"]').getBoundingClientRect(); return { top: Math.round(document.getElementById(${JSON.stringify(anchor)}).getBoundingClientRect().top), from: Math.round(list.top), to: Math.round(list.bottom) }; })()`);
+  run.check(`${width}px #job- の指定では、アクティビティのそのカードへ移る`, card.top >= card.from - 1 && card.top < card.to && card.to > card.from, JSON.stringify(card));
+  await reader.atEnd("#job- の指定で開いた会話");
+}
+
+export async function driveScroll(run: Run): Promise<void> {
+  const { browser } = run;
   for (const [width, height] of [[1440, 900], [390, 844]] as const) {
     browser.viewport(width, height);
     await driveLatePictures(run, width);
-    const id = `c-seed-long-${width}`;
-    const split = `c-seed-split-${width}`;
-    writeSeed(state.home, longSeed(id));
-    writeSeed(state.home, longSeed(split));
-    const atEnd = async (step: string) => {
-      const place = await still(run);
-      run.check(`${width}px ${step}: 末尾までの残りが 0px`, place.gap <= 1, `残り ${place.gap}px`);
-    };
-    const unmoved = (step: string) => {
-      const seen = browser.eval<Seen>("window.__places");
-      run.check(`${width}px 上を読んでいる時、${step}で位置が動かない`, seen.top[1] - seen.top[0] <= 1, `scrollTop ${seen.top[0]}〜${seen.top[1]}`);
-    };
-    const followed = (step: string) => {
-      const seen = browser.eval<Seen>("window.__places");
-      run.check(`${width}px ${step}: 途中もずっと末尾`, seen.gap[1] <= 1, `残りの最大 ${seen.gap[1]}px`);
-    };
-
-    await run.openConversation(id);
-    run.same(`${width}px 開いた直後に、薄い状態から出る発言や道具の行が無い`, browser.eval(FADING), 0);
-    await atEnd("長い会話を開く");
-
-    browser.navigate("/c/c-seed-plain");
-    await loaded("c-seed-plain");
-    browser.navigate(`/c/${id}`);
-    await loaded(id);
-    await atEnd("切り替え");
-    browser.open(`/c/${id}`);
-    await loaded(id);
-    await atEnd("再読み込み");
-
-    browser.navigate("/c/c-seed-plain");
-    await loaded("c-seed-plain");
-    // 一度開いた会話は続きだけを受け取るので、まだ開いていない会話を使う。
-    browser.eval(HOLD_EVENTS(Math.floor(readLog(state, split).length * 0.4)));
-    browser.navigate(`/c/${split}`);
-    const early = await browser.until("先の分が出る", USERS, (count) => count > 0);
-    run.check(`${width}px 記録の残りはまだ届いていない`, early < 21, `${early}件`);
-    await atEnd("記録の先の分だけ届いた");
-    browser.eval("window.__release()");
-    await browser.until("残りが出る", USERS, (count) => count === 21);
-    await atEnd("記録の残りが後から届いた");
-
-    browser.navigate(`/c/${id}`);
-    browser.fill(INPUT, LINES);
-    await atEnd("末尾で入力欄を12行に伸ばす");
-    browser.open(`/c/${id}`);
-    await loaded(id);
-    await atEnd("下書き12行の復元");
-    run.clearInput();
-    await atEnd("入力欄が縮む");
-
-    browser.eval(WATCH_PLACE);
-    await run.send("長文を書いて");
-    await atEnd("自分が送った直後");
-    await run.status("done", 60_000);
-    followed("長い返事が流れる間");
-    await atEnd("返事の後");
-
-    // ここから、上を読んでいる時。
-    const wheel = (delta: number) => {
-      const at = browser.eval(WHEEL_AT);
-      browser.mouse(at.x, at.y, delta);
-    };
-    const button = () => browser.eval<boolean>(`!document.querySelector(".aui-thread-scroll-to-bottom").disabled`);
-    for (const delta of [-80, -900]) {
-      browser.eval(`(${VIEW}.scrollTo({ top: ${VIEW}.scrollHeight, behavior: "instant" }), true)`);
-      await still(run);
-      run.same(`${width}px 末尾では「↓」を出さない`, button(), false);
-      wheel(delta);
-      const up = await still(run);
-      run.check(`${width}px ホイールで ${-delta}px 上へ動かせる`, up.gap > 20, `残り ${up.gap}px`);
-      run.same(`${width}px ${-delta}px 上では「↓」が出る`, button(), true);
-
-      browser.eval(WATCH_PLACE);
-      await other(id, "ゆっくり書いて");
-      await running(id);
-      await run.status("done", 60_000);
-      await still(run);
-      unmoved(`別の接続からの文と返事の流れ（${-delta}px 上）`);
-    }
-
-    browser.eval(WATCH_PLACE);
-    browser.fill(INPUT, LINES);
-    await still(run);
-    run.clearInput();
-    await still(run);
-    unmoved("入力欄の高さの変化");
-
-    await other(id, "3体に頼む");
-    await running(id);
-    await run.status("done");
-    const before = await still(run);
-    wheel(before.gap < 500 ? -900 : -10);
-    await still(run);
-    browser.eval(WATCH_PLACE);
-    const replies = () => readLog(state, id).filter((event) => event.kind === "run_started").length;
-    const startedRuns = replies();
-    await run.settled(150_000);
-    run.check(`${width}px bot の報告で返事が始まった`, replies() > startedRuns, `${startedRuns} → ${replies()}`);
-    await still(run);
-    unmoved("bot の報告で始まる返事");
-
-    browser.click(".aui-thread-scroll-to-bottom");
-    await atEnd("「↓」を押す");
-    browser.eval(WATCH_PLACE);
-    await other(id, "長文を書いて");
-    await running(id);
-    await run.status("done", 60_000);
-    await atEnd("「↓」の後はまた追う");
-
-    await other(id, "3体に頼む");
-    await running(id);
-    browser.navigate("/c/c-seed-plain");
-    await loaded("c-seed-plain");
-    browser.navigate(`/c/${id}`);
-    await loaded(id);
-    await browser.until<number>("bot の途中の行が出る", `document.querySelectorAll('[data-part="live"] > li').length`, (count) => count > 0);
-    run.same(`${width}px bot が動く会話を開いた直後に、薄い状態から出る行が無い`, browser.eval(FADING), 0);
-    await atEnd("bot が動く会話を開く");
-    await run.settled(150_000);
-    await atEnd("bot が動く会話を開いて待つ");
-    browser.screenshot(`01-end-${width}`);
-
-    const jobId = readLog(state, id).find((event) => event.kind === "job_started")!;
-    const anchor = jobId.kind === "job_started" ? `job-${jobId.jobId}` : "";
-    browser.navigate("/c/c-seed-plain");
-    await loaded("c-seed-plain");
-    browser.navigate(`/c/${id}#${anchor}`);
-    await loaded(id);
-    await sleep(1500);
-    const card = browser.eval<{ top: number; from: number; to: number }>(`(() => { const list = document.querySelector('[data-part="bot-bar-scroll"]').getBoundingClientRect(); return { top: Math.round(document.getElementById(${JSON.stringify(anchor)}).getBoundingClientRect().top), from: Math.round(list.top), to: Math.round(list.bottom) }; })()`);
-    run.check(`${width}px #job- の指定では、アクティビティのそのカードへ移る`, card.top >= card.from - 1 && card.top < card.to && card.to > card.from, JSON.stringify(card));
-    await atEnd("#job- の指定で開いた会話");
+    const reader = new Reader(run, width);
+    await openLong(reader);
+    await receiveInPieces(reader);
+    await growComposer(reader);
+    await followOwnReply(reader);
+    await stayWhileOthersWrite(reader);
+    await stayWhileComposerGrows(reader);
+    await stayWhileBotsReport(reader);
+    await jumpToEnd(reader);
+    await openWhileBotsRun(reader);
+    await followJobLink(reader);
   }
   browser.viewport(1440, 900);
   run.noErrors();

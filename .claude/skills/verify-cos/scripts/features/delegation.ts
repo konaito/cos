@@ -5,7 +5,7 @@ import { Run } from "../lib/run.ts";
 import { api, jobStatuses, readLog } from "../lib/server.ts";
 import { probe } from "../lib/browser.ts";
 
-export async function driveDelegation(run: Run): Promise<void> {
+async function showRecorded(run: Run): Promise<void> {
   const { browser, state } = run;
   const seed = "c-seed-two-bots";
   await run.openConversation(seed);
@@ -45,7 +45,10 @@ export async function driveDelegation(run: Run): Promise<void> {
   );
   run.check("bot の会話と報告が開ける", opened.transcript && opened.reply > 0, JSON.stringify(opened));
   browser.screenshot("01-record");
+}
 
+async function showRealRecord(run: Run): Promise<void> {
+  const { browser, state } = run;
   const listed = await api<ConversationSummary[]>(state, "/api/conversations");
   const real = listed.find((conversation) => {
     if (conversation.id.startsWith("c-seed-")) return false;
@@ -67,7 +70,10 @@ export async function driveDelegation(run: Run): Promise<void> {
   } else {
     console.log("SKIP delegation / 本物の記録（同時の委譲がある会話が写しに無い）");
   }
+}
 
+async function runTwoAtOnce(run: Run): Promise<void> {
+  const { browser, state } = run;
   await run.newConversation();
   await run.send("同時に2件頼む。文字数と逆順");
   const both = await browser.until(
@@ -113,7 +119,10 @@ export async function driveDelegation(run: Run): Promise<void> {
   const woken = browser.eval(COUNTS);
   run.check("話しかけなくても、報告を受けた CoS の返事が後ろに付く", woken.users === 1 && woken.cos >= 2 && browser.eval(LAST_COS_LENGTH).length > 0, JSON.stringify([woken.users, woken.cos]));
   browser.screenshot("04-two-done");
+}
 
+async function runManager(run: Run): Promise<void> {
+  const { browser } = run;
   await run.newConversation();
   await run.send("マネージャーに頼む。文字数と逆順");
   const NESTED = probe<string[][]>(`[...document.querySelectorAll("[data-job-id] [data-job-id]")].map((e) => [e.dataset.botId, e.dataset.jobStatus, e.parentElement.closest("[data-job-id]").dataset.botId])`);
@@ -127,7 +136,10 @@ export async function driveDelegation(run: Run): Promise<void> {
   browser.click('[data-bot-id="counter-manager"] > [data-slot="task-card-transcript"] > [data-part="transcript"] > summary');
   run.same("開くと、bot の会話の中にワーカーのカードがある", browser.eval(NESTED), [["count-worker", "done", "counter-manager"], ["reverse-worker", "done", "counter-manager"]]);
   browser.screenshot("07-nested-done");
+}
 
+async function followJobLink(run: Run): Promise<void> {
+  const { browser, state } = run;
   const managed = browser.eval(ROOT)!.id;
   const worker = readLog(state, managed).find((event) => event.kind === "job_started" && event.botId === "reverse-worker");
   if (worker?.kind !== "job_started") throw new Error("ワーカーの記録が無い");
@@ -150,7 +162,10 @@ export async function driveDelegation(run: Run): Promise<void> {
   browser.viewport(...size);
   // 幅を戻すと左のサイドバーが動くので、落ち着いてから次を打つ。
   await sleep(600);
+}
 
+async function showRefusedAndFailed(run: Run): Promise<void> {
+  const { browser } = run;
   await run.send("bot が止められる依頼");
   await browser.until<number>("止められた呼び出し", `document.querySelectorAll('[data-tool-name="mcp__cos__start_bot"][data-tool-state="error"]').length`, (count) => count === 1, 30_000);
   await run.settled();
@@ -164,6 +179,15 @@ export async function driveDelegation(run: Run): Promise<void> {
   );
   run.check("失敗した委譲は error で、返ってきたものが開いて見える", failed.open && failed.length > 0, JSON.stringify(failed));
   browser.screenshot("05-failed");
+}
+
+export async function driveDelegation(run: Run): Promise<void> {
+  await showRecorded(run);
+  await showRealRecord(run);
+  await runTwoAtOnce(run);
+  await runManager(run);
+  await followJobLink(run);
+  await showRefusedAndFailed(run);
   await driveNested(run);
   run.noErrors();
   run.offline();

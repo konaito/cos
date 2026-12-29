@@ -14,12 +14,8 @@ async function setTunnel(state: State, up: boolean): Promise<void> {
   if (!response.ok) throw new Error(`偽のトンネルを切り替えられなかった: ${response.status}`);
 }
 
-export async function driveSite(direct: Run): Promise<void> {
-  const local = direct.state;
-  const state: State = { ...local, url: local.siteUrl };
-  const run = new Run(state, "site", direct.checks);
+async function streamThroughSite(run: Run): Promise<string> {
   const { browser } = run;
-
   browser.open("/");
   await browser.until("会話の一覧", CONVERSATION_LINKS, (count) => count > 0);
   run.same("つながっている間は、切断の表示が無い", browser.eval(PROBLEM), null);
@@ -31,7 +27,11 @@ export async function driveSite(direct: Run): Promise<void> {
   const lengths = browser.eval<number[]>("window.__cosLengths");
   run.check("サイトを通しても、文が途中から流れてくる", lengths.length >= 3, `長さの変化 ${lengths.join(",").slice(0, 200)}`);
   browser.screenshot("01-streamed");
+  return id;
+}
 
+async function pickModel(run: Run, local: State): Promise<void> {
+  const { browser } = run;
   // 選ぶ操作は POST なので、中継と Origin の許可がここで通る。
   const sitePicked = async (model: string) => {
     await browser.until("サイトでもモデルの選択が出る", PICKER, (value) => value !== null);
@@ -41,7 +41,10 @@ export async function driveSite(direct: Run): Promise<void> {
   };
   run.same("サイトを通してモデルを選べる", await sitePicked("opus"), { model: "opus" });
   run.same("サイトを通して既定に戻せる", await sitePicked(""), {});
+}
 
+async function cutTunnel(run: Run, local: State): Promise<void> {
+  const { browser } = run;
   const slowId = await run.startConversation("ゆっくり書いて");
   await browser.until("流れ始める", LAST_COS_LENGTH, (value) => value.length > 0);
   await setTunnel(local, false);
@@ -56,7 +59,10 @@ export async function driveSite(direct: Run): Promise<void> {
   if (browser.eval(COUNTS).stop) browser.click('[data-testid="stop"]');
   await browser.until("1通が終わる", ROOT, (root) => root !== null && root.status !== "running", 60_000);
   run.check("サーバーの記録も終わっている", readLog(local, slowId).some((event) => event.kind === "run_finished"));
+}
 
+async function stopAndRecover(run: Run, local: State, id: string): Promise<void> {
+  const { browser } = run;
   await stopServer(local);
   browser.open("/");
   await browser.until("サーバーを止めると、開いたままの画面に出る", PROBLEM, (value) => value === "unreachable", 25_000);
@@ -75,8 +81,22 @@ export async function driveSite(direct: Run): Promise<void> {
   await browser.until("2通目が送れる", COUNTS, (value) => value.users === 2);
   await run.status("done");
   run.check("復帰の後に送れる", true);
+}
+
+async function showImages(run: Run, local: State): Promise<void> {
+  const { browser } = run;
   const shown = await openImages(run, local);
   run.check("サイトを通しても画像が表示される", shown.every((image) => image.width > 0), JSON.stringify(shown));
   browser.screenshot("06-images");
+}
+
+export async function driveSite(direct: Run): Promise<void> {
+  const local = direct.state;
+  const run = new Run({ ...local, url: local.siteUrl }, "site", direct.checks);
+  const id = await streamThroughSite(run);
+  await pickModel(run, local);
+  await cutTunnel(run, local);
+  await stopAndRecover(run, local, id);
+  await showImages(run, local);
   run.offline();
 }

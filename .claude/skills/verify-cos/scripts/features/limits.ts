@@ -8,10 +8,8 @@ import { Run } from "../lib/run.ts";
 import { api, jobStatuses, readLog } from "../lib/server.ts";
 import { buildSeeds, writeSeed } from "../seed.ts";
 
-export async function driveLimits(run: Run): Promise<void> {
+async function showStopped(run: Run): Promise<void> {
   const { browser, state } = run;
-  const serverBefore = await api<ServerState>(state, "/api/state");
-
   for (const status of ["timeout", "max_turns", "error", "aborted"] as const) {
     await run.openConversation(`c-seed-${status.replace("_", "-")}`);
     const root = browser.eval(ROOT);
@@ -27,7 +25,10 @@ export async function driveLimits(run: Run): Promise<void> {
     }
     browser.screenshot(`01-${status}`);
   }
+}
 
+async function showInterrupted(run: Run): Promise<void> {
+  const { browser } = run;
   await run.openConversation("c-seed-interrupted");
   await browser.until("途中で終わった記録が aborted になる", ROOT, (root) => root?.status === "aborted", 30_000);
   const cut = browser.eval(COUNTS);
@@ -38,7 +39,10 @@ export async function driveLimits(run: Run): Promise<void> {
     JSON.stringify({ notices: cut.notices, cards: cutCards.map((card) => card.status) }),
   );
   browser.screenshot("02-interrupted");
+}
 
+async function confirmLate(run: Run): Promise<void> {
+  const { browser, state } = run;
   // サーバーは、開いた会話の途中の返事を閉じる。閉じられないのは、控えが欠け、Claude Code の記録も読めないときだけ。
   const openRecord = "c-seed-open-record";
   writeSeed(state.home, { ...buildSeeds(FIXTURES).find((seed) => seed.id === "c-seed-interrupted")!, id: openRecord });
@@ -59,7 +63,10 @@ export async function driveLimits(run: Run): Promise<void> {
   }
   const recovered = await browser.until("確認が届くと中断になる", ROOT, (root) => root?.status === "aborted", 30_000);
   run.same("確認の通信が1回落ちても、届いた後に中断になる", [recovered?.status, browser.eval(COUNTS).notices.at(-1)?.interrupted], ["aborted", "true"]);
+}
 
+async function showRecordedLimit(run: Run, alreadyLimited: boolean): Promise<void> {
+  const { browser, state } = run;
   await run.openConversation("c-seed-usage-limit");
   const seedLimit = readLog(state, "c-seed-usage-limit").find((event) => event.kind === "run_finished");
   const limited = browser.eval(COUNTS);
@@ -72,14 +79,17 @@ export async function driveLimits(run: Run): Promise<void> {
   run.same("利用上限の状態", browser.eval(ROOT)?.status, "usage_limit");
   browser.screenshot("03-usage-limit-record");
 
-  if (serverBefore.limit === undefined) {
+  if (!alreadyLimited) {
     await run.openConversation("c-seed-plain");
     const plain = browser.eval(COUNTS);
     run.same("普通に終わった会話には何も出ない", { notices: plain.notices.length, banners: plain.banners.length }, { notices: 0, banners: 0 });
   } else {
     console.log("SKIP limits / 普通に終わった会話（このサーバーは前の drive で利用上限に当たっている）");
   }
+}
 
+async function hitLimit(run: Run): Promise<void> {
+  const { browser, state } = run;
   await run.newConversation();
   await run.send("上限に当たる依頼");
   await run.status("usage_limit");
@@ -94,6 +104,15 @@ export async function driveLimits(run: Run): Promise<void> {
   browser.open("/bots");
   const onBots = await browser.until("bot の画面の利用上限", COUNTS, (value) => value.banners.length === 1);
   run.same("会話の外でも利用上限が出る", onBots.banners[0]?.source, "server");
+}
+
+export async function driveLimits(run: Run): Promise<void> {
+  const serverBefore = await api<ServerState>(run.state, "/api/state");
+  await showStopped(run);
+  await showInterrupted(run);
+  await confirmLate(run);
+  await showRecordedLimit(run, serverBefore.limit !== undefined);
+  await hitLimit(run);
   run.noErrors();
   run.offline();
 }

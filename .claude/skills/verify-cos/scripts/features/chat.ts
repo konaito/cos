@@ -38,7 +38,7 @@ async function driveImages(run: Run): Promise<void> {
   browser.viewport(...size);
 }
 
-export async function driveChat(run: Run): Promise<void> {
+async function openFirst(run: Run): Promise<ConversationSummary[]> {
   const { browser, state } = run;
   browser.open("/");
   await browser.until("最初の画面が新しい会話で開く", ROOT, (root) => root?.id === "" && root.loaded === "true");
@@ -48,7 +48,11 @@ export async function driveChat(run: Run): Promise<void> {
   const listed = await api<ConversationSummary[]>(state, "/api/conversations");
   const links = browser.eval<string[]>(`[...document.querySelectorAll("[data-conversation-link]")].map((e) => e.dataset.conversationLink)`);
   run.same("会話の一覧が API と同じ", links, listed.map((conversation) => conversation.id));
+  return listed;
+}
 
+async function openInARow(run: Run, listed: ConversationSummary[]): Promise<void> {
+  const { browser } = run;
   for (const { id: past } of listed.slice(0, 8)) await run.openConversation(past);
   run.check("会話のページを8回続けて開いても、読み込みが止まらない", true);
   browser.eval<null>("(history.back(), null)");
@@ -59,7 +63,10 @@ export async function driveChat(run: Run): Promise<void> {
     (value) => value.id === previous && value.state === "open" && !value.notice,
   );
   run.check("戻る操作で開いた前の会話も、サーバーにつながる", true);
+}
 
+async function startNew(run: Run, listed: ConversationSummary[]): Promise<void> {
+  const { browser, state } = run;
   await run.openConversation(listed[0]!.id);
   run.same("一覧から過去の会話が開く", browser.eval(ROOT)?.id, listed[0]!.id);
   await run.newConversation();
@@ -75,7 +82,10 @@ export async function driveChat(run: Run): Promise<void> {
   );
   run.same("変換中の Enter では送信されない", composing, { users: 0, value: "へんかん" });
   browser.fill(INPUT, "");
+}
 
+async function sendAndRead(run: Run): Promise<string> {
+  const { browser, state } = run;
   browser.eval(WATCH_STREAM);
   await run.sendWithEnter("ありがとう");
   const id = await run.createdId();
@@ -92,7 +102,11 @@ export async function driveChat(run: Run): Promise<void> {
   const startedRun = log.find((event) => event.kind === "run_started");
   run.same("答えたのは偽の claude", startedRun?.kind === "run_started" ? startedRun.profile : undefined, PROFILE);
   browser.screenshot("02-replied");
+  return id;
+}
 
+async function stopReply(run: Run, id: string): Promise<void> {
+  const { browser, state } = run;
   await run.send("ゆっくり書いて");
   await browser.until("止めるボタン", COUNTS, (value) => value.stop);
   await browser.until("流れ始める", LAST_COS_LENGTH, (value) => value.length > 0);
@@ -108,6 +122,14 @@ export async function driveChat(run: Run): Promise<void> {
   const after = await api<ConversationSummary>(state, `/api/conversations/${id}`);
   run.same("サーバーでも止まっている", { running: after.running, lastStatus: after.lastStatus }, { running: false, lastStatus: "aborted" });
   browser.screenshot("04-stopped");
+}
+
+export async function driveChat(run: Run): Promise<void> {
+  const listed = await openFirst(run);
+  await openInARow(run, listed);
+  await startNew(run, listed);
+  const id = await sendAndRead(run);
+  await stopReply(run, id);
   await driveModelPicker(run);
   await driveDrafts(run);
   await driveImages(run);

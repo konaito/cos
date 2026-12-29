@@ -93,19 +93,21 @@ const RING_LOOK = probe<RingLook>(`(() => {
 type Rings = { open: string; rows: Record<string, number>; heading: number | null; bar: boolean; bots: Record<string, number> };
 type RingLook = { row: number; ring: [number, number]; digits: number; animation: string };
 
-export async function driveRunning(run: Run): Promise<void> {
+const quiet = (rings: Rings) => rings.heading === null && !rings.bar && Object.keys(rings.bots).length === 0;
+const busy = (rings: Rings) => (rings.heading ?? 0) > 0;
+
+// 切り替えた直後は色が移り変わる途中なので、落ち着いてから撮る。
+async function shoot({ browser }: Run, name: string): Promise<void> {
+  browser.screenshot(`${name}-light`);
+  browser.dark(true);
+  await sleep(400);
+  browser.screenshot(`${name}-dark`);
+  browser.dark(false);
+  await sleep(400);
+}
+
+async function startCrowd(run: Run): Promise<string> {
   const { browser } = run;
-  const quiet = (rings: Rings) => rings.heading === null && !rings.bar && Object.keys(rings.bots).length === 0;
-  const busy = (rings: Rings) => (rings.heading ?? 0) > 0;
-  // 切り替えた直後は色が移り変わる途中なので、落ち着いてから撮る。
-  const shoot = async (name: string) => {
-    browser.screenshot(`${name}-light`);
-    browser.dark(true);
-    await sleep(400);
-    browser.screenshot(`${name}-dark`);
-    browser.dark(false);
-    await sleep(400);
-  };
   browser.viewport(1440, 900, 3);
   await run.openHome();
   browser.eval(WATCH_RINGS);
@@ -114,29 +116,33 @@ export async function driveRunning(run: Run): Promise<void> {
   const crowd = await run.createdId();
   const thinking = await browser.until("CoS だけが考えている間の輪", RINGS, (value) => value.rows[crowd] === 0, 5000);
   run.check("bot を呼ぶ前は、行に数字なしの輪が出て、右のバーもボタンも出ない", quiet(thinking), JSON.stringify(thinking));
-  await shoot("01-thinking");
+  await shoot(run, "01-thinking");
   const first = await browser.until("1桁の数", RINGS, (value) => (value.rows[crowd] ?? 0) >= 1 && busy(value));
   run.check("0体から1体になると、右のバーが開く", first.bar, JSON.stringify(first));
-  await shoot("02-one-digit-open");
+  await shoot(run, "02-one-digit-open");
   browser.click(TOGGLE_BAR);
   const closed = browser.eval(RINGS);
   run.check("12体になる前に畳む", !closed.bar && closed.heading !== null && closed.heading < 12, JSON.stringify(closed));
+  return crowd;
+}
 
+async function showCrowd(run: Run, crowd: string): Promise<void> {
+  const { browser } = run;
   const full = await browser.until("12体が動く", RINGS, (value) => value.rows[crowd] === 12, 20_000);
   run.check("畳んだまま増えても開き直さず、ボタンには開いている会話の数が出る", !full.bar && full.heading === 12, JSON.stringify(full));
-  await shoot("03-two-digits-closed");
+  await shoot(run, "03-two-digits-closed");
   browser.click(TOGGLE_BAR);
   run.same("開くと、同じ bot が何体動いているかがバーの行で分かる", browser.eval(RINGS).bots, { "char-counter": 12 });
-  await shoot("04-two-digits-open");
+  await shoot(run, "04-two-digits-open");
   for (const [width, height, name] of [[900, 800, "middle"], [390, 700, "narrow"]] as const) {
     browser.viewport(width, height, 2);
     await sleep(400);
     const layout = browser.eval(BAR_LAYOUT);
     run.check(`幅${width}pxでも、バーが画面に収まり入力欄を塞がない`, layout.inside && layout.clearOfComposer && layout.overflow <= 0, JSON.stringify(layout));
-    await shoot(`04-${name}-open`);
+    await shoot(run, `04-${name}-open`);
     browser.click(TOGGLE_BAR);
     run.same(`幅${width}pxでも畳める`, browser.eval(BAR).open, false);
-    await shoot(`04-${name}-closed`);
+    await shoot(run, `04-${name}-closed`);
     browser.click(TOGGLE_BAR);
   }
   browser.viewport(1440, 900, 3);
@@ -147,7 +153,10 @@ export async function driveRunning(run: Run): Promise<void> {
   run.same("動きを減らす設定では回らない", browser.eval(RING_LOOK).animation, "none");
   browser.reducedMotion(false);
   run.same("ふだんは回る", browser.eval(RING_LOOK).animation, "spin");
+}
 
+async function runBeside(run: Run, crowd: string): Promise<void> {
+  const { browser } = run;
   await run.newConversation();
   const home = browser.eval(RINGS);
   run.check("会話を開いていないときは、右のバーもボタンも出ず、一覧の行だけに数が出る", quiet(home) && home.rows[crowd] === 12, JSON.stringify(home));
@@ -155,7 +164,7 @@ export async function driveRunning(run: Run): Promise<void> {
   const slow = await run.createdId();
   const other = await browser.until("2つの会話が動く", RINGS, (value) => value.rows[slow] === 0 && value.open === slow, 5000);
   run.check("別の会話で動いている bot は、開いている会話のバーに出ない", quiet(other) && other.rows[crowd] === 12, JSON.stringify(other));
-  await shoot("05-other-conversation");
+  await shoot(run, "05-other-conversation");
 
   browser.click(`[data-conversation-link="${crowd}"]`);
   await browser.until("元の会話へ戻る", RINGS, (value) => value.open === crowd && value.bar, 5000);
@@ -165,6 +174,10 @@ export async function driveRunning(run: Run): Promise<void> {
   browser.click(`[data-conversation-link="${crowd}"]`);
   const back = await browser.until("もう一度戻る", RINGS, (value) => value.open === crowd && value.heading !== null, 5000);
   run.check("畳んだ会話は、切り替えて戻っても畳んだまま", !back.bar, JSON.stringify(back));
+}
+
+async function finishCrowd(run: Run, crowd: string): Promise<void> {
+  const { browser } = run;
   await run.settled();
   await browser.until("終わった会話の輪が消える", RINGS, (value) => value.rows[crowd] === undefined, 6000);
   const seen = browser.eval<Rings[]>("window.__rings");
@@ -188,7 +201,10 @@ export async function driveRunning(run: Run): Promise<void> {
   browser.viewport(1440, 900, 3);
   await sleep(600);
   browser.click(TOGGLE_BAR);
+}
 
+async function runAgain(run: Run, crowd: string): Promise<void> {
+  const { browser } = run;
   await run.send("同時に2件頼む。文字数と逆順");
   const again = await browser.until("0体に戻った会話でまた動く", RINGS, busy, 20_000);
   run.check("いったん0体になった会話は、また1体目が動くと開く", again.bar, JSON.stringify(again));
@@ -197,14 +213,26 @@ export async function driveRunning(run: Run): Promise<void> {
   const reloaded = await browser.until("読み込み直す", RINGS, busy, 10_000);
   run.check("読み込み直すと、畳んだ記憶は消えて開く", reloaded.bar, JSON.stringify(reloaded));
   await run.settled();
+}
 
+async function countNested(run: Run): Promise<void> {
+  const { browser } = run;
   const managed = await run.startConversation("マネージャーに頼む。文字数と逆順");
   const nested = await browser.until("マネージャーとワーカー2体が動く", RINGS, (value) => value.rows[managed] === 3, 20_000);
   run.same("bot の下で動く bot も1体と数える", [nested.heading, Object.entries(nested.bots).sort()], [3, [["count-worker", 1], ["counter-manager", 1], ["reverse-worker", 1]]]);
   browser.screenshot("07-nested");
   await run.settled();
   await browser.until("入れ子が終わると輪が消える", RINGS, (value) => value.rows[managed] === undefined && value.heading === 0 && Object.keys(value.bots).length === 0, 6000);
-  browser.viewport(1440, 900);
+}
+
+export async function driveRunning(run: Run): Promise<void> {
+  const crowd = await startCrowd(run);
+  await showCrowd(run, crowd);
+  await runBeside(run, crowd);
+  await finishCrowd(run, crowd);
+  await runAgain(run, crowd);
+  await countNested(run);
+  run.browser.viewport(1440, 900);
   run.noErrors();
   run.offline();
 }

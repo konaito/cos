@@ -101,9 +101,8 @@ async function driveClash(run: Run): Promise<void> {
   }
 }
 
-export async function driveBots(run: Run): Promise<void> {
+async function showList(run: Run): Promise<BotSummary[]> {
   const { browser, state } = run;
-  await driveSidebar(run);
   await browser.until<number>("bot の一覧", `document.querySelectorAll("[data-bot-name]").length`, (count) => count > 0);
   await sleep(400);
   const bots = await api<BotSummary[]>(state, "/api/bots");
@@ -127,11 +126,11 @@ export async function driveBots(run: Run): Promise<void> {
   run.check("許していない追加の bot に、要る権限が出る", extra?.access === "none" && extra.missing === "write" && extra.notice.includes(`bots.${extra.name}.access`), JSON.stringify(extra));
   browser.screenshot("01-list");
 
-  const target = bots.find((bot) => bot.jobCount > 0 && bot.memoryFileCount > 0);
-  if (!target) {
-    run.check("仕事と記憶のある bot がいる", false, "seed の前提が崩れている");
-    return;
-  }
+  return bots;
+}
+
+async function showDetail(run: Run, target: BotSummary): Promise<void> {
+  const { browser, state } = run;
   browser.click(`[data-bot-name="${target.name}"] a`);
   await browser.untilTrue("bot の詳細", `document.querySelector('[data-part="definition"]') !== null`);
   const detail = await api<BotDetail>(state, `/api/bots/${encodeURIComponent(target.name)}`);
@@ -150,6 +149,17 @@ export async function driveBots(run: Run): Promise<void> {
   const landed = await browser.until("仕事のカードへ移る", FOCUSED(job.jobId), (value) => value.focused && value.visible);
   run.same("仕事から元の会話のカードへ飛べる", landed, { focused: true, visible: true, hash: `#job-${job.jobId}` });
   browser.screenshot("03-jump");
+}
+
+export async function driveBots(run: Run): Promise<void> {
+  await driveSidebar(run);
+  const bots = await showList(run);
+  const target = bots.find((bot) => bot.jobCount > 0 && bot.memoryFileCount > 0);
+  if (!target) {
+    run.check("仕事と記憶のある bot がいる", false, "seed の前提が崩れている");
+    return;
+  }
+  await showDetail(run, target);
   await driveBotOrderUpdate(run);
   await driveClash(run);
   run.noErrors();
