@@ -13,6 +13,22 @@ const LAYOUT = probe<{ below: number; page: number; wide: number }>(`(() => {
   const composer = document.querySelector('[data-slot="aui_composer-shell"]').getBoundingClientRect();
   return { below: Math.round(innerHeight - composer.bottom), page: document.documentElement.scrollHeight - innerHeight, wide: view.scrollWidth - view.clientWidth };
 })()`);
+// 上の帯の並び。
+type Header = { buttons: string[]; lefts: number[]; gap: number | null; sizes: string[]; mark: boolean; markBefore: boolean; overlap: boolean; codeInset: number };
+const HEADERS = probe<Header[]>(`[...document.querySelectorAll('[data-part="shell-block"]')].map((b) => {
+  const head = b.querySelector('[data-part="shell-header"]');
+  const buttons = [...head.querySelectorAll('button')];
+  const rects = buttons.map((e) => e.getBoundingClientRect());
+  const mark = head.querySelector('[data-part="command-mark"]')?.getBoundingClientRect();
+  const parts = [head.querySelector('[data-part="shell-language"]').getBoundingClientRect(), ...(mark ? [mark] : []), ...rects];
+  return {
+    buttons: buttons.map((e) => e.dataset.testid), lefts: rects.map((r) => Math.round(r.left)),
+    gap: rects.length === 2 ? Math.round(rects[1].left - rects[0].right) : null,
+    sizes: rects.map((r) => Math.round(r.width) + "x" + Math.round(r.height)), mark: !!mark,
+    markBefore: !mark || mark.right <= rects[0].left,
+    overlap: parts.some((r, i) => i > 0 && r.left < parts[i - 1].right - 0.5),
+    codeInset: Math.round(b.querySelector('[data-part="shell-code"]').getBoundingClientRect().left - head.getBoundingClientRect().left) };
+})`);
 const ASSISTANTS = probe<number>(`document.querySelectorAll('[data-role="assistant"]').length`);
 
 export async function driveCommands(run: Run): Promise<void> {
@@ -42,22 +58,37 @@ export async function driveCommands(run: Run): Promise<void> {
   );
   look(6, "01-blocked");
 
+  const idle = browser.eval(HEADERS);
+  run.same(
+    "上の帯は再生、コピーの順で、動かせないブロックはコピーだけ",
+    idle.map((each) => each.buttons),
+    [...Array(4).fill(["run-command", "copy-command"]), ...Array(3).fill(["copy-command"])],
+  );
+  run.check("再生とコピーは同じ大きさで隣どうし、コードは左端から出る", idle.every((each) => new Set(each.sizes).size === 1 && each.codeInset === 0 && (each.gap === null || (each.gap >= 0 && each.gap <= 4))), JSON.stringify(idle));
+  const steady = (nth: number, status: string) => {
+    const now = browser.eval(HEADERS)[nth]!;
+    run.check(`${status}の印は再生の左に出て、ボタンは動かない`, now.mark && now.markBefore && !now.overlap && JSON.stringify(now.lefts) === JSON.stringify(idle[nth]!.lefts), JSON.stringify({ idle: idle[nth], now }));
+  };
+
   const before = browser.eval(ASSISTANTS);
   at(0, '[data-testid="run-command"]');
   await until(0, "running");
   await browser.until("実行中の出力が流れる", BLOCKS, (blocks) => blocks[0]!.output.includes("始め"));
   run.check("実行中は停止ボタンに替わる", browser.eval<boolean>(`!!document.querySelector('[data-nth="0"] [data-testid="stop-command"]')`));
+  steady(0, "実行中");
   look(0, "02-running");
   await until(0, "done");
   run.check("成功の終了コードと時間が出る", /成功 · 終了コード 0 · .+秒/.test(block(0).facts), block(0).facts);
   run.check("出力が1つにつながる", block(0).output.includes("始め\n終わり"), block(0).output);
   await browser.until("持ち主が打たなくても CoS が続ける", ASSISTANTS, (count) => count > before);
   await run.settled();
+  steady(0, "成功");
   look(0, "03-done");
 
   at(1, '[data-testid="run-command"]');
   await until(1, "failed");
   run.check("失敗の終了コードが出る", /失敗 · 終了コード [1-9]/.test(block(1).facts), block(1).facts);
+  steady(1, "失敗");
   look(1, "04-failed");
   await run.settled();
 
@@ -100,5 +131,7 @@ export async function driveCommands(run: Run): Promise<void> {
   look(3, "07-narrow-long");
   const narrow = browser.eval(LAYOUT);
   run.check("狭い画面でも、横にはみ出さず、下に空白が出ない", narrow.page <= 0 && narrow.wide <= 0 && narrow.below < 130, JSON.stringify(narrow));
+  const headers = browser.eval(HEADERS);
+  run.check("狭い画面でも、帯の言語名、印、ボタンが重ならない", headers.every((each) => !each.overlap && each.markBefore), JSON.stringify(headers));
   run.noErrors();
 }
