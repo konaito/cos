@@ -196,6 +196,8 @@ async function driveBotNames(run: Run): Promise<void> {
   run.check("ほかの所を押すと閉じる", true);
   browser.dark(false);
   browser.viewport(...size);
+  // 幅を戻すとサイドバーが作り直される。次の場面が押すボタンが出るまで待つ。
+  await browser.untilTrue("広い画面のサイドバーが戻る", `(document.querySelector('${NEW_CONVERSATION}')?.getBoundingClientRect().width ?? 0) > 0`);
 }
 
 // 返事の後に別の呼び出しで作った題が、開いたままの一覧に出て、立て直さなくても API に残る。
