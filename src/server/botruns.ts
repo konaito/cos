@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:
 import { basename, join } from "node:path";
 import type { Policy } from "./access.ts";
 import type { Config } from "./config.ts";
-import { leftoverMemories, mergeMemory, openMemory } from "./memory.ts";
+import { keptMemory, leftoverMemories, mergeMemory, openMemory } from "./memory.ts";
 import { runningDir, verifyWorktreeName, verifyWorktreeOf } from "./workplace.ts";
 
 const BOT_ID = /^[\w-]{1,64}$/;
@@ -16,7 +16,7 @@ export class BotRuns {
 
   constructor(private readonly places: BotRunPlaces) {}
 
-  begin({ id, bot }: { id: string; bot: string }, policy: Policy): string {
+  begin({ id, bot, resumed = false }: { id: string; bot: string; resumed?: boolean }, policy: Policy): string {
     if (!BOT_ID.test(id)) throw new Error(`bot の ID に使えない文字がある: ${id}`);
     const { memoryDir, access } = policy.of(bot);
     const verifies = access === "verify";
@@ -24,7 +24,7 @@ export class BotRuns {
     const lines: string[] = [];
     if (memoryDir !== undefined) {
       lines.push(
-        `記憶の写し: ${openMemory(memoryDir, id)}/`,
+        `記憶の写し: ${(resumed ? keptMemory(memoryDir, id) : undefined) ?? openMemory(memoryDir, id)}/`,
         `記憶は、${memoryDir}/ ではなく、上の写しの中の同じ名前のファイル（MEMORY.md など）を読み書きする。同じ名前の bot が同時に動くので、元のほうには書けない。写しに書いた分は、終わったときにサーバーが元の記憶へまとめる。`,
       );
     }

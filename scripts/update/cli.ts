@@ -5,11 +5,11 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { approvalFile, statusFile, updateDir, writeJson } from "../../src/server/updatefiles.ts";
 import { CappedLog } from "../service/log.ts";
+import { confine } from "./confine.ts";
 import { tick, type Launcher } from "./updater.ts";
 
 const USAGE = `使い方: bun run updater <tick|status|approve <コミット>> [--port 4517] [--name cos]
-  approve は、表示されたコミットまでの反映を許す。失敗したコミットは、もう一度試す`;
-const DEFAULT_DRAIN_MINUTES = 30;
+  approve は、持ち主の確認を待っているコミットまでの反映を許す。失敗したコミットは、もう一度試す`;
 
 const { values, positionals } = parseArgs({
   args: Bun.argv.slice(2),
@@ -23,7 +23,7 @@ const port = Number(values.port);
 const { name } = values;
 
 // 設定の読み込みは、依存を使わずにここで行う。読めない設定は、サーバーの側が知らせる。
-function serviceSettings(): { label?: string; notify?: string[]; drainAfterMinutes?: number } {
+function serviceSettings(): { label?: string; notify?: string[] } {
   try {
     const file = process.env.COS_CONFIG || join(home, "config.json");
     return (JSON.parse(readFileSync(file, "utf8")) as { service?: object }).service ?? {};
@@ -117,7 +117,7 @@ async function tickOnce(): Promise<void> {
         if (code !== 0) log.line(`知らせを送れなかった（終了コード ${code}）`);
       },
       command: (commit) => `cd ${quote(repo)} && ${env}bun run updater approve ${commit}${flags}`,
-      drainAfterMs: (service.drainAfterMinutes ?? DEFAULT_DRAIN_MINUTES) * 60_000,
+      confine,
     });
   } catch (error) {
     log.line(`失敗した: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);

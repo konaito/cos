@@ -59,6 +59,8 @@ export type EventBody =
       status: RunStatus;
       // サーバーが止まって途中で終わった返事。立て直したときに書く。
       interrupted?: true;
+      // サーバーの更新のために途中で止めた返事。続きは、更新の後に自動で始まる。
+      paused?: true;
       detail?: string;
       limit?: LimitInfo;
       turns?: number;

@@ -15,7 +15,8 @@ import {
   type ServerStatus,
 } from "../../src/server/updatefiles.ts";
 import type { UpdatePhase } from "../../src/shared/protocol.ts";
-import { waitingPaths, type Change } from "./policy.ts";
+import { CONFINED, toolsPath, type Confine } from "./confine.ts";
+import { needsContent, waitingPaths, type Change } from "./policy.ts";
 
 // 常駐のサーバーを扱う道。本物は launchd（cli.ts）。
 export type Launcher = {
@@ -34,7 +35,12 @@ export type Updater = {
   notify: (text: string) => Promise<void>;
   // 画面に出す、持ち主が打つコマンド。
   command: (sha: string) => string;
-  drainAfterMs: number;
+  // 型検査、試験、ビルドの書ける場所を絞る。
+  confine: Confine;
+  // 自然に手が空くのを待つ長さ。過ぎたら、動いている返事と bot を区切りで止めて入れ替える。
+  idleWaitMs?: number;
+  // 止まり切るのを待つ長さ。過ぎたら後回しを解き、後でやり直す。
+  pauseMs?: number;
   // 指示が効く長さ。更新役が消えたら、これを過ぎて後回しが解ける。
   controlTtlMs?: number;
   // サーバーが指示に応えるのを待つ長さ。
@@ -139,18 +145,16 @@ class Checkout {
     return list;
   }
 
-  // 自動で反映しないファイル。差分を読めなければ undefined。
+  // 持ち主が確かめるまで反映しないファイル。差分を読めなければ undefined。
   async waitingPaths(from: string, to: string): Promise<string[] | undefined> {
     const list = await this.changes(from, to);
     if (!list) return undefined;
-    const contents = new Map<string, string | undefined>();
-    for (const { path } of list.filter(({ path }) => path === "package.json" || path.endsWith(".css"))) {
-      for (const [side, commit] of [["old", from], ["new", to]] as const) {
-        const shown = await this.git("cat-file", "blob", `${commit}:${path}`);
-        contents.set(`${side}:${path}`, shown.ok ? shown.out : undefined);
-      }
+    const contents = new Map<string, string>();
+    for (const { path } of list.filter(({ path, status }) => needsContent(path) && status !== "D")) {
+      const shown = await this.git("cat-file", "blob", `${to}:${path}`);
+      if (shown.ok) contents.set(path, shown.out);
     }
-    return waitingPaths(list, (side, path) => contents.get(`${side}:${path}`));
+    return waitingPaths(list, (path) => contents.get(path));
   }
 
   // ff で from から to へ進めた分だけを戻す。--keep は、手元の変更を消す形になるときは何もせずに失敗する。
@@ -249,9 +253,10 @@ class Round {
     }
     const sandbox = join(this.dir, "stage-home");
     rmSync(sandbox, { recursive: true, force: true });
-    mkdirSync(sandbox, { recursive: true });
-    const { PATH, LANG, TMPDIR } = process.env;
-    const env = { PATH, LANG, TMPDIR, HOME: sandbox, COS_HOME: join(sandbox, ".cos"), BUN_INSTALL_CACHE_DIR: join(this.dir, "cache") };
+    const tmp = join(sandbox, "tmp");
+    mkdirSync(tmp, { recursive: true });
+    const { PATH, LANG } = process.env;
+    const env = { PATH: toolsPath(PATH), LANG, TMPDIR: tmp, HOME: sandbox, COS_HOME: join(sandbox, ".cos"), BUN_INSTALL_CACHE_DIR: join(this.dir, "cache") };
     const bun = process.execPath;
     const steps: [Stage, string[]][] = [
       ["install", [bun, "install", "--frozen-lockfile"]],
@@ -262,7 +267,9 @@ class Round {
     for (const [name, cmd] of steps) {
       const label = cmd.slice(1).join(" ");
       this.options.log(`確かめる ${short(target)}: bun ${label}`);
-      const { code, out } = await exec(cmd, this.stage, env);
+      // 依存の導入は、持ち主がマージした package.json と bun.lock だけで決まる。導入した後は、依存と控えに書かせない。
+      const confined = async () => exec(this.options.confine(cmd, { stage: this.stage, scratch: sandbox, home: this.options.home }), this.stage, { ...env, [CONFINED]: "1" });
+      const { code, out } = await (name === "install" ? exec(cmd, this.stage, env) : confined()).catch((error) => ({ code: 1, out: String(error) }));
       if (code === 0) continue;
       this.options.log(out.slice(-4000));
       this.fail(target, name, `bun ${label} が失敗した`);
@@ -434,7 +441,7 @@ class Round {
     if (approved && (approved.sha === target || !this.gaveUp(approved))) return approved.sha;
     const more = waiting.length > SHOWN ? ` ほか${waiting.length - SHOWN}件` : "";
     this.settle();
-    this.show("needs_owner", { target, reason: `自動で反映しないファイルに触るので、持ち主の確認を待っている: ${waiting.slice(0, SHOWN).join("、")}${more}`, command: this.options.command(target) });
+    this.show("needs_owner", { target, reason: `bot が自分でマージでき、柵の外でコマンドを動かせるファイルが変わったので、持ち主の確認を待っている: ${waiting.slice(0, SHOWN).join("、")}${more}`, command: this.options.command(target) });
     return undefined;
   }
 
@@ -469,19 +476,32 @@ class Round {
     return true;
   }
 
-  // サーバーが新しい仕事を止め、動いている仕事も終わった。
-  private async closed(target: string): Promise<boolean> {
-    this.state.waitingSince ??= this.now();
-    this.save();
-    const draining = this.now() - this.state.waitingSince >= this.options.drainAfterMs;
-    this.hold(target, draining ? "drain" : "when_idle");
-    const answered = () => {
+  private async answered(target: string, waitMs: number): Promise<boolean> {
+    const closed = () => {
       const seen = this.server();
       return seen?.closed === true && seen.controlId === target;
     };
-    for (const deadline = this.now() + this.options.ackMs; !answered() && this.now() < deadline; ) await Bun.sleep(100);
-    if (answered()) return true;
-    this.show(draining ? "draining" : "waiting", { target, reason: "動いている返事と bot が終わるのを待っている" });
+    for (const deadline = this.now() + waitMs; !closed() && this.now() < deadline; ) await Bun.sleep(100);
+    return closed();
+  }
+
+  // サーバーが新しい仕事を止め、動いている仕事も終わったか、続きから動かせる形で止まった。
+  private async closed(target: string): Promise<boolean> {
+    const { idleWaitMs, ackMs, pauseMs } = this.options;
+    this.state.waitingSince ??= this.now();
+    this.save();
+    if (this.now() - this.state.waitingSince < idleWaitMs) {
+      this.hold(target, "when_idle");
+      if (await this.answered(target, ackMs)) return true;
+      this.show("waiting", { target, reason: "動いている返事と bot が終わるのを待っている" });
+      return false;
+    }
+    // ここから持ち主の文を待たせるので、次の回に持ち越さず、この回の中で決める。
+    this.hold(target, "pause");
+    this.show("draining", { target, reason: "動いている返事と bot を、続きから動かせる形で止めている" });
+    if (await this.answered(target, pauseMs)) return true;
+    this.settle();
+    this.show("waiting", { target, reason: "動いている返事と bot を止め切れなかったので、後でもう一度試す" });
     return false;
   }
 
@@ -510,6 +530,6 @@ class Round {
   }
 }
 
-export async function tick({ controlTtlMs = 5 * 60_000, ackMs = 5000, healthTimeoutMs = 90_000, stableMs = 20_000, now = Date.now, ...options }: Updater): Promise<void> {
-  await new Round({ controlTtlMs, ackMs, healthTimeoutMs, stableMs, now, ...options }).run();
+export async function tick({ controlTtlMs = 5 * 60_000, ackMs = 5000, healthTimeoutMs = 40_000, stableMs = 10_000, idleWaitMs = 10 * 60_000, pauseMs = 60_000, now = Date.now, ...options }: Updater): Promise<void> {
+  await new Round({ controlTtlMs, ackMs, healthTimeoutMs, stableMs, idleWaitMs, pauseMs, now, ...options }).run();
 }
