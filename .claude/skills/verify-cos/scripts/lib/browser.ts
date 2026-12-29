@@ -109,6 +109,14 @@ export class Browser {
     this.ab(["press", key]);
   }
 
+  keydown(key: string): void {
+    this.ab(["keydown", key]);
+  }
+
+  keyup(key: string): void {
+    this.ab(["keyup", key]);
+  }
+
   errors(): string[] {
     const lines = [this.ab(["errors"], true), ...this.ab(["console"], true).split("\n").filter((line) => /^\s*\[(error|warning)\]/i.test(line))];
     return lines.filter((line) => line.trim() !== "" && !/ERR_NETWORK_CHANGED|ERR_FAILED|no (page )?errors/i.test(line));
