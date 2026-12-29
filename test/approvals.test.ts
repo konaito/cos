@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { Approvals, approvalsDir, denyApprovalsAccess } from "../src/server/approvals.ts";
 import { guardAuthority } from "../src/server/authority.ts";
 import type { World } from "../src/server/world.ts";
@@ -218,5 +218,13 @@ describe("bot からの読み書き", () => {
       expect(await denied("Bash", { command })).toBe(false);
     }
     expect(await denied("Read", { file_path: join(space, "approvals", "x") })).toBe(false);
+  });
+  test("読むだけに狭めた bot は、置き場を含むフォルダの中身を検索できない", async () => {
+    const search = async (path: string, fromAbove: boolean) => {
+      const input = { hook_event_name: "PreToolUse", cwd: space, tool_name: "Grep", tool_input: { pattern: ".", path } } as never;
+      return JSON.stringify(await denyApprovalsAccess(home, { fromAbove })(input, "t", { signal: new AbortController().signal })).includes('"deny"');
+    };
+    for (const path of [dirname(home), "/"]) expect([await search(path, true), await search(path, false)]).toEqual([true, false]);
+    expect(await search(space, true)).toBe(false);
   });
 });

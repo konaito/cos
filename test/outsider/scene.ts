@@ -1,5 +1,6 @@
 import { currentPolicy, sessionOptions } from "../../src/server/claude.ts";
 import { loadConfig } from "../../src/server/config.ts";
+import { CHECK, installConfine } from "../../src/server/confine.ts";
 import { floorOf } from "../../src/server/floor.ts";
 import { join } from "node:path";
 
@@ -9,7 +10,12 @@ const [root, agent_type, command, verdict] = process.argv.slice(2) as [string, s
 if (Bun.which("gh") !== join(root, "bin", "gh")) throw new Error("偽の gh が先頭に無い");
 
 const config = loadConfig({ home: join(root, "home"), space: join(root, "home", "space") });
-const hooks = sessionOptions(config, "/bin/false", { bot: agent_type, id: "a", policy: currentPolicy(config) }).hooks!;
+installConfine(config.home);
+const options = sessionOptions(config, "/bin/false", { bot: agent_type, id: "a", policy: currentPolicy(config) });
+const hooks = options.hooks!;
+// Claude Code が始まりの hook を包みに通すのと同じに流す。
+const prefix = options.env?.CLAUDE_CODE_SHELL_PREFIX;
+if (prefix && Bun.spawnSync([prefix, CHECK], { env: options.env }).exitCode !== 0) throw new Error("包みの確かめを流せない");
 const signal = { signal: new AbortController().signal };
 if (verdict) floorOf(config).approvals.record(verdict);
 
