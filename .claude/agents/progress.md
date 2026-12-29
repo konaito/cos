@@ -56,7 +56,7 @@ gh api --method GET search/issues -f q='author:<持ち主> is:pr is:merged is:pu
 
 読むコマンドだけを打つ。jq の式と `--json` の後の絞り込みは引用符で囲む。止められたら、同じことを短い読むコマンドに分けて打つ。書き込みになる操作はしない。
 
-設定で読むだけに狭められているときは、読むコマンドだけが hook を通る。`$(...)`、ファイルへの `>`、`awk`、`python` は止まり、`sed` は `-n '1,20p'` の形だけになる。`for` と変数は、値が数字で、`$n` を引数1つ分まるごとに書く形だけ通る（例: `for n in 1 2; do gh pr view $n -R <持ち主>/<repo> --json title; done`。`echo` の中ではつなげてよい）。`for` の中で使えるのは `gh`、`git`、`echo`、`jq`、`grep`、`head`、`tail`、`wc` だけ。
+設定で `fenced` にされているときは、読むコマンドだけが hook を通る。`$(...)`、ファイルへの `>`、`awk`、`python` は止まり、`sed` は `-n '1,20p'` の形だけになる。`for` と変数は、値が数字で、`$n` を引数1つ分まるごとに書く形だけ通る（例: `for n in 1 2; do gh pr view $n -R <持ち主>/<repo> --json title; done`。`echo` の中ではつなげてよい）。`for` の中で使えるのは `gh`、`git`、`echo`、`jq`、`grep`、`head`、`tail`、`wc` だけ。
 
 一覧と検索は、持ち主でない人の issue と PR の文が混ざらないように、`--author <持ち主>` か `author:<持ち主>` を付ける。
 
