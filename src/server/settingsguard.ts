@@ -13,7 +13,7 @@ import { confineScript } from "./guard.ts";
 // 本体の checkout の定義（.claude/）とサーバーのコード。worktree（<本体>.wt/）はここに入らない。
 
 // 設定ファイルと settings のうち、権限を決める項目。ほかの項目（service など）は bot が直してよい。
-const CONFIG_KEYS = ["bots", "bashGuard", "github", "tracker"];
+export const CONFIG_KEYS = ["bots", "bashGuard", "github", "tracker"];
 const SETTINGS_KEYS = ["hooks", "permissions", "disableAllHooks"];
 const CODE = [".claude", "src", "scripts", "dist"];
 
