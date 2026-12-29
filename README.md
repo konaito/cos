@@ -101,6 +101,7 @@ CoSの返事の文にあるbotの名前は色が付き、ホバーするか、�
 | `bots.<名前>.access` | そのbotを狭める指定（下の表）。書かないか`write`なら、制限なし |
 | `bots.<名前>.notes` | そのbotにだけ渡す追記 |
 | `bots.<名前>.scripts` | 読むだけのbotに動かしてよいスクリプトの絶対パス |
+| `bots.<名前>.agy` | 読むだけのbotに使わせるAntigravity CLI（`agy`）の絶対パス。文章を渡して返事を受け取る形、モデルの一覧、使い方の表示だけが通る。形は`docs/design.md`の「agyの許し」 |
 | `cam` | 複数のアカウントを使い分ける[cam](https://github.com/konaito/ClaudeAccountManager)の置き場 |
 | `tracker` | issueの担当を取るCLI。`docs/design.md`の「仕事の担当」 |
 | `bashGuard` | 自分のPreToolUse hookをbotのBashにも掛けるときの、スクリプトのパス |
