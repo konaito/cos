@@ -64,7 +64,7 @@ describe("設定を書いていない bot の起動", () => {
   });
 
   // 利用者の設定を読むと、利用者のスキル、plugin、hook、MCP が、柵の外から入る。
-  const narrowed = ["none", "read", "fenced"].flatMap((access) => ["progress", "implementer", "verifier", "dev-manager"].map((bot) => [bot, access] as const));
+  const narrowed = ["fenced"].flatMap((access) => ["progress", "implementer", "verifier", "dev-manager"].map((bot) => [bot, access] as const));
   test.each(narrowed)("%s を設定で %s にすると、定義の tools と柵が効き、利用者の物を読まない", (bot, access) => {
     const options = optionsOf(bot, { bots: { [bot]: { access } } });
     expect(options.agents).toBeUndefined();

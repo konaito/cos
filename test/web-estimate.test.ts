@@ -8,8 +8,8 @@ const estimateIn = (timeline: Timeline) => timeline.items.flatMap((item) => (ite
 
 describe("所要時間の見込み", () => {
   test("中央値と p90 と件数を出し、少なければ実績不足と出す", () => {
-    expect(formatEstimate({ count: 23, medianMs: 6 * 60_000 + 10_000, p90Ms: 14 * 60_000 })).toBe("推測 6分 / p90 14分（過去23件）");
-    expect(formatEstimate({ count: 5, medianMs: 42_000, p90Ms: 3_900_000 })).toBe("推測 42秒 / p90 1時間05分（過去5件）");
+    expect(formatEstimate({ count: 23, medianMs: 6 * 60_000 + 10_000, p90Ms: 14 * 60_000 })).toBe("見込み 6分 / 9割は14分以内（過去23件）");
+    expect(formatEstimate({ count: 5, medianMs: 42_000, p90Ms: 3_900_000 })).toBe("見込み 42秒 / 9割は1時間05分以内（過去5件）");
     expect(formatEstimate({ count: 2 })).toBe("実績不足（過去2件）");
   });
 

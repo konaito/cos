@@ -83,7 +83,7 @@ async function listFinished(panel: Panel): Promise<void> {
   await panel.open();
   const first = await panel.entries("終わった仕事が3件出る", (list) => list.length === 3 && list.every((entry) => entry.check !== "pending"), 20_000);
   run.same("PR にしていない変更、PR、未読の順に出る", kindsOf(first), ["unshipped", "pr", "review"]);
-  run.same("gh が失敗したら、PR は確かめられないとして残る", first.find((entry) => entry.kind === "pr")?.check, "unknown");
+  run.same("gh が失敗したら、PR は確認できないとして残る", first.find((entry) => entry.kind === "pr")?.check, "unknown");
   run.same("未読の行には「対応済みにする」が無く、ほかの行にはある", browser.eval<string[]>(`[...document.querySelectorAll("[data-attention-item]")].filter((e) => e.querySelector("a").getAttribute("href").startsWith("/c/${id}") && e.querySelector('[data-testid="attention-ack"]')).map((e) => e.dataset.attentionKind)`), ["unshipped", "pr"]);
   browser.screenshot("01-panel");
   await panel.close();
@@ -146,7 +146,7 @@ async function loseList(run: Run): Promise<void> {
   const before = browser.eval(ATTENTION)!.count;
   browser.abortRequests("/api/attention");
   const unsure = await browser.until("一覧を読めない", ATTENTION, (value) => value?.unsure === true);
-  run.same("読めない間は、前の数を出したまま確かめられないと出す", unsure!.count, before);
+  run.same("読めない間は、前の数を出したまま確認できないと出す", unsure!.count, before);
   browser.screenshot("04-unsure");
   browser.restoreRequests();
   await browser.until("読めるようになる", ATTENTION, (value) => value?.unsure === false);

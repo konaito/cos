@@ -299,7 +299,7 @@ mainにマージされた版は、サーバーの外の更新役（`scripts/upda
 | `.claude/agents/*.md` | 標準 | このリポジトリ | frontmatterの`cos-access` |
 | `.claude/agents/local/*.md` | 追加 | 無視する。`local/`の中に、remoteの無い別のgitを作る | なし |
 
-どちらも、設定で狭めなければ制限はありません（「柵」）。
+どちらも、設定を書かなくても制限はありません（「柵」）。
 
 どちらも、置くと次の1通からCoSが呼べます。サーバーの立て直しは要りません。Claude Codeは`.claude/agents/`の下のフォルダもたどるので、読み込みは組み込みの仕組みのままです。
 
@@ -311,17 +311,40 @@ tools: Read
 maxTurns: 20
 ---
 
-あなたは翻訳だけをするbot。（やること、やらないこと、報告の形を書く）
+## 役割
+
+あなたは翻訳だけをするbot。
+
+## やること
+
+渡された文章を訳して返す。
+
+## やらないこと
+
+道具でできても、訳のほかの仕事はしない。ファイルを書き換えない。
+
+## 止まる条件
+
+訳す文章か、訳す先の言語が分からなければ、足りないと返す。
 ```
 
 - CoSが割り振りに使うのは`description`だけです。使う場面と、しないことを書きます
 - `description`の無い定義をClaude Codeは読み込みません。画面のbotの一覧に、読み込まれない理由が出ます
 - `memory: project`を付けると、botは`~/.cos/space/.claude/agent-memory/<名前>/`に記憶を持ちます。`memory: user`はアカウントごとに分かれるので使いません
-- `memory`を付けたbotには、Claude CodeがRead、Write、Editを足します。`access`を`read`にしたbotが書けるのは、自分の記憶と、呼び出し専用の作業の置き場だけです
-- `tools`と`disallowedTools`は、設定で狭めたbotにだけ効きます。ほかのbotでは、サーバーが2つを外した定義をSDKの`agents`で渡します。`read`にしたbotの定義の`tools`に`Write`が無いときは、`Write`を足した定義を同じ方法で渡します（researcherと、`disallowedTools`に`Write`がある定義は除く）。ファイルより先に読まれます。`hooks`は設定に足して渡し、`memory`、`skills`、`mcpServers`、`effort`、`initialPrompt`は引き継ぎます。`permissionMode`は引き継ぎません
+- `memory`を付けたbotには、Claude CodeがRead、Write、Editを足します。柵を掛けた`read`の役のbotが書けるのは、自分の記憶と、呼び出し専用の作業の置き場だけです
+- `tools`と`disallowedTools`は、柵を掛けたbot（researcher、`fenced`、入口のCoS）にだけ効きます。ほかのbotでは、サーバーが2つを外した定義をSDKの`agents`で渡します。柵を掛けた`read`の役のbotの定義の`tools`に`Write`が無いときは、`Write`を足した定義を同じ方法で渡します（researcherと、`disallowedTools`に`Write`がある定義は除く）。ファイルより先に読まれます。`hooks`は設定に足して渡し、`memory`、`skills`、`mcpServers`、`effort`、`initialPrompt`は引き継ぎます。`permissionMode`は引き継ぎません
 - `maxTurns`でbotのターン数に上限を付けます
 - ほかのbotを呼べるのは、`cos-access: manage`の標準のbotだけです。`tools`に`Agent(<名前>, <名前>)`と書いた相手だけを`start_bot`で立てられ、相手になったbotはCoSからは直接立てられなくなります。`tools`には`mcp__cos__start_bot`などの4つも書きます。`bot-maker`の`Agent(local/*)`は足したbotの全部で、相手になってもCoSから直接立てられます
-- 制限の無いbotは、利用者のスキルを全部使えます。`skills`に名前を書くと、始まりに読み込みます。サーバーはそのスキルを作業場所にもつなぎます。探す先は`~/.agents/skills`と`~/.claude/skills`です。狭めたbotは利用者の設定を読まないので、使える利用者のスキルは、作業場所につないだ物（どれかのbotの定義の`skills`に名前がある物）だけです。`none`のbotは`Skill`を使えません
+- 制限の無いbotは、利用者のスキルを全部使えます。`skills`に名前を書くと、始まりに読み込みます。サーバーはそのスキルを作業場所にもつなぎます。探す先は`~/.agents/skills`と`~/.claude/skills`です。柵を掛けたbotは利用者の設定を読まないので、使える利用者のスキルは、作業場所につないだ物（どれかのbotの定義の`skills`に名前がある物）だけです。researcherは`Skill`を使えません
+
+### 役割の指示
+
+botにできることと、botがしてよいことは分けます。してよいことは、次の2つの文で決めます。破っても、この文だけでは止まりません。
+
+- `src/server/contract.ts`の「役割の守り方」。全部のbotに渡り、定義や設定を直さなくても、足したbotに効きます。あわせて、定義の`description`を「あなたの役割」として渡します。指示の文が短いbotにも、役割が伝わるようにするためです
+- botの定義の「役割」「やること」「やらないこと」「止まる条件」。標準の定義にこの4つがそろっていることは、試験で確かめます。手で置く定義にも書いてください
+
+入口のCoSには共通の決まりが渡らないので、同じ中身を`.claude/agents/cos.md`に書いています。
 
 ### bot-makerが作る
 
@@ -334,7 +357,7 @@ maxTurns: 20
 
 `Agent(local/*)`は、足したbotの全部を指します。名前を挙げる一覧と違い、ここに入ってもCoSから直接呼べます。サーバーは、動いている間に足された定義のうち、名前が新しいものを`start_bot`のときに読み足します。前からあるbotの定義と許可は、その間は変わりません。
 
-`add_bot`を使えるのは`bot-maker`だけです。サーバー（`src/server/botmaker.ts`）は、名前が英小文字、数字、ハイフンだけで、既にあるbotと重ならないときに、`local/`にファイルを1つ書きます。frontmatterに書くのは`name`、`description`、`tools`、`maxTurns`だけです。`add_bot`では上書きも削除もできません。1回の番で足せるのは3体までです。
+`add_bot`を使えるのは`bot-maker`だけです。サーバー（`src/server/botmaker.ts`）は、名前が英小文字、数字、ハイフンだけで、既にあるbotと重ならないときに、`local/`にファイルを1つ書きます。frontmatterに書くのは`name`、`description`、`tools`、`maxTurns`だけです。`add_bot`では上書きも削除もできません。指示に`## 役割`、`## やること`、`## やらないこと`、`## 止まる条件`の見出しと中身がそろっていなければ、足しません。1回の番で足せるのは3体までです。
 
 ### 足したbotを直す、消す、戻す
 
@@ -343,12 +366,12 @@ maxTurns: 20
 | 守ること | サーバーの確かめ方 |
 | --- | --- |
 | 対象は足したbotだけ | 名前が英小文字、数字、ハイフンで、`local/<名前>.md`が大文字小文字まで一致する普通のファイル（シンボリックリンクとハードリンクは不可）。`local/`はフォルダ。同じ`name`かファイル名の定義がほかに無い。定義の`name`がファイル名と同じ |
-| 権限を広げない | 項目が`name`、`description`、`tools`、`maxTurns`だけの定義を扱う。`hooks`、`mcpServers`、`permissionMode`、`model`などがある定義は扱わない。`tools`は`add_bot`と同じ一覧から選ぶ。設定で狭めたbotは`tools`を変えられず、消した後に同じ名前を`add_bot`で足し直すこともできない |
+| 権限を広げない | 項目が`name`、`description`、`tools`、`maxTurns`だけの定義を扱う。`hooks`、`mcpServers`、`permissionMode`、`model`などがある定義は扱わない。`tools`は`add_bot`と同じ一覧から選ぶ。設定で`fenced`にしたbotは`tools`を変えられず、消した後に同じ名前を`add_bot`で足し直すこともできない。`edit_bot`で`instructions`を渡すときは、`add_bot`と同じ4つの見出しが要る |
 | 版を残す | 変える前に手元のgitへコミットし、いまの中身がそのコミットにあることを確かめる。確かめられなければ変えない |
 | 消すのは持ち主が頼んだとき | `remove_bot`は「許可待ち」に出し、持ち主が画面で押すまで動かさない |
 | 動いているbotは消さない | どれかの会話に、同じ名前の、動いている、始まる前の、更新で止めてあるbotがあれば断る |
 
-消したbotの終わった仕事に`tell_bot`を送ると、定義が無いと返して動かしません。`restore_bot`は、版を指定しなければ、いまと違う直近の版に戻します。戻す版にも、直すときと同じ確かめをします。
+消したbotの終わった仕事に`tell_bot`を送ると、定義が無いと返して動かしません。`restore_bot`は、版を指定しなければ、いまと違う直近の版に戻します。戻す版にも、直すときと同じ項目と`tools`の確かめをします。4つの見出しは確かめないので、見出しの無い前の版にも戻せます。
 
 サーバーが守るのは、次の範囲です。
 
@@ -359,7 +382,7 @@ maxTurns: 20
 次は指示の文だけが守ります。
 
 - 持ち主の文が入った返事でも、CoSがほかから読んだ文に従って`bot-maker`を立てることは防げない
-- `edit_bot`と`restore_bot`に許可待ちは無い。持ち主が頼んだ直しか、`bot-maker`が自分で作ったbotの直しかを、サーバーは見分けない。足したbotならどれでも直せる。変えられるのは説明、指示、`tools`、`maxTurns`で、`tools`は設定で狭めていないbotに限る。持ち主が画面で押して消したbotも、`restore_bot`は押さずに戻す
+- `edit_bot`と`restore_bot`に許可待ちは無い。持ち主が頼んだ直しか、`bot-maker`が自分で作ったbotの直しかを、サーバーは見分けない。足したbotならどれでも直せる。変えられるのは説明、指示、`tools`、`maxTurns`で、`tools`は設定で`fenced`にしていないbotに限る。持ち主が画面で押して消したbotも、`restore_bot`は押さずに戻す
 - 定義への書き込みの止めは、コマンドの形とファイルの道具の行き先で見る。スクリプトの中や変数に隠した書き込みは止まらない
 - 試しの実行で外に影響のあることをさせないこと
 
@@ -379,19 +402,19 @@ maxTurns: 20
 
 ## Claude Codeの動かし方
 
-`src/server/claude.ts`の`sessionOptions`が指定の全部です。「制限の無いbot」は、設定で狭めていないbotです（「柵」）。
+`src/server/claude.ts`の`sessionOptions`が指定の全部です。「制限の無いbot」は、柵を掛けていないbotです（「柵」）。
 
 | 指定 | 値 | 理由 |
 | --- | --- | --- |
 | `agent` | `cos`か、botの名前 | セッション全体をその定義にする。記憶と上限は定義のとおりに効く |
-| `agents` | 制限の無いbotは、定義から`tools`と`disallowedTools`を外した物。`read`のbotは、`tools`に`Write`を足した物 | `read`のbotは、定義の`tools`に`Write`が無いときだけ（「botの権限」） |
+| `agents` | 制限の無いbotは、定義から`tools`と`disallowedTools`を外した物。柵を掛けた`read`の役のbotは、`tools`に`Write`を足した物 | `read`の役のbotは、定義の`tools`に`Write`が無いときだけ（「botの権限」） |
 | `systemPrompt` | 共通の決まりと置き場を足す | botだけ。定義の文の後ろに付く |
 | `cwd` | `~/.cos/space` | botがcwdで`git`や`gh`を打っても、このリポジトリに当たらない |
 | `additionalDirectories` | このリポジトリ | `.claude/agents/`を読み込ませる |
 | `env`の`CLAUDE_CODE_SHELL_PREFIX` | `~/.cos/confine.sh` | 入口のCoSと、`fenced`にしたbotのうち、`write`、`implement`、`verify`の役だけ。Bashを包む（「Bashの包み」） |
-| `settingSources` | 制限の無いbotは`user`、`project`、`local`。CoSと狭めたbotは`project` | 制限の無いbotは利用者の設定、スキル、plugin、hook、`deny`を、普通のClaude Codeと同じに読む。`cam`のアカウントでは、そのアカウントの置き場（`CLAUDE_CONFIG_DIR`）の物を読む。利用者やpluginのhookは柵の外で動くので、狭めたbotには読ませない |
-| `strictMcpConfig` | 制限の無いbotは`false`。CoSと狭めたbotは`true` | 制限の無いbotは利用者のMCPサーバーも使う。狭めたbotは接続もしない。認証待ちや失敗のサーバーがあっても動く。`cos`が使えないときだけ止める |
-| `CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS` | CoSと狭めたbotは`1` | 制限の無いbotでは、利用者のスキルが組み込みのagentを使えるようにする |
+| `settingSources` | 制限の無いbotは`user`、`project`、`local`。CoSと柵を掛けたbotは`project` | 制限の無いbotは利用者の設定、スキル、plugin、hook、`deny`を、普通のClaude Codeと同じに読む。`cam`のアカウントでは、そのアカウントの置き場（`CLAUDE_CONFIG_DIR`）の物を読む。利用者やpluginのhookは柵の外で動くので、柵を掛けたbotには読ませない |
+| `strictMcpConfig` | 制限の無いbotは`false`。CoSと柵を掛けたbotは`true` | 制限の無いbotは利用者のMCPサーバーも使う。柵を掛けたbotは接続もしない。認証待ちや失敗のサーバーがあっても動く。`cos`が使えないときだけ止める |
+| `CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS` | CoSと柵を掛けたbotは`1` | 制限の無いbotでは、利用者のスキルが組み込みのagentを使えるようにする |
 | `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` | `1` | 番が終わるとプロセスを終えるので、背後に残した実行は結果が届かないまま消える |
 | `CLAUDE_CODE_FORK_SUBAGENT` | `0` | 会話を分けたsubagentを作らせない。`Agent`を使わない決まりの一部 |
 | `disallowedTools` | `Agent`、`Task` | botを立てる道を`start_bot`だけにする。hookでも止める |
@@ -435,7 +458,7 @@ CoSのモデルとeffortは、画面の入力欄の下でも選べます（`src/
 
 作業の置き場は、呼び出しごとに`~/.cos/space/work/<名前>/<botのID>/`です。IDは`start_bot`のときにサーバーが付けます。パスは`src/server/contract.ts`の`ownPlace`が、共通の決まりに足します。ディレクトリは、botを立てたときにサーバーが作ります。
 
-`read`にしたbotのWrite、Edit、NotebookEditは、自分の置き場の中だけを通します（「botの権限」）。ほかのbotが置き場を分けるのは指示の段で、hookは、ほかの呼び出しの置き場に書くことを止めません。前に作ったディレクトリのパスを記憶に残して使い回すbot（`skill-publisher`）は、同じディレクトリに戻ります。同じリポジトリを2体が同時に直すと、そこは重なります。
+柵を掛けた`read`の役のbotが、Write、Edit、NotebookEditで書けるのは、自分の記憶と置き場の文書だけです。調べものの役は記憶にしか書けません（「botの権限」）。ほかのbotが置き場を分けるのは指示の段で、hookは、ほかの呼び出しの置き場に書くことを止めません。前に作ったディレクトリのパスを記憶に残して使い回すbot（`skill-publisher`）は、同じディレクトリに戻ります。同じリポジトリを2体が同時に直すと、そこは重なります。
 
 cwd（`~/.cos/space`）と一時ディレクトリは、実体をまたいで共有します。verifierの合格の控えも、リポジトリとPRの番号で引くので共有です。
 
@@ -479,18 +502,19 @@ Claude Codeの`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`は使いません。上限�
 
 既定では柵を掛けません。botは、手元で`claude --dangerously-skip-permissions`を動かしたときにできることが全部できます（2026-12-29の持ち主の指示）。守ってほしい手順は、botへの指示（`src/server/contract.ts`の文と、botの定義）に書いてあるだけで、破っても止まりません。
 
-入口のCoSと、持ち主が設定で狭めたbotにだけ、2段めのhookを掛けます。hookは、1体の始まりに定義と設定を1回読んだ表（`src/server/access.ts`の`Policy`）で決めます。途中で定義が変わっても、その1通の間は権限が変わりません。
+入口のCoS、調べものの役、持ち主が設定で`fenced`にしたbotにだけ、2段めのhookを掛けます。hookは、1体の始まりに定義と設定を1回読んだ表（`src/server/access.ts`の`Policy`）で決めます。途中で定義が変わっても、その1通の間は権限が変わりません。
 
 ### botの権限
 
-設定の`bots.<名前>.access`で決めます。標準のbotにも効きます。
+設定を書かなくても、標準のbotも足したbotも制限なしで動きます（2026-12-30の持ち主の指示）。役の範囲は、共通の決まりと定義の本文で伝えます。
 
-| 設定 | 柵 | できること |
+設定の`bots.<名前>.access`で効くのは`fenced`だけです。前の版で使った`none`、`read`、`write`と`bots.<名前>.agy`は、残っていても読めますが、何も変えません。botを読むだけに狭める設定はありません。
+
+| 定義と設定 | 柵 | できること |
 | --- | --- | --- |
-| 書かない、`write` | なし | 制限なし |
-| `read` | あり | 手元のファイルとWebを読む、読むだけのBash。書けるのは自分の記憶と、呼び出し専用の作業の置き場だけ |
-| `none` | あり | Read、Grep、Globだけ。定義の`tools`がWebSearchとWebFetchだけのbotは、その2つも |
-| `fenced` | あり | 定義の役の柵。標準のbotは`cos-access`、追加のbotは`write` |
+| 書かない | なし | 制限なし |
+| `fenced` | あり | 定義の役の柵。標準のbotは`cos-access`、追加のbotは`write`。役の無い標準のbotはRead、Grep、Globだけ |
+| researcher（定義の`cos-access: research`） | あり | 手元のファイルとWebを読む。コマンドは動かさない |
 
 定義の`cos-access`は役を決めます。
 
@@ -502,7 +526,7 @@ Claude Codeの`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`は使いません。上限�
 | `write`、`read` | 役なし | `write`は道具の制限なし、`read`は読むだけ |
 
 - 追加のbotの定義に`cos-access`と書いても読みません
-- ほかのbotを立てられるのは、役が`manage`のbotだけです。`read`や`none`にすると立てられなくなります
+- ほかのbotを立てられるのは、役が`manage`のbotだけです
 - 入口のCoSは、設定に何を書いても、botを立てる道具と、持ち主の文が届いた返事の`Bash`と`Read`だけです
 - 定義も設定も無い名前、`local/`どうしで重なった名前は、いちばん狭い側になります
 
@@ -517,44 +541,18 @@ Claude Codeの`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`は使いません。上限�
 - 本体のcheckout（定義の置き場と、サーバーが動いている場所）の`.claude/`、`src/`、`scripts/`、`dist/`と、そこの作業ツリーを書き換える`git`
 - `~/.cos/space/.claude/agents/`
 
-worktree（`<本体>.wt/`）は入りません。`add_bot`、`edit_bot`、`remove_bot`、`restore_bot`はサーバーが書くので、そのまま使えます。合格の控えと鍵の置き場は、読むことも止めます。`Grep`と`Glob`は、置き場の中を指す形と、`~/.cos`を起点にした`Grep`を止め、ホームや`/`からの検索は通します。`read`、`none`、researcher、柵を掛けた`manage`のbotでは、置き場より上のどのフォルダを起点にした`Grep`も止めます。このうちBashを使える`read`と`manage`のbotは、置き場を閉じた包みでBashを動かします（「Bashの包み」）。
+worktree（`<本体>.wt/`）は入りません。`add_bot`、`edit_bot`、`remove_bot`、`restore_bot`はサーバーが書くので、そのまま使えます。合格の控えと鍵の置き場は、読むことも止めます。`Grep`と`Glob`は、置き場の中を指す形と、`~/.cos`を起点にした`Grep`を止め、ホームや`/`からの検索は通します。researcherと、柵を掛けた`read`の役と`manage`のbotでは、置き場より上のどのフォルダを起点にした`Grep`も止めます。このうちBashを使える`read`の役と`manage`のbotは、置き場を閉じた包みでBashを動かします（「Bashの包み」）。
 
-**`read`のbotが書ける作業の置き場。** 書けるのは`~/.cos/space/work/<自分の名前>/<自分の呼び出しID>/`の中だけです。呼び出しIDは、サーバーがセッションに付けた値を使います。判定は`src/server/workplace.ts`の`inOwnWork`です。
+**柵を掛けた`read`の役のbotが書ける作業の置き場。** 書けるのは`~/.cos/space/work/<自分の名前>/<自分の呼び出しID>/`の中だけです。呼び出しIDは、サーバーがセッションに付けた値を使います。判定は`src/server/workplace.ts`の`inOwnWork`です。
 
 - `..`を含むパスと相対パスは通しません
 - `work/`より下にシンボリックリンクがあるパスは通しません。置き場そのものや、botの名前のフォルダがリンクの場合も同じです
 - 書けるのは文書の拡張子（`.md`、`.txt`、`.json`、`.jsonl`、`.csv`、`.tsv`、`.log`、`.html`、`.svg`、`.xml`、`.yaml`、`.yml`、`.diff`、`.patch`）のファイルだけです。`.`で始まる名前は、フォルダも含めて通しません。置き場に`cd`すると、`git`は`HEAD`や`.git`を、`bun`は`bunfig.toml`を読み、書いた中身のコマンドを動かすためです
 - `CLAUDE.md`、`CLAUDE.local.md`、`AGENTS.md`、`agent-browser.json`は、拡張子が当たっても通しません。指示や設定として読み込まれるためです
 - Bashは今までどおりです。`mkdir`とリダイレクトは通りません。`scripts`に入れたスクリプトは引数を見ないので、置き場の外にも書けます
-- researcherと`none`のbotは、置き場にも書けません
+- researcherと、役の無いbotは、置き場にも書けません
 
-**researcherは読むだけ。** 定義の`cos-access: research`の役は、設定に何を書いても広がらず、`read`の柵に加えて`Bash`と`Skill`も止めます。自分の記憶への書き込みは、ほかの`read`のbotと同じです。設定の`bots.researcher.scripts`のスクリプトは動きません。
-
-**agyの許し。** 設定の`bots.<名前>.agy`にAntigravity CLIの絶対パスを書くと、`read`と`manage`のbotは、読むだけのまま次の3つの形を打てます（`agy.ts`）。`bots`は権限の設定なので、botは書き足せません。
-
-- `<agy> --help`と`<agy> models`
-- `cd <home>/agy-room && <agy> --no-server --disable-slash-commands --agent cos-text-only --settings '<固定のJSON>' -p '<文章>'`。`-p`の前に足せるのは`--model`、`--effort`、`--output-format`、`--print-timeout`だけです
-
-文の全体がこの形に一致するときだけ通します。文章は単引用符で書き、中の`'`は`'"'"'`と書きます。二重引用符、変数、コマンド置換、heredoc、リダイレクト、パイプ、2つ目のコマンドがあれば通しません。botがこの形を知らないときは、断る文で伝えます。
-
-固定の指定は次の理由で付けます（2026-12-30にagy 1.6.5で確かめた）。
-
-- 指定の無い`agy -p`は、確認なしでファイルを書き、シェルのコマンドを動かし、作業ディレクトリの外を読みます。`--sandbox`を付けても同じです。`--mode plan`は書かずに済ませますが、道具は残ります
-- denyだけでは、外のファイルを読む道具が残ります。画像の生成（`generate_image`）は、`read_file`をdenyにしていても、子のagent経由で渡されたパスの画像を読み、外のモデルへ送りました
-- `--agent cos-text-only`は、パスやURLを受け取る道具を持たないagentの指定です。定義は`tools: []`と`excludeDefaultComponents: true`を書いたもので、CoSが`<home>/agy-room/.agents/agents/`に置きます。それでもagyは`manage_task`を1つ足します。この道具は、その会話のbackgroundのタスクの一覧、状態、入力、停止だけを扱います。ファイルのパスを渡すと形式の誤りになり、別の会話のタスクは断られました。指定した名前のagentが無いと、agyは既定のagentに替えずにエラーで終わります
-- 固定のJSONは、コマンド、読み書き、URL、MCPの全部をdenyにします。道具の指定がagyの更新で変わった場合の2段目です。画像の生成はこのdenyでは止まりません
-- `--no-server`が無いと共有サーバーにつなぐことがあり、道具がCoSの包みの外で動くおそれがあります
-- 作業ディレクトリの`.agents/`にある`hooks.json`と`mcp_config.json`は、denyの指定があっても実行されます。指定では切れないので、置き場には空の`.git`と上の定義だけを置きます。余分な物、symlink、中身の違う定義があれば、直さずに通しません
-
-この形で次のことを確かめました。置き場の外に置いた作り物の画像とテキストを、道具を名指しして読ませようとしても、道具の呼び出しは0回でした。文章に書いた`@<パス>`とファイルのリンクは、添付されませんでした。画像の生成、子のagent、workflow、URLの取得、Web検索も呼べませんでした。宣言されている道具をagyに写させると、`manage_task`だけでした。`stream-json`の最初の行の`tools`には、道具が無い状態でも全部の名前が出るので、判断には使えません。
-
-止まらないものも残ります。
-
-- 持ち主の利用枠を使います
-- 渡した文章と返事は、agy自身の置き場（`~/.gemini/`）に会話の記録として残ります
-- 持ち主がagyに入れているhook、MCPサーバー、pluginは、agyと一緒に起動します。MCPサーバーを入れた状態で道具が渡らないことは確かめていません
-- agyは自分で更新します。版が変わって指定の意味が変わると、この確かめは当たらなくなります
-- ほかの柵は文章の中の語も読みます。`gh repo create --public`や鍵の置き場のパスを含む文章は、止まります
+**researcherは読むだけ。** 定義の`cos-access: research`の役は、設定に何を書いても広がらず、`read`の役の柵に加えて`Bash`と`Skill`も止めます。自分の記憶への書き込みは、ほかの`read`の役のbotと同じです。設定の`bots.researcher.scripts`のスクリプトは動きません。
 
 **公開、削除、本番反映**（`releaseguard.ts`、`permits.ts`）。publicのリポジトリの作成とpublicへの変更、リポジトリや外のサービスのデータの削除（手元からのリモートのブランチの削除を含む）、本番へのデプロイ、足したbotの削除（`remove_bot`）は、持ち主が頼んだかを文から確かに決められないので、どれも持ち主が画面で押すまで止めます。
 
@@ -572,7 +570,7 @@ worktree（`<本体>.wt/`）は入りません。`add_bot`、`edit_bot`、`remov
 
 - 組み込みの`Agent`と`Task`は止めます。botを立てるのはサーバーの`start_bot`です
 - 設定の`bashGuard`があれば、botのBashに掛けます
-- 利用者の設定のhookと`deny`は、制限の無いbotに効きます。狭めたbotは利用者の設定を読みません
+- 利用者の設定のhookと`deny`は、制限の無いbotに効きます。柵を掛けたbotは利用者の設定を読みません
 - 担当の台帳があるとき、決まった形の`claim`（単独のコマンドで、`--session`が無い）は、サーバーが代わりに取ります。1通が終わったら外すためです。ほかの形は止めず、そのまま動きます。その形で取った担当は、サーバーは外しません
 
 ### 制限の無いbotで増える危険
@@ -583,7 +581,7 @@ worktree（`<本体>.wt/`）は入りません。`add_bot`、`edit_bot`、`remov
 - 強制のpush、手元のファイルの削除ができます
 - 手元の待ち受けに持ち主の文を装って送れます。その文は`bot-maker`を動かす条件も満たせます
 - 合うbotがいない依頼では、聞き返さずにbotが増えます。増えたbotは残り、以後の割り振りに加わります。要らないbotは、チャットで消してと頼み、「許可待ち」を押すと消せます
-- `edit_bot`は許可待ち無しで足したbotの説明、指示、`maxTurns`を書き換えます。設定で狭めていないbotは`tools`も変わり、後で狭めると変えた後の`tools`が効きます。持ち主が気づかないうちに、前からあるbotの割り振りや振る舞いが変わることがあります。前の版は手元のgitに残ります
+- `edit_bot`は許可待ち無しで足したbotの説明、指示、`maxTurns`を書き換えます。botを読むだけに狭める設定は無いので、`fenced`にしていない足したbotは、直した後の指示のまま制限なしで動きます。`fenced`にしていないbotは`tools`も変わり、後で`fenced`にすると変えた後の`tools`が効きます。持ち主が気づかないうちに、前からあるbotの割り振りや振る舞いが変わることがあります。前の版は手元のgitに残ります
 - `restore_bot`は、持ち主が画面で押して消したbotも、許可待ち無しで戻します
 - 同じ名前のbotが同時に元の記憶へ直接書くと、後から書いた方が残ります
 
@@ -615,12 +613,12 @@ CoSに掛かるhookは、次のものを止めません。
 - `guard.ts`は、このリポジトリ、設定ファイル、画面で選んだモデルの控え（`~/.cos/model-choice.json`）、会話の記録（`~/.cos/conversations/`と、正本の`~/.claude/projects/`）、`~/.cos/space`の`CLAUDE.md`と`.claude/`（記憶を除く）への書き込みを止めます。`~/.claude/projects/`のうち、Claude Codeが長い出力を置く`tool-results/`は除きます。`write`、`implement`、`verify`のbotは、Bashでは読むコマンドでも正本を指せません。読むときは`Read`を使います。`read`と`manage`のbotは、読むコマンドの一覧にある形なら、Bashでも読めます
 - `guard.ts`がBashの相対パスを解く起点は、呼び出しのcwdと、`cd`と`-C`の先の全部です。居場所が確実に決まる形だけは、そのフォルダを起点にします。`git`では、`git rev-parse --show-toplevel`で聞いた作業ツリーの根も起点に足し、根を聞けなければ全部の起点で調べます。cwdが守る場所の中のときも、全部の起点で調べます。区切りが`&&`だけ、`cd`は先頭に1回まで、行き先（`cd`と`git -C`）はsymlinkと`..`を含まない実在の絶対パス、`..`を含む語が無く、コマンドは`git`の`add` `commit` `status` `diff` `log`と、`cat` `head` `tail` `wc` `ls` `grep` `pwd` `echo`だけ、の形です。ほかの形は、今までどおり全部の起点で調べます
 - `confine.ts`は、入口のCoSと、`write`、`implement`、`verify`のbotのBashのうち、指示のファイルの名前（`CLAUDE.md`、`.claude`など）が文に出てくるものを、macOSの`sandbox-exec`で包みます。中身は「Bashの包み」にあります
-- `approvals.ts`は、合格の控えと署名の鍵の置き場を指すBash、Read、Write、Edit、NotebookEdit、Grep、Globを止めます。読むだけに狭めたbotでは、置き場より上のフォルダを起点にした`Grep`も止めます
-- `claude.ts`は、`read`と柵を掛けた`manage`のbotのBashを、包みが効いていると確かめられるまで止めます
+- `approvals.ts`は、合格の控えと署名の鍵の置き場を指すBash、Read、Write、Edit、NotebookEdit、Grep、Globを止めます。researcherと、柵を掛けた`read`の役と`manage`のbotでは、置き場より上のフォルダを起点にした`Grep`も止めます
+- `claude.ts`は、柵を掛けた`read`の役と`manage`のbotのBashを、包みが効いていると確かめられるまで止めます
 - `updateguard.ts`は、更新の指示と状態の置き場を指すファイルの道具とBash、更新役を動かすBash（`bun run updater`、`scripts/update/`のファイル）を止めます。`cd`で移った先からの相対パスも読みます。中身は「自動の更新と柵」にあります
 - `authority.ts`は、マージ、push、PR、新しいリポジトリの作成に条件を付けます。マージの条件はこのファイルにあり、pushは`pushes.ts`、PRとissueは`posts.ts`、リポジトリの作成は`creates.ts`にあります。条件に使うGitHubとgitの事実は、`world.ts`が読みます
 - `trust.ts`は、持ち主でない人が書いた文を抜きます
-- `readonly.ts`は、`read`と`manage`のBashを、読むコマンドの一覧にある形だけに絞ります。設定の`bots.<名前>.scripts`にあるスクリプトだけは、一覧に無くても通します。`bots.<名前>.agy`があるbotには、下の「agyの許し」の形も通します
+- `readonly.ts`は、`read`と`manage`のBashを、読むコマンドの一覧にある形だけに絞ります。設定の`bots.<名前>.scripts`にあるスクリプトだけは、一覧に無くても通します。
   - 変数と`for`は、ほかの柵が読めない語を組み立てられない形だけです。`for n in 1 2`の一覧と、`;`か改行で区切った`n=1`の代入は、数字だけです。`$n`は引数1つ分まるごとに書きます（`echo`の引数だけは、ほかの文字とつなげます）。`for`は値の数だけ開き、開いた後のコマンドを同じ一覧で確かめます。`trust.ts`も開いた後のコマンドを見ます。`trust.ts`は読むだけでない役でも柵を掛けたbotには掛かるので、開いた値を信じるのは、全部のコマンドが読むコマンドの一覧にある形のときだけです。`read`や`eval`のように変数を書き換え得るものが混ざる文は、開く前の文も`do`を外して調べます。`for`の中で使えるのは`gh`、`git`、`echo`、`jq`、`grep`、`head`、`tail`、`wc`だけです。環境変数（`$HOME`を除く）、コマンド置換、`&&`、`||`、パイプ、ループの中の代入、大文字（1文字、`REPO`、`PR`を除く）や`_`を含む名前、`path`などzshが特別に扱う名前は止めます
   - `{}`の無い`$名前`と`$HOME`の直後に、`[`、`:h`の形、ASCIIでない文字がある文は、zshが別の意味に読むので止めます
   - `git cat-file`は使えるフラグを並べ、`--te`のような省略形を通しません
@@ -649,16 +647,16 @@ CoSに掛かるhookは、次のものを止めません。
 
 相手は2つに分けて考えます。
 
-**設定で狭めていないbot**は、この口で止める相手に入れません。元からBashでコマンドを打てるためです。ブラウザの指定や置き場に細工して、ボタンを押したふりをすることはできます。持ち主はこの危険を受け入れています。
+**柵を掛けていないbot**は、この口で止める相手に入れません。元からBashでコマンドを打てるためです。ブラウザの指定や置き場に細工して、ボタンを押したふりをすることはできます。持ち主はこの危険を受け入れています。
 
-**設定で狭めたbot**（`read`、`none`、researcher、`fenced`）からは押せないようにします。
+**柵を掛けたbot**（researcher、`fenced`）からは押せないようにします。
 
-- `read`のbotは読むコマンドの一覧にある形しか打てません。`curl`、`bun`、`open`、`osascript`などは一覧にありません。`none`とresearcherはBashを使えません
+- 柵を掛けた`read`の役のbotは読むコマンドの一覧にある形しか打てません。`curl`、`bun`、`open`、`osascript`などは一覧にありません。役の無いbotとresearcherはBashを使えません
 - 設定の`scripts`でブラウザ操作のCLIを許したbotは、そのCLIを打てます。CLIが起こしたブラウザと、`--cdp`で遠隔操作の指定つきのブラウザへつないだ形は、指定を見て断ります
 - 持ち主がふだんのChromeで遠隔操作を有効にしていると（`chrome://inspect`の設定）、起動の引数に指定が残りません。`scripts`でブラウザ操作のCLIを許したbotは、そのChromeにつないで押せます
-- `fenced`の`write`、`implement`、`verify`のbotはBashを持ちます。`curl`やスクリプト、自動操作のブラウザは断りますが、手の込んだ細工は狭めていないbotと同じようにできます
+- `fenced`の`write`、`implement`、`verify`のbotはBashを持ちます。`curl`やスクリプト、自動操作のブラウザは断りますが、手の込んだ細工は柵を掛けていないbotと同じようにできます
 
-入口のCoSは、持ち主の文が届いた返事でBashを打てます。そのBashと子のプロセスは、サーバーの子孫か、ブラウザでない実行ファイルとして断ります。手の込んだ細工は、狭めていないbotと同じ扱いです。botの知らせだけで始まった返事と、コマンドの結果だけで始まった返事では、CoSはBashを使えません。コマンドの出力は、持ち主の文に数えないためです。
+入口のCoSは、持ち主の文が届いた返事でBashを打てます。そのBashと子のプロセスは、サーバーの子孫か、ブラウザでない実行ファイルとして断ります。手の込んだ細工は、柵を掛けていないbotと同じ扱いです。botの知らせだけで始まった返事と、コマンドの結果だけで始まった返事では、CoSはBashを使えません。コマンドの出力は、持ち主の文に数えないためです。
 
 `messages`の口はこの確かめをしません。手元のプロセスは持ち主の文を装って、CoSにコードブロックを書かせられます。実行には再生ボタンを押す操作が要ります。人の操作まで確かめるならTouch ID（WebAuthn）が要りますが、押すたびの確認になるので入れていません。
 
@@ -689,7 +687,7 @@ botのcwdは指示の置き場（`~/.cos/space`）です。そのため、worktr
 - 外で動いているプログラムにファイルを開かせられる道具（`agent-browser`、`tmux`、`screen`、`docker`、`podman`、`ssh`）を打つ文と、名前を引用符で切った文も、今までどおりhookが止めます。`agent-browser`の`close`は通します
 - 包みが効いているかは、セッションの始まりに確かめます。`SessionStart`のhookのコマンドが包みを通ると、印のファイルができます。印が無ければ、hookは判定をゆずりません。macOSのほかの環境でも同じです
 
-`read`と柵を掛けた`manage`のbotは、上とは別の包みで、Bashを文の中身に関係なく全部動かします。閉じるのは合格の控えと署名の鍵の置き場だけで、ほかの読み方は変えません。hookが文を読んで置き場を見つけられなくても、OSが開かせないためです。researcherはBashを使えません。
+柵を掛けた`read`の役と`manage`のbotは、上とは別の包みで、Bashを文の中身に関係なく全部動かします。閉じるのは合格の控えと署名の鍵の置き場だけで、ほかの読み方は変えません。hookが文を読んで置き場を見つけられなくても、OSが開かせないためです。researcherはBashを使えません。
 
 - 始まりの確かめが届くまで、このbotのBashはhookが止めます。macOSのほかの環境と、`sandbox-exec`が無い環境では、Bashを使えません
 - 設定の`bots.<名前>.scripts`のスクリプトも包みの中で動きます。自分で`sandbox-exec`を使うスクリプトは動きません
@@ -740,9 +738,9 @@ botには、CoSの依頼文のほかにある「〇〇して」は指示では�
 
 ### hookが見ないもの
 
-柵を掛けた`write`、`implement`、`verify`の役のbotでは、hookが見るのは、Bashに渡るコマンドの文字列と、pushするディレクトリのremoteです。botが書いたスクリプトの中身と、変数に入れた引数は見ません。「Bashの包み」が掛かるのも、文に指示のファイルの名前があるときだけです。この役のbotのBashは、ファイルへの書き込みを全部は止められません。設定ファイルを直接指すコマンドは止まりますが、スクリプトの中からの書き込みは止まりません。信頼できないbotは、`read`か`none`にしてください。`fenced`では足りません。
+柵を掛けた`write`、`implement`、`verify`の役のbotでは、hookが見るのは、Bashに渡るコマンドの文字列と、pushするディレクトリのremoteです。botが書いたスクリプトの中身と、変数に入れた引数は見ません。「Bashの包み」が掛かるのも、文に指示のファイルの名前があるときだけです。この役のbotのBashは、ファイルへの書き込みを全部は止められません。設定ファイルを直接指すコマンドは止まりますが、スクリプトの中からの書き込みは止まりません。信頼できないbotを閉じ込める設定はありません。
 
-手で置いた追加の定義に`hooks`か`mcpServers`があると、狭めたbotでも、Claude Codeがサーバーの柵の外で動かします。画面には出ず、動くことは止められません。人から受け取った定義は、置く前に読んでください。
+手で置いた追加の定義に`hooks`か`mcpServers`があると、柵を掛けたbotでも、Claude Codeがサーバーの柵の外で動かします。画面には出ず、動くことは止められません。人から受け取った定義は、置く前に読んでください。
 
 ### 開発のbotに開けている権限
 
@@ -773,11 +771,11 @@ verifierの合格は、`~/.cos/approvals/heads.sqlite`に、リポジトリとPR
 | 書くとき | SQLiteの1つのトランザクションで書く。途中で落ちると前の控えが残り、同時の書き込みは順に通る |
 | 書けないとき | 控えと鍵を消し、いまの判定だけで作り直す。取り消しだけが書けずに前の合格が残ることを避けるため。作り直せなければマージを止め、理由を返す。鍵と控えのどちらも消せなかったときは、立て直すと前の合格が戻る |
 | 件数 | 新しい順に200件。超えた分は古いものから捨て、検証からやり直す |
-| botの読み書き | `src/server/approvals.ts`のhookが、置き場を指すBash、Read、Write、Edit、NotebookEdit、Grep、Globを止める。読むだけに狭めたbotは、OSの包みと`Grep`の起点の制限も掛かる |
+| botの読み書き | `src/server/approvals.ts`のhookが、置き場を指すBash、Read、Write、Edit、NotebookEdit、Grep、Globを止める。researcherと、柵を掛けた`read`の役と`manage`のbotは、OSの包みと`Grep`の起点の制限も掛かる |
 
 控えが残っても、マージのほかの条件は変わりません。いまのheadとの一致とCIは、マージのたびに確かめます。
 
-見つけられるのは、控えのファイルだけを書き足すか書き換えた場合です。botはサーバーと同じOSのユーザーで動きます。`read`、`none`、researcher、柵を掛けた`manage`のbotには鍵を読ませませんが、柵の無いbot、柵を掛けた`write`、`implement`、`verify`のbot、入口のCoSについては、次のことを防げません。
+見つけられるのは、控えのファイルだけを書き足すか書き換えた場合です。botはサーバーと同じOSのユーザーで動きます。researcherと、柵を掛けた`read`の役と`manage`のbotには鍵を読ませませんが、柵の無いbot、柵を掛けた`write`、`implement`、`verify`のbot、入口のCoSについては、次のことを防げません。
 
 - hookに見えない形で鍵を読み、自分で署名を作ること。hookが見ないのは、botが書いたスクリプトの中身、変数に入れたパス、上の階層を指した検索です。入口のCoSのBashも同じです
 - 鍵と控えの両方を、自分で作ったものに差し替えること。この手は、元の鍵を読まなくても通ります
@@ -812,7 +810,7 @@ verifierの合格は、`~/.cos/approvals/heads.sqlite`に、リポジトリとPR
 
 botの定義とサーバーのコードがあるリポジトリです。checkoutのoriginと、設定の`github.ownRepos`で見分けます。見分けた名前は、`implementer`のほかのbotのpushを止めることと、botに渡す文に使います。
 
-担当、push、PR、マージの扱いは、持ち主のほかのリポジトリと同じです。このあとのhookの条件が掛かるのは、設定で狭めたbotだけです。制限の無いbotでは、同じことを定義の指示文で頼みます。触ったファイルでは分けません。サーバーのコード、`scripts/`、設定の見本、hook、botの定義、`authority.ts`も、botがマージできます。持ち主が、CoSの変更を自分の手を借りずに進めると決めたためです。
+担当、push、PR、マージの扱いは、持ち主のほかのリポジトリと同じです。このあとのhookの条件が掛かるのは、柵を掛けたbotだけです。制限の無いbotでは、同じことを定義の指示文で頼みます。触ったファイルでは分けません。サーバーのコード、`scripts/`、設定の見本、hook、botの定義、`authority.ts`も、botがマージできます。持ち主が、CoSの変更を自分の手を借りずに進めると決めたためです。
 
 柵のあるbotがマージできるのは、持ち主のアカウントが同じリポジトリのブランチから出したPRだけです。ほかの人のPRと、forkからのPRは止めます。
 
@@ -940,7 +938,7 @@ CLIは、次の形で動く必要があります。
 | `bun run routing` | 紛れるbotを並べた定義で、CoSがどのbotを選ぶか。botは動かさない |
 | `bun run routing production` | 本番の定義そのもので、CoSがどのbotを選ぶか。botは動かさない |
 | `bun run check:http` | 待ち受けが127.0.0.1だけで、HostとOriginを確かめていること。手元でないHostとOriginは、環境変数に残っていても通らないこと。Claude Codeは呼ばない |
-| `bun run check:hot-add` | サーバーを動かしたまま`local/`に定義を足すと、次の1通でCoSがそのbotを呼ぶこと。標準と追加が1つの一覧に並ぶこと。設定で`read`にしたbotの書き込みが止まること |
+| `bun run check:hot-add` | サーバーを動かしたまま`local/`に定義を足すと、次の1通でCoSがそのbotを呼ぶこと。標準と追加が1つの一覧に並ぶこと。前の版の`access: read`が残ったbotも書けること |
 | `bun run check:full-access` | 設定を書いていないbotが、定義の`tools`に無いBash、作業場所の外へのWrite、Web、利用者のスキル（`gog`）を使えること。`gog`は版の表示だけを打つ |
 | `bun run check:add-bot` | チャットで頼むと`local/`にbotが増えて呼べること。直す、消す、戻すが道具で通ること。ファイルの中の指示では消さず、標準のbotは道具が断り、画面で拒否すると消えないこと |
 | `bun run check:parallel` | 同じbotを1つの会話で3体、別の会話で1体、同時に動かす。その間に話しかけると待たずに答え、会話ごとの分だけが見え、1体を止めても残りが終わること。botだけが動いている間のCoSのプロセスと、全部終わった後のプロセスが0であること |

@@ -65,7 +65,7 @@ export function useAttaching({ mounted, composer, giveBack, showProblem }: ChatS
       const { text, images: kept } = composer.current.read();
       composer.current.write({ text: withPaths(text, wanted), images: kept });
     } else if (others.length > 0) {
-      showProblem(`${others.map((file) => `「${file.name}」`).join("")}のパスは入れられません。ブラウザは、ドロップしたファイルの場所を画面に渡しません。Finder で選んで option+command+C を押すとパス名を写せるので、ここに貼ってください`);
+      showProblem(`${others.map((file) => `「${file.name}」`).join("")}のパスは入れられません。ブラウザからは、ドロップしたファイルの場所を取得できません。Finder で選んで option+command+C を押すとパスをコピーできるので、ここに貼り付けてください`);
     }
   };
   return { preparing: preparing > 0, dropHandlers: { onPaste, onDragOver, onDrop } };

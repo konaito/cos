@@ -37,9 +37,9 @@ function RunningJobs({ bot }: { bot: BotSummary }) {
     <Link
       key={`${job.conversationId}/${job.jobId}`}
       href={paths.conversation(job.conversationId, job.jobId)}
-      className="hover:text-link flex items-center gap-2 rounded-md text-sm"
+      className="hover:underline flex items-center gap-2 rounded-md text-sm"
     >
-      <Loader2Icon aria-hidden className="size-3.5 shrink-0 animate-spin text-link motion-reduce:animate-none" />
+      <Loader2Icon aria-hidden className="size-3.5 shrink-0 animate-spin text-icon-review motion-reduce:animate-none" />
       <span className="truncate">{job.description}</span>
     </Link>
   ));
@@ -48,7 +48,7 @@ function RunningJobs({ bot }: { bot: BotSummary }) {
 function SkipReason({ bot }: { bot: BotSummary }) {
   if (bot.loadable || !bot.skipReason) return null;
   return (
-    <p className="text-destructive text-sm" data-part="skip-reason">
+    <p className="text-destructive text-sm font-medium" data-part="skip-reason">
       {bot.skipReason}
     </p>
   );
@@ -57,7 +57,7 @@ function SkipReason({ bot }: { bot: BotSummary }) {
 function Clash({ bot }: { bot: BotSummary }) {
   if (!bot.clash) return null;
   return (
-    <p className="text-destructive text-sm" data-part="clash">
+    <p className="text-destructive text-sm font-medium" data-part="clash">
       {bot.clash}
     </p>
   );
@@ -79,7 +79,7 @@ function Facts({ bot }: { bot: BotSummary }) {
     <div className="flex flex-col gap-2">
       <p className="text-muted-foreground text-xs">{factsOf(bot).join(" · ")}</p>
       {bot.tools && bot.tools.length > 0 && (
-        <ul className="flex flex-wrap gap-1.5" aria-label="使える道具">
+        <ul className="flex flex-wrap gap-1.5" aria-label="使えるツール">
           {bot.tools.map((tool) => (
             <li key={tool} className={chip}>
               {tool}

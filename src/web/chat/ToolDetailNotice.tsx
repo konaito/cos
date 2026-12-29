@@ -11,8 +11,8 @@ export function ToolDetailNotice({ state, onRetry }: { state: DetailState; onRet
     );
   }
   return (
-    <div role="alert" data-part="tool-detail-failed" className="text-destructive flex items-center gap-3 px-3.5 pt-2.5">
-      <p>全文を読み込めませんでした。長い部分を省いて出しています。</p>
+    <div role="alert" data-part="tool-detail-failed" className="text-destructive font-medium flex items-center gap-3 px-3.5 pt-2.5">
+      <p>全文を読み込めませんでした。長い部分を省略して表示しています。</p>
       <Button type="button" variant="outline" size="sm" className="text-foreground" data-testid="retry-tool-detail" onClick={onRetry}>
         もう一度読み込む
       </Button>

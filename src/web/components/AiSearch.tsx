@@ -26,7 +26,7 @@ export const AiSearch: FC<{ state: AiSearchState | undefined; onRun: () => void;
         {state?.phase === "unreached" && <Note>サーバーから結果を受け取れませんでした</Note>}
         {response && response.status !== "ok" && <Note>{response.message}</Note>}
         {response?.status === "ok" && hits.length === 0 && <Note>AI でも見つかりませんでした</Note>}
-        {response?.status === "ok" && response.searched < response.total && <Note>{`新しい${response.searched}件の会話から探しました`}</Note>}
+        {response?.status === "ok" && response.searched < response.total && <Note>{`最新の${response.searched}件の会話から探しました`}</Note>}
       </div>
       {hits.length > 0 && <div className="text-muted-foreground px-2.5 py-1 text-xs font-medium">AI の候補</div>}
       {hits.map((hit) => (
@@ -37,7 +37,7 @@ export const AiSearch: FC<{ state: AiSearchState | undefined; onRun: () => void;
           data-ai-result={hit.id}
           aria-current={hit.id === activeId ? "page" : undefined}
           data-active={hit.id === activeId ? "true" : undefined}
-          className="hover:bg-accent data-active:selected-marker data-active:hover:bg-sidebar-active flex flex-col rounded-md px-2.5 py-1.5"
+          className="hover:bg-accent data-active:bg-sidebar-active data-active:hover:bg-sidebar-active flex flex-col rounded-md px-2.5 py-1.5"
         >
           <span className="truncate text-sm">{titles.get(hit.id)}</span>
           {hit.reason && <span className="text-muted-foreground line-clamp-2 text-xs">{hit.reason}</span>}

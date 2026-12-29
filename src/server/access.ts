@@ -14,8 +14,6 @@ const DELEGATION: ReadonlySet<string> = new Set(["Agent", "Task"]);
 const LEADING: ReadonlySet<string> = new Set(LEAD_TOOLS);
 const READER_TOOLS: ReadonlySet<string> = new Set([...LOCAL_READS, ...WEB_READS, "Bash", "Skill", "ToolSearch"]);
 
-// 持ち主が設定で狭める指定。fenced は、定義の役（cos-access）ごとの柵を掛ける。
-const NARROWED: ReadonlySet<string> = new Set(["none", "read"]);
 const ROLES: ReadonlySet<string> = new Set(["manage", "implement", "verify"]);
 
 export type Grant = {
@@ -26,7 +24,6 @@ export type Grant = {
   // 担当の台帳を使える範囲。claim は、読むコマンドに加えて担当と記録。
   tracker: "none" | "read" | "claim";
   scripts: string[];
-  agy?: string;
   notes?: string;
   memoryDir?: string;
   // 定義の cos-access: research。Web と手元を読むだけで、コマンドも動かさない。
@@ -36,20 +33,19 @@ export type Grant = {
 // 入口の CoS、名前が重なった定義、どれか分からない呼び出し。
 const NOTHING: Grant = { access: "none", fenced: true, tracker: "none", scripts: [] };
 
-// 調べものの役は、定義で決まる。設定では狭められるが、広げられない。
+// 調べものの役は、定義で決まる。設定では広げられない。
 const researches = (agent: AgentFile) => agent.origin === "default" && agent.declaredAccess === "research";
 
 function levelOf(agent: AgentFile, setting: BotSettings["access"]): Pick<Grant, "access" | "fenced"> {
   const declared = agent.origin === "default" && DEFAULT_ACCESS.has(agent.declaredAccess ?? "") ? (agent.declaredAccess as BotAccess) : undefined;
   if (agent.entrance) return { access: declared ?? "none", fenced: true };
-  if (setting !== undefined && NARROWED.has(setting)) return { access: setting as BotAccess, fenced: true };
   if (researches(agent)) return { access: "read", fenced: true };
   if (setting === "fenced") return { access: declared ?? (agent.origin === "local" ? "write" : "none"), fenced: true };
   return { access: declared !== undefined && ROLES.has(declared) ? declared : "write", fenced: false };
 }
 
 // どの bot に何を許すかの表。1通の始まりに1回作り、途中で定義や設定が変わっても、その1通では広がらない。
-// 既定は柵なし。狭めるのは設定ファイルの bots.<名前>.access だけで、定義の cos-access は役（manage、implement、verify）を決める。
+// 既定は柵なし。設定の access で効くのは fenced だけで、定義の cos-access は役（manage、implement、verify）を決める。
 export class Policy {
   readonly #grants = new Map<string, Grant>();
 
@@ -68,7 +64,6 @@ export class Policy {
         tools: agent.tools,
         tracker: agent.origin === "default" && (agent.declaredTracker === "read" || agent.declaredTracker === "claim") ? agent.declaredTracker : "none",
         scripts: settings?.scripts ?? [],
-        agy: settings?.agy,
         notes: settings?.notes,
         memoryDir: memoryDirOf(space, agent),
       });
@@ -119,7 +114,7 @@ export function toolViolation(tool: string, input: unknown, cwd: string, bot: st
   if (access === "none") {
     if (LOCAL_READS.has(tool)) return undefined;
     if (WEB_READS.has(tool) && tools?.every((name) => WEB_READS.has(name))) return undefined;
-    return `${bot ?? "この bot"} に ${tool} は許されていない。持ち主が設定ファイルの bots.${bot ?? "<名前>"}.access で狭めている`;
+    return `${bot ?? "この bot"} に ${tool} は許されていない。柵が掛かっていて、役が決まっていないので、読むことしかできない`;
   }
   if (FILE_WRITES.has(tool)) {
     const target = writeTarget(input ?? {});

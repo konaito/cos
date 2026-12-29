@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 
 // docs/ui.md のコントラストの決まりを、styles.css の値で確かめる。
 const css = readFileSync(new URL("../src/web/styles.css", import.meta.url), "utf8");
@@ -46,6 +46,7 @@ const SURFACES = [
   ["sidebar"],
   ["background", "accent"],
   ["background", "secondary"],
+  ["muted", "accent"],
   ["sidebar", "accent"],
   ["sidebar", "sidebar-active"],
 ];
@@ -56,19 +57,20 @@ const NOTICES = ["background", "sidebar", "popover"].flatMap((under) => ["warnin
 const TEXT: [string, string[][]][] = [
   ["foreground", [...SURFACES, ...NOTICES]],
   ["muted-foreground", SURFACES],
-  ["primary-foreground", [["primary"]]],
+  ["primary-foreground", [["primary"], ["primary-hover"]]],
+  ["foreground", [["selection"]]],
   ["link", [["background"], ["card"], ["muted"]]],
-  ["done", [["background"], ["card"]]],
   ["destructive", [["background"], ["card"], ["background", "destructive-muted"]]],
 ];
 
 const PARTS: [string, string[][]][] = [
   ["input", [["background"], ["card"], ["sidebar"]]],
   ["ring", [...SURFACES, ["card", "accent"]]],
-  ["success", [["background"], ["card"], ["muted"]]],
-  ["warning", [["background"], ["sidebar"], ["sidebar", "sidebar-active"], ["background", "warning-muted"], ["sidebar", "warning-muted"], ["popover", "warning-muted"]]],
-  ["destructive", [["sidebar"], ["sidebar", "sidebar-active"], ["background", "destructive-muted"], ["sidebar", "destructive-muted"], ["popover", "destructive-muted"]]],
-  ["link", [["sidebar"], ["sidebar", "sidebar-active"]]],
+  ["icon-success", [["background"], ["card"], ["muted"]]],
+  ["icon-bot", [["background"], ["card"], ["sidebar"]]],
+  ["icon-waiting", [["background"], ["sidebar"], ["sidebar", "sidebar-active"], ["background", "warning-muted"], ["sidebar", "warning-muted"], ["popover", "warning-muted"]]],
+  ["icon-failed", [["sidebar"], ["sidebar", "sidebar-active"], ["background", "destructive-muted"], ["sidebar", "destructive-muted"], ["popover", "destructive-muted"]]],
+  ["icon-review", [["sidebar"], ["sidebar", "sidebar-active"]]],
 ];
 
 for (const selector of [":root", ".dark"] as const) {
@@ -85,3 +87,21 @@ for (const selector of [":root", ".dark"] as const) {
   test(`${selector} の文字は 4.5:1 以上`, () => expect(failures(TEXT, 4.5)).toEqual([]));
   test(`${selector} の入力欄の枠、フォーカスの輪、状態の印は 3:1 以上`, () => expect(failures(PARTS, 3)).toEqual([]));
 }
+
+const isGray = (hex: string) => /^#([0-9a-f]{2})\1\1([0-9a-f]{2})?$/i.test(hex) || /^#([0-9a-f])\1\1[0-9a-f]?$/i.test(hex);
+
+test("アイコン以外の色の変数は、彩度が 0", () => {
+  const colored = [...css.matchAll(/^\s*--([\w-]+): ([^;]+);/gm)]
+    .filter(([, name]) => !name!.startsWith("icon-"))
+    .flatMap(([, name, value]) => (value!.match(/#[0-9a-f]+\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\([^)]*\)/gi) ?? []).filter((color) => !isGray(color)).map((color) => `--${name}: ${color}`));
+  expect(colored).toEqual([]);
+});
+
+test("画面のコードに、色の直接の指定が無い", () => {
+  const web = new URL("../src/web/", import.meta.url);
+  const direct = /#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})\b|\b(?:rgba?|hsla?|hwb|oklab|oklch)\(|\b(?:text|bg|border|ring|outline|fill|stroke|decoration|caret|accent|shadow|from|via|to)-(?:red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|slate|gray|zinc|neutral|stone)-\d+/gi;
+  const found = readdirSync(web, { recursive: true, encoding: "utf8" })
+    .filter((file) => /\.(tsx?|css|html)$/.test(file) && file !== "styles.css")
+    .flatMap((file) => (readFileSync(new URL(file, web), "utf8").match(direct) ?? []).filter((color) => !isGray(color)).map((color) => `${file}: ${color}`));
+  expect(found).toEqual([]);
+});

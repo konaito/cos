@@ -27,7 +27,7 @@ function parsed(raw: unknown): Settings {
   try {
     return parseSettings(raw);
   } catch (error) {
-    throw new SettingsRefused(`設定ファイルの中身がおかしい（${error instanceof Error ? error.message : String(error)}）`, 409);
+    throw new SettingsRefused(`設定ファイルの内容が正しくない（${error instanceof Error ? error.message : String(error)}）`, 409);
   }
 }
 
@@ -39,7 +39,7 @@ function load(file: string): { text?: string; raw: Raw; settings: Settings } {
     raw = JSON.parse(text);
   } catch {
     // JSON.parse の文には、ファイルの中身が混ざる。
-    throw new SettingsRefused("設定ファイルが JSON として読めない", 409);
+    throw new SettingsRefused("設定ファイルが JSON として読み込めない", 409);
   }
   const settings = parsed(raw);
   return { text, raw: raw as Raw, settings };

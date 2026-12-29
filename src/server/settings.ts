@@ -33,7 +33,14 @@ const schema = z.strictObject({
   bots: z
     .record(
       z.string(),
-      z.strictObject({ access: z.enum(["none", "read", "write", "fenced"]).optional(), notes: z.string().optional(), scripts: z.array(path).default([]), agy: path.optional() }),
+      z.strictObject({
+        // 効くのは fenced だけ。ほかの値は、前の版の設定ファイルに残っていても読めるようにしてある。
+        access: z.enum(["none", "read", "write", "fenced"]).optional(),
+        notes: z.string().optional(),
+        scripts: z.array(path).default([]),
+        // もう使わない。
+        agy: z.unknown().optional(),
+      }),
     )
     .default({}),
   service: z

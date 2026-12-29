@@ -4,8 +4,8 @@ import { cn } from "@/lib/utils";
 
 const TONE = {
   neutral: "border-border bg-muted [&>svg]:text-muted-foreground",
-  warning: "border-warning bg-warning-muted [&>svg]:text-warning",
-  error: "border-destructive bg-destructive-muted [&>svg]:text-destructive",
+  warning: "border-border bg-warning-muted [&>svg]:text-icon-waiting",
+  error: "border-input bg-destructive-muted [&>svg]:text-icon-failed",
 } as const;
 
 export type NoticeTone = keyof typeof TONE;

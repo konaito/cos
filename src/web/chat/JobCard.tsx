@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { TaskCard, type TaskCardState } from "@/components/assistant-ui/elements/task-card";
+import { cn } from "@/lib/utils";
 import { firstLine, formatDuration, formatEstimate, STATUS_LABEL } from "../lib/format.ts";
 import { Link, paths } from "../lib/router.tsx";
 import { useNow } from "../lib/useResource.ts";
@@ -15,6 +16,8 @@ export const StopJobContext = createContext<(jobId: string) => Promise<boolean>>
 
 // URL の #job-<ID> が指す仕事の ID。
 export const FocusedJobContext = createContext<string | undefined>(undefined);
+
+const NestedJobContext = createContext(false);
 
 const CARD_STATE: Record<JobStatus, TaskCardState> = {
   running: "working",
@@ -49,12 +52,12 @@ function JobMessage({ text }: { text: string }) {
 
 function Transcript({ job, running }: { job: Job; running: boolean }) {
   if (job.steps.length === 0 && job.draft === "") {
-    return <p className="text-muted-foreground text-sm">{running ? "まだ何も届いていません" : "記録はありません"}</p>;
+    return <p className="text-muted-foreground text-xs">{running ? "まだ何も届いていません" : "記録はありません"}</p>;
   }
   return (
-    <ol className="flex flex-col gap-1.5 text-sm">
+    <ol className="flex flex-col gap-1.5 text-sm **:data-[slot=tool-call-row]:text-xs [&_.aui-md_:is(h1,h2,h3)]:text-sm">
       {runningJobStepsFirst(job.steps).map((step) => (
-        <li key={step.kind === "job" ? step.job.jobId : step.seq}>
+        <li key={step.kind === "job" ? step.job.jobId : step.seq} className={step.kind === "job" ? "-ms-5.5" : undefined}>
           {step.kind === "tool" ? (
             <ToolStepView step={step} running={running} />
           ) : step.kind === "job" ? (
@@ -92,7 +95,7 @@ function useJobOpen(job: Job) {
 function Reply({ job, running }: { job: Job; running: boolean }) {
   if (running) {
     return (
-      <p data-part="reply" data-pending="true" className="text-muted-foreground ps-5.5 text-sm">
+      <p data-part="reply" data-pending="true" className="text-muted-foreground ps-5.5 text-xs">
         報告はまだ届いていません
       </p>
     );
@@ -102,7 +105,7 @@ function Reply({ job, running }: { job: Job; running: boolean }) {
       {job.reply === "" ? (
         <p className="text-muted-foreground text-sm">本文はありません</p>
       ) : (
-        <div className="text-sm">
+        <div className="text-sm [&_.aui-md_:is(h1,h2,h3)]:text-sm">
           <Markdown text={job.reply} />
         </div>
       )}
@@ -113,6 +116,7 @@ function Reply({ job, running }: { job: Job; running: boolean }) {
 export function JobCard({ job }: { job: Job }) {
   const stopJob = useContext(StopJobContext);
   const sessions = useContext(JobSessionsContext);
+  const nested = useContext(NestedJobContext);
   const running = job.status === "running";
   const failed = !running && job.status !== "done";
   const { focused, reveal, open, setOpen } = useJobOpen(job);
@@ -127,63 +131,64 @@ export function JobCard({ job }: { job: Job }) {
       <RunningChildren job={job} />
     </>
   ) : (
-    summary !== "" && <p className="line-clamp-4 text-xs break-words">{summary}</p>
+    summary !== "" && <p className="text-foreground line-clamp-4 text-xs break-words">{summary}</p>
   );
 
   return (
-    <TaskCard
-      id={`job-${job.jobId}`}
-      className="data-focused:border-ring max-w-none shrink-0 scroll-mt-2"
-      data-focused={focused ? "true" : undefined}
-      data-job-id={job.jobId}
-      data-bot-id={job.botId}
-      data-job-status={job.status}
-      data-step-count={job.steps.length}
-      role="group"
-      aria-label={`${job.botId}への依頼`}
-      state={CARD_STATE[job.status]}
-      label={
-        <span className="block break-words whitespace-normal">
-          <span className="font-medium">{job.botId || "名前なし"}</span>
-          <span className="text-muted-foreground ms-2">{job.description}</span>
-          {running && job.estimate && (
-            <span data-part="estimate" className="text-muted-foreground block text-xs font-normal">
+    <NestedJobContext value={true}>
+      <TaskCard
+        id={`job-${job.jobId}`}
+        className={cn("data-focused:border-ring max-w-none shrink-0 scroll-mt-2", nested && "data-focused:border-2")}
+        data-focused={focused ? "true" : undefined}
+        data-job-id={job.jobId}
+        data-bot-id={job.botId}
+        data-job-status={job.status}
+        data-step-count={job.steps.length}
+        role="group"
+        aria-label={`${job.botId}への依頼`}
+        state={CARD_STATE[job.status]}
+        nested={nested}
+        eyebrow={job.botId || "名前なし"}
+        label={job.description || undefined}
+        detail={
+          running && job.estimate ? (
+            <span data-part="estimate" className="text-muted-foreground block text-xs">
               {formatEstimate(job.estimate)}
             </span>
-          )}
-        </span>
-      }
-      meta={failed ? STATUS_LABEL[job.status] : undefined}
-      elapsed={elapsed === undefined ? undefined : formatDuration(elapsed)}
-      headerAction={
-        running && job.detached ? (
-          <StopButton label="止める" aria-label={`${job.botId}を止める`} data-testid="stop-job" onStop={() => stopJob(job.jobId)} />
-        ) : undefined
-      }
-      result={open ? undefined : collapsedBody}
-      open={open}
-      onOpenChange={setOpen}
-    >
-      <Section part="prompt" label="渡した依頼文" defaultOpen={false}>
-        <pre className="font-sans text-sm leading-relaxed break-words whitespace-pre-wrap">{job.prompt}</pre>
-      </Section>
-      <Section
-        key={running ? "transcript-running" : "transcript-settled"}
-        part="transcript"
-        label="botの会話"
-        hint={toolCount > 0 ? `操作${toolCount}回` : undefined}
-        defaultOpen={running || reveal}
-        reveal={reveal}
+          ) : undefined
+        }
+        meta={failed ? STATUS_LABEL[job.status] : undefined}
+        elapsed={elapsed === undefined ? undefined : formatDuration(elapsed)}
+        headerAction={
+          running && job.detached ? (
+            <StopButton label="止める" aria-label={`${job.botId}を止める`} data-testid="stop-job" onStop={() => stopJob(job.jobId)} />
+          ) : undefined
+        }
+        result={open ? undefined : collapsedBody}
+        open={open}
+        onOpenChange={setOpen}
       >
-        <Transcript job={job} running={running} />
-      </Section>
-      <Reply job={job} running={running} />
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 ps-5.5">
-        <Link href={paths.bot(job.botId)} className="text-muted-foreground hover:text-foreground text-xs underline underline-offset-2">
-          {job.botId}の詳細
-        </Link>
-        {!running && <CopyResumeCommand link={sessions[job.jobId]} target={job.jobId} />}
-      </div>
-    </TaskCard>
+        <Section part="prompt" label="渡した依頼文" defaultOpen={false}>
+          <pre className="font-sans text-sm leading-relaxed break-words whitespace-pre-wrap">{job.prompt}</pre>
+        </Section>
+        <Section
+          key={running ? "transcript-running" : "transcript-settled"}
+          part="transcript"
+          label="botの記録"
+          hint={toolCount > 0 ? `操作${toolCount}回` : undefined}
+          defaultOpen={running || reveal}
+          reveal={reveal}
+        >
+          <Transcript job={job} running={running} />
+        </Section>
+        <Reply job={job} running={running} />
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 ps-5.5">
+          <Link href={paths.bot(job.botId)} className="text-muted-foreground hover:text-foreground text-xs underline underline-offset-2">
+            {job.botId}の詳細
+          </Link>
+          {!running && <CopyResumeCommand link={sessions[job.jobId]} target={job.jobId} />}
+        </div>
+      </TaskCard>
+    </NestedJobContext>
   );
 }

@@ -40,7 +40,7 @@ const STATES = new Set(["OPEN", "MERGED", "CLOSED"]);
 
 function pullOf(value: unknown): Pull {
   const pull = value as Partial<Pull> | null;
-  if (!pull || !STATES.has(pull.state ?? "") || typeof pull.headRefOid !== "string") throw new Error("gh の返事の形が読めない");
+  if (!pull || !STATES.has(pull.state ?? "") || typeof pull.headRefOid !== "string") throw new Error("gh の返事を解釈できない");
   return pull as Pull;
 }
 
@@ -63,10 +63,10 @@ const SAFE = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-
 async function withoutFilters(command: Command, dir: string): Promise<string[]> {
   const listed = await command(["git", ...SAFE, "-C", dir, "config", "--null", "--name-only", "--get-regexp", "^filter\\."]);
   // 1 は、当たる設定が無い。
-  if (listed.code !== 0 && listed.code !== 1) throw new Error(`git の設定を読めない: ${why(listed.stderr)}`);
+  if (listed.code !== 0 && listed.code !== 1) throw new Error(`git の設定を読み込めない: ${why(listed.stderr)}`);
   const names = new Set(listed.stdout.split("\0").flatMap((key) => (key.startsWith("filter.") ? [key.slice("filter.".length, key.lastIndexOf("."))] : [])));
   return [...names].flatMap((name) => {
-    if (name.includes("=")) throw new Error("無効にできない filter の設定があるので、git を動かさない");
+    if (name.includes("=")) throw new Error("無効にできない filter の設定があるので、git を実行しない");
     return ["clean=", "smudge=", "process=", "required=false"].flatMap((entry) => ["-c", `filter.${name}.${entry}`]);
   });
 }
@@ -91,17 +91,17 @@ type Place = { path: string; dir: string; exists: boolean };
 // git は置き場の設定でコマンドを動かせるので、bot の仕事の置き場（roots）と、そこに worktree を置くリポジトリの外では動かさない。
 function placeOf(written: string, roots: string[], repo: string | undefined): Place | WorktreeCheck {
   const path = expandHome(written);
-  if (!isAbsolute(path) || path.includes("$")) return { state: "unknown", why: "場所が絶対パスでないので確かめられない" };
+  if (!isAbsolute(path) || path.includes("$")) return { state: "unknown", why: "場所が絶対パスでないので確認できない" };
   const exists = existsSync(path);
   // 消した worktree は、本体のリポジトリに残ったコミットを調べる。
   const found = exists ? real(path) : (repo ?? /^(.+?)\.wt\//.exec(path)?.[1]);
   if (!exists && (!found || !existsSync(join(found, ".git")))) {
     // 置き場ごと見えないときは、消したのか読めないのかが分からない。
-    return existsSync(dirname(path)) && !repo ? { state: "resolved" } : { state: "unknown", why: "置き場が見つからない" };
+    return existsSync(dirname(path)) && !repo ? { state: "resolved" } : { state: "unknown", why: "場所が見つからない" };
   }
   const dir = real(found!);
   const allowed = roots.some((root) => inside(real(root), dir) || (!exists && real(root) === `${dir}.wt`));
-  return allowed ? { path, dir, exists } : { state: "unknown", why: "bot の仕事の置き場の外なので確かめない" };
+  return allowed ? { path, dir, exists } : { state: "unknown", why: "bot の作業場所の外なので確認しない" };
 }
 
 // run は終了コードも返す。read は、失敗したら投げる。
@@ -159,7 +159,7 @@ function pullFinder(command: Command, git: Git, base: string, branches: string[]
       let listed = asked.get(candidate);
       if (!listed) {
         const answer: unknown = JSON.parse(await ask(command, ["gh", "pr", "list", "-R", repo, "--head", candidate, "--state", "all", "--json", "url,state,headRefOid"]));
-        if (!Array.isArray(answer)) throw new Error("gh の返事の形が読めない");
+        if (!Array.isArray(answer)) throw new Error("gh の返事を解釈できない");
         asked.set(candidate, (listed = answer.map(pullOf)));
       }
       pulls.push(...listed);
@@ -194,7 +194,7 @@ async function commitsOf(command: Command, git: Git, tips: Tracked["tips"]): Pro
     if (!sha || checked.has(sha)) continue;
     checked.add(sha);
     const ahead = Number(await git.read("rev-list", "--count", `${base}..${sha}`));
-    if (!Number.isInteger(ahead)) throw new Error("コミットの数が読めない");
+    if (!Number.isInteger(ahead)) throw new Error("コミット数を取得できない");
     if (ahead === 0) continue;
     const pulls = await pullsWith(sha);
     const held = await holding(git, pulls, sha);

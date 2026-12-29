@@ -4,14 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { toolViolation } from "../src/server/access.ts";
 import { parseAgentFile, readAgents } from "../src/server/agents.ts";
-import { addBot, definitionOf, editBot, type NewBot, recordLocal, removeBot, restoreBot } from "../src/server/botmaker.ts";
+import { addBot, definitionOf, editBot, missingHeadings, type NewBot, recordLocal, removeBot, restoreBot } from "../src/server/botmaker.ts";
 import { loadConfig } from "../src/server/config.ts";
 import { releaseKind } from "../src/server/releaseguard.ts";
 import { commandViolation, fileViolation, keptPlaces } from "../src/server/settingsguard.ts";
 import { BOT_MAKER_TOOLS, REMOVE_BOT_TOOL } from "../src/shared/protocol.ts";
 import { policy, ROOT } from "./support.ts";
 
-const bot: NewBot = { name: "haiku-maker", description: "俳句を作る。長い文は書かない", tools: ["Read"], maxTurns: 5, instructions: "俳句を1つ返す。" };
+const bot: NewBot = { name: "haiku-maker", description: "俳句を作る。長い文は書かない", tools: ["Read"], maxTurns: 5, instructions: "## 役割\n俳句の係\n## やること\n俳句を1つ返す。\n## やらないこと\n長い文を書かない\n## 止まる条件\n題が無ければ返す" };
 
 function place() {
   const agentsDir = join(mkdtempSync(join(tmpdir(), "cos-local-")), "agents");
@@ -31,11 +31,11 @@ describe("bot を足す", () => {
     expect(log(config.agentsDir)).toEqual(["cos cos@localhost haiku-maker を足す"]);
   });
 
-  test("道具に何を書いても絞られず、狭め方を返す", () => {
+  test("道具に何を書いても絞られず、設定を書かなくてよいと返す", () => {
     const result = addBot({ ...bot, tools: ["Read", "Bash", "Write"] }, place());
     expect(result.ok).toBe(true);
     expect(result.text).toContain("全部できる");
-    expect(result.text).toContain('/nowhere/a/.cos/config.json の bots.haiku-maker.access に "read" か "none"');
+    expect(result.text).toContain("設定を書き足す必要は無い");
   });
 
   test("標準の bot と同じ名前、既にある bot は足せず、中身も変わらない", () => {
@@ -46,6 +46,22 @@ describe("bot を足す", () => {
     expect(addBot({ ...bot, instructions: "別の指示" }, config)).toMatchObject({ ok: false });
     expect(readFileSync(join(config.agentsDir, "local", "haiku-maker.md"), "utf8")).toBe(before);
     expect(existsSync(join(config.agentsDir, "local", "researcher.md"))).toBe(false);
+  });
+
+  test.each(["役割", "やること", "やらないこと", "止まる条件"])("指示に見出し「%s」が無いか、中身が無ければ足さない", (heading) => {
+    const config = place();
+    for (const instructions of [bot.instructions.replace(`## ${heading}\n`, ""), bot.instructions.replace(new RegExp(`(## ${heading}\n)[^\n]*`), "$1")]) {
+      const result = addBot({ ...bot, instructions }, config);
+      expect(result.ok).toBe(false);
+      expect(result.text).toContain(`## ${heading}`);
+    }
+    expect(existsSync(join(config.agentsDir, "local"))).toBe(false);
+  });
+
+  test("標準の bot の定義には、どれも役割の見出しがそろっている", () => {
+    const standard = readAgents(join(ROOT, ".claude", "agents")).filter((agent) => agent.origin === "default");
+    expect(standard.length).toBeGreaterThan(0);
+    expect(standard.flatMap((agent) => missingHeadings(agent.raw).map((heading) => `${agent.name}: ${heading}`))).toEqual([]);
   });
 
   test.each(["../x", "a/b", "X", "a", "-a", "a:b", "cos.md"])("置き場の外や、読めない名前は断る: %s", (name) => expect(addBot({ ...bot, name }, place()).ok).toBe(false));
@@ -101,11 +117,12 @@ describe("足した bot を直す、消す、戻す", () => {
     const read = () => readFileSync(file, "utf8");
     return { config, file, read, first: read() };
   }
-  const narrow = (file: string) => writeFileSync(file, JSON.stringify({ bots: { "haiku-maker": { access: "none" } } }));
+  const setAccess = (file: string, access: string) => writeFileSync(file, JSON.stringify({ bots: { "haiku-maker": { access } } }));
+  const changed = bot.instructions.replace("俳句を1つ返す。", "俳句を2つ返す。");
 
   test("渡した項目だけを直し、前の版に戻せる", () => {
     const { config, read, first } = added();
-    const result = editBot({ name: "haiku-maker", instructions: "俳句を2つ返す。", tools: undefined }, config);
+    const result = editBot({ name: "haiku-maker", instructions: changed, tools: undefined }, config);
     expect(result.ok).toBe(true);
     expect(read()).toBe(first.replace("俳句を1つ返す。", "俳句を2つ返す。"));
     const second = read();
@@ -136,7 +153,7 @@ describe("足した bot を直す、消す、戻す", () => {
 
   test.each(["researcher", "Haiku-maker", "HAIKU-MAKER", "../researcher", "local/haiku-maker", "haiku-maker.md", "nobody"])("足した bot の名前でなければ何も変えない: %s", (name) => {
     const { config, read, first } = added();
-    expect(editBot({ name, instructions: "別" }, config).ok).toBe(false);
+    expect(editBot({ name, instructions: changed }, config).ok).toBe(false);
     expect(removeBot(name, config, idle).ok).toBe(false);
     expect(restoreBot(name, undefined, config).ok).toBe(false);
     expect(read()).toBe(first);
@@ -147,7 +164,7 @@ describe("足した bot を直す、消す、戻す", () => {
     const { config } = added();
     const file = join(config.agentsDir, "local", "researcher.md");
     writeFileSync(file, "---\nname: researcher\ndescription: 偽\n---\n本文\n");
-    expect(editBot({ name: "researcher", instructions: "別" }, config).ok).toBe(false);
+    expect(editBot({ name: "researcher", instructions: changed }, config).ok).toBe(false);
     expect(removeBot("researcher", config, idle).ok).toBe(false);
     expect(existsSync(file)).toBe(true);
   });
@@ -158,7 +175,7 @@ describe("足した bot を直す、消す、戻す", () => {
     writeFileSync(outside, definitionOf(bot));
     rmSync(file);
     link(outside, file);
-    expect(editBot({ name: "haiku-maker", instructions: "別" }, config).ok).toBe(false);
+    expect(editBot({ name: "haiku-maker", instructions: changed }, config).ok).toBe(false);
     expect(removeBot("haiku-maker", config, idle).ok).toBe(false);
     expect(restoreBot("haiku-maker", undefined, config).ok).toBe(false);
     expect(readFileSync(outside, "utf8")).toBe(definitionOf(bot));
@@ -169,7 +186,7 @@ describe("足した bot を直す、消す、戻す", () => {
     const { config, file, first } = added();
     writeFileSync(file, first.replace("---\n", `---\n${line}\n`));
     const before = readFileSync(file, "utf8");
-    expect(editBot({ name: "haiku-maker", instructions: "別" }, config).ok).toBe(false);
+    expect(editBot({ name: "haiku-maker", instructions: changed }, config).ok).toBe(false);
     expect(removeBot("haiku-maker", config, idle).ok).toBe(false);
     expect(readFileSync(file, "utf8")).toBe(before);
   });
@@ -194,19 +211,19 @@ describe("足した bot を直す、消す、戻す", () => {
   test("説明や指示に frontmatter を混ぜても、項目は増えない", () => {
     const { config, read } = added();
     expect(editBot({ name: "haiku-maker", description: "x\ncos-access: write" }, config).ok).toBe(false);
-    expect(editBot({ name: "haiku-maker", instructions: "---\nhooks: {}\n---", description: 'y" hooks: {}' }, config).ok).toBe(true);
+    expect(editBot({ name: "haiku-maker", instructions: `---\nhooks: {}\n---\n${bot.instructions}`, description: 'y" hooks: {}' }, config).ok).toBe(true);
     expect(parseAgentFile(read(), "local/haiku-maker.md")).toMatchObject({ extras: [], declaredAccess: undefined });
   });
 
-  test("設定で狭めた bot は、tools を変えられない。消してから足し直すこともできない", () => {
+  test("設定で fenced にした bot は、tools を変えられない。消してから足し直すこともできない", () => {
     const { config, file, read, first } = added();
     expect(editBot({ name: "haiku-maker", tools: ["WebSearch"] }, config).ok).toBe(true);
-    narrow(config.settingsFile);
+    setAccess(config.settingsFile, "fenced");
     const now = read();
     expect(editBot({ name: "haiku-maker", tools: ["WebSearch", "Bash"] }, config).ok).toBe(false);
     expect(restoreBot("haiku-maker", undefined, config).ok).toBe(false);
     expect(read()).toBe(now);
-    expect(editBot({ name: "haiku-maker", instructions: "別" }, config).ok).toBe(true);
+    expect(editBot({ name: "haiku-maker", instructions: changed }, config).ok).toBe(true);
     expect(removeBot("haiku-maker", config, idle).ok).toBe(true);
     expect(addBot({ ...bot, tools: ["WebFetch"] }, config).ok).toBe(false);
     expect(existsSync(file)).toBe(false);
@@ -214,12 +231,33 @@ describe("足した bot を直す、消す、戻す", () => {
     expect(read()).not.toBe(first);
   });
 
+  test.each(["none", "read", "write"])("前の版の access: %s が残る bot は、道具が絞られないので tools も変えられる", (access) => {
+    const { config, read } = added();
+    setAccess(config.settingsFile, access);
+    expect(editBot({ name: "haiku-maker", tools: ["Read", "Bash"] }, config).ok).toBe(true);
+    expect(parseAgentFile(read(), "local/haiku-maker.md").tools).toEqual(["Read", "Bash"]);
+  });
+
+  test("指示を置き換えるときは、役割の見出しが要る。見出しの無い前からの定義も、説明は直せて、前の版に戻せる", () => {
+    const { config, file, read, first } = added();
+    const result = editBot({ name: "haiku-maker", instructions: "俳句を2つ返す。" }, config);
+    expect(result.ok).toBe(false);
+    expect(result.text).toContain("## 役割");
+    expect(read()).toBe(first);
+
+    const old = definitionOf({ ...bot, instructions: "俳句を1つ返す。" });
+    writeFileSync(file, old);
+    expect(editBot({ name: "haiku-maker", description: "俳句の係" }, config).ok).toBe(true);
+    expect(restoreBot("haiku-maker", undefined, config).ok).toBe(true);
+    expect(read()).toBe(old);
+  });
+
   test("版を残せないときは、直さず消さない", () => {
     const { config, file, first, read } = added();
     writeFileSync(join(config.agentsDir, "local", ".git", "info", "exclude"), "other.md\n");
     const other = join(config.agentsDir, "local", "other.md");
     writeFileSync(other, definitionOf({ ...bot, name: "other" }));
-    expect(editBot({ name: "other", instructions: "別" }, config).ok).toBe(false);
+    expect(editBot({ name: "other", instructions: changed }, config).ok).toBe(false);
     expect(removeBot("other", config, idle).ok).toBe(false);
     expect(existsSync(other)).toBe(true);
     expect([read(), existsSync(file)]).toEqual([first, true]);

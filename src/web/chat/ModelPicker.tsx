@@ -69,7 +69,7 @@ export function ModelPicker() {
         </select>
       )}
       {failed && (
-        <span role="alert" className="text-destructive shrink-0 text-xs">
+        <span role="alert" className="text-destructive shrink-0 text-xs font-medium">
           変えられませんでした
         </span>
       )}

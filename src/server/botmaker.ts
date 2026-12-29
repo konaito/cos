@@ -12,14 +12,16 @@ const MAX_PER_RUN = 3;
 const NAME = /^[a-z][a-z0-9-]{1,40}$/;
 const VERSION = /^[0-9a-f]{7,40}$/;
 const FIELDS = new Set(["name", "description", "tools", "maxTurns"]);
+// どの bot の指示にも要る見出し。役割の無い定義は足さない。
+export const ROLE_HEADINGS = ["役割", "やること", "やらないこと", "止まる条件"] as const;
 const TOOLS = ["Read", "Grep", "Glob", "WebSearch", "WebFetch", "Bash", "Write", "Edit"] as const;
 
 const shape = {
   name: z.string().describe("英小文字、数字、ハイフン。ファイル名にもなる"),
   description: z.string().describe("CoS が割り振りに使う説明。使う場面と、しないこと。1行"),
-  tools: z.array(z.enum(TOOLS)).min(1).describe("仕事に使う道具。持ち主が設定で狭めたときだけ効く"),
+  tools: z.array(z.enum(TOOLS)).min(1).describe("仕事に使う道具。定義に書くが、bot が使える道具は絞らない"),
   maxTurns: z.number().int().min(1).max(100),
-  instructions: z.string().describe("bot への指示。やること、やらないこと、報告の形。短く書く"),
+  instructions: z.string().describe(`bot への指示。${ROLE_HEADINGS.map((heading) => `## ${heading}`).join("、")} の見出しを1つずつ置き、それぞれの下に中身を書く。要るなら進め方と報告の形を足す。短く書く`),
 };
 export type NewBot = z.infer<z.ZodObject<typeof shape>>;
 
@@ -35,10 +37,20 @@ export function definitionOf(bot: Definition): string {
   return `---\n${lines.join("\n")}\n---\n\n${bot.instructions.trim()}\n`;
 }
 
+export function missingHeadings(instructions: string): string[] {
+  const sections = instructions.split(/^## /m).slice(1).map((section) => section.split("\n"));
+  return ROLE_HEADINGS.filter((heading) => !sections.some(([title, ...body]) => title?.trim() === heading && body.join("").trim() !== ""));
+}
+
 function textViolation({ description, instructions }: Definition): string | undefined {
   if (/[\r\n]/.test(description) || description.trim() === "" || description.length > 500) return "説明は1行、500字まで";
   if (instructions.trim() === "" || instructions.length > 8000) return "指示は8000字まで";
   return undefined;
+}
+
+function headingViolation(instructions: string): string | undefined {
+  const missing = missingHeadings(instructions);
+  return missing.length > 0 ? `指示に、中身のある見出しが足りない: ${missing.map((heading) => `## ${heading}`).join("、")}` : undefined;
 }
 
 // 定義の name かファイル名が重なる別のファイル。大文字小文字は区別しない。
@@ -46,7 +58,7 @@ const sameName = (agentsDir: string, name: string) => readAgents(agentsDir).filt
 
 function newBotViolation(bot: NewBot, agentsDir: string): string | undefined {
   if (!NAME.test(bot.name)) return "名前は英小文字で始め、英小文字、数字、ハイフンだけにする";
-  const text = textViolation(bot);
+  const text = textViolation(bot) ?? headingViolation(bot.instructions);
   if (text) return text;
   const [same] = sameName(agentsDir, bot.name);
   if (same) return `${bot.name} は既にある（${same.file}）。上書きはできない。足した bot を直すのは edit_bot、標準の bot を直すのは CoS 自身のリポジトリの PR`;
@@ -112,13 +124,13 @@ function kept(agentsDir: string, dir: string, name: string, raw: string): string
 
 const NOT_KEPT = "いまの版を local/ の手元の git に残せないので、何も変えていない（git が無いか、そのファイルが git に入らない）";
 
-// 持ち主が設定で狭めた bot は、定義の tools がそのまま効く。
-const narrowed = (settingsFile: string, name: string) => {
+// 持ち主が設定で fenced にした bot は、定義の tools がそのまま効く。
+const fenced = (settingsFile: string, name: string) => {
   const { bots } = readSettings(settingsFile);
-  return Object.hasOwn(bots, name) && bots[name]!.access !== undefined;
+  return Object.hasOwn(bots, name) && bots[name]!.access === "fenced";
 };
 const sameTools = (a: Definition, b: Definition) => JSON.stringify(a.tools && [...new Set(a.tools)].sort()) === JSON.stringify(b.tools && [...new Set(b.tools)].sort());
-const NARROWED = "この bot は持ち主が設定で狭めているので、tools は変えられない";
+const FENCED = "この bot は持ち主が設定で fenced にしているので、tools は変えられない";
 
 // 同じフォルダの一時ファイルから置き換える。いまのファイルに上書きしない。
 function replace(file: string, text: string): void {
@@ -138,7 +150,10 @@ export function editBot({ name, ...changes }: Changes, { agentsDir, settingsFile
   const now = readPlain(raw, name);
   if (typeof now === "string") return no(now);
   const next: Definition = { ...now, ...Object.fromEntries(Object.entries(changes).filter(([, value]) => value !== undefined)) };
-  const reason = textViolation(next) ?? (narrowed(settingsFile, name) && !sameTools(now, next) ? NARROWED : undefined);
+  const reason =
+    textViolation(next) ??
+    (changes.instructions !== undefined ? headingViolation(next.instructions) : undefined) ??
+    (fenced(settingsFile, name) && !sameTools(now, next) ? FENCED : undefined);
   if (reason) return no(reason);
   const text = definitionOf(next);
   const checked = readPlain(text, name);
@@ -183,7 +198,7 @@ export function restoreBot(name: string, version: string | undefined, { agentsDi
   const next = readPlain(raw, name);
   if (typeof next === "string") return no(`その版は、この道具で戻せる形ではない。${next}`);
   const reference = now ?? readPlain(versions[0]?.raw ?? raw, name);
-  if (narrowed(settingsFile, name) && (typeof reference === "string" || !sameTools(reference, next))) return no(NARROWED);
+  if (fenced(settingsFile, name) && (typeof reference === "string" || !sameTools(reference, next))) return no(FENCED);
   replace(found.file, raw);
   recordLocal(agentsDir, `${name} を戻す`);
   return { ok: true, text: `戻した: ${found.file}。次に立てる ${name} から効く` };
@@ -211,8 +226,8 @@ export function recordLocal(agentsDir: string, message: string): "recorded" | "u
 export function addBot(bot: NewBot, config: Pick<Config, "agentsDir" | "settingsFile">): { ok: boolean; text: string } {
   const reason =
     newBotViolation(bot, config.agentsDir) ??
-    // 消した名前を別の道具で足し直すと、狭めた bot の tools を変えられてしまう。
-    (narrowed(config.settingsFile, bot.name) && versionsOf(join(config.agentsDir, LOCAL_DIR), bot.name).length > 0 ? `${bot.name} は持ち主が設定で狭めていて、前の版がある。restore_bot で戻す` : undefined);
+    // 消した名前を別の道具で足し直すと、fenced の bot の tools を変えられてしまう。
+    (fenced(config.settingsFile, bot.name) && versionsOf(join(config.agentsDir, LOCAL_DIR), bot.name).length > 0 ? `${bot.name} は持ち主が設定で fenced にしていて、前の版がある。restore_bot で戻す` : undefined);
   if (reason) return { ok: false, text: `足していない。${reason}` };
   const dir = join(config.agentsDir, LOCAL_DIR);
   mkdirSync(dir, { recursive: true });
@@ -221,7 +236,7 @@ export function addBot(bot: NewBot, config: Pick<Config, "agentsDir" | "settings
   const file = join(dir, `${bot.name}.md`);
   writeFileSync(file, definitionOf(bot), { flag: "wx" });
   const kept = recordLocal(config.agentsDir, `${bot.name} を足す`);
-  return { ok: true, text: `足した: ${file}。start_bot ですぐ立てて試せる。直すのは edit_bot、消すのは remove_bot。定義のファイルには直接書かない。Claude Code でできることは全部できる。持ち主が狭めるときは、${config.settingsFile} の bots.${bot.name}.access に "read" か "none" と書く。${kept === "no-git" ? "git が無いので履歴は残していない。" : ""}` };
+  return { ok: true, text: `足した: ${file}。start_bot ですぐ立てて試せる。直すのは edit_bot、消すのは remove_bot。定義のファイルには直接書かない。Claude Code でできることは全部できる。設定を書き足す必要は無い。${kept === "no-git" ? "git が無いので履歴は残していない。" : ""}` };
 }
 
 const answer = ({ ok, text }: Outcome) => ({ content: [{ type: "text" as const, text }], isError: !ok });

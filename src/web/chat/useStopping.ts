@@ -28,6 +28,6 @@ export function useStopping(onActivity: () => void, { conversationId, showProble
     await stop((target) => api.stop(target, "reply"), "この返事はすでに終わっています");
   }, [stop]);
   const stopAll = useCallback(() => stop((target) => api.stop(target, "all"), "すでに全部終わっています"), [stop]);
-  const stopJob = useCallback((jobId: string) => stop((target) => api.stopJob(target, jobId), "このbotはすでに終わっています"), [stop]);
+  const stopJob = useCallback((jobId: string) => stop((target) => api.stopJob(target, jobId), "このbotの仕事はすでに終わっています"), [stop]);
   return { stopReply, stopAll, stopJob };
 }

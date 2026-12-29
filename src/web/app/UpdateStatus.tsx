@@ -13,23 +13,23 @@ const APPLIED_SHOWN_MS = 24 * 3_600_000;
 const CONNECTION = {
   unreachable: {
     label: "接続できません",
-    text: "サーバーにつながりません。Macのスリープか、サーバーの停止が考えられます。戻ると自動でつなぎ直し、会話の続きを読み込みます。",
+    text: "サーバーにつながりません。Macのスリープか、サーバーの停止が考えられます。復旧すると自動で再接続し、会話の続きを読み込みます。",
   },
 } as const;
 
 const PROBLEM = {
-  needs_owner: { label: "更新の許可待ち", title: "新しいバージョンは、確認して許すまで反映しません。" },
-  failed: { label: "反映できず", title: "新しいバージョンの確かめが通らないので、反映していません。" },
-  rolled_back: { label: "更新を戻した", title: "新しいバージョンが起動できず、戻しました。" },
+  needs_owner: { label: "更新の許可待ち", title: "新しいバージョンは、確認して許可するまで反映しません。" },
+  failed: { label: "反映できず", title: "新しいバージョンが動作確認に通らないので、反映していません。" },
+  rolled_back: { label: "更新を戻した", title: "新しいバージョンが起動できず、元のバージョンに戻しました。" },
   skipped: { label: "更新を見送り", title: "自動の更新を見送っています。" },
 } as const;
 
-// 対応が要る物（error、warning）は、知らせるだけの物と色と印で見分ける。
+// 対応が要る物（error、warning）は、知らせるだけの物と濃淡、文字の太さ、印で見分ける。
 const TONE = {
   quiet: { icon: InfoIcon, chip: "border-border text-muted-foreground" },
   done: { icon: CircleArrowUpIcon, chip: "border-border text-muted-foreground" },
-  warning: { icon: TriangleAlertIcon, chip: "border-warning bg-warning-muted font-medium [&>svg]:text-warning" },
-  error: { icon: TriangleAlertIcon, chip: "border-destructive bg-destructive-muted font-medium [&>svg]:text-destructive" },
+  warning: { icon: TriangleAlertIcon, chip: "border-border bg-warning-muted font-medium [&>svg]:text-icon-waiting" },
+  error: { icon: TriangleAlertIcon, chip: "border-input bg-destructive-muted font-medium [&>svg]:text-icon-failed" },
 } as const;
 
 type Item = { key: string; tone: keyof typeof TONE; label: string; detail: ReactNode };
@@ -55,7 +55,7 @@ function itemsOf(update: UpdateState | undefined, connection: ConnectionProblem 
           {reason && <p className="break-words">{reason}</p>}
           {command && (
             <>
-              <p>反映するときは、サーバーのMacのターミナルで次を打ちます。</p>
+              <p>反映するときは、サーバーのMacのターミナルで次を実行します。</p>
               <code className="break-all select-all font-mono text-xs">{command}</code>
             </>
           )}
@@ -64,8 +64,8 @@ function itemsOf(update: UpdateState | undefined, connection: ConnectionProblem 
     });
   }
   const note = (key: string, tone: "quiet" | "done", label: string, text: string) => items.push({ key, tone, label, detail: <p>{text}</p> });
-  if (holding) note("holding", "quiet", "依頼を後回し中", "更新のため、新しい依頼の開始を後に回しています。送った文は残り、更新の後に自動で始まります。");
-  else if (phase === "waiting") note("waiting", "quiet", "更新待ち", "新しいバージョンがあります。手が空いたら更新します。");
+  if (holding) note("holding", "quiet", "依頼を保留中", "更新のため、新しい依頼の開始を保留しています。送った内容は消えず、更新の後に自動で始まります。");
+  else if (phase === "waiting") note("waiting", "quiet", "更新待ち", "新しいバージョンがあります。実行中の処理の終了を待って更新します。10分を過ぎると、いったん止めて更新し、続きから再開します。");
   else if (phase === "current" && applied && Date.now() - Date.parse(applied.at) < APPLIED_SHOWN_MS) {
     const when = new Date(applied.at).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
     note("applied", "done", "更新しました", `${applied.version.slice(0, 7)} に更新しました（${when}）。`);

@@ -7,10 +7,10 @@ export const ATTENTION_NAME: Record<AttentionKind, string> = { ...ATTENTION_LABE
 
 // 色だけに頼らず、形でも分かるようにする。
 export const ATTENTION_LOOK: Record<AttentionKind, { Icon: LucideIcon; color: string }> = {
-  failed: { Icon: CircleXIcon, color: "text-destructive" },
-  unshipped: { Icon: GitBranchIcon, color: "text-warning" },
-  pr: { Icon: GitPullRequestIcon, color: "text-warning" },
-  review: { Icon: CircleCheckIcon, color: "text-link" },
+  failed: { Icon: CircleXIcon, color: "text-icon-failed" },
+  unshipped: { Icon: GitBranchIcon, color: "text-icon-waiting" },
+  pr: { Icon: GitPullRequestIcon, color: "text-icon-waiting" },
+  review: { Icon: CircleCheckIcon, color: "text-icon-review" },
 };
 
 export function AttentionMark({ kind, label, className }: { kind: AttentionKind; label?: string; className?: string }) {

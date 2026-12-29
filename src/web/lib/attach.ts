@@ -73,7 +73,7 @@ function encode(bitmap: ImageBitmap, type: string): Promise<Blob | null> {
 // 送れる形にする。大きい画像は縮め、送れない画像は理由を投げる。
 export async function prepareImage(file: File): Promise<DraftImage> {
   const name = file.name || "画像";
-  if (!Object.hasOwn(IMAGE_TYPES, file.type)) throw new Error(`「${name}」は添えられません。画像の形式は PNG、JPEG、GIF、WebP だけです`);
+  if (!Object.hasOwn(IMAGE_TYPES, file.type)) throw new Error(`「${name}」は添えられません。対応している画像形式は PNG、JPEG、GIF、WebP です`);
   if (file.size > MAX_SOURCE_BYTES) throw new Error(`「${name}」は大きすぎます（${MAX_SOURCE_BYTES / 1_000_000}MBまで）`);
   const bitmap = await createImageBitmap(file).catch(() => {
     throw new Error(`「${name}」を画像として読めません`);
@@ -81,12 +81,12 @@ export async function prepareImage(file: File): Promise<DraftImage> {
   try {
     if (file.size <= MAX_IMAGE_BYTES && Math.max(bitmap.width, bitmap.height) <= MAX_IMAGE_EDGE) return { name, src: await dataUrl(file) };
     // 縮めると GIF の動きが消えるので、黙って変えない。
-    if (file.type === "image/gif") throw new Error(`「${name}」は大きすぎます（GIF は長い辺${MAX_IMAGE_EDGE}pxと${MAX_IMAGE_BYTES / 1_000_000}MBまで）`);
+    if (file.type === "image/gif") throw new Error(`「${name}」は大きすぎます（GIF は長辺${MAX_IMAGE_EDGE}px・${MAX_IMAGE_BYTES / 1_000_000}MBまで）`);
     for (const type of [file.type, "image/jpeg"]) {
       const blob = await encode(bitmap, type);
       if (blob && blob.size <= MAX_IMAGE_BYTES) return { name, src: await dataUrl(blob) };
     }
-    throw new Error(`「${name}」は縮めても${MAX_IMAGE_BYTES / 1_000_000}MBを超えます`);
+    throw new Error(`「${name}」は縮小しても${MAX_IMAGE_BYTES / 1_000_000}MBを超えます`);
   } finally {
     bitmap.close();
   }

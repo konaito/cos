@@ -560,7 +560,7 @@ test("動いている bot は消せず、消した bot は続きから動かさ�
   const agentsDir = join(root, "agents");
   copyDefaults(join(import.meta.dir, "..", ".claude", "agents"), agentsDir);
   config.agentsDir = agentsDir;
-  expect(addBot({ name: "haiku-maker", description: "俳句を作る", tools: ["Read"], maxTurns: 5, instructions: "詠む。" }, config).ok).toBe(true);
+  expect(addBot({ name: "haiku-maker", description: "俳句を作る", tools: ["Read"], maxTurns: 5, instructions: "## 役割\n俳句の係\n## やること\n詠む。\n## やらないこと\n長い文を書かない\n## 止まる条件\n題が無ければ返す" }, config).ok).toBe(true);
   const { id } = manager.create();
   manager.send(id, "頼む");
   await manager.settled(id);
@@ -615,5 +615,5 @@ test("返事の後始末の例外は記録し、待っていた文は次に送�
   await crew.settled();
   expect(turns).toBe(0);
   expect(of(log.read(), "run_finished")).toMatchObject([{ status: "error" }]);
-  expect(of(log.read(), "run_finished")[0]!.detail).toContain("後始末に失敗した");
+  expect(of(log.read(), "run_finished")[0]!.detail).toContain("後処理に失敗した");
 });
