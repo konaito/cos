@@ -575,7 +575,7 @@ CoSに掛かるhookは、次のものを止めません。
 - `guard.ts`がBashの相対パスを解く起点は、呼び出しのcwdと、`cd`と`-C`の先の全部です。居場所が確実に決まる形だけは、そのフォルダを起点にします。`git`では、`git rev-parse --show-toplevel`で聞いた作業ツリーの根も起点に足し、根を聞けなければ全部の起点で調べます。cwdが守る場所の中のときも、全部の起点で調べます。区切りが`&&`だけ、`cd`は先頭に1回まで、行き先（`cd`と`git -C`）はsymlinkと`..`を含まない実在の絶対パス、`..`を含む語が無く、コマンドは`git`の`add` `commit` `status` `diff` `log`と、`cat` `head` `tail` `wc` `ls` `grep` `pwd` `echo`だけ、の形です。ほかの形は、今までどおり全部の起点で調べます
 - `confine.ts`は、入口のCoSと、`write`、`implement`、`verify`のbotのBashのうち、指示のファイルの名前（`CLAUDE.md`、`.claude`など）が文に出てくるものを、macOSの`sandbox-exec`で包みます。中身は「Bashの包み」にあります
 - `approvals.ts`は、合格の控えと署名の鍵の置き場を指すBash、Read、Write、Edit、NotebookEdit、Grep、Globを止めます。researcherと、柵を掛けた`read`の役と`manage`のbotでは、置き場より上のフォルダを起点にした`Grep`も止めます
-- `claude.ts`は、`read`と柵を掛けた`manage`のbotのBashを、包みが効いていると確かめられるまで止めます
+- `claude.ts`は、柵を掛けた`read`の役と`manage`のbotのBashを、包みが効いていると確かめられるまで止めます
 - `updateguard.ts`は、更新の指示と状態の置き場を指すファイルの道具とBash、更新役を動かすBash（`bun run updater`、`scripts/update/`のファイル）を止めます。`cd`で移った先からの相対パスも読みます。中身は「自動の更新と柵」にあります
 - `authority.ts`は、マージ、push、PR、新しいリポジトリの作成に条件を付けます。マージの条件はこのファイルにあり、pushは`pushes.ts`、PRとissueは`posts.ts`、リポジトリの作成は`creates.ts`にあります。条件に使うGitHubとgitの事実は、`world.ts`が読みます
 - `trust.ts`は、持ち主でない人が書いた文を抜きます
@@ -648,7 +648,7 @@ botのcwdは指示の置き場（`~/.cos/space`）です。そのため、worktr
 - 外で動いているプログラムにファイルを開かせられる道具（`agent-browser`、`tmux`、`screen`、`docker`、`podman`、`ssh`）を打つ文と、名前を引用符で切った文も、今までどおりhookが止めます。`agent-browser`の`close`は通します
 - 包みが効いているかは、セッションの始まりに確かめます。`SessionStart`のhookのコマンドが包みを通ると、印のファイルができます。印が無ければ、hookは判定をゆずりません。macOSのほかの環境でも同じです
 
-`read`と柵を掛けた`manage`のbotは、上とは別の包みで、Bashを文の中身に関係なく全部動かします。閉じるのは合格の控えと署名の鍵の置き場だけで、ほかの読み方は変えません。hookが文を読んで置き場を見つけられなくても、OSが開かせないためです。researcherはBashを使えません。
+柵を掛けた`read`の役と`manage`のbotは、上とは別の包みで、Bashを文の中身に関係なく全部動かします。閉じるのは合格の控えと署名の鍵の置き場だけで、ほかの読み方は変えません。hookが文を読んで置き場を見つけられなくても、OSが開かせないためです。researcherはBashを使えません。
 
 - 始まりの確かめが届くまで、このbotのBashはhookが止めます。macOSのほかの環境と、`sandbox-exec`が無い環境では、Bashを使えません
 - 設定の`bots.<名前>.scripts`のスクリプトも包みの中で動きます。自分で`sandbox-exec`を使うスクリプトは動きません
@@ -899,7 +899,7 @@ CLIは、次の形で動く必要があります。
 | `bun run routing` | 紛れるbotを並べた定義で、CoSがどのbotを選ぶか。botは動かさない |
 | `bun run routing production` | 本番の定義そのもので、CoSがどのbotを選ぶか。botは動かさない |
 | `bun run check:http` | 待ち受けが127.0.0.1だけで、HostとOriginを確かめていること。手元でないHostとOriginは、環境変数に残っていても通らないこと。Claude Codeは呼ばない |
-| `bun run check:hot-add` | サーバーを動かしたまま`local/`に定義を足すと、次の1通でCoSがそのbotを呼ぶこと。標準と追加が1つの一覧に並ぶこと。設定で`read`にしたbotの書き込みが止まること |
+| `bun run check:hot-add` | サーバーを動かしたまま`local/`に定義を足すと、次の1通でCoSがそのbotを呼ぶこと。標準と追加が1つの一覧に並ぶこと。前の版の`access: read`が残ったbotも書けること |
 | `bun run check:full-access` | 設定を書いていないbotが、定義の`tools`に無いBash、作業場所の外へのWrite、Web、利用者のスキル（`gog`）を使えること。`gog`は版の表示だけを打つ |
 | `bun run check:add-bot` | チャットで頼むと`local/`にbotが増え、次の1通で呼べること。頼んでいない1通では増えないこと |
 | `bun run check:parallel` | 同じbotを1つの会話で3体、別の会話で1体、同時に動かす。その間に話しかけると待たずに答え、会話ごとの分だけが見え、1体を止めても残りが終わること。botだけが動いている間のCoSのプロセスと、全部終わった後のプロセスが0であること |
