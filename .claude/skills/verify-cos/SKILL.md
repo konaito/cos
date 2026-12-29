@@ -84,7 +84,7 @@ bun .claude/skills/verify-cos/scripts/cos-verify.ts doctor
 ## Drive
 
 ```sh
-caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|commands|delegation|limits|bots|running|pipeline|records|open|scroll|connection|attention|sending|ack>
+caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|commands|delegation|limits|bots|running|pipeline|records|open|scroll|connection|attention|sending|ack|shortcuts>
 ```
 
 `scroll`は、広い画面の`scroll-wide`と狭い画面の`scroll-narrow`をまとめた名前。片方だけも渡せる。機能を渡さない`drive`は、使い方を出して終わる。
