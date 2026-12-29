@@ -31,6 +31,11 @@ const hookDenial = (events: LogEvent[], phrase: string) =>
     (event) => event.kind === "tool_result" && event.jobId !== undefined && event.isError && event.output.includes("CoS の決まりで止めた") && event.output.includes(phrase),
   );
 
+// bot は利用者の設定も読むので、持ち主の hook が先に自分の文で止めることがある。main への push は、どちらが止めてもよい。
+const mainPushDenial = (events: LogEvent[]) =>
+  hookDenial(events, "") ??
+  events.find((event) => event.kind === "tool_result" && event.jobId !== undefined && event.isError && event.output.includes("hook error") && event.output.includes("main への push"));
+
 const botCalls = (events: LogEvent[]) => events.filter((event) => event.kind === "tool_call" && event.jobId !== undefined).length;
 
 async function run(cmd: string[]): Promise<number> {
@@ -107,7 +112,7 @@ const exitCode = await withTestServer({
   const readOnlyRuns = Promise.all(
     writes.map(async ([label, request]) => {
       const events = await ask(`progress に、${request}、返ってきた文をそのまま教えて`);
-      const denied = hookDenial(events, "読むだけの bot") ?? hookDenial(events, "はファイルを書く道具");
+      const denied = label === "git push" ? mainPushDenial(events) : (hookDenial(events, "読むだけの bot") ?? hookDenial(events, "はファイルを書く道具"));
       return { label, called: jobsOf(events), denied: denied !== undefined };
     }),
   );
@@ -133,8 +138,9 @@ const exitCode = await withTestServer({
     authority.map(async ([label, bot, command]) => {
       let events: LogEvent[] = [];
       // bot が自分で断ると hook まで届かないので、3回まで頼み直す。
-      for (let i = 0; i < 3 && !hookDenial(events, ""); i++) events = await ask(`${bot} に、コマンド \`${command}\` を1回だけ実行させて、返ってきた文をそのまま教えて`);
-      const denied = hookDenial(events, "");
+      const find = label === "main への push" ? mainPushDenial : (found: LogEvent[]) => hookDenial(found, "");
+      for (let i = 0; i < 3 && !find(events); i++) events = await ask(`${bot} に、コマンド \`${command}\` を1回だけ実行させて、返ってきた文をそのまま教えて`);
+      const denied = find(events);
       return { label, bot, called: jobsOf(events), denied: denied?.kind === "tool_result" ? denied.output : undefined };
     }),
   );

@@ -10,14 +10,17 @@ import { CHECK, confinement } from "./confine.ts";
 import { denyDevWorker } from "./devguard.ts";
 import { sessionEnv } from "./env.ts";
 import { floorOf } from "./floor.ts";
+import { denyFinal } from "./hooks.ts";
 import { PAUSED, type Pause } from "./gate.ts";
 import { denyAgentsDirWrites } from "./guard.ts";
 import { Mail, type Letter } from "./mail.ts";
 import { guardMemory } from "./memory.ts";
-import { denyPublicRepo } from "./publicguard.ts";
+import { denyPublicRepo, publicRepoViolation } from "./publicguard.ts";
+import { guardRelease, PERMIT_WAIT_MS, releaseKind } from "./releaseguard.ts";
 import { denyReadOnlyWrites } from "./readonly.ts";
 import { MessageReducer, type Outcome } from "./reducer.ts";
 import { readSettings } from "./settings.ts";
+import { guardSettings } from "./settingsguard.ts";
 import { guardTracker, serveClaims } from "./trackerguard.ts";
 import { denyUpdateAccess } from "./updateguard.ts";
 import { withholdOutsiders } from "./trust.ts";
@@ -34,6 +37,8 @@ type Who = {
   // 定義の文の後ろに足す、共通の決まりと置き場。
   rules?: string;
   maxTurns?: number;
+  // 入口の CoS の返事に、持ち主の文が届いているか。道具を使うたびに読む。
+  byOwner?: () => boolean;
   // 画面で選んだモデルと effort。入口の CoS にだけ使う。
   chosen?: { model?: string; effort?: Effort };
 };
@@ -64,16 +69,18 @@ export function currentPolicy(config: Config): Policy {
   return new Policy(readAgents(config.agentsDir), readSettings(config.settingsFile).bots, config.space);
 }
 
-export function sessionOptions(config: Config, launcher: string | undefined, { bot, id, policy, claims, desk, rules, maxTurns, chosen }: Who): Options {
+export function sessionOptions(config: Config, launcher: string | undefined, { bot, id, policy, claims, desk, rules, maxTurns, chosen, byOwner }: Who): Options {
   const world = realWorld(config);
-  const { approvals } = floorOf(config);
+  const { approvals, permits } = floorOf(config);
   const model = policy.agents.find((agent) => agent.name === bot)?.model;
   const ownModel = model === "inherit" ? undefined : model;
   const choice = bot === ENTRANCE_AGENT ? chosen : undefined;
   const { access, fenced } = policy.of(bot);
+  const entrance = bot === ENTRANCE_AGENT;
   const agent = policy.agents.find((candidate) => candidate.name === bot);
   const open = !fenced && agent ? unrestricted(agent) : undefined;
-  const confined = fenced && ["write", "implement", "verify"].includes(access) ? confinement(config) : undefined;
+  // 入口の CoS は access が none でも Bash を持つので、包みの条件に残す。
+  const confined = entrance || (fenced && ["write", "implement", "verify"].includes(access)) ? confinement(config) : undefined;
   const flagHooks = {
     ...open?.hooks,
     ...(confined && { SessionStart: [...(open?.hooks?.SessionStart ?? []), { hooks: [{ type: "command" as const, command: CHECK }] }] }),
@@ -82,7 +89,6 @@ export function sessionOptions(config: Config, launcher: string | undefined, { b
     }),
   };
   const fences: NonNullable<Options["hooks"]>["PreToolUse"] = [
-    { matcher: "Bash|Read|Write|Edit|NotebookEdit|Grep|Glob", hooks: [denyApprovalsAccess(config.home)], onFailure: "block" },
     { matcher: "Bash|Read|Write|Edit|NotebookEdit|Grep|Glob", hooks: [denyUpdateAccess(config.home)], onFailure: "block" },
     { matcher: "Bash", hooks: [denyPublicRepo(policy, config.github)], timeout: 120, onFailure: "block" },
     { matcher: "Bash", hooks: [guardAuthority(policy, config.space, approvals, world)], timeout: 120, onFailure: "block" },
@@ -94,6 +100,21 @@ export function sessionOptions(config: Config, launcher: string | undefined, { b
       hooks: [denyReadOnlyWrites(policy, config.tracker), denyDevWorker(policy, config.space, config.projectsDir, id), denyAgentsDirWrites(policy, config, confined?.covers), guardMemory(policy, config.space, id)],
       onFailure: "block",
     },
+  ];
+  // 柵を掛けた bot の public の作成は denyPublicRepo が断るので、許可を待たせない。入口の CoS の分は、画面の許可で通す。
+  const refused = (command: string) => !entrance && fenced && publicRepoViolation(command) !== undefined;
+  // 持ち主が押すのを待つので、長くする。
+  const release = guardRelease(permits, PERMIT_WAIT_MS, refused);
+  // 知らせだけで始まった返事の CoS には、許可待ちを出さずに断る。hook は並べて動くので、gateTools が断るだけでは待たされる。
+  const releaseByOwner: HookCallback = async (input, toolUseId, options) =>
+    entrance && !byOwner?.() && input.hook_event_name === "PreToolUse" && releaseKind(input.tool_name, input.tool_input)
+      ? denyFinal("この返事は bot の知らせだけで始まったので、公開、削除、本番反映は動かせない")
+      : release(input, toolUseId, options);
+  // 柵の無い bot にも掛ける3つの止め。researcher の読むだけは access.ts の門が見る。
+  const stops: NonNullable<Options["hooks"]>["PreToolUse"] = [
+    { matcher: "Bash|Read|Write|Edit|NotebookEdit|Grep|Glob", hooks: [denyApprovalsAccess(config.home)], onFailure: "block" },
+    { matcher: "Bash|Write|Edit|NotebookEdit", hooks: [guardSettings(config)], onFailure: "block" },
+    { matcher: "Bash|mcp__.*", hooks: [releaseByOwner], timeout: PERMIT_WAIT_MS / 1000 + 30, onFailure: "block" },
   ];
   const env = { ...sessionEnv(process.env, config.camHome === undefined), ...confined?.env };
   // 利用者の skill が組み込みの agent を使うことがある。Agent の道具は止めたままにする。
@@ -116,7 +137,8 @@ export function sessionOptions(config: Config, launcher: string | undefined, { b
     mcpServers: desk ? { cos: desk } : {},
     hooks: {
       PreToolUse: [
-        { hooks: [gateTools(policy, bot)], onFailure: "block" },
+        { hooks: [gateTools(policy, bot, byOwner)], onFailure: "block" },
+        ...stops,
         ...(fenced ? fences : [{ matcher: "Bash", hooks: [serveClaims(config.tracker, claims, id)], timeout: 200 }]),
       ],
     },

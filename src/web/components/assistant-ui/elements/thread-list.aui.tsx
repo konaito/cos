@@ -102,7 +102,7 @@ const ThreadListItem: FC<{ thread: ThreadListEntry; active: boolean }> = ({ thre
       data-status={thread.status}
       data-active={active ? "true" : undefined}
       aria-current={active ? "page" : undefined}
-      className="hover:bg-muted data-active:bg-muted focus-visible:ring-ring/50 flex h-8 items-center rounded-md px-2.5 text-sm transition-colors outline-none focus-visible:ring-1"
+      className="hover:bg-muted data-active:bg-sidebar-active focus-visible:ring-ring/50 flex h-8 items-center rounded-md px-2.5 text-sm transition-colors outline-none focus-visible:ring-1"
     >
       {thread.running && <RunningRing count={thread.runningBots} className="me-1.5" />}
       <span data-slot="aui_thread-list-item-title" className="min-w-0 flex-1 truncate">

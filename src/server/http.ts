@@ -24,7 +24,7 @@ function staticFile(webRoot: string, pathname: string): Response | undefined {
 }
 
 function createHandler(app: App, webRoot: string) {
-  return async (request: Request): Promise<Response> => {
+  return async (request: Request, clientPort?: number): Promise<Response> => {
     const url = new URL(request.url);
     const { port, allowedOrigins } = app.config;
     if (!hostAllowed(request.headers.get("host"), port)) return json({ error: "この Host では受け付けない" }, 403);
@@ -37,16 +37,18 @@ function createHandler(app: App, webRoot: string) {
       if (request.method !== "GET" && request.method !== "HEAD") return json({ error: "not found" }, 404);
       return staticFile(webRoot, url.pathname) ?? json({ error: "画面がまだビルドされていない（bun run build）" }, 404);
     }
-    return answerApi({ app, request, url, path: path.slice(1) });
+    return answerApi({ app, request, url, path: path.slice(1), clientPort });
   };
 }
 
 export function createFetch(app: App, webRoot: string) {
   const handle = createHandler(app, webRoot);
-  return (request: Request): Promise<Response> =>
+  return async (request: Request, server?: { requestIP: (request: Request) => { port: number } | null }): Promise<Response> => {
+    const clientPort = server?.requestIP(request)?.port;
     // 投げたままにすると、画面に理由が出ない。
-    handle(request).catch((error) => {
+    return handle(request, clientPort).catch((error) => {
       console.error(`${request.method} ${new URL(request.url).pathname} に失敗した: ${String(error)}`);
       return json({ error: `サーバーの中で失敗した（${String(error).slice(0, 300)}）` }, 500);
     });
+  };
 }

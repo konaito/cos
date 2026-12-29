@@ -15,7 +15,8 @@ import type { Turns } from "./turns.ts";
 const MAX_STARTS_PER_ASK = 30;
 
 type Cause = "user" | "notices" | "carried";
-// 返事1回ぶんの材料。byOwner は、持ち主の文が入った返事か。owned は、途中で足した持ち主の文。
+// 返事1回ぶんの材料。owned は、途中で足した持ち主の文。
+// byOwner は、持ち主の文がこの返事に届いたか。CoS の手元の道具と bot-maker は、これが立つまで使えない。
 type Draft = { cause: Cause; letters: Letter[]; byOwner: boolean; owned: Set<string> };
 type Result = Pick<TurnResult, "sessionId" | "status" | "detail" | "limit" | "turns" | "usage" | "unread" | "paused">;
 
@@ -33,8 +34,6 @@ export class Replies {
   // 更新のために途中で止めた返事。続きを始めるまで残る。
   #paused?: { byOwner: boolean };
   #draft?: Draft;
-  // 持ち主が書いた文の id。読まれずに次の返事へ回った分も、持ち主の文として数える。
-  readonly #owners = new Set<string>();
   // 返事の始めに渡し、Claude Code が始まったと確かめていない文。知らせはログから戻るので入れない。
   #opening: Letter[] = [];
 
@@ -105,9 +104,7 @@ export class Replies {
       return false;
     });
     // 途中で足した文はすぐ渡し直す。前の返事から引き継いだ分があるときは、持ち主が次に送るときに一緒に渡す。
-    const added = restored(again);
-    for (const { id } of added) this.#owners.add(id);
-    this.#carried = [...this.#opening, ...added, ...restored(left)];
+    this.#carried = [...this.#opening, ...restored(again), ...restored(left)];
     this.#noticesWanted ||= this.#opening.length > 0 || again.length > 0;
   }
 
@@ -205,12 +202,11 @@ export class Replies {
 
   #gather(cause: Cause): Draft {
     const letters = this.#carried.splice(0);
-    const draft: Draft = { cause, letters, byOwner: this.#paused?.byOwner ?? letters.some(({ id }) => this.#owners.has(id)), owned: new Set() };
+    const draft: Draft = { cause, letters, byOwner: this.#paused?.byOwner ?? false, owned: new Set() };
     this.#paused = undefined;
     if (cause === "user") {
       this.#ownerSpoke();
       const taken = this.#takeUser(false)!;
-      draft.byOwner = true;
       this.#opening = [...letters, taken];
       letters.push(...this.#takeNotices(true), taken);
     } else {
@@ -219,6 +215,8 @@ export class Replies {
       if (notices.length === 0) this.journal.append({ kind: "notices", jobIds: [] });
       letters.push(...notices);
     }
+    // 読まれずに次の返事へ持ち越した持ち主の文も数える。
+    draft.byOwner ||= letters.some(({ owner }) => owner);
     this.save();
     return draft;
   }
@@ -229,7 +227,6 @@ export class Replies {
     if (floorOf(this.config).gate.holding) return added;
     for (let taken = this.#takeUser(true); taken; taken = this.#takeUser(true)) {
       this.#ownerSpoke();
-      draft.byOwner = true;
       draft.owned.add(taken.id);
       added.push(taken);
     }
@@ -246,9 +243,7 @@ export class Replies {
     if (!entry) return undefined;
     const [messageId, { text, images }] = entry;
     this.journal.append({ kind: "user", text, messageId, ...(images ? { images } : {}), ...(during ? { during } : {}) });
-    const taken = letter(text, images);
-    this.#owners.add(taken.id);
-    return taken;
+    return { ...letter(text, images), owner: true };
   }
 
   #takeNotices(during: boolean): Letter[] {
@@ -259,12 +254,17 @@ export class Replies {
     return [letter(noticeText(jobs, stillRunningText(this.members, undefined)))];
   }
 
-  #request(draft: Draft, policy: Policy, profile: () => string): Pick<TurnRequest, "bot" | "policy" | "desk" | "more" | "onEvent" | "onSession"> {
+  #request(draft: Draft, policy: Policy, profile: () => string): Pick<TurnRequest, "bot" | "policy" | "desk" | "byOwner" | "more" | "onRead" | "onEvent" | "onSession"> {
     return {
       bot: ENTRANCE_AGENT,
       policy,
       desk: entranceDesk(policy, this.leadOf(() => policy)),
+      byOwner: () => draft.byOwner,
       more: () => this.#more(draft),
+      // 途中で足した文は、読まれてから数える。足しただけで立てると、知らせを読んで決めた操作が通る。
+      onRead: (read) => {
+        draft.byOwner ||= read.some(({ owner }) => owner);
+      },
       onEvent: (event) => this.journal.emit(event),
       onSession: ({ sessionId, model, agents }) => {
         this.ports.save({ sessionId });

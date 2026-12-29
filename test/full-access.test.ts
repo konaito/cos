@@ -45,7 +45,7 @@ describe("設定を書いていない bot の起動", () => {
   // 柵が止める操作の細かい例は各柵の試験にある。ここは、柵の hook が付かないことを見る。
   const calls: [string, object][] = [
     ["Bash", { command: "touch /tmp/outside" }],
-    ["Write", { file_path: join(root, "config.json") }],
+    ["Write", { file_path: join(root, "notes.json") }],
     ["Write", { file_path: join(ROOT, "README.md") }],
     ["WebFetch", { url: "https://github.com/alice/open/issues/1" }],
     ["Skill", { skill: "gog" }],
