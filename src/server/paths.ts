@@ -1,6 +1,6 @@
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
-import { looseCommands } from "./commands.ts";
+import { looseCommands, parseSimpleCommands } from "./commands.ts";
 
 export function realOrSelf(path: string): string {
   let current = path;
@@ -48,15 +48,80 @@ export function candidateDirs(command: string, cwd: string): string[] {
   return [...dirs].filter((dir) => existsSync(dir));
 }
 
-// 相対パスと cd でたどった先も見る。変数やスクリプトの中のパスまでは見ない。
-export function findPath(command: string, cwd: string, wanted: (path: string) => boolean): string | undefined {
+const partsOf = (words: string[]) => words.flatMap((word) => [word, ...word.split(/[=<>,:]+/)]);
+
+function hitIn(words: string[], dirs: Iterable<string>, wanted: (path: string) => boolean): string | undefined {
   const home = process.env.HOME ?? "";
-  const dirs = new Set(candidateDirs(command, cwd));
-  const words = looseCommands(command).flat().flatMap((word) => [word, ...word.split(/[=<>,:]+/)]);
   for (const word of new Set(words)) {
     const path = word.replace(/^(~|\$HOME|\$\{HOME\})(?=$|\/)/, home);
     if (path === "" || path.startsWith("-") || /[\s$`]/.test(path)) continue;
     for (const dir of isAbsolute(path) ? ["/"] : dirs) if (wanted(resolve(dir, path))) return resolve(dir, path);
+  }
+  return undefined;
+}
+
+// 相対パスと cd でたどった先も見る。変数やスクリプトの中のパスまでは見ない。
+export function findPath(command: string, cwd: string, wanted: (path: string) => boolean): string | undefined {
+  return hitIn(partsOf(looseCommands(command).flat()), new Set(candidateDirs(command, cwd)), wanted);
+}
+
+// 書いたとおりの場所にあると言えるフォルダだけを返す。symlink、.. 、大文字小文字の違う名前、別名の根は通さない。
+function fixedDir(path: string): string | undefined {
+  const dir = path.replace(/(?<=.)\/+$/, "");
+  if (!isAbsolute(dir) || resolve(dir) !== dir || /[*?[\]]/.test(dir) || /^\/(\.vol|dev|system|volumes|network)(\/|$)/i.test(dir)) return undefined;
+  let current: string = sep;
+  try {
+    for (const name of dir.split(sep).filter(Boolean)) {
+      if (!readdirSync(current).includes(name)) return undefined;
+      current = join(current, name);
+      if (!lstatSync(current).isDirectory()) return undefined;
+    }
+  } catch {
+    return undefined;
+  }
+  return dir;
+}
+
+// フォルダや symlink を作らず、差し替えず、居場所も移さないコマンドだけ。
+const STAYS = new Set(["cat", "head", "tail", "wc", "ls", "grep", "pwd", "echo"]);
+const GIT_STAYS = new Set(["add", "commit", "status", "diff", "log", "init"]);
+const UP = /(^|\/)\.\.(\/|$)/;
+
+// コマンドごとの語と、相対パスの起点。起点が1つに決まらない形が1つでもあれば undefined。
+function located(command: string, cwd: string): { words: string[]; dir: string }[] | undefined {
+  const parsed = parseSimpleCommands(command);
+  if ("unreadable" in parsed || parsed.operators.some((operator) => operator !== "&&")) return undefined;
+  let here = cwd;
+  const result: { words: string[]; dir: string }[] = [];
+  for (const [index, words] of parsed.segments.entries()) {
+    const parts = partsOf(words);
+    if (parts.some((part) => UP.test(part) || part.startsWith("~"))) return undefined;
+    const [name = "", ...args] = words;
+    let dir: string | undefined = here;
+    if (name === "cd") {
+      dir = index === 0 && args.length === 1 ? fixedDir(args[0]!) : undefined;
+      if (dir !== undefined) here = dir;
+    } else if (name === "git") {
+      const moved = args[0] === "-C";
+      if (moved) dir = fixedDir(args[1] ?? "");
+      const [sub = "", ...rest] = moved ? args.slice(2) : args;
+      // --output は、起点と違う場所にファイルを書く。init は、行き先や雛形を指せる。
+      if (!GIT_STAYS.has(sub) || rest.some((arg) => arg.startsWith("--ou"))) return undefined;
+      if (sub === "init" && !/^(-q|-b [\w./-]+)?( (-q|-b [\w./-]+))?$/.test(rest.join(" "))) return undefined;
+    } else if (!STAYS.has(name)) return undefined;
+    if (dir === undefined) return undefined;
+    result.push({ words: parts, dir });
+  }
+  return result;
+}
+
+// findPath と同じ。ただし、cd <フォルダ> && と git -C <フォルダ> で居場所が確実に決まる形は、そこだけを起点にする。
+export function findPathFromLocation(command: string, cwd: string, wanted: (path: string) => boolean): string | undefined {
+  const segments = located(command, cwd);
+  if (segments === undefined) return findPath(command, cwd, wanted);
+  for (const { words, dir } of segments) {
+    const hit = hitIn(words, [dir], wanted);
+    if (hit !== undefined) return hit;
   }
   return undefined;
 }
