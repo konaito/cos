@@ -48,7 +48,8 @@ const renderItem = () => <QueuedMessage />;
 
 export function QueuedMessages() {
   return (
-    <div data-part="queued-messages" className="flex max-h-40 flex-col overflow-y-auto empty:hidden">
+    // relative が無いと、行のボタンの sr-only（position: absolute）がこの送る枠を抜けて、会話欄の送れる範囲を伸ばす。
+    <div data-part="queued-messages" className="relative flex max-h-40 flex-col overflow-y-auto empty:hidden">
       <ComposerPrimitive.Queue>{renderItem}</ComposerPrimitive.Queue>
     </div>
   );
