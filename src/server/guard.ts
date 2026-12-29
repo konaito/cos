@@ -3,7 +3,7 @@ import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import type { Policy } from "./access.ts";
 import { parseSimpleCommands } from "./commands.ts";
 import { commandOf, deny, writeTarget } from "./hooks.ts";
-import { findPathFromLocation, isInside, mentionsPath, realOrSelf } from "./paths.ts";
+import { findPathFromLocation, isInside, mentionsPath, onlyFromCwd, realOrSelf } from "./paths.ts";
 import { segmentViolation } from "./readonly.ts";
 import { projectsDir } from "./transcript.ts";
 import { runningDir } from "./workplace.ts";
@@ -31,7 +31,13 @@ export function onlyPreparesWorktree(command: string, root: string): boolean {
   });
 }
 
-type Places = { agentsRoot: string; home: string; space: string; settingsFile: string };
+export type Places = { agentsRoot: string; home: string; space: string; settingsFile: string };
+
+export const INSTRUCTION_FILES = ["CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", ".mcp.json"];
+export const MEMORIES = ["agent-memory", "agent-memory-local"];
+
+// Bash を包む台本。書くのはサーバーだけ。
+export const confineScript = (home: string) => join(home, "confine.sh");
 
 // 会話の記録の正本。同じ置き場の tool-results は、Claude Code が長い出力を bot に読ませるために使う。
 function isTranscript(path: string): boolean {
@@ -46,12 +52,15 @@ export const modelChoiceFile = (home: string) => join(home, "model-choice.json")
 
 export function isProtected(path: string, { agentsRoot, home, space, settingsFile }: Places): boolean {
   const inside = (root: string) => isInside(root, path, "/");
-  if (inside(agentsRoot) || inside(settingsFile) || inside(modelChoiceFile(home)) || inside(join(home, "conversations")) || isTranscript(path) || inside(runningDir(home)) || inside(join(home, ".claude"))) return true;
-  if (["CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", ".mcp.json"].some((name) => inside(join(space, name)) || inside(join(home, name)))) return true;
-  return inside(join(space, ".claude")) && !["agent-memory", "agent-memory-local"].some((name) => inside(join(space, ".claude", name)));
+  if (inside(agentsRoot) || inside(settingsFile) || inside(modelChoiceFile(home)) || inside(confineScript(home)) || inside(join(home, "conversations")) || isTranscript(path) || inside(runningDir(home)) || inside(join(home, ".claude"))) return true;
+  if (INSTRUCTION_FILES.some((name) => inside(join(space, name)) || inside(join(home, name)))) return true;
+  return inside(join(space, ".claude")) && !MEMORIES.some((name) => inside(join(space, ".claude", name)));
 }
 
-export function denyAgentsDirWrites(policy: Policy, places: Places): HookCallback {
+// 指示の置き場。包みの中の Bash は、文の形に関係なくここを開けない。
+const isInstruction = (path: string, { space }: Places) => [...INSTRUCTION_FILES, ".claude"].some((name) => isInside(join(space, name), path, "/"));
+
+export function denyAgentsDirWrites(policy: Policy, places: Places, confines: (command: string) => boolean = () => false): HookCallback {
   const { agentsRoot } = places;
   return async (input) => {
     if (input.hook_event_name !== "PreToolUse") return {};
@@ -60,7 +69,9 @@ export function denyAgentsDirWrites(policy: Policy, places: Places): HookCallbac
       const { access } = policy.of(input.agent_type);
       // 読むだけの bot の Bash は denyReadOnlyWrites が書き込みを止めるので、この repo の進み具合も読める。
       if (access === "read" || access === "manage") return {};
-      const hit = findPathFromLocation(command, input.cwd, (path) => isProtected(path, places));
+      const found = findPathFromLocation(command, input.cwd, (path) => isProtected(path, places));
+      const guessed = found !== undefined && !found.certain && onlyFromCwd(command, input.cwd, (path) => isProtected(path, places), (path) => isInstruction(path, places));
+      const hit = guessed && confines(command) ? undefined : found?.path;
       if (hit !== undefined && !isInside(agentsRoot, hit, "/")) return deny(`${hit} は CoS の設定、記録、指示の置き場。bot は Bash でここを指さない`);
       if (hit === undefined && !mentionsPath(command, agentsRoot)) return {};
       if (access === "implement" || access === "verify") {

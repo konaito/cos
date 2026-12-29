@@ -38,14 +38,18 @@ export function mentionsPath(command: string, root: string, home = process.env.H
   return false;
 }
 
-export function candidateDirs(command: string, cwd: string): string[] {
-  const dirs = new Set<string>([cwd]);
+function movedDirs(command: string, cwd: string): string[] {
+  const dirs = new Set<string>();
   for (const match of command.matchAll(/(?:\bcd|\s-C)\s+("([^"]+)"|'([^']+)'|(\S+))/g)) {
     const path = match[2] ?? match[3] ?? match[4]!;
     const expanded = path.replace(/^~(?=$|\/)/, process.env.HOME ?? "~");
     dirs.add(isAbsolute(expanded) ? expanded : resolve(cwd, expanded));
   }
   return [...dirs].filter((dir) => existsSync(dir));
+}
+
+export function candidateDirs(command: string, cwd: string): string[] {
+  return [...new Set([cwd, ...movedDirs(command, cwd)])].filter((dir) => existsSync(dir));
 }
 
 const partsOf = (words: string[]) => words.flatMap((word) => [word, ...word.split(/[=<>,:]+/)]);
@@ -129,12 +133,22 @@ function located(command: string, cwd: string): { words: string[]; dirs: string[
 }
 
 // findPath と同じ。ただし、cd <フォルダ> && と git -C <フォルダ> で居場所が確実に決まる形は、そこと、git の作業ツリーの根だけを起点にする。cwd が守る場所の中なら、絞らない。
-export function findPathFromLocation(command: string, cwd: string, wanted: (path: string) => boolean): string | undefined {
+export function findPathFromLocation(command: string, cwd: string, wanted: (path: string) => boolean): { path: string; certain: boolean } | undefined {
   const segments = wanted(cwd) ? undefined : located(command, cwd);
-  if (segments === undefined) return findPath(command, cwd, wanted);
+  if (segments === undefined) {
+    const path = findPath(command, cwd, wanted);
+    return path === undefined ? undefined : { path, certain: false };
+  }
   for (const { words, dirs } of segments) {
     const hit = hitIn(words, dirs, wanted);
-    if (hit !== undefined) return hit;
+    if (hit !== undefined) return { path: hit, certain: true };
   }
   return undefined;
+}
+
+// 当たるのが、相対パスを cwd から解いたときの、known の場所だけか。文が別のフォルダへ移っていれば、取り違えの見込みが高い。
+export function onlyFromCwd(command: string, cwd: string, wanted: (path: string) => boolean, known: (path: string) => boolean): boolean {
+  if (wanted(cwd)) return false;
+  const words = partsOf(looseCommands(command).flat());
+  return hitIn(words, movedDirs(command.replace(/[;&|()]/g, " $& "), cwd), wanted) === undefined && hitIn(words, [cwd], (path) => wanted(path) && !known(path)) === undefined;
 }

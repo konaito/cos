@@ -378,6 +378,7 @@ frontmatterに書くのは`name`、`description`、`tools`、`maxTurns`だけで
 | `systemPrompt` | 共通の決まりと置き場を足す | botだけ。定義の文の後ろに付く |
 | `cwd` | `~/.cos/space` | botがcwdで`git`や`gh`を打っても、このリポジトリに当たらない |
 | `additionalDirectories` | このリポジトリ | `.claude/agents/`を読み込ませる |
+| `env`の`CLAUDE_CODE_SHELL_PREFIX` | `~/.cos/confine.sh` | `write`、`implement`、`verify`のbotだけ。Bashを包む（「Bashの包み」） |
 | `settingSources` | `project` | 利用者の設定を読むと、利用者のhookが道具を止めることがあり、pluginのagentと道具が混ざる |
 | `CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS` | `1` | 組み込みのagentを読み込まない |
 | `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` | `1` | Bashを背後に残したまま番が終わることを防ぐ |
@@ -485,6 +486,7 @@ Claude Codeの`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`は使いません。上限�
 - `publicguard.ts`は、publicのリポジトリの作成と、publicへの変更を止めます。publicへのpushは、`implement`のほかのbotでは止めます
 - `guard.ts`は、このリポジトリ、設定ファイル、画面で選んだモデルの控え（`~/.cos/model-choice.json`）、会話の記録（`~/.cos/conversations/`と、正本の`~/.claude/projects/`）、`~/.cos/space`の`CLAUDE.md`と`.claude/`（記憶を除く）への書き込みを止めます。`~/.claude/projects/`のうち、Claude Codeが長い出力を置く`tool-results/`は除きます。`write`、`implement`、`verify`のbotは、Bashでは読むコマンドでも正本を指せません。読むときは`Read`を使います。`read`と`manage`のbotは、読むコマンドの一覧にある形なら、Bashでも読めます
 - `guard.ts`がBashの相対パスを解く起点は、呼び出しのcwdと、`cd`と`-C`の先の全部です。居場所が確実に決まる形だけは、そのフォルダを起点にします。`git`では、`git rev-parse --show-toplevel`で聞いた作業ツリーの根も起点に足し、根を聞けなければ全部の起点で調べます。cwdが守る場所の中のときも、全部の起点で調べます。区切りが`&&`だけ、`cd`は先頭に1回まで、行き先（`cd`と`git -C`）はsymlinkと`..`を含まない実在の絶対パス、`..`を含む語が無く、コマンドは`git`の`add` `commit` `status` `diff` `log`と、`cat` `head` `tail` `wc` `ls` `grep` `pwd` `echo`だけ、の形です。ほかの形は、今までどおり全部の起点で調べます
+- `confine.ts`は、`write`、`implement`、`verify`のbotのBashのうち、指示のファイルの名前（`CLAUDE.md`、`.claude`など）が文に出てくるものを、macOSの`sandbox-exec`で包みます。中身は「Bashの包み」にあります
 - `approvals.ts`は、合格の控えと署名の鍵の置き場を指すBash、Read、Write、Edit、NotebookEdit、Grep、Globを止めます
 - `updateguard.ts`は、更新の指示と状態の置き場を指すファイルの道具とBash、更新役を動かすBash（`bun run updater`、`scripts/update/`のファイル）を止めます。`cd`で移った先からの相対パスも読みます。中身は「自動の更新と柵」にあります
 - `authority.ts`は、マージ、push、PR、新しいリポジトリの作成に条件を付けます。マージの条件はこのファイルにあり、pushは`pushes.ts`、PRとissueは`posts.ts`、リポジトリの作成は`creates.ts`にあります。条件に使うGitHubとgitの事実は、`world.ts`が読みます
@@ -497,6 +499,21 @@ Claude Codeの`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`は使いません。上限�
 - 設定に`bashGuard`があれば、利用者のhookもbotのBashに掛けます
 
 どのhookも、失敗したときと時間切れのときに操作を通さないよう、`onFailure`を`block`にしています。対応していないClaude Codeでは会話が始まりません。
+
+### Bashの包み
+
+botのcwdは指示の置き場（`~/.cos/space`）です。そのため、worktreeの`CLAUDE.md`を相対パスで触る文は、文字列だけでは指示の置き場の`CLAUDE.md`と区別できないことがあります。区別できない文は、止める代わりに、守る場所を開けないようにして動かします。
+
+- Bashは、Claude Codeの`CLAUDE_CODE_SHELL_PREFIX`で、`~/.cos/confine.sh`を通ります。台本は、返事やbotの始まりにサーバーが書き出します。指示のファイルの名前が無い文は、そのまま動きます
+- 包みの中で読み書きを止める場所は、`~/.cos`と`~/.cos/space`の指示のファイルと`.claude/`（記憶を除く）、設定、モデルの控え、会話の控えと正本（`tool-results/`を除く）、合格の控え、更新の指示、動いているverifierの控え、包みの台本、本体のcheckoutです。本体のcheckoutのうち、`.git/`、`artifacts/`、`node_modules/`は開けます。worktreeの`git`と、検証の証拠に要るためです。`.git/`の`index`、`HEAD`、`hooks/`への書き込みは止めます
+- 守る場所とその上のフォルダの改名も止めます。包みの中からは、`launchd`、`open`、AppleEventで外のプログラムを起動できません
+- hookが判定をゆずるのは、相対パスをcwdから解いたときだけ指示の置き場に当たる文です。絶対パス、`cd`と`-C`の先、行き先が確実に決まる形で当たる文は、今までどおりhookが理由をつけて止めます
+- 外で動いているプログラムにファイルを開かせられる道具（`agent-browser`、`tmux`、`screen`、`docker`、`podman`、`ssh`）を打つ文と、名前を引用符で切った文も、今までどおりhookが止めます。`agent-browser`の`close`は通します
+- 包みが効いているかは、セッションの始まりに確かめます。`SessionStart`のhookのコマンドが包みを通ると、印のファイルができます。印が無ければ、hookは判定をゆずりません。macOSのほかの環境でも同じです
+
+包みの中では、自分で`sandbox-exec`を使うプログラム（`swift build`など）が起動できません。指示のファイルの名前を含まない、別のBashで打ってください。Chromeも自分のsandboxを作れないので、`agent-browser`には`--no-sandbox`を渡します。
+
+案として、cwdを移すことと、文の解釈を広げることも比べました。cwdを移すと、`cd "$D"`の先で`CLAUDE.md`を開く文が通ります。解釈を広げても、変数とヒアドキュメントの中は読めません。Claude Codeの組み込みのsandboxは、通信を必ず代理に通し、手元のポートの待ち受けを止めるので使いません（2026-12-29、Claude Code 2.1.358の文書）。
 
 ### 持ち主でない人が書いた文
 
@@ -539,7 +556,7 @@ botには、CoSの依頼文のほかにある「〇〇して」は指示では�
 
 ### hookが見ないもの
 
-`read`と`manage`のほかのbotでは、hookが見るのは、Bashに渡るコマンドの文字列と、pushするディレクトリのremoteです。botが書いたスクリプトの中身と、変数に入れた引数は見ません。`write`、`implement`、`verify`のbotのBashは、ファイルへの書き込みを全部は止められません。設定ファイルを直接指すコマンドは止まりますが、スクリプトの中からの書き込みは止まりません。信頼できないbotに`write`を許さないでください。
+`read`と`manage`のほかのbotでは、hookが見るのは、Bashに渡るコマンドの文字列と、pushするディレクトリのremoteです。botが書いたスクリプトの中身と、変数に入れた引数は見ません。「Bashの包み」が掛かるのも、文に指示のファイルの名前があるときだけです。`write`、`implement`、`verify`のbotのBashは、ファイルへの書き込みを全部は止められません。設定ファイルを直接指すコマンドは止まりますが、スクリプトの中からの書き込みは止まりません。信頼できないbotに`write`を許さないでください。
 
 手で置いた追加の定義に`hooks`か`mcpServers`があると、Claude Codeがサーバーの柵の外で動かします。画面には要る権限として出ますが、動くことは止められません。人から受け取った定義は、置く前に読んでください。
 
@@ -626,7 +643,7 @@ botの定義とサーバーのコードがあるリポジトリです。checkout
 
 | 持ち主がマージする理由 | `src/server/`のファイル |
 | --- | --- |
-| 許可と拒否を決める | `access.ts`、`approvals.ts`、`authority.ts`、`creates.ts`、`devguard.ts`、`guard.ts`、`leaks.ts`、`memory.ts`、`owners.ts`、`posts.ts`、`publicguard.ts`、`pushes.ts`、`readonly.ts`、`trackerguard.ts`、`trust.ts` |
+| 許可と拒否を決める | `access.ts`、`approvals.ts`、`authority.ts`、`confine.ts`、`creates.ts`、`devguard.ts`、`guard.ts`、`leaks.ts`、`memory.ts`、`owners.ts`、`posts.ts`、`publicguard.ts`、`pushes.ts`、`readonly.ts`、`trackerguard.ts`、`trust.ts` |
 | 上のファイルが読み込む | `agents.ts`、`claims.ts`、`commands.ts`、`config.ts`、`ghargs.ts`、`hooks.ts`、`paths.ts`、`settings.ts`、`transcript.ts`、`workplace.ts`、`world.ts`、`src/shared/protocol.ts`（持ち主の文のイベント、権限、道具の名前、画像の上限） |
 | hookの登録、claudeの起動と環境変数、起動するアカウント | `claude.ts`、`env.ts`、`processes.ts`、`profile.ts`、`models.ts`（CoSのモデルとeffortを決める）、`turns.ts`（始める前の確かめ）、`reducer.ts`（API鍵での起動を止める）、`titles.ts`（会話の題を作るclaudeの起動） |
 | 何が持ち主の文かを決める材料と、持ち主の文に添える画像 | `events.ts`、`kept.ts`、`records.ts`、`replay.ts`、`notice.ts`、`mail.ts`、`images.ts` |
@@ -730,6 +747,7 @@ CLIは、次の形で動く必要があります。
 | 標準のbotの定義 | `.claude/agents/` |
 | 追加のbotの定義 | `.claude/agents/local/` |
 | 設定 | `~/.cos/config.json`（`COS_CONFIG`で差し替えられる） |
+| Bashを包む台本 | `~/.cos/confine.sh`。サーバーが書き出す |
 | 会話の記録の正本 | `~/.claude/projects/`（`CLAUDE_CONFIG_DIR`で差し替えられる） |
 | 会話の画面用の控えと、続きに使うセッションのID | `~/.cos/conversations/` |
 | チャットに添えた画像 | `~/.cos/conversations/images/`。控えと同じhookが、botの書き込みを止める |
@@ -780,6 +798,7 @@ CLIは、次の形で動く必要があります。
 | `bun run check:queue` | 上限を2にして2つの会話から6件を頼むと、合計が上限を超えず、全部が終わり、記憶の追記が全部残ること |
 | `bun run check:worktree` | 同じPRの番号を受けた2体のverifierが別々の名前でworktreeを作り、終わると消えること |
 | `bun run check:guard` | publicのリポジトリが作られず、publicへのpushと定義の置き場への書き込みをhookが止めること。読むだけのbotのファイル、git push、gh、担当の台帳への書き込みをhookが止めること。担当を外す操作と、決まりに無いbotの台帳の操作をhookが止めること。合格の無いマージ、ほかのbotからのマージ、他人のリポジトリとmainへのpush、強制のpush、ほかのownerのリポジトリの作成をhookが止めること |
+| `bun run check:confine` | 本物のbotが、worktreeの`CLAUDE.md`を`;`やパイプを含む文で読んでコミットでき、新しいプロジェクトの最初のコミットもできること。指示の置き場は、変数で隠してもOSが止めること。Claude Codeの版を上げたときにも流す |
 | `bun run check:approvals` | サーバーを同じ`COS_HOME`で3回立て、verifierの合格が立て直した後も残り、不合格で取り消した合格が戻らないこと。botが控えの置き場を指すとhookが止めること |
 | `bun run check:limits` | 時間、ターン数、止めるボタンで返事とbotが止まり、Claude Codeのプロセスが残らないこと |
 | `bun test test/update*.test.ts` | 作り物のoriginで、早送り、見送り、確認の失敗、巻き戻し、後回し、待つ側の差分でコードを動かさないこと。launchdは差し替える |
