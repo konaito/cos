@@ -120,10 +120,10 @@ export class Replies {
     return undefined;
   }
 
-  // bot を作る、直すきっかけは持ち主の依頼だけ。bot の報告と知らせだけで始まった返事では、bot-maker を動かさない。
+  // bot を作るきっかけは持ち主の依頼だけ。bot の報告と知らせだけで始まった返事では、bot-maker を動かさない。
   ownerOnly(bot: string): Reply | undefined {
     if (bot !== BOT_MAKER || this.#draft?.byOwner) return undefined;
-    return { ok: false, text: `動かしていない。${BOT_MAKER} は、持ち主の文が入った返事でだけ動かせる。作るか直すかを持ち主に聞く` };
+    return { ok: false, text: `動かしていない。${BOT_MAKER} は、持ち主の文が入った返事でだけ動かせる。作るかを持ち主に聞く` };
   }
 
   botInterrupted(): void {

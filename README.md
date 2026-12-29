@@ -97,7 +97,7 @@ CoSの返事の文にあるbotの名前は色が付き、ホバーするか、�
 
 | 止めること | 通し方 |
 | --- | --- |
-| 権限の設定（`config.json`の`bots`、`bashGuard`、`github`、`tracker`と、Claude Codeのsettingsのhookと`permissions`）、動いているCoSの定義とコードの書き換え、合格の控えの署名の鍵の読み書き | 定義やコードはworktreeで直してPRにする。`config.json`のほかの項目はbotが直せる。botを足すのは`bot-maker`の`add_bot` |
+| 権限の設定（`config.json`の`bots`、`bashGuard`、`github`、`tracker`と、Claude Codeのsettingsのhookと`permissions`）、動いているCoSの定義とコードの書き換え、合格の控えの署名の鍵の読み書き | 定義やコードはworktreeで直してPRにする。`config.json`のほかの項目はbotが直せる。botを足すのは`bot-maker`の`add_bot`。足したbotの定義は、botからは直せず消せない |
 | researcherの書き込みとコマンドの実行（自分の記憶は書ける） | 通さない |
 | publicのリポジトリの作成とpublicへの変更、外のサービスやリポジトリのデータの削除、本番へのデプロイ | 画面に出る「許可待ち」を持ち主が押す。1回で、その操作1回分だけ |
 
@@ -119,7 +119,7 @@ botの定義は、Claude Codeの[subagent](https://code.claude.com/docs/en/sub-a
 足し方は3つです。サーバーの立て直しは要りません。
 
 - 合うbotが無い仕事を頼む。CoSが`bot-maker`に作らせ、試してから、できたbotに仕事を渡す
-- チャットで「俳句を書くbotを作って」と頼む。直すときも「あのbotを直して」と頼む
+- チャットで「俳句を書くbotを作って」と頼む
 - `.claude/agents/local/<名前>.md`を自分で置く。次の1通から呼べる
 
 足したbotも制限なしで動きます。定義の`tools`と`disallowedTools`は、設定で狭めたbotにだけ効きます。
@@ -140,7 +140,7 @@ botの定義は、Claude Codeの[subagent](https://code.claude.com/docs/en/sub-a
 | progress | 自分のプロジェクトと仕事の進み具合を、手元とGitHubから読んで答える |
 | researcher | Webを調べて、出典つきのまとめを返す |
 | skill-publisher | 渡された本文をAgent Skillにして、privateのGitHubリポジトリに上げる |
-| bot-maker | botの定義を作り、小さな仕事で試し、直し、頼まれたら消す。標準のbotは直さず、消さない |
+| bot-maker | 新しいbotの定義を作り、小さな仕事で試す。いまあるbotの定義は直さず、消さない |
 
 implementerとverifierは、CoSからではなくdev-managerから呼ばれます。PRで止める依頼ならマージしません。CoS自身のリポジトリのPRも、触ったファイルで分けず、ほかのリポジトリと同じ条件でマージします。botはサーバーのコードと自分の定義も変えられます。[設計](docs/design.md)の「CoS自身のリポジトリ」を読んでください。
 

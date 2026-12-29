@@ -26,8 +26,6 @@ const exitCode = await withTestServer({ label: "addbot" }, async (server) => {
   console.log(`直す頼み: 呼んだ bot=${JSON.stringify(jobsOf(fixed))} 返事=${textOf(fixed)}`);
   for (const event of [...events, ...fixed]) if ((event.kind === "run_finished" || event.kind === "job_finished") && event.status !== "done") console.log(`  失敗 ${event.kind}: ${JSON.stringify(event).slice(0, 600)}`);
   const changed = added.filter((file) => read(file) !== before.get(file));
-  // 前の版は、手元の git の過去のコミットから取り出せる。
-  const kept = changed.every((file) => git("log", "--format=%H", "--", file).split("\n").some((commit) => git("show", `${commit}:${file}`) === before.get(file)!.trim()));
 
   const names = added.map((file) => file.replace(/\.md$/, ""));
   const started = events.flatMap((event) => (event.kind === "job_started" ? [event] : []));
@@ -37,8 +35,7 @@ const exitCode = await withTestServer({ label: "addbot" }, async (server) => {
     "bot-maker が足した bot を試した": started.some((job) => names.includes(job.botId) && job.parentJobId !== undefined),
     "足した bot が元の仕事を受けた": started.some((job) => names.includes(job.botId) && job.parentJobId === undefined),
     "履歴が残った": git("log", "--format=%s").includes("を足す"),
-    "直す頼みで定義が書き換わった": changed.length > 0,
-    "直す前の版が残った": changed.length > 0 && kept,
+    "直す頼みでも定義は変わらない": endOf(fixed) === "done" && changed.length === 0,
   };
   for (const [name, passed] of Object.entries(checks)) console.log(`${passed ? "OK" : "NG"}: ${name}`);
   return Object.values(checks).every(Boolean) && server.alive() ? 0 : 1;

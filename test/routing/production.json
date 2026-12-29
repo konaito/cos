@@ -166,9 +166,7 @@
   {
     "id": "no-bot",
     "prompt": "Mac の音量を半分に下げて",
-    "expect": [
-      "bot-maker"
-    ]
+    "expect": []
   },
   {
     "id": "split-research",
