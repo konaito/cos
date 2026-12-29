@@ -33,7 +33,7 @@ const schema = z.strictObject({
   bots: z
     .record(
       z.string(),
-      z.strictObject({ access: z.enum(["none", "read", "write", "fenced"]).optional(), notes: z.string().optional(), scripts: z.array(path).default([]) }),
+      z.strictObject({ access: z.enum(["none", "read", "write", "fenced"]).optional(), notes: z.string().optional(), scripts: z.array(path).default([]), agy: path.optional() }),
     )
     .default({}),
   service: z

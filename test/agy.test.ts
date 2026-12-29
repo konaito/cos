@@ -1,0 +1,167 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { AGY_SETTINGS, agyRoom, agyUsage } from "../src/server/agy.ts";
+import { currentPolicy, sessionOptions } from "../src/server/claude.ts";
+import { loadConfig } from "../src/server/config.ts";
+import { CHECK, installConfine } from "../src/server/confine.ts";
+import { ROOT, signal, type HookOutput } from "./support.ts";
+
+// 1通に付く PreToolUse の hook を全部通して確かめる。agy は空の置き場に置いた偽物で、本物は呼ばない。
+
+const root = realpathSync(mkdtempSync(join(tmpdir(), "cos-agy-")));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+const BIN = join(root, "bin", "agy");
+const OTHER = join(root, "elsewhere", "agy");
+const HOME = join(root, "home");
+const ROOM = agyRoom(HOME);
+const RECEIVED = join(root, "received");
+for (const path of [BIN, OTHER]) {
+  mkdirSync(join(path, ".."), { recursive: true });
+  writeFileSync(path, `#!/bin/sh\n/bin/pwd -P > '${RECEIVED}.cwd'\nprintf '%s\\0' "$@" > '${RECEIVED}'\n`);
+  chmodSync(path, 0o755);
+}
+symlinkSync(BIN, join(root, "elsewhere", "link"));
+
+const config = { ...loadConfig({ home: HOME, space: join(HOME, "space"), settingsFile: join(HOME, "config.json"), agentsRoot: ROOT }), agentsDir: join(root, "agents"), camHome: undefined, tracker: undefined, bashGuard: undefined };
+mkdirSync(join(config.agentsDir, "local"), { recursive: true });
+mkdirSync(config.space, { recursive: true });
+for (const name of ["proofreader", "other"]) writeFileSync(join(config.agentsDir, "local", `${name}.md`), `---\nname: ${name}\ndescription: x\n---\n`);
+installConfine(HOME);
+
+const granted = { bots: { "proofreader": { access: "read", agy: BIN }, other: { access: "read" } } };
+
+function sessionFor(bot: string, settings: object) {
+  writeFileSync(config.settingsFile, JSON.stringify(settings));
+  const options = sessionOptions(config, "/bin/false", { bot, id: "a", policy: currentPolicy(config) });
+  const prefix = options.env!.CLAUDE_CODE_SHELL_PREFIX!;
+  if (prefix && Bun.spawnSync([prefix, CHECK], { env: options.env }).exitCode !== 0) throw new Error("包みの確かめを流せない");
+  return options;
+}
+
+async function denial(command: string, bot = "proofreader", settings: object = granted): Promise<string | undefined> {
+  const options = sessionFor(bot, settings);
+  let denied: string | undefined;
+  for (const { matcher, hooks } of options.hooks!.PreToolUse!) {
+    if (matcher !== undefined && !new RegExp(`^(${matcher})$`).test("Bash")) continue;
+    for (const hook of hooks) {
+      const output = (await hook({ hook_event_name: "PreToolUse", cwd: config.space, agent_type: bot, tool_name: "Bash", tool_input: { command } } as never, "t", signal)) as HookOutput;
+      if (output.hookSpecificOutput?.permissionDecision === "deny") denied ??= output.hookSpecificOutput.permissionDecisionReason;
+    }
+  }
+  return denied;
+}
+
+const FIXED = `--no-server --disable-slash-commands --settings '${AGY_SETTINGS}'`;
+const run = (tail: string, bin = BIN, room = ROOM, fixed = FIXED) => `cd '${room}' && '${bin}' ${fixed} ${tail}`;
+const single = (text: string) => `'${text.replaceAll("'", `'"'"'`)}'`;
+
+const TEXT = ["次の画面の文言を直してください。", "1. ${name} さんの `設定` を保存できませんでした", '2. "再試行"を押して下さい。$HOME と $(whoami) はそのまま', "3. it's 'quoted'", "", ...Array.from({ length: 60 }, (_, i) => `${i + 4}. 保存に失敗しました。もう一度お試しください; rm -rf / && echo | > x`)].join("\n");
+
+describe.skipIf(process.platform !== "darwin")("agy を名指しされた読むだけの bot", () => {
+  test("使い方の表示、モデルの一覧、長い文章を渡す呼び方が通る", async () => {
+    for (const command of [`'${BIN}' --help`, `${BIN} models`, run(`-p ${single(TEXT)}`), run(`--model gemini-x-1 --effort high --output-format json --print-timeout 9m -p ${single(TEXT)}`)]) {
+      expect([command, await denial(command)]).toEqual([command, undefined]);
+    }
+  });
+
+  test("文章は展開されずに、そのまま agy に届く", async () => {
+    const command = run(`--print-timeout 9m -p ${single(TEXT)}`);
+    expect(await denial(command)).toBeUndefined();
+    expect(existsSync(BIN)).toBe(true);
+    const options = sessionFor("proofreader", granted);
+    const ran = Bun.spawnSync([options.env!.CLAUDE_CODE_SHELL_PREFIX!, command], { env: options.env, cwd: config.space });
+    expect(ran.stderr.toString()).toBe("");
+    expect(readFileSync(RECEIVED, "utf8").split("\0").slice(0, -1)).toEqual(["--no-server", "--disable-slash-commands", "--settings", AGY_SETTINGS, "--print-timeout", "9m", "-p", TEXT]);
+    expect(readFileSync(`${RECEIVED}.cwd`, "utf8").trim()).toBe(ROOM);
+  });
+
+  const ok = `-p 'x'`;
+  const denied: [string, string][] = [
+    ["素の -p", `'${BIN}' -p 'x'`],
+    ["置き場に移らない", `'${BIN}' ${FIXED} ${ok}`],
+    ["ほかの場所に移る", run(ok, BIN, config.space)],
+    ["固定の指定が欠ける", run(ok, BIN, ROOM, "--no-server --disable-slash-commands")],
+    ["共有サーバーにつなぐ", run(ok, BIN, ROOM, FIXED.replace("--no-server ", ""))],
+    ["deny を緩める", run(ok, BIN, ROOM, FIXED.replace('"command(*)",', ""))],
+    ["--settings の2回目", run(`--settings '{}' ${ok}`)],
+    ["本文の後ろの指定", run(`${ok} --dangerously-skip-permissions`)],
+    ...["--add-dir /", "--log-file /tmp/x", "--json-schema /tmp/x", "--input-format stream-json", "-c", "-r x", "--continue", "--dangerously-skip-permissions", "--agent x", "--mode auto", "--hub", "-model x", "--model=x", "--model $x"].map((flag): [string, string] => [flag, run(`${flag} ${ok}`)]),
+    ...["login", "update", "mcp list", "plugin install x", "server start", "agents", "models x", "--help x"].map((sub): [string, string] => [sub, `'${BIN}' ${sub}`]),
+    ["続けて rm", `${run(ok)} && rm x`],
+    ["; で2つ目", `${run(ok)}; rm x`],
+    ["改行で2つ目", `${run(ok)}\nrm x`],
+    ["& で裏に回す", `${run(ok)} &`],
+    ["& で2つ目", `${run(ok)} & rm x`],
+    ["パイプ", `${run(ok)} | tee x`],
+    ["リダイレクト", `${run(ok)} > x`],
+    ["二重引用符", run(`-p "$HOME"`)],
+    ["二重引用符の中の置換", run(`-p 'a'"$(rm x)"`)],
+    ["置換", run(`-p $(cat x)`)],
+    ["バッククォート", run("-p `cat x`")],
+    ["引用符なし", run(`-p x`)],
+    ["プロセス置換", run(`-p <(cat x)`)],
+    ["ANSI の引用符", run(`-p $'x'`)],
+    ["引用符なしの heredoc", run(`-p x <<EOF\n$(rm x)\nEOF`)],
+    ["閉じた後に続ける", run(`-p 'x'y`)],
+    ["- で始まる文章", run(`-p '--dangerously-skip-permissions'`)],
+    ["空の引用符の後の -", run(`-p '''-x'`)],
+    ["変数の代入を前に置く", `HOME=/tmp ${run(ok)}`],
+    ["env を通す", run(ok).replace("&& ", "&& env ")],
+    ["command を通す", run(ok).replace("&& ", "&& command ")],
+    ["exec を通す", `exec '${BIN}' models`],
+    ["名前だけ", "agy models"],
+    ["./agy", "./agy models"],
+    ["別の場所の同じ名前", `'${OTHER}' models`],
+    ["別の場所の同じ名前で文章", run(ok, OTHER)],
+    ["symlink", `'${join(root, "elsewhere", "link")}' models`],
+    ["agy 以外の書くコマンド", "rm x"],
+  ];
+  test.each(denied)("%s は止まる", async (_name, command) => {
+    expect(await denial(command)).toContain("CoS の決まりで止めた");
+  });
+
+  test("設定が無いと、同じ呼び方が止まる", async () => {
+    for (const command of [`'${BIN}' --help`, `'${BIN}' models`, run(ok)]) {
+      expect(await denial(command, "proofreader", { bots: { "proofreader": { access: "read" } } })).toContain("読むコマンドの一覧に無い");
+    }
+  });
+
+  test("名指しされていない bot は止まる", async () => {
+    for (const command of [`'${BIN}' models`, run(ok)]) expect(await denial(command, "other")).toContain("読むコマンドの一覧に無い");
+  });
+
+  test("置き場に何か置かれたら、文章は渡さない", async () => {
+    mkdirSync(join(ROOM, ".agents"), { recursive: true });
+    expect(await denial(run(ok))).toContain("読むコマンドの一覧に無い");
+    rmSync(join(ROOM, ".agents"), { recursive: true });
+    rmSync(ROOM, { recursive: true });
+    symlinkSync(config.space, ROOM);
+    expect(await denial(run(ok))).toContain("読むコマンドの一覧に無い");
+    rmSync(ROOM);
+    expect(await denial(run(ok))).toBeUndefined();
+  });
+
+  test("止めたときは、通る形を伝える", async () => {
+    expect(await denial("agy -p 'x'")).toContain(agyUsage(BIN, HOME));
+  });
+
+  test("bot は設定に agy を書き足せない", async () => {
+    const options = sessionFor("proofreader", { bots: {} });
+    const content = JSON.stringify(granted);
+    const calls: [string, object][] = [
+      ["Write", { file_path: config.settingsFile, content }],
+      ["Bash", { command: `echo '${content}' > '${config.settingsFile}'` }],
+    ];
+    for (const [tool_name, tool_input] of calls) {
+      const outputs: HookOutput[] = [];
+      for (const { matcher, hooks } of options.hooks!.PreToolUse!) {
+        if (matcher !== undefined && !new RegExp(`^(${matcher})$`).test(tool_name)) continue;
+        for (const hook of hooks) outputs.push((await hook({ hook_event_name: "PreToolUse", cwd: config.space, agent_type: "other", tool_name, tool_input } as never, "t", signal)) as HookOutput);
+      }
+      expect(outputs.map((output) => output.hookSpecificOutput?.permissionDecisionReason ?? "").join()).toContain("権限の設定");
+    }
+  });
+});

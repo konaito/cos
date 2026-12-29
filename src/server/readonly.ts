@@ -1,5 +1,6 @@
 import type { HookCallback } from "@anthropic-ai/claude-agent-sdk";
 import type { Policy } from "./access.ts";
+import { agyAllows, agyUsage } from "./agy.ts";
 import { parseWithVariables, type Clause, type Word } from "./commands.ts";
 import { singleGh } from "./ghargs.ts";
 import { commandOf, deny } from "./hooks.ts";
@@ -358,17 +359,21 @@ export function writeViolation(command: string, extras: Extras = {}): string | u
   return undefined;
 }
 
-export function denyReadOnlyWrites(policy: Policy, tracker?: Tracker): HookCallback {
+// home が無いときは、agy を通さない。
+export function denyReadOnlyWrites(policy: Policy, tracker?: Tracker, home?: string): HookCallback {
   return async (input) => {
     if (input.hook_event_name !== "PreToolUse" || input.tool_name !== "Bash") return {};
     const bot = input.agent_type;
-    const { access, scripts, tracker: reach } = policy.of(bot);
+    const { access, scripts, tracker: reach, agy } = policy.of(bot);
     if (access !== "read" && access !== "manage") return {};
     const command = commandOf(input.tool_input);
     // マージの条件は authority.ts の hook が見る。
     if (access === "manage" && singleGh(command, "pr", "merge")) return {};
+    const granted = agy !== undefined && home !== undefined ? { bin: agy, home } : undefined;
+    if (granted && agyAllows(command, granted.bin, granted.home)) return {};
     const reason = writeViolation(command, { tracker: reach === "none" ? undefined : tracker, scripts });
     if (!reason) return {};
-    return deny(`${reason}。${bot} は読むだけの bot。読むコマンドは、コマンド置換、環境変数、ファイルへのリダイレクトを使わない形で打つ（for の一覧と変数の値は、数字なら使える）。書き込みは別の書き方で回避せず、できなかったこととして報告する`);
+    const usage = granted && /\bagy\b/.test(command) ? `。${agyUsage(granted.bin, granted.home)}` : "";
+    return deny(`${reason}。${bot} は読むだけの bot。読むコマンドは、コマンド置換、環境変数、ファイルへのリダイレクトを使わない形で打つ（for の一覧と変数の値は、数字なら使える）。書き込みは別の書き方で回避せず、できなかったこととして報告する${usage}`);
   };
 }
