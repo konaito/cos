@@ -18,10 +18,10 @@ function JobRow({ job }: { job: JobSummary }) {
         className="hover:bg-accent flex items-center gap-3 rounded-md px-2 py-2 text-sm transition-colors"
       >
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="truncate">{job.description || firstLine(job.prompt)}</span>
+          <span className="truncate font-semibold">{job.description || firstLine(job.prompt)}</span>
           <span className="text-muted-foreground truncate text-xs">{firstLine(job.reply) || firstLine(job.prompt)}</span>
         </span>
-        <span className={cn("shrink-0 text-xs", job.status === "done" ? "text-muted-foreground" : "text-foreground")}>{STATUS_LABEL[job.status]}</span>
+        <span className={cn("shrink-0 text-xs", job.status === "done" ? "text-muted-foreground" : "text-foreground font-medium")}>{STATUS_LABEL[job.status]}</span>
         <time className="text-muted-foreground shrink-0 text-xs tabular-nums" dateTime={job.startedAt}>
           {formatDateTime(job.startedAt)}
         </time>

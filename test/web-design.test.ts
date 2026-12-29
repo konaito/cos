@@ -46,6 +46,7 @@ const SURFACES = [
   ["sidebar"],
   ["background", "accent"],
   ["background", "secondary"],
+  ["muted", "accent"],
   ["sidebar", "accent"],
   ["sidebar", "sidebar-active"],
 ];
