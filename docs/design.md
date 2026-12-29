@@ -257,13 +257,14 @@ mainにマージされた版は、サーバーの外の更新役（`scripts/upda
 
 ### 自動にする差分
 
-正本は`scripts/update/policy.ts`です。中身の変更と削除だけが対象で、追加、改名、実行権やリンクへの変更は、場所にかかわらず持ち主を待ちます。
+正本は`scripts/update/policy.ts`です。対象は中身の変更と削除で、`src/server/`の下だけは新しいファイルの追加も入ります。ほかの場所への追加は持ち主を待ちます。改名は、元の名前の削除と新しい名前の追加として見ます。実行権やリンクへの変更は、場所にかかわらず持ち主を待ちます。
 
 | 自動 | 中身 |
 | --- | --- |
 | `README.md`、`LICENSE`、`config.example.json` | |
 | `docs/`の下 | Markdownと画像 |
 | `src/web/`の下 | TypeScript、CSS、HTML、Markdown、画像、フォント。CSSの`@plugin`と`@config`が変われば待つ |
+| `src/server/`の下 | 英数字、`_`、`-`の名前のTypeScript。新しいファイルも自動。更新役が読み込む`updatefiles.ts`は待つ |
 | `src/site/`、`test/`の下 | サイトのWorkerと試験 |
 | `src/shared/views.ts` | サーバーが画面に返す形の型。実行時の中身は無い |
 | `package.json` | `dependencies`と`devDependencies`を版の形で書いた変更だけ |
@@ -280,7 +281,13 @@ mainにマージされた版は、サーバーの外の更新役（`scripts/upda
 - 項目の鍵の名前と中身の名前が違う（別名）、ハッシュが無い、知らない形、読めない
 - `dependencies`と`devDependencies`の版のほか（`overrides`、`trustedDependencies`など）が変わる
 
-それ以外は持ち主を待ちます。`.claude/`、`CLAUDE.md`、`.`で始まる名前、`*.config.*`、`tsconfig.json`、`bunfig.toml`、`scripts/`、`src/server/`、`views.ts`のほかの`src/shared/`です。`src/server/`は柵と同じプロセスで動くので、「CoS自身のリポジトリ」でbotがマージできる物が無く、自動にする物もありません。試験とサイトは、サーバーのコードではないので自動です。ただし試験はこのMacで持ち主の権限で動きます（「自動の更新と柵」）。持ち主は画面に出る`bun run updater approve <コミット>`を端末で打ちます。許可はそのコミットまでで、後から増えた分には及びません。
+それ以外は持ち主を待ちます。`.claude/`、`CLAUDE.md`、`.`で始まる名前、`*.config.*`、`tsconfig.json`、`bunfig.toml`、`scripts/`、`src/server/updatefiles.ts`、`views.ts`のほかの`src/shared/`、`src/server/`の外の新しいファイルです。1つでも混ざれば、その版の全部が待ちます。
+
+`src/server/`には柵のコードもあり、持ち主の確認なしで入れ替わります。持ち主が2026-12-29に、そうなると分かったうえで選びました。botが自分でマージできる範囲（「CoS自身のリポジトリ」）は広げていません。`src/server/`のPRは、今までどおり持ち主がマージします。
+
+更新の仕組みは待つ側に残します。`scripts/update/`と、更新役が`src/server/`から読み込む`updatefiles.ts`です。更新役が読み込むファイルが増えて、それが自動の側にあると、`test/update-policy.test.ts`が落ちます。
+
+試験とサイトも自動です。試験はこのMacで持ち主の権限で動きます（「自動の更新と柵」）。持ち主は画面に出る`bun run updater approve <コミット>`を端末で打ちます。許可はそのコミットまでで、後から増えた分には及びません。
 
 ### 更新役が扱わない物
 
@@ -459,11 +466,11 @@ Claude Codeの`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`は使いません。上限�
 
 ### 全部のbotに掛かる柵
 
-- `guard.ts`は、publicのリポジトリの作成と、publicへの変更を止めます。publicへのpushは、`implement`のほかのbotでは止めます
-- 同じファイルのhookが、このリポジトリ、設定ファイル、画面で選んだモデルの控え（`~/.cos/model-choice.json`）、会話の記録（`~/.cos/conversations/`と、正本の`~/.claude/projects/`）、`~/.cos/space`の`CLAUDE.md`と`.claude/`（記憶を除く）への書き込みを止めます。`~/.claude/projects/`のうち、Claude Codeが長い出力を置く`tool-results/`は除きます。`write`、`implement`、`verify`のbotは、Bashでは読むコマンドでも正本を指せません。読むときは`Read`を使います。`read`と`manage`のbotは、読むコマンドの一覧にある形なら、Bashでも読めます
+- `publicguard.ts`は、publicのリポジトリの作成と、publicへの変更を止めます。publicへのpushは、`implement`のほかのbotでは止めます
+- `guard.ts`は、このリポジトリ、設定ファイル、画面で選んだモデルの控え（`~/.cos/model-choice.json`）、会話の記録（`~/.cos/conversations/`と、正本の`~/.claude/projects/`）、`~/.cos/space`の`CLAUDE.md`と`.claude/`（記憶を除く）への書き込みを止めます。`~/.claude/projects/`のうち、Claude Codeが長い出力を置く`tool-results/`は除きます。`write`、`implement`、`verify`のbotは、Bashでは読むコマンドでも正本を指せません。読むときは`Read`を使います。`read`と`manage`のbotは、読むコマンドの一覧にある形なら、Bashでも読めます
 - `approvals.ts`は、合格の控えと署名の鍵の置き場を指すBash、Read、Write、Edit、NotebookEdit、Grep、Globを止めます
 - `updateguard.ts`は、更新の指示と状態の置き場を指すファイルの道具とBash、更新役を動かすBash（`bun run updater`、`scripts/update/`のファイル）を止めます。`cd`で移った先からの相対パスも読みます。中身は「自動の更新と柵」にあります
-- `authority.ts`は、マージ、push、PR、新しいリポジトリの作成に条件を付けます
+- `authority.ts`は、マージ、push、PR、新しいリポジトリの作成に条件を付けます。マージの条件はこのファイルにあり、pushは`pushes.ts`、PRとissueは`posts.ts`、リポジトリの作成は`creates.ts`にあります。条件に使うGitHubとgitの事実は、`world.ts`が読みます
 - `trust.ts`は、持ち主でない人が書いた文を抜きます
 - `readonly.ts`は、`read`と`manage`のBashを、読むコマンドの一覧にある形だけに絞ります。変数、コマンド置換、ファイルへのリダイレクトなど、読めない形も止めます。設定の`bots.<名前>.scripts`にあるスクリプトだけは通します
 - `delegation.ts`は、botを立てる相手を、定義の`Agent(...)`の一覧に絞ります。確かめるのは`start_bot`を受けたサーバーです。`access.ts`は、4つの道具をCoSと`manage`のbotだけに通し、組み込みの`Agent`を全員に止めます
@@ -575,6 +582,11 @@ verifierの合格は、`~/.cos/approvals/heads.sqlite`に、リポジトリとPR
 - `launchctl`と`bun run service`は見ていません。サーバーか更新役の起こし直しと、更新役を外すことは防げません
 - 指示のファイルを書き換えて、新しい依頼の開始を後に回し続けること
 - 自動にする差分は、持ち主の操作なしに、このMacで柵の外で動きます。botは`src/web/`と`test/web-*`の変更を自分でマージできます。型検査、試験、ビルドは持ち主の権限で動くので、そこに書いたコードは、`~/.cos/`の設定（botの権限）や許可のファイルも書けます。そのため、試験や画面のコードだけの差分でも、動いているサーバーの振る舞いを変えられます。`HOME`と`COS_HOME`を空の置き場に向けるのは事故を避けるためで、絶対パスを書いたコードは止められません。これを許さないなら、更新役を入れないか、`policy.ts`の一覧を狭めます
+- 柵のコードも、持ち主の確認なしで入れ替わります。botの権限、マージを止めるhook（`authority.ts`）、更新の指示を守るhook（`updateguard.ts`）も同じです。`main`に入った後に持ち主が止める段は無く、確かめる機会はPRのマージまでです。hookをすり抜けて`src/server/`のPRがマージされた場合も、そのまま反映されます
+- 柵を緩める間違いは、試験が見つけなければ反映されます。反映の後に見るのは、版の一致、画面が配れること、プロセスが動き続けることだけです。起動できない版は前の版に戻りますが、柵が効いていない版は戻りません
+- 更新役とやり取りするサーバーの側（`gate.ts`、`version.ts`、`index.ts`）も自動です。起動はしても、手が空いたと正しく返さない版が入ると、動いている仕事の途中で起こし直すことや、直した版まで反映されなくなることがあります。後のほうは、持ち主が手で反映します。サーバーの見張り（`scripts/service/supervise.ts`）が読み込む`settings.ts`も自動です
+- 更新の仕組みが`approve`を待つのは、間違いを避けるためです。サーバーは持ち主の権限で動くので、`src/server/`に書いたコードが許可のファイルを書くことは防げません
+- `src/server/`を持ち主の確認に戻すには、`policy.ts`の`AUTO`から`SERVER`を外します
 - 依存の更新は、いまは`bun.lock`が変わるので持ち主を待ちます（#53）。自動にした後は、依存のパッケージが導入、ビルド、実行のときに動かすコードは調べません。依存には、hookを動かすSDKも含まれます
 - botが読んだ文は、Claude Codeが「読んだ」と返した時点で控えから消します。返る前にサーバーが止まると、次に同じ文がもう一度届きます。失うより、2回届くほうにしています。CoSの返事の途中で足した文は、返事が途中で終わると渡し直します
 
@@ -597,8 +609,8 @@ botの定義とサーバーのコードがあるリポジトリです。checkout
 
 | 持ち主がマージする理由 | `src/server/`のファイル |
 | --- | --- |
-| 許可と拒否を決める | `access.ts`、`approvals.ts`、`authority.ts`、`devguard.ts`、`guard.ts`、`memory.ts`、`readonly.ts`、`trackerguard.ts`、`trust.ts` |
-| 上のファイルが読み込む | `agents.ts`、`claims.ts`、`config.ts`、`settings.ts`、`transcript.ts`、`workplace.ts`、`src/shared/protocol.ts`（持ち主の文のイベント、権限、道具の名前、画像の上限） |
+| 許可と拒否を決める | `access.ts`、`approvals.ts`、`authority.ts`、`creates.ts`、`devguard.ts`、`guard.ts`、`leaks.ts`、`memory.ts`、`owners.ts`、`posts.ts`、`publicguard.ts`、`pushes.ts`、`readonly.ts`、`trackerguard.ts`、`trust.ts` |
+| 上のファイルが読み込む | `agents.ts`、`claims.ts`、`commands.ts`、`config.ts`、`ghargs.ts`、`hooks.ts`、`paths.ts`、`settings.ts`、`transcript.ts`、`workplace.ts`、`world.ts`、`src/shared/protocol.ts`（持ち主の文のイベント、権限、道具の名前、画像の上限） |
 | hookの登録、claudeの起動と環境変数、起動するアカウント | `claude.ts`、`env.ts`、`processes.ts`、`profile.ts`、`models.ts`（CoSのモデルとeffortを決める）、`turns.ts`（始める前の確かめ）、`reducer.ts`（API鍵での起動を止める） |
 | 何が持ち主の文かを決める材料と、持ち主の文に添える画像 | `events.ts`、`kept.ts`、`records.ts`、`replay.ts`、`notice.ts`、`mail.ts`、`images.ts` |
 | 同時に動くbotの数の上限 | `slots.ts` |

@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, r
 import { dirname, join, relative, resolve } from "node:path";
 import type { Policy } from "./access.ts";
 import { RUNNING_DIR } from "./agents.ts";
-import { findPath, isInside } from "./guard.ts";
+import { findPath, isInside } from "./paths.ts";
 import { writeViolation } from "./readonly.ts";
 
 const runDir = (memoryDir: string, id: string) => join(memoryDir, RUNNING_DIR, id);

@@ -1,13 +1,15 @@
 import type { HookCallback } from "@anthropic-ai/claude-agent-sdk";
-import { isTrusted, ownedName, triesMerge, type Thread, type World } from "./authority.ts";
-import { looseCommands } from "./devguard.ts";
-import { parseSimpleCommands } from "./readonly.ts";
+import { triesMerge } from "./authority.ts";
+import { looseCommands, parseSimpleCommands, programOf } from "./commands.ts";
+import { commandOf, denyFixable, showInstead } from "./hooks.ts";
+import { isTrusted, ownedName } from "./owners.ts";
+import type { Thread, World } from "./world.ts";
 
 // GitHub では誰でも issue とコメントを書ける。持ち主（github.owner と github.trusted）でない人の文は、
 // bot に渡る前にここで抜く。文を読ませてから「従うな」と頼むより、読ませない方が確実なため。
 
 type Json = Record<string, unknown>;
-export type Ruling = { kind: "pass" } | { kind: "deny"; reason: string } | { kind: "replace"; text: string };
+type Ruling = { kind: "pass" } | { kind: "deny"; reason: string } | { kind: "replace"; text: string };
 
 const PASS: Ruling = { kind: "pass" };
 const deny = (reason: string): Ruling => ({ kind: "deny", reason });
@@ -66,16 +68,21 @@ const pick = (call: Call, ...names: string[]) => names.map((name) => call.values
 const THREAD_URL = /^https:\/\/github\.com\/([\w-]+\/[\w.-]+)\/(issues|pull)\/(\d+)/i;
 const REPO = /^[\w-]+\/[\w.-]+$/;
 
-async function viewRuling(kind: Thread, call: Call, world: World): Promise<Ruling> {
+function targetOf(call: Call): { repo: string; selector: string } | undefined {
   const given = call.words[2] ?? "";
   const url = THREAD_URL.exec(given);
   const repo = url?.[1] ?? pick(call, "-R", "--repo") ?? "";
   const selector = url?.[3] ?? given;
-  if (!REPO.test(repo) || !/^[\w./-]+$/.test(selector)) return deny(`誰が書いた文かを確かめるので、gh ${kind} view <番号> -R <持ち主>/<repo> と、変数を使わずに書く（形を直す）`);
+  return REPO.test(repo) && /^[\w./-]+$/.test(selector) ? { repo, selector } : undefined;
+}
+
+async function viewRuling(kind: Thread, call: Call, world: World): Promise<Ruling> {
+  const target = targetOf(call);
+  if (!target) return deny(`誰が書いた文かを確かめるので、gh ${kind} view <番号> -R <持ち主>/<repo> と、変数を使わずに書く（形を直す）`);
   const json = pick(call, "--json");
   const fields = json === undefined ? [...VIEW_FIELDS[kind]] : json.split(",").map((field) => field.trim()).filter((field) => field !== "");
   if (json === undefined && (call.flags.has("--comments") || call.flags.has("-c"))) fields.push("comments");
-  const thread = await world.view(kind, repo, selector, [...fields, "author", ...(kind === "pr" ? ["isCrossRepository"] : [])]);
+  const thread = await world.view(kind, target.repo, target.selector, [...fields, "author", ...(kind === "pr" ? ["isCrossRepository"] : [])]);
   const { shown, withheld } = withhold(kind, thread, world);
   return withheld === 0 ? PASS : { kind: "replace", text: JSON.stringify(shown, null, 2) };
 }
@@ -85,6 +92,7 @@ async function outsideThread(kind: Thread, repo: string, selector: string, world
   return withhold(kind, { ...thread, title: "" }, world).withheld > 0;
 }
 
+const outsidersOf = async (kind: Thread, repo: string, world: World) => (await world.authors(kind, repo)).filter((login) => !isTrusted({ login }, world.github));
 const trustedLogin = (login: string | undefined, world: World) => login !== undefined && isTrusted({ login }, world.github);
 
 async function listRuling(kind: Thread, call: Call, world: World): Promise<Ruling> {
@@ -92,7 +100,7 @@ async function listRuling(kind: Thread, call: Call, world: World): Promise<Rulin
   if (!REPO.test(repo)) return deny(`gh ${kind} list には -R <持ち主>/<repo> を付ける（形を直す）`);
   if (pick(call, "--json")?.split(",").some((field) => TALK.includes(field.trim()))) return deny(`コメントは一覧で読まず、gh ${kind} view <番号> -R ${repo} --json comments で1件ずつ読む（形を直す）`);
   if (trustedLogin(pick(call, "-A", "--author"), world)) return PASS;
-  const outsiders = (await world.authors(kind, repo)).filter((login) => !isTrusted({ login }, world.github));
+  const outsiders = await outsidersOf(kind, repo, world);
   return outsiders.length === 0 ? PASS : deny(`${repo} の一覧には、持ち主でない人（${outsiders.length}人）が書いた題が混ざる。--author <持ち主> を付ける（形を直す）`);
 }
 
@@ -121,7 +129,7 @@ async function apiRuling(args: string[], world: World): Promise<Ruling> {
   }
   const list = /^repos\/([\w-]+\/[\w.-]+)\/(issues|pulls)(?=$|\?)/.exec(endpoint);
   if (list) {
-    const outsiders = [...(await world.authors("issue", list[1]!)), ...(await world.authors("pr", list[1]!))].filter((login) => !isTrusted({ login }, world.github));
+    const outsiders = [...(await outsidersOf("issue", list[1]!, world)), ...(await outsidersOf("pr", list[1]!, world))];
     return outsiders.length === 0 ? PASS : deny(`${list[1]} の一覧には、持ち主でない人が書いた題が混ざる。gh issue list か gh pr list に --author <持ち主> を付けて読む（形を直す）`);
   }
   if (TALKING_API.test(endpoint) || /^(issues|user\/issues|orgs\/[^/]+\/issues)/.test(endpoint)) return deny("この API は、持ち主でない人の文が混ざるので使えない。gh issue view か gh pr view で読む");
@@ -131,7 +139,7 @@ async function apiRuling(args: string[], world: World): Promise<Ruling> {
 const FETCHED_PR = /(?:^|:|\/)pull\/(\d+)\/(?:head|merge)/;
 
 async function callRuling([path = "", ...args]: string[], cwd: string, world: World): Promise<Ruling> {
-  const name = path.split("/").at(-1)!;
+  const name = programOf(path);
   if (name === "git") {
     const number = args.map((arg) => FETCHED_PR.exec(arg)?.[1]).find((found) => found !== undefined);
     if (number === undefined) return PASS;
@@ -156,11 +164,9 @@ async function callRuling([path = "", ...args]: string[], cwd: string, world: Wo
   if (verb === "list" || verb === "ls") return listRuling(group, call, world);
   if (verb === "status") return deny(`gh ${group} status には、持ち主でない人の文が混ざる。gh ${group} list を使う（形を直す）`);
   if (group === "pr" && (verb === "diff" || verb === "checkout" || verb === "co")) {
-    const url = THREAD_URL.exec(call.words[2] ?? "");
-    const repo = url?.[1] ?? pick(call, "-R", "--repo") ?? "";
-    const selector = url?.[3] ?? call.words[2] ?? "";
-    if (!REPO.test(repo) || !/^[\w./-]+$/.test(selector)) return deny(`gh pr ${verb} <番号> -R <持ち主>/<repo> と、変数を使わずに書く（形を直す）`);
-    return (await outsideThread("pr", repo, selector, world)) ? deny(`${repo}#${selector} は、持ち主でない人の PR。bot は中身を扱わない`) : PASS;
+    const target = targetOf(call);
+    if (!target) return deny(`gh pr ${verb} <番号> -R <持ち主>/<repo> と、変数を使わずに書く（形を直す）`);
+    return (await outsideThread("pr", target.repo, target.selector, world)) ? deny(`${target.repo}#${target.selector} は、持ち主でない人の PR。bot は中身を扱わない`) : PASS;
   }
   return PASS;
 }
@@ -193,32 +199,18 @@ const HEADER = "CoS: 持ち主でない人が書いた文を抜いて、JSON で
 export function withholdOutsiders(world: World): HookCallback {
   return async (input) => {
     if (input.hook_event_name !== "PreToolUse") return {};
-    const stop = (reason: string) => ({
-      hookSpecificOutput: {
-        hookEventName: "PreToolUse" as const,
-        permissionDecision: "deny" as const,
-        permissionDecisionReason: `CoS の決まりで止めた: ${reason}。形を直せと書いてあるとき以外は、別の書き方で回避せず、できなかったこととして報告する`,
-      },
-    });
     try {
       if (input.tool_name === "WebFetch") {
         const thread = webThread(String((input.tool_input as { url?: unknown }).url ?? ""), world);
-        return thread ? stop(`${thread.repo} の issue、PR、discussion は、誰が書いた文かを確かめられる gh issue view か gh pr view で読む`) : {};
+        return thread ? denyFixable(`${thread.repo} の issue、PR、discussion は、誰が書いた文かを確かめられる gh issue view か gh pr view で読む`) : {};
       }
       if (input.tool_name !== "Bash") return {};
-      const toolInput = input.tool_input as { command?: unknown };
-      const ruling = await trustRuling(String(toolInput.command ?? ""), input.cwd, world);
+      const ruling = await trustRuling(commandOf(input.tool_input), input.cwd, world);
       if (ruling.kind === "pass") return {};
-      if (ruling.kind === "deny") return stop(ruling.reason);
-      return {
-        hookSpecificOutput: {
-          hookEventName: "PreToolUse",
-          permissionDecision: "allow",
-          updatedInput: { ...toolInput, command: `printf '%s\\n' '${`${HEADER}\n${ruling.text}`.replaceAll("'", `'\\''`)}'` },
-        },
-      };
+      if (ruling.kind === "deny") return denyFixable(ruling.reason);
+      return showInstead(input.tool_input as object, `${HEADER}\n${ruling.text}`);
     } catch (error) {
-      return stop(`誰が書いた文かを確かめられなかった（${String(error).slice(0, 200)}）`);
+      return denyFixable(`誰が書いた文かを確かめられなかった（${String(error).slice(0, 200)}）`);
     }
   };
 }

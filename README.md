@@ -114,7 +114,8 @@ git pull && bun install && bun run build && bun run service install server && bu
 
 - 更新役は1分ごとに`origin/main`を見ます。別の場所で依存の導入、型検査、試験、ビルドを通してから、checkoutを早送りし、手が空いたところで起こし直します。起動できなければ前の版に戻します
 - 30分待っても空かなければ、新しい依頼の開始だけを後に回します。待つ長さは設定の`service.drainAfterMinutes`で変えられます
-- botの柵と権限、サーバーのコード（`src/server`）、更新の仕組み、新しいファイルなどに触る版は、自動では反映しません。画面に出るコマンド（`bun run updater approve <コミット>`）を端末で打つと反映します。何が自動かは`docs/design.md`の「自動の更新」にあります
+- サーバーのコード（`src/server`）は、新しいファイルも含めて自動で反映します。botの柵のコードも、持ち主の確認なしで入れ替わります。防げなくなることは`docs/design.md`の「自動の更新と柵」にあります
+- botの定義（`.claude`）、`scripts`、更新の仕組み、設定ファイル、`src/server`の外の新しいファイルなどに触る版は、自動では反映しません。画面に出るコマンド（`bun run updater approve <コミット>`）を端末で打つと反映します。何が自動かは`docs/design.md`の「自動の更新」にあります
 - checkoutに未コミットの変更がある、mainでない、早送りできないときは、何も変えずに画面で知らせます。checkoutはmainのまま、変更を置かずに使います
 - `bun run start`で手で立てたサーバーは、自動では更新しません。画面（`src/web`）だけの変更なら`git pull`と`bun run build`をしてページを再読み込みし、サーバー（`src/server`、`src/shared`）の変更は立て直します
 - 開いたままの画面は、ページを再読み込みするまで前の版です
