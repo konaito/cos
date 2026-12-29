@@ -113,6 +113,20 @@ CoSの返事、botの会話、botの報告の本文に画像の絶対パスが�
 - botにまだ渡っていない文、読まれずに残ったCoS宛ての文、知らせを待っていること、利用上限で止めていることは、`<会話>.json`に残す。Claude Codeが始まる前に止まったCoSへの依頼は渡し直す
 - サーバーが落ちても、claudeのプロセスは動き続ける。サーバーは立てたclaudeのPIDと始まった時刻を`~/.cos/claude-processes/`に控え、終わるときと次に立てたときに止める（`src/server/processes.ts`）
 
+### 会話の題
+
+持ち主の文を受けた時は、題はその文の冒頭40字です。CoSの返事が終わるたびに、題がまだ付いていない会話は、サーバーが別の`query()`を1回流して題を作ります（`src/server/titles.ts`）。返事はこれを待ちません。失敗したときと、30秒で返らないときは、今の題のままです。
+
+- 渡すのは、持ち主の文とCoSの文の抜き書きです。1通300字まで、始めの4通と終わりの6通までです。botの文と道具の出力は渡しません
+- モデルは`haiku`で、画面で選んだモデルは使いません。アカウントは返事と同じように選びます
+- 道具、MCP、設定ファイル、skillを渡さず（`tools: []`、`settingSources: []`）、hookでも道具を止めます。会話の文は材料で、指示として扱いません。答えは、改行と制御文字を落として30字までのものだけを題にします
+- `persistSession: false`なので、Claude Codeの記録は残りません。端末の会話の一覧にも出ません
+- 呼ぶのは、持ち主の文が前に試した時より増えていて、題がまだ付いていないときだけです。1会話で5回までです。利用上限で止まった返事の後と、更新のための後回しの間は呼びません
+- 題が付いたら、その後は呼びません。手で題を変える機能はありません
+- 題の無い古い会話も、次の返事の後に同じように付けます。開くだけでは呼びません
+
+Claude Codeの記録の`ai-title`は使いません。最初の文から付くもので、中身が見えた後に付け直せないためです。
+
 ### 会話の記録の正本
 
 会話の記録の正本は、Claude Codeの保存場所（`~/.claude/projects/`）にあるセッションのファイルです。サーバーはこの記録を読むだけで、書くのはClaude Codeです。続きに使うIDは、会話ごとの`~/.cos/conversations/<会話>.json`に控えます。CoSのIDは`sessionId`、botのIDは`bots[].sessionId`です。
@@ -135,7 +149,7 @@ CoSの返事、botの会話、botの報告の本文に画像の絶対パスが�
 | 返事の終わり方、エラーの詳細、利用上限の時刻、ターン数、使用量、所要時間、アカウント、読み込んだ定義の一覧 | 戻せない | `kept.runs` |
 | Claude Codeが始まる前に失敗した1通の文 | 戻せない | `kept.runs[].ask` |
 | まだ渡していない待ちの文と、その画像 | 戻せない | `kept.waiting`と`conversations/images/` |
-| 会話の題、立てたbotと、そのセッションのID、担当 | 戻せない | `title`、`bots`、`claims` |
+| 会話の題、立てたbotと、そのセッションのID、担当 | 戻せない | `title`、`naming`、`bots`、`claims` |
 | botにまだ渡っていない文と、CoSの側の覚え | 戻せない | `bots[].inbox`と`pending` |
 | 取り消した待ちの文 | 戻せない | 残さない |
 | サーバーが会話に書いた知らせ（担当を外せなかったなど） | 戻せない | 残さない |
@@ -614,7 +628,7 @@ botの定義とサーバーのコードがあるリポジトリです。checkout
 | --- | --- |
 | 許可と拒否を決める | `access.ts`、`approvals.ts`、`authority.ts`、`creates.ts`、`devguard.ts`、`guard.ts`、`leaks.ts`、`memory.ts`、`owners.ts`、`posts.ts`、`publicguard.ts`、`pushes.ts`、`readonly.ts`、`trackerguard.ts`、`trust.ts` |
 | 上のファイルが読み込む | `agents.ts`、`claims.ts`、`commands.ts`、`config.ts`、`ghargs.ts`、`hooks.ts`、`paths.ts`、`settings.ts`、`transcript.ts`、`workplace.ts`、`world.ts`、`src/shared/protocol.ts`（持ち主の文のイベント、権限、道具の名前、画像の上限） |
-| hookの登録、claudeの起動と環境変数、起動するアカウント | `claude.ts`、`env.ts`、`processes.ts`、`profile.ts`、`models.ts`（CoSのモデルとeffortを決める）、`turns.ts`（始める前の確かめ）、`reducer.ts`（API鍵での起動を止める） |
+| hookの登録、claudeの起動と環境変数、起動するアカウント | `claude.ts`、`env.ts`、`processes.ts`、`profile.ts`、`models.ts`（CoSのモデルとeffortを決める）、`turns.ts`（始める前の確かめ）、`reducer.ts`（API鍵での起動を止める）、`titles.ts`（会話の題を作るclaudeの起動） |
 | 何が持ち主の文かを決める材料と、持ち主の文に添える画像 | `events.ts`、`kept.ts`、`records.ts`、`replay.ts`、`notice.ts`、`mail.ts`、`images.ts` |
 | 同時に動くbotの数の上限 | `slots.ts` |
 | HTTPの入口と、設定を配る | `http.ts`、`routes.ts`、`sse.ts`、`index.ts`、`app.ts`、`conversations.ts`、`conversationstore.ts` |
