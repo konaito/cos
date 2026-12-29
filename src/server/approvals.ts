@@ -192,18 +192,18 @@ function pointsInside(command: string, dir: string, cwd: string): boolean {
 }
 
 // サーバーだけが読み書きする控えの置き場を、bot のファイルの道具と Bash から閉じる。
-export function denyKeptDir(dir: string, what: string): HookCallback {
+export function denyKeptDir(dir: string, what: string, { fromAbove = false } = {}): HookCallback {
   return async (input) => {
     if (input.hook_event_name !== "PreToolUse") return {};
     const { command, file_path, notebook_path, path } = input.tool_input as Record<string, unknown>;
     const target = String(file_path ?? notebook_path ?? path ?? "");
     const touches =
       input.tool_name === "Bash" ? pointsInside(String(command ?? ""), dir, input.cwd)
-      : input.tool_name === "Grep" || input.tool_name === "Glob" ? searchReaches(dir, input.tool_name, input.tool_input as { path?: unknown; pattern?: unknown }, input.cwd)
+      : input.tool_name === "Grep" || input.tool_name === "Glob" ? searchReaches(dir, input.tool_name, input.tool_input as { path?: unknown; pattern?: unknown }, input.cwd, fromAbove)
       : target !== "" && isKept(dir, target, input.cwd);
     if (!touches) return {};
     return denyFinal(`${dir} は ${what}と署名の鍵の置き場。読み書きするのはサーバーだけで、bot は触らない`);
   };
 }
 
-export const denyApprovalsAccess = (home: string) => denyKeptDir(approvalsDir(home), "verifier の合格の控え");
+export const denyApprovalsAccess = (home: string, options?: { fromAbove: boolean }) => denyKeptDir(approvalsDir(home), "verifier の合格の控え", options);
