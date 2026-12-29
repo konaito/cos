@@ -72,7 +72,7 @@ export type ServerState = {
   settingsFile: string;
   space: string;
   limit?: LimitInfo & { profile: string };
-  limits: { maxTurns: number; timeoutMs: number };
+  limits: { maxTurns: number };
   // 起動した時のコミット。古いサーバーは version と update を返さない。
   version?: string;
   update?: UpdateState;

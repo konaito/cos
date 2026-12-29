@@ -78,7 +78,7 @@ export class App {
       settingsFile: this.config.settingsFile,
       space: this.config.space,
       limit: expired ? undefined : this.limit,
-      limits: { maxTurns: this.config.maxTurns, timeoutMs: this.config.timeoutMs },
+      limits: { maxTurns: this.config.maxTurns },
       version: this.version,
       update: this.update(),
     };

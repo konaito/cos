@@ -502,7 +502,7 @@ describe("更新のために止めて、続きから動かす", () => {
     expect(await restart(before.root, id)).toEqual([]);
   });
 
-  test("時間とターン数の上限は、止める前の分も数える", async () => {
+  test("ターン数の上限と、記録する動いた時間は、止める前の分も数える", async () => {
     const before = world(async (turn) => (turn.bot === "cos" ? void (await turn.use("start_bot", START)) : work(turn)));
     const { id } = before.manager.create();
     before.manager.send(id, "頼む");
@@ -517,6 +517,32 @@ describe("更新のために止めて、続きから動かす", () => {
     expect(limits[1]).toBe(limits[0]! - 1);
     const ended = after.manager.log(id).read().find((event) => event.kind === "job_finished");
     expect(ended?.durationMs).toBeGreaterThanOrEqual(30);
+  });
+
+  test("止める前に何日動いていても、続きは時間で止まらない", async () => {
+    const before = world(async (turn) => (turn.bot === "cos" ? void (await turn.use("start_bot", START)) : work(turn)));
+    const { id } = before.manager.create();
+    before.manager.send(id, "頼む");
+    await until(() => before.turns.length === 2 && !before.manager.get(id)!.replying);
+    before.pause();
+    await until(() => !before.manager.busy());
+    const root = copyOf(before.root);
+    const file = join(root, "conversations", `${id}.json`);
+    const saved = JSON.parse(readFileSync(file, "utf8"));
+    const week = 7 * 24 * 60 * 60_000;
+    expect(saved.bots[0].paused.ranMs).toBeGreaterThanOrEqual(0);
+    saved.bots[0].paused.ranMs = week;
+    writeFileSync(file, JSON.stringify(saved));
+    const after = world(async (turn) => {
+      if (turn.bot === "cos") return;
+      await Bun.sleep(20);
+      return "終わり";
+    }, root);
+    await after.manager.recover();
+    await until(() => after.turns.length === 2 && !after.manager.busy());
+    const ended = after.manager.log(id).read().find((event) => event.kind === "job_finished");
+    expect(ended).toMatchObject({ status: "done" });
+    expect(ended?.durationMs).toBeGreaterThanOrEqual(week);
   });
 });
 
