@@ -174,7 +174,7 @@ export function JobCard({ job }: { job: Job }) {
         <Section
           key={running ? "transcript-running" : "transcript-settled"}
           part="transcript"
-          label="botの会話"
+          label="botの記録"
           hint={toolCount > 0 ? `操作${toolCount}回` : undefined}
           defaultOpen={running || reveal}
           reveal={reveal}

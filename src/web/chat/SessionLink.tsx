@@ -57,7 +57,7 @@ export function SessionNotice({ link, onStartNew, onReload }: SessionNoticeProps
       data-part="session-notice"
       data-session-state={link.state}
       data-session-id={link.sessionId}
-      title={missing ? "Claude Codeの記録が見つからないため、この会話は続けられません" : "Claude Codeの記録を読めません"}
+      title={missing ? "Claude Codeの記録が見つからないため、この会話は続けられません" : "Claude Codeの記録を読み込めません"}
     >
       <p>{missing ? "これまでの画面の記録は残っています。続きは新しい会話で頼んでください。" : `${link.reason}。読めるようになると、この会話を続けられます。`}</p>
       <p className="font-mono text-xs break-all">{link.sessionId}</p>

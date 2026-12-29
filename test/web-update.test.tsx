@@ -26,7 +26,7 @@ test("更新の表示は、古いサーバーと、何も無いときは出さ�
 test("どの状態も、短い名前を1か所にだけ出す", () => {
   const cases = [
     [{ holding: false, phase: "waiting" }, undefined, "waiting", "更新待ち"],
-    [{ holding: true, phase: "waiting" }, undefined, "holding", "依頼を後回し中"],
+    [{ holding: true, phase: "waiting" }, undefined, "holding", "依頼を保留中"],
     [{ holding: false, phase: "current", applied }, undefined, "applied", "更新しました"],
     [{ holding: false, phase: "needs_owner" }, undefined, "needs_owner", "更新の許可待ち"],
     [{ holding: false, phase: "failed" }, undefined, "failed", "反映できず"],
@@ -56,12 +56,12 @@ const detail = (update: Props["update"], connection?: Props["connection"]) =>
   renderToStaticMarkup(<UpdateDetail update={update} connection={connection} />).replace(/<[^>]*>/g, "");
 
 test("開いた中身に、状態ごとの全文を出す", () => {
-  expect(detail({ holding: false, phase: "waiting" })).toBe("新しいバージョンがあります。手が空いたら更新します。");
+  expect(detail({ holding: false, phase: "waiting" })).toBe("新しいバージョンがあります。実行中の処理が終わり次第、更新します。10分たっても終わらない場合は、いったん止めて更新し、続きから再開します。");
   expect(detail({ holding: true, phase: "waiting" })).toBe(
-    "更新のため、新しい依頼の開始を後に回しています。送った文は残り、更新の後に自動で始まります。",
+    "更新のため、新しい依頼の開始を保留しています。送った内容は消えず、更新の後に自動で始まります。",
   );
   expect(detail(undefined, "unreachable")).toBe(
-    "サーバーにつながりません。Macのスリープか、サーバーの停止が考えられます。戻ると自動でつなぎ直し、会話の続きを読み込みます。",
+    "サーバーにつながりません。Macのスリープか、サーバーの停止が考えられます。復旧すると自動で再接続し、会話の続きを読み込みます。",
   );
   const at = new Date();
   const when = at.toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -70,14 +70,14 @@ test("開いた中身に、状態ごとの全文を出す", () => {
 
 test("反映していない状態は、全文、理由、打つコマンドを出す", () => {
   const titles = {
-    needs_owner: "新しいバージョンは、確認して許すまで反映しません。",
-    failed: "新しいバージョンの確かめが通らないので、反映していません。",
-    rolled_back: "新しいバージョンが起動できず、戻しました。",
+    needs_owner: "新しいバージョンは、確認して許可するまで反映しません。",
+    failed: "新しいバージョンが動作確認に通らないので、反映していません。",
+    rolled_back: "新しいバージョンが起動できず、元のバージョンに戻しました。",
     skipped: "自動の更新を見送っています。",
   } as const;
   for (const [phase, title] of Object.entries(titles) as [keyof typeof titles, string][]) {
     expect(detail({ holding: false, phase, reason: "理由の文", command: "bun run updater approve abc" })).toBe(
-      `${title}理由の文反映するときは、サーバーのMacのターミナルで次を打ちます。bun run updater approve abc`,
+      `${title}理由の文反映するときは、サーバーのMacのターミナルで次を実行します。bun run updater approve abc`,
     );
     expect(detail({ holding: false, phase })).toBe(title);
   }
@@ -85,5 +85,5 @@ test("反映していない状態は、全文、理由、打つコマンドを�
 
 test("状態が重なったら、中身に全部を出す", () => {
   const text = detail({ holding: true, phase: "needs_owner", reason: "理由の文" }, "unreachable");
-  for (const part of ["サーバーにつながりません。", "確認して許すまで反映しません。", "理由の文", "後に回しています"]) expect(text).toContain(part);
+  for (const part of ["サーバーにつながりません。", "確認して許可するまで反映しません。", "理由の文", "保留しています"]) expect(text).toContain(part);
 });

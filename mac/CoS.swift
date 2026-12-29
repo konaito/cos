@@ -163,7 +163,7 @@ final class CoS: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         let crashedAgain = lastCrash.timeIntervalSinceNow > -10
         lastCrash = Date()
         if crashedAgain {
-            show(failure: "画面のプロセスが続けて止まりました。")
+            show(failure: "画面の表示が繰り返し停止しました。")
         } else {
             load()
         }

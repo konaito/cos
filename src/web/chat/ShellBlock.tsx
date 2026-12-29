@@ -127,7 +127,7 @@ function OutputCell({ command, onClear }: { command: CommandState; onClear: () =
           className="relative max-h-72 overflow-auto border-t px-3.5 py-2.5 font-mono text-xs leading-relaxed break-all whitespace-pre-wrap"
         >
           {output === "" && !command.tail ? <span className="text-muted-foreground">（出力なし）</span> : output}
-          {command.tail !== undefined && `\n\n…（${command.omitted ?? 0}字を省いた）…\n\n${overwriteReturns(command.tail)}`}
+          {command.tail !== undefined && `\n\n…（${command.omitted ?? 0}文字省略）…\n\n${overwriteReturns(command.tail)}`}
         </pre>
       )}
     </div>

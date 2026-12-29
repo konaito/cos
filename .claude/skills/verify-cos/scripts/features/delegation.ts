@@ -266,7 +266,7 @@ async function driveNested(run: Run): Promise<void> {
     await sleep(400);
   };
   const shape = (nodes: Node[]) => nodes.map((node) => [node.bot, node.depth]);
-  // 上の段から、カードと「botの会話」を開く。開いている所は押さない。
+  // 上の段から、カードと「botの記録」を開く。開いている所は押さない。
   const openFamily = () => {
     for (const [bot] of FAMILY) {
       const card = `[data-bot-id="${bot}"]`;
@@ -288,7 +288,7 @@ async function driveNested(run: Run): Promise<void> {
   run.same("入れ子が動いていても、会話の中にカードは無い", browser.eval(CARDS_IN_CHAT), 0);
   await look("running-closed");
 
-  // 上から順に開く。開くと下の段は「botの会話」の中に出る。
+  // 上から順に開く。開くと下の段は「botの記録」の中に出る。
   for (const bot of FAMILY.map(([name]) => name)) browser.click(`[data-bot-id="${bot}"] > [data-slot="task-card-header"] > button`);
   const opened = browser.eval(TREE);
   run.same("実行中に開いても、3段が入れ子で出る", shape(opened), FAMILY);
@@ -297,7 +297,7 @@ async function driveNested(run: Run): Promise<void> {
 
   await run.settled(150_000);
   const log = readLog(state, id);
-  // 終わると「botの会話」は閉じた状態に戻る（チャットにあったときと同じ）ので、開き直す。
+  // 終わると「botの記録」は閉じた状態に戻る（チャットにあったときと同じ）ので、開き直す。
   openFamily();
   const done = browser.eval(TREE);
   run.same("終わった後に開くと、3段が done で出る", done.map((node) => [node.bot, node.depth, node.status]), FAMILY.map(([bot, depth]) => [bot, depth, "done"]));
