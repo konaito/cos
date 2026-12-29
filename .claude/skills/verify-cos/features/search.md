@@ -16,8 +16,8 @@
 
 - 会話を1つ作り、題にも本文にも無い言い方を打つ。`[data-slot="aui_thread-list-ai"][data-state="idle"]`のままで、偽のclaudeの記録に`search`の行が無い
 - `keyCode` 229のEnter、`isComposing`のEnter、Meta付きのEnterを送る。`idle`のままで、呼び出しも無い
-- 本物のEnterを押す。`data-state="loading"`の後に`ok`になり、`[data-ai-result]`に作った会話が出る。候補の行には`data-conversation-link`が付かない。押すと会話が開く
-- 遅い問い合わせの途中で文を書き換える。`idle`に戻り、遅い方の結果は出ない
+- 同じ作り方の修飾なしのEnterを送る。`data-state="loading"`の後に`ok`になり、`[data-ai-result]`に作った会話が出る。候補の行には`data-conversation-link`が付かない。押すと会話が開く
+- ここからは本物のEnterを押す。遅い問い合わせの途中で文を書き換える。`idle`に戻り、遅い方の結果は出ない
 - 当たらない文は`ok`で候補が0件、「上限」を含む文は`usage_limit`、`/api/search`を落とすと`unreached`
 - 会話の数と記録は、検索の前後で変わらない
 

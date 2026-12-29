@@ -3,7 +3,6 @@ import type { LogEvent } from "../shared/protocol.ts";
 import type { Config } from "./config.ts";
 import { askOnce } from "./oneshot.ts";
 
-
 // Claude Code の記録の ai-title は、最初の文から付くだけで、中身が見えた後に付け直せないので使わない。
 const TITLE_MODEL = "haiku";
 const TIMEOUT_MS = 30_000;

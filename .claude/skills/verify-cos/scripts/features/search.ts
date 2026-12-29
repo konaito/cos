@@ -36,12 +36,13 @@ export async function driveSearch(run: Run): Promise<void> {
   run.check("打っただけでは呼ばない", browser.eval(STATE) === "idle" && calls() === 0, `${browser.eval(STATE)} ${calls()}`);
   browser.screenshot("01-literal");
 
+  browser.fill(INPUT, "ゆっくり あいまい 見守り");
   for (const init of [{ keyCode: 229 }, { isComposing: true }, { metaKey: true }, { ctrlKey: true }]) browser.eval(pressed(init));
   await sleep(800);
   run.check("変換の確定と修飾キー付きの Enter では呼ばない", browser.eval(STATE) === "idle" && calls() === 0, `${browser.eval(STATE)} ${calls()}`);
 
-  ask("ゆっくり あいまい 見守り");
-  await becomes("loading", "待ちの表示が出る");
+  browser.eval(pressed({}));
+  await becomes("loading", "同じ作り方の素の Enter では呼び、待ちの表示が出る");
   browser.screenshot("02-loading");
   await becomes("ok", "結果が足される");
   const found = browser.eval(PAGE);

@@ -87,6 +87,24 @@ describe("会話の AI 検索", () => {
     expect(aborted).toBe(true);
   });
 
+  test("画面が取りやめたら、呼び出しを止める", async () => {
+    const leaving = new AbortController();
+    let aborted = false;
+    const hanging = (({ options }: { options: { abortController: AbortController } }) =>
+      (async function* () {
+        const stopped = new Promise((_, reject) =>
+          options.abortController.signal.addEventListener("abort", () => {
+            aborted = true;
+            reject(new Error("aborted"));
+          }),
+        );
+        leaving.abort();
+        await stopped;
+      })()) as unknown as typeof query;
+    expect(await new ConversationSearch(place("leave", LOGS), { ask: hanging }).search(LIST, "x", leaving.signal)).toMatchObject({ status: "error" });
+    expect(aborted).toBe(true);
+  });
+
   test("Claude Code を起動できないときは、使えないと返す", async () => {
     const broken = (() => {
       throw new Error("spawn ENOENT");
