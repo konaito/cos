@@ -44,6 +44,12 @@ test("待っている間に止めると列から抜け、後ろの順番を塞�
   expect(slots.state).toEqual({ limit: 2, running: 2, waiting: 0 });
 });
 
+test("上限を渡さなければ、待たせずに全部が始まる", async () => {
+  const slots = new Slots();
+  await Promise.all(Array.from({ length: 100 }, (_, i) => slots.take(`b${i}`)));
+  expect(slots.state).toEqual({ limit: undefined, running: 100, waiting: 0 });
+});
+
 test("2より小さい上限では作らない", () => {
   for (const limit of [1, 0, 2.5, Number.NaN]) expect(() => new Slots(limit)).toThrow();
 });
