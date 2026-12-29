@@ -7,12 +7,12 @@ repo=$(cd "$(dirname "$0")/.." && pwd)
 id=local.cos.mac.check
 out=${COS_CHECK_OUT:-$repo/artifacts/mac}
 export COS_APP_OUT=$repo/dist/mac-check
-app=$COS_APP_OUT/CoS.app
+app=$COS_APP_OUT/DevCoS.app
 # 書類フォルダのような保護された場所は、起動したアプリから読み書きできない。一時ディレクトリでやりとりする。
 work=$(mktemp -d)
 cp "$repo/src/web/public/apple-touch-icon.png" "$work/paste.png"
 
-COS_APP_ID=$id COS_APP_SWIFTFLAGS="-D CHECK" COS_APP_EXTRA_SOURCE=$repo/mac/check.swift "$repo/mac/build.sh"
+COS_APP_ID=$id COS_APP_NAME=DevCoS COS_APP_ICON=$repo/mac/devcos.svg COS_APP_SWIFTFLAGS="-D CHECK" COS_APP_EXTRA_SOURCE=$repo/mac/check.swift "$repo/mac/build.sh"
 
 forget() {
   defaults delete "$id" 2>/dev/null || true
