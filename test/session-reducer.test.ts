@@ -107,12 +107,9 @@ describe("success でも仕事を終えていない", () => {
 });
 
 describe("assistant の error と API の再試行", () => {
-  test("過負荷（529）は利用上限にしない。3回までは Claude Code の再試行を待つ", () => {
-    expect(feed(retry("overloaded")).stopped).toBe(false);
-    const { stopped, outcome } = feed(retry("overloaded", 4));
-    expect(stopped).toBe(true);
-    expect(outcome?.status).toBe("error");
-    expect(outcome?.detail).toContain("利用上限ではない");
+  test("過負荷（529）は利用上限にしない。Claude Code の再試行を待つ", () => {
+    expect(feed(retry("overloaded", 4)).stopped).toBe(false);
+    expect(feed(said("overloaded", "API Error: Repeated 529")).outcome?.detail).toContain("利用上限ではない");
   });
 
   test("再試行をやめた過負荷の返事は、エラーになる", () => {
@@ -129,12 +126,8 @@ describe("assistant の error と API の再試行", () => {
   });
 
   const transient: [SDKAssistantMessageError, number | null][] = [["server_error", 500], ["unknown", null]];
-  test.each(transient)("%s（HTTP %p）の再試行も、3回までは待ち、超えたら止める", (error, error_status) => {
-    expect(feed({ ...retry(error, 3), error_status }).stopped).toBe(false);
-    const { stopped, outcome } = feed({ ...retry(error, 4), error_status });
-    expect(stopped).toBe(true);
-    expect(outcome?.status).toBe("error");
-    expect(outcome?.detail).toContain(error);
+  test.each(transient)("%s（HTTP %p）の再試行も、CoS からは止めない", (error, error_status) => {
+    expect(feed({ ...retry(error, 10), error_status }).stopped).toBe(false);
   });
 
   test("rate_limit の再試行に usage_limit があれば、戻る時刻と枠を持つ", () => {
