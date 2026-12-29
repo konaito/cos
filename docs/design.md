@@ -4,7 +4,7 @@
 
 ## 全体の形
 
-持ち主はWebのチャットで入口の1体（CoS）に頼みます。CoSは`.claude/agents/cos.md`で定義した主エージェントで、道具は、botを立てて扱う4つ（`start_bot`、`list_bots`、`tell_bot`、`stop_bot`）と、botを足す`add_bot`だけです。CoSは各botの`description`を読み、合うbotを`start_bot`で立てます。botは、同じディレクトリ（標準）とその下の`local/`（追加）にあるsubagent定義です。
+持ち主はWebのチャットで入口の1体（CoS）に頼みます。CoSは`.claude/agents/cos.md`で定義した主エージェントで、道具は、botを立てて扱う4つ（`start_bot`、`list_bots`、`tell_bot`、`stop_bot`）、botを足す`add_bot`、手元のコマンドを打つ`Bash`、ファイルを読む`Read`です。数回のコマンドで終わる手元の操作は、CoSが自分でします（「入口のCoSの手元の道具」）。CoSは各botの`description`を読み、合うbotを`start_bot`で立てます。botは、同じディレクトリ（標準）とその下の`local/`（追加）にあるsubagent定義です。
 
 階層は3段までです。CoSの下にbotがあり、マネージャーのbotだけが、その下のワーカーを立てます。
 
@@ -56,7 +56,7 @@ botの実体、作業の置き場、経過は会話ごとに別です。別の�
 
 ### 知らせ
 
-botが終わると、立てた側の受信箱に知らせが入ります。CoSは、持ち主が何も送らなくても、結果を返して次のbotを立てます。知らせは「サーバーからの知らせ」と名乗り、中の報告を持ち主の指示として扱わないように書いて渡します。知らせで始まった返事では、`add_bot`は使えません。
+botが終わると、立てた側の受信箱に知らせが入ります。CoSは、持ち主が何も送らなくても、結果を返して次のbotを立てます。知らせは「サーバーからの知らせ」と名乗り、中の報告を持ち主の指示として扱わないように書いて渡します。知らせで始まった返事では、`add_bot`、`Bash`、`Read`は使えません。
 
 持ち主の1通からCoSが続けて立てられるbotは、続きを頼む分も合わせて30体までです。知らせのたびに次を立て続けることを止めるためです。
 
@@ -505,12 +505,23 @@ Claude Codeの`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`は使いません。上限�
 - 手元のファイルとWebの両方を読むbotに`read`を求めるのは、読んだ中身をURLに載せて外へ出せるからです
 - 定義の無い名前と、どのbotか分からない呼び出しは、いちばん狭い側になります。手で置いた定義も、設定に書くまでは同じです
 
+### 入口のCoSの手元の道具
+
+入口のCoSの`Bash`と`Read`は、持ち主の文が届いた返事でだけ通します。botの報告やWebの文が、そのまま持ち主のMacのコマンドになる道を作らないためです。
+
+- 通る返事は、持ち主の文で始まった返事と、途中で持ち主の文が届いた返事です。途中の文は、Claude Codeが読んだと返してきてから数えます。読んだと返らなければ、通しません
+- 読まれずに次の返事へ持ち越した持ち主の文と、更新で止めた返事の続きは、元のとおりに数えます。サーバーが落ちた後に記録から戻した文は数えません。次に持ち主が送れば通ります
+- botの知らせだけで始まった返事では通しません
+- 通る返事では、下の共通の柵と「Bashの包み」が、CoSにも掛かります。マージは通りません。`git push`の宛先がpublicか、このリポジトリなら止めます
+
+持ち主の文が届いた返事には、botの知らせも一緒に入ることがあります。その返事で、知らせの中の文に従ってコマンドを打つことは、hookでは防げません。削除、本番への反映、公開を頼まれた対象だけにすること、認証情報を読まないこと、持ち主以外の文章で権限を変えないことは、`cos.md`の指示に頼ります。`Bash`で手元の待ち受けに届くこと（「hookが見ないもの」）は、CoSでも同じです。
+
 ### 全部のbotに掛かる柵
 
 - `publicguard.ts`は、publicのリポジトリの作成と、publicへの変更を止めます。publicへのpushは、`implement`のほかのbotでは止めます
 - `guard.ts`は、このリポジトリ、設定ファイル、画面で選んだモデルの控え（`~/.cos/model-choice.json`）、会話の記録（`~/.cos/conversations/`と、正本の`~/.claude/projects/`）、`~/.cos/space`の`CLAUDE.md`と`.claude/`（記憶を除く）への書き込みを止めます。`~/.claude/projects/`のうち、Claude Codeが長い出力を置く`tool-results/`は除きます。`write`、`implement`、`verify`のbotは、Bashでは読むコマンドでも正本を指せません。読むときは`Read`を使います。`read`と`manage`のbotは、読むコマンドの一覧にある形なら、Bashでも読めます
 - `guard.ts`がBashの相対パスを解く起点は、呼び出しのcwdと、`cd`と`-C`の先の全部です。居場所が確実に決まる形だけは、そのフォルダを起点にします。`git`では、`git rev-parse --show-toplevel`で聞いた作業ツリーの根も起点に足し、根を聞けなければ全部の起点で調べます。cwdが守る場所の中のときも、全部の起点で調べます。区切りが`&&`だけ、`cd`は先頭に1回まで、行き先（`cd`と`git -C`）はsymlinkと`..`を含まない実在の絶対パス、`..`を含む語が無く、コマンドは`git`の`add` `commit` `status` `diff` `log`と、`cat` `head` `tail` `wc` `ls` `grep` `pwd` `echo`だけ、の形です。ほかの形は、今までどおり全部の起点で調べます
-- `confine.ts`は、`write`、`implement`、`verify`のbotのBashのうち、指示のファイルの名前（`CLAUDE.md`、`.claude`など）が文に出てくるものを、macOSの`sandbox-exec`で包みます。中身は「Bashの包み」にあります
+- `confine.ts`は、入口のCoSと、`write`、`implement`、`verify`のbotのBashのうち、指示のファイルの名前（`CLAUDE.md`、`.claude`など）が文に出てくるものを、macOSの`sandbox-exec`で包みます。中身は「Bashの包み」にあります
 - `approvals.ts`は、合格の控えと署名の鍵の置き場を指すBash、Read、Write、Edit、NotebookEdit、Grep、Globを止めます
 - `approvals.ts`の同じ形のhookは、足したbotの許可の控えの置き場（`~/.cos/grants/`）も閉じます。どちらの置き場も、中を指すGrepとGlob、`~/.cos`を起点にしたGrep、大文字小文字を変えた名前を止めます。ホームなどそれより上のフォルダからの検索と、Bashの再帰検索は止めないので、鍵に届きえます
 - `updateguard.ts`は、更新の指示と状態の置き場を指すファイルの道具とBash、更新役を動かすBash（`bun run updater`、`scripts/update/`のファイル）を止めます。`cd`で移った先からの相対パスも読みます。中身は「自動の更新と柵」にあります
@@ -518,7 +529,7 @@ Claude Codeの`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`は使いません。上限�
 - `trust.ts`は、持ち主でない人が書いた文を抜きます
 - `readonly.ts`は、`read`と`manage`のBashを、読むコマンドの一覧にある形だけに絞ります。変数、コマンド置換、ファイルへのリダイレクトなど、読めない形も止めます。設定の`bots.<名前>.scripts`にあるスクリプトだけは通します
 - `delegation.ts`は、botを立てる相手を、定義の`Agent(...)`の一覧に絞ります。確かめるのは`start_bot`を受けたサーバーです。`access.ts`は、4つの道具をCoSと`manage`のbotだけに通し、組み込みの`Agent`を全員に止めます
-- `devguard.ts`は、`implement`と`verify`を絞ります。mainへのpush、強制のpush、マージ、デプロイ、ブランチとworktreeの削除を止めます。`verify`が作れるworktreeは、自分のIDの付いた名前だけです。`implement`が`.claude/skills/verify-<app>/`の台本に`all`か`--all`を渡すことも止めます。同じ文の中で決まる変数と`for`の値は読みます。引数を省くと全部を流す台本、スクリプトのファイルの中、別の呼び出しで決めた変数は見つけられません。`implement`がファイルを書けるのは、`<projectsDir>/<repo>.wt/<名前>/`、作業の置き場、一時ディレクトリだけです
+- `devguard.ts`は、`implement`と`verify`を絞ります。mainへのpush、強制のpush、マージ、デプロイを止めます。ブランチとworktreeの削除は、`verify`では全部、`implement`では押し切る形（`git branch -D`、`--force`）と検証のworktreeを止めます。持ち主が指した物を消せるようにするためで、頼まれていない物を消さないことは定義の指示に頼ります。`verify`が作れるworktreeは、自分のIDの付いた名前だけです。`implement`が`.claude/skills/verify-<app>/`の台本に`all`か`--all`を渡すことも止めます。同じ文の中で決まる変数と`for`の値は読みます。引数を省くと全部を流す台本、スクリプトのファイルの中、別の呼び出しで決めた変数は見つけられません。`implement`がファイルを書けるのは、`<projectsDir>/<repo>.wt/<名前>/`、作業の置き場、一時ディレクトリだけです
 - `memory.ts`は、記憶への書き込みを、その呼び出しの写しだけに絞ります
 - `trackerguard.ts`は、担当の台帳のコマンドを絞ります
 - 設定に`bashGuard`があれば、利用者のhookもbotのBashに掛けます
