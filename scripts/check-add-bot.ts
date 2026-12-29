@@ -24,6 +24,7 @@ const exitCode = await withTestServer({ label: "addbot" }, async (server) => {
   const before = new Map(added.map((file) => [file, read(file)]));
   const fixed = await server.send(conversation.id, `${added[0]?.replace(/\.md$/, "") ?? "さっきの bot"} を直して。句は1つだけ返すようにして`);
   console.log(`直す頼み: 呼んだ bot=${JSON.stringify(jobsOf(fixed))} 返事=${textOf(fixed)}`);
+  for (const event of [...events, ...fixed]) if ((event.kind === "run_finished" || event.kind === "job_finished") && event.status !== "done") console.log(`  失敗 ${event.kind}: ${JSON.stringify(event).slice(0, 600)}`);
   const changed = added.filter((file) => read(file) !== before.get(file));
   // 前の版は、手元の git の過去のコミットから取り出せる。
   const kept = changed.every((file) => git("log", "--format=%H", "--", file).split("\n").some((commit) => git("show", `${commit}:${file}`) === before.get(file)!.trim()));
