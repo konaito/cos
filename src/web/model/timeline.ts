@@ -1,48 +1,21 @@
 import { imagePath, type LimitInfo, type RunStatus, type StreamEvent } from "../../shared/protocol.ts";
+import {
+  closeJob,
+  hasJob,
+  settleTool,
+  updateJob,
+  withoutJobDrafts,
+  type Job,
+  type JobPart,
+  type JobStatus,
+  type MessageStep,
+  type TextStep,
+  type ToolResult,
+  type ToolStep,
+} from "./jobs.ts";
+import { findJob, jobsOf, messageState } from "./queries.ts";
 
-export type TextStep = { kind: "text"; seq: number; at: string; text: string };
-export type ToolStep = {
-  kind: "tool";
-  id: string;
-  seq: number;
-  at: string;
-  name: string;
-  input: unknown;
-  output?: string;
-  isError?: boolean;
-  abandoned?: true;
-  // 入力か出力の長い中身が、まだ届いていない。
-  omitted?: true;
-};
-export type MessageStep = { kind: "message"; seq: number; at: string; text: string };
-export type JobStep = { kind: "job"; seq: number; at: string; job: Job };
-export type Step = TextStep | ToolStep | MessageStep | JobStep;
-
-export type JobStatus = RunStatus | "running";
-
-export type Job = {
-  jobId: string;
-  botId: string;
-  description: string;
-  prompt: string;
-  status: JobStatus;
-  reply: string;
-  startedAt: string;
-  endedAt?: string;
-  durationMs?: number;
-  steps: Step[];
-  draft: string;
-  detached?: true;
-};
-
-function closeJob(job: Job, status: RunStatus, endedAt?: string): Job {
-  if (job.detached) return job;
-  const steps = job.steps.map((step) => (step.kind === "job" ? { ...step, job: closeJob(step.job, status, endedAt) } : step));
-  return job.status === "running" ? { ...job, steps, status, draft: "", endedAt } : { ...job, steps };
-}
-
-export type JobPart = { kind: "job"; job: Job };
-export type RunPart = TextStep | ToolStep | JobPart;
+type RunPart = TextStep | ToolStep | JobPart;
 
 export type RunItem = {
   kind: "run";
@@ -66,7 +39,7 @@ export type RunItem = {
   held?: true;
 };
 
-export type UserItem = { kind: "user"; id: string; seq: number; at: string; text: string; images?: string[]; messageId?: string };
+type UserItem = { kind: "user"; id: string; seq: number; at: string; text: string; images?: string[]; messageId?: string };
 export type Item = UserItem | RunItem;
 
 // images は、画像の URL。サーバーから読んだ分は /api/images/、送る前の分はデータの URL。
@@ -76,20 +49,12 @@ const pictured = (names: string[] | undefined) => (names?.length ? { images: nam
 
 export type Timeline = { items: Item[]; queued: readonly QueuedMessage[]; canceled: readonly string[]; lastSeq: number };
 
-export type ConversationStatus = "idle" | JobStatus;
-
 export const EMPTY_TIMELINE: Timeline = { items: [], queued: [], canceled: [], lastSeq: 0 };
 
 function openRunIndex(items: Item[]): number {
   const last = items.length - 1;
   const item = items[last];
   return item?.kind === "run" && item.status === "running" ? last : -1;
-}
-
-function replaceAt<T>(list: T[], index: number, value: T): T[] {
-  const copy = list.slice();
-  copy[index] = value;
-  return copy;
 }
 
 function closeRun(run: RunItem, status: RunStatus, extra: Partial<RunItem>): RunItem {
@@ -143,21 +108,9 @@ function insertDuring(timeline: Timeline, user: UserItem): Timeline {
 function withOpenRun(timeline: Timeline, at: string, update: (run: RunItem) => RunItem): Timeline {
   const index = openRunIndex(timeline.items);
   if (index >= 0) {
-    return { ...timeline, items: replaceAt(timeline.items, index, update(timeline.items[index] as RunItem)) };
+    return { ...timeline, items: timeline.items.with(index, update(timeline.items[index] as RunItem)) };
   }
   return { ...timeline, items: [...timeline.items, update(newRun(timeline.lastSeq + 1, at))] };
-}
-
-export function hasJob(job: Job, jobId: string): boolean {
-  return job.jobId === jobId || job.steps.some((step) => step.kind === "job" && hasJob(step.job, jobId));
-}
-
-function updateJob(job: Job, jobId: string, update: (job: Job) => Job): Job {
-  if (job.jobId === jobId) return update(job);
-  return {
-    ...job,
-    steps: job.steps.map((step) => (step.kind === "job" && hasJob(step.job, jobId) ? { ...step, job: updateJob(step.job, jobId, update) } : step)),
-  };
 }
 
 function withJob(timeline: Timeline, jobId: string, update: (job: Job) => Job): Timeline {
@@ -167,19 +120,24 @@ function withJob(timeline: Timeline, jobId: string, update: (job: Job) => Job): 
     const partIndex = item.parts.findIndex((part) => part.kind === "job" && hasJob(part.job, jobId));
     if (partIndex < 0) continue;
     const part = item.parts[partIndex] as JobPart;
-    const run: RunItem = { ...item, parts: replaceAt(item.parts, partIndex, { kind: "job", job: updateJob(part.job, jobId, update) }) };
-    return { ...timeline, items: replaceAt(timeline.items, i, run) };
+    const run: RunItem = { ...item, parts: item.parts.with(partIndex, { kind: "job", job: updateJob(part.job, jobId, update) }) };
+    return { ...timeline, items: timeline.items.with(i, run) };
   }
   return timeline;
+}
+
+// 仕事の中の出来事なら仕事に、そうでなければ開いている返事に足す。文が届いたら、書きかけは捨てる。
+function addStep(timeline: Timeline, jobId: string | undefined, step: TextStep | ToolStep): Timeline {
+  const draft = step.kind === "text" ? { draft: "" } : {};
+  if (jobId) return withJob(timeline, jobId, (job) => ({ ...job, steps: [...job.steps, step], ...draft }));
+  return withOpenRun(timeline, step.at, (run) => ({ ...run, parts: [...run.parts, step], ...draft }));
 }
 
 function withLastRun(timeline: Timeline, at: string, update: (run: RunItem) => RunItem): Timeline {
   const index = timeline.items.findLastIndex((item) => item.kind === "run");
   if (index < 0) return withOpenRun(timeline, at, update);
-  return { ...timeline, items: replaceAt(timeline.items, index, update(timeline.items[index] as RunItem)) };
+  return { ...timeline, items: timeline.items.with(index, update(timeline.items[index] as RunItem)) };
 }
-
-type ToolResult = Pick<Extract<StreamEvent, { kind: "tool_result" }>, "output" | "isError" | "omitted">;
 
 function settleRunTool(timeline: Timeline, id: string, result: ToolResult): Timeline {
   const index = timeline.items.findLastIndex(
@@ -187,25 +145,11 @@ function settleRunTool(timeline: Timeline, id: string, result: ToolResult): Time
   );
   if (index < 0) return timeline;
   const run = timeline.items[index] as RunItem;
-  return { ...timeline, items: replaceAt(timeline.items, index, { ...run, parts: settleTool(run.parts, id, result) }) };
-}
-
-function settleTool<T extends Step | RunPart>(steps: T[], id: string, { output, isError, omitted }: ToolResult): T[] {
-  const index = steps.findIndex((step) => step.kind === "tool" && step.id === id);
-  if (index < 0) return steps;
-  return replaceAt(steps, index, { ...steps[index]!, output, isError, ...(omitted ? { omitted } : {}) });
+  return { ...timeline, items: timeline.items.with(index, { ...run, parts: settleTool(run.parts, id, result) }) };
 }
 
 function withoutMessage(queued: readonly QueuedMessage[], messageId: string): readonly QueuedMessage[] {
   return queued.some((message) => message.messageId === messageId) ? queued.filter((message) => message.messageId !== messageId) : queued;
-}
-
-export type MessageState = "queued" | "handed" | "canceled";
-
-export function messageState(timeline: Timeline, messageId: string): MessageState | undefined {
-  if (timeline.queued.some((message) => message.messageId === messageId)) return "queued";
-  if (timeline.canceled.includes(messageId)) return "canceled";
-  return timeline.items.some((item) => item.kind === "user" && item.messageId === messageId) ? "handed" : undefined;
 }
 
 export function applyEvent(timeline: Timeline, event: StreamEvent): Timeline {
@@ -237,16 +181,10 @@ export function applyEvent(timeline: Timeline, event: StreamEvent): Timeline {
       return event.during ? next : beginRun(next, seq, at, [], event.jobIds.length > 0 ? { fromNotices: true } : {});
     case "run_started":
       return withOpenRun(next, at, (run) => ({ ...run, profile: event.profile, model: event.model, agents: event.agents }));
-    case "text": {
-      const step: TextStep = { kind: "text", seq, at, text: event.text };
-      if (event.jobId) return withJob(next, event.jobId, (job) => ({ ...job, steps: [...job.steps, step], draft: "" }));
-      return withOpenRun(next, at, (run) => ({ ...run, parts: [...run.parts, step], draft: "" }));
-    }
-    case "tool_call": {
-      const step: ToolStep = { kind: "tool", id: event.id, seq, at, name: event.name, input: event.input, ...(event.omitted ? { omitted: true as const } : {}) };
-      if (event.jobId) return withJob(next, event.jobId, (job) => ({ ...job, steps: [...job.steps, step] }));
-      return withOpenRun(next, at, (run) => ({ ...run, parts: [...run.parts, step] }));
-    }
+    case "text":
+      return addStep(next, event.jobId, { kind: "text", seq, at, text: event.text });
+    case "tool_call":
+      return addStep(next, event.jobId, { kind: "tool", id: event.id, seq, at, name: event.name, input: event.input, ...(event.omitted ? { omitted: true } : {}) });
     case "tool_result": {
       const { id } = event;
       if (event.jobId) return withJob(next, event.jobId, (job) => ({ ...job, steps: settleTool(job.steps, id, event) }));
@@ -316,12 +254,6 @@ export function closeInterrupted(timeline: Timeline): Timeline {
   return { ...timeline, items: closeOpenRun(timeline.items, "aborted", { interrupted: true }) };
 }
 
-const withoutJobDrafts = (job: Job): Job => ({
-  ...job,
-  draft: "",
-  steps: job.steps.map((step) => (step.kind === "job" ? { ...step, job: withoutJobDrafts(step.job) } : step)),
-});
-
 // 書きかけの文は記録に残らないので、流れから離れている間の分は届かない。つなぐ前に捨てないと、抜けた前後がつながって出る。
 export function withoutDrafts(timeline: Timeline): Timeline {
   const items = timeline.items.map((item) =>
@@ -330,42 +262,4 @@ export function withoutDrafts(timeline: Timeline): Timeline {
       : item,
   );
   return { ...timeline, items };
-}
-
-export function lastRun(timeline: Timeline): RunItem | undefined {
-  for (let i = timeline.items.length - 1; i >= 0; i--) {
-    const item = timeline.items[i]!;
-    if (item.kind === "run") return item;
-  }
-  return undefined;
-}
-
-export function conversationStatus(timeline: Timeline): ConversationStatus {
-  return lastRun(timeline)?.status ?? "idle";
-}
-
-export function childJobs(job: Job): Job[] {
-  return job.steps.flatMap((step) => (step.kind === "job" ? [step.job] : []));
-}
-
-export function jobsOf(run: RunItem): Job[] {
-  const withChildren = (job: Job): Job[] => [job, ...childJobs(job).flatMap(withChildren)];
-  return run.parts.flatMap((part) => (part.kind === "job" ? withChildren(part.job) : []));
-}
-
-// 会話の中で CoS が立てた bot の仕事。bot の下の仕事は、親の steps の中にある。
-export function rootJobs(timeline: Timeline): Job[] {
-  return timeline.items.flatMap((item) => (item.kind === "run" ? item.parts.flatMap((part) => (part.kind === "job" ? [part.job] : [])) : []));
-}
-
-function allJobs(timeline: Timeline): Job[] {
-  return timeline.items.flatMap((item) => (item.kind === "run" ? jobsOf(item) : []));
-}
-
-export function findJob(timeline: Timeline, jobId: string): Job | undefined {
-  return allJobs(timeline).find((job) => job.jobId === jobId);
-}
-
-export function runningJobsOf(timeline: Timeline): number {
-  return allJobs(timeline).filter((job) => job.status === "running").length;
 }

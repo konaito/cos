@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { REPLAY_ENDED, REPLAY_STARTED, type StreamEvent } from "../../shared/protocol.ts";
 import { api, ApiError } from "../lib/api.ts";
-import { applyEvent, closeInterrupted, EMPTY_TIMELINE, lastRun, withoutDrafts, type Timeline } from "./timeline.ts";
+import { lastRun } from "./queries.ts";
+import { applyEvent, closeInterrupted, EMPTY_TIMELINE, withoutDrafts, type Timeline } from "./timeline.ts";
 
 export type Connection = "connecting" | "open" | "lost";
 
@@ -29,7 +29,6 @@ const EMPTY_LOG_GRACE_MS = 150;
 // 返事の無い接続は捨ててつなぎ直す。遅いだけの経路を混ませないよう、待つ時間は倍に伸ばす。
 const NO_ANSWER_MS = 8000;
 const NO_ANSWER_MAX_MS = 64_000;
-const KEPT_CONVERSATIONS = 20;
 // 過去の分の終わりを知らせない古いサーバーでは、届くのが途切れたら終わりとみなす。流れ続けるときは上限で切る。
 const OLD_SERVER_QUIET_MS = 500;
 const OLD_SERVER_MAX_MS = 3000;
@@ -81,66 +80,77 @@ export class ConversationStore {
     this.waiting = true;
     this.awaitAnswer();
     this.flush();
-    source.onopen = () => {
-      if (generation !== this.generation) return;
-      clearTimeout(this.lostTimer);
-      this.lostTimer = undefined;
-      this.patience = NO_ANSWER_MS;
-      this.announced = false;
-      if (this.waiting) this.awaitQuiet(true);
-      this.connection = "open";
-      this.opened = true;
-      this.liveRunId = undefined;
-      this.scheduleFlush();
-    };
-    // サーバーが始めから流し直すとき。控えが作り直されたり欠けたりしていると、前に持っていた分と番号が合わない。
-    source.addEventListener(REPLAY_STARTED, () => {
-      if (generation !== this.generation) return;
-      this.announced = true;
-      clearTimeout(this.quietTimer);
-    });
-    source.addEventListener(REPLAY_ENDED, () => {
-      if (generation === this.generation) this.finishReplay();
-    });
-    source.addEventListener("reset", () => {
-      if (generation !== this.generation) return;
-      this.complete = false;
-      this.waiting = true;
-      this.awaitAnswer();
-      this.awaitQuiet(true);
-      this.raw = EMPTY_TIMELINE;
-      this.cursor = "0";
-      this.liveRunId = undefined;
-      this.deadRunId = undefined;
-      this.scheduleFlush();
-    });
-    source.onmessage = (message) => {
-      if (generation !== this.generation) return;
-      if (message.lastEventId !== "") this.cursor = message.lastEventId;
-      if (this.waiting) {
-        this.awaitAnswer();
-        this.awaitQuiet(false);
-      }
-      const next = applyEvent(this.raw, JSON.parse(message.data as string) as StreamEvent);
-      if (next === this.raw) return;
-      this.raw = next;
-      this.scheduleFlush();
-    };
-    source.onerror = () => {
-      if (generation !== this.generation) return;
-      if (this.connection === "open") {
-        this.connection = "connecting";
-        this.scheduleFlush();
-      }
-      this.lostTimer ??= setTimeout(() => {
-        this.lostTimer = undefined;
-        if (this.connection === "open") return;
-        this.connection = "lost";
-        this.flush();
-      }, LOST_GRACE_MS);
+    // 捨てた接続から遅れて届く知らせは使わない。
+    const current =
+      <E>(handle: (event: E) => void) =>
+      (event: E) => {
+        if (generation === this.generation) handle(event);
+      };
+    source.onopen = current(() => this.handleOpen());
+    source.addEventListener(REPLAY_STARTED, current(() => this.expectReplayEnd()));
+    source.addEventListener(REPLAY_ENDED, current(() => this.finishReplay()));
+    source.addEventListener("reset", current(() => this.startOver()));
+    source.onmessage = current((message: MessageEvent<string>) => this.receive(message));
+    source.onerror = current(() => {
+      this.noticeLoss();
       if (source.readyState === EventSource.CLOSED) this.recover(generation);
-    };
+    });
     if (!this.opened) this.probeEmpty(generation);
+  }
+
+  private handleOpen(): void {
+    clearTimeout(this.lostTimer);
+    this.lostTimer = undefined;
+    this.patience = NO_ANSWER_MS;
+    this.announced = false;
+    if (this.waiting) this.awaitQuiet(true);
+    this.connection = "open";
+    this.opened = true;
+    this.liveRunId = undefined;
+    this.scheduleFlush();
+  }
+
+  private expectReplayEnd(): void {
+    this.announced = true;
+    clearTimeout(this.quietTimer);
+  }
+
+  // サーバーが始めから流し直すとき。控えが作り直されたり欠けたりしていると、前に持っていた分と番号が合わない。
+  private startOver(): void {
+    this.complete = false;
+    this.waiting = true;
+    this.awaitAnswer();
+    this.awaitQuiet(true);
+    this.raw = EMPTY_TIMELINE;
+    this.cursor = "0";
+    this.liveRunId = undefined;
+    this.deadRunId = undefined;
+    this.scheduleFlush();
+  }
+
+  private receive({ data, lastEventId }: MessageEvent<string>): void {
+    if (lastEventId !== "") this.cursor = lastEventId;
+    if (this.waiting) {
+      this.awaitAnswer();
+      this.awaitQuiet(false);
+    }
+    const next = applyEvent(this.raw, JSON.parse(data) as StreamEvent);
+    if (next === this.raw) return;
+    this.raw = next;
+    this.scheduleFlush();
+  }
+
+  private noticeLoss(): void {
+    if (this.connection === "open") {
+      this.connection = "connecting";
+      this.scheduleFlush();
+    }
+    this.lostTimer ??= setTimeout(() => {
+      this.lostTimer = undefined;
+      if (this.connection === "open") return;
+      this.connection = "lost";
+      this.flush();
+    }, LOST_GRACE_MS);
   }
 
   private isMissing(generation: number, error: unknown): boolean {
@@ -171,16 +181,12 @@ export class ConversationStore {
 
   private recover(generation: number): void {
     this.source = undefined;
-    api.conversation(this.id).then(
-      () => {
-        if (generation !== this.generation) return;
-        this.reconnectTimer = setTimeout(() => this.start(), RECONNECT_MS);
-      },
-      (error: unknown) => {
-        if (this.isMissing(generation, error) || generation !== this.generation) return;
-        this.reconnectTimer = setTimeout(() => this.start(), RECONNECT_MS);
-      },
-    );
+    const later = () => {
+      if (generation === this.generation) this.reconnectTimer = setTimeout(() => this.start(), RECONNECT_MS);
+    };
+    api.conversation(this.id).then(later, (error: unknown) => {
+      if (!this.isMissing(generation, error)) later();
+    });
   }
 
   private awaitAnswer(): void {
@@ -299,41 +305,4 @@ export class ConversationStore {
         if (this.checkingRunId === runId) this.checkingRunId = undefined;
       });
   }
-}
-
-const DRAFT: ConversationSnapshot = { id: "", timeline: EMPTY_TIMELINE, connection: "open", loaded: true, missing: false, waiting: false };
-const subscribeNothing = () => () => undefined;
-const getDraft = () => DRAFT;
-
-const kept = new Map<string, ConversationStore>();
-
-// 離れた会話も残し、戻ったときは前の中身から続ける。
-function storeOf(id: string): ConversationStore {
-  const known = kept.get(id);
-  const store = known && !known.getSnapshot().missing ? known : new ConversationStore(id);
-  kept.delete(id);
-  kept.set(id, store);
-  if (kept.size > KEPT_CONVERSATIONS) kept.delete(kept.keys().next().value!);
-  return store;
-}
-
-export function useConversation(id: string | undefined): ConversationSnapshot {
-  const store = useMemo(() => (id === undefined ? undefined : storeOf(id)), [id]);
-  useEffect(() => {
-    if (!store) return;
-    // 離れたページをブラウザが戻る操作のために残すと、EventSource の接続も残り、同じ宛先への上限（6本）を使い切る。
-    const pause = () => store.stop();
-    const resume = (event: PageTransitionEvent) => {
-      if (event.persisted) store.start();
-    };
-    store.start();
-    addEventListener("pagehide", pause);
-    addEventListener("pageshow", resume);
-    return () => {
-      removeEventListener("pagehide", pause);
-      removeEventListener("pageshow", resume);
-      store.stop();
-    };
-  }, [store]);
-  return useSyncExternalStore(store?.subscribe ?? subscribeNothing, store?.getSnapshot ?? getDraft);
 }

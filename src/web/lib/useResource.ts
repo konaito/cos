@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { reasonText } from "./format.ts";
 import { Latest } from "./latest.ts";
+import { useLatest } from "./useLatest.ts";
 
 export type Resource<T> = { data?: T; error?: string; reason?: unknown; refresh: () => void };
 
@@ -7,8 +9,7 @@ export type Resource<T> = { data?: T; error?: string; reason?: unknown; refresh:
 export function useResource<T>(load: (signal: AbortSignal) => Promise<T>, intervalMs: number, whileHidden = false): Resource<T> {
   const [data, setData] = useState<T>();
   const [reason, setReason] = useState<unknown>();
-  const loadRef = useRef(load);
-  loadRef.current = load;
+  const latestLoad = useLatest(load);
   const [latest] = useState(
     () =>
       new Latest<T>((value) => {
@@ -17,7 +18,7 @@ export function useResource<T>(load: (signal: AbortSignal) => Promise<T>, interv
       }, setReason),
   );
 
-  const refresh = useCallback(() => latest.start(loadRef.current), [latest]);
+  const refresh = useCallback(() => latest.start(latestLoad.current), [latest, latestLoad]);
 
   useEffect(() => {
     refresh();
@@ -26,12 +27,12 @@ export function useResource<T>(load: (signal: AbortSignal) => Promise<T>, interv
 
   useEffect(() => {
     const timer = setInterval(() => {
-      if (whileHidden || document.visibilityState === "visible") latest.poll(loadRef.current);
+      if (whileHidden || document.visibilityState === "visible") latest.poll(latestLoad.current);
     }, intervalMs);
     return () => clearInterval(timer);
-  }, [intervalMs, latest, whileHidden]);
+  }, [intervalMs, latest, latestLoad, whileHidden]);
 
-  const error = reason === undefined ? undefined : reason instanceof Error ? reason.message : String(reason);
+  const error = reason === undefined ? undefined : reasonText(reason);
   return { data, error, reason, refresh };
 }
 

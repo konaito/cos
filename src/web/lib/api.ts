@@ -32,7 +32,7 @@ export class ApiError extends Error {
   }
 }
 
-export class SessionExpiredError extends Error {
+class SessionExpiredError extends Error {
   constructor() {
     super("ログインの期限が切れました");
   }

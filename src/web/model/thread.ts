@@ -1,5 +1,7 @@
 import type { ThreadMessageLike } from "@assistant-ui/react";
-import type { Item, Job, RunItem, ToolStep } from "./timeline.ts";
+import type { Job, ToolStep } from "./jobs.ts";
+import { conversationStatus, messageState } from "./queries.ts";
+import type { Item, QueuedMessage, RunItem, Timeline } from "./timeline.ts";
 
 export const DELEGATE_TOOL = "delegate";
 
@@ -7,7 +9,7 @@ type Part = Exclude<ThreadMessageLike["content"], string>[number];
 type JsonObject = Extract<Part, { type: "tool-call" }>["args"];
 
 export type RunMeta = { run: RunItem };
-export type UserMeta = { images?: string[] };
+type UserMeta = { images?: string[] };
 export type DelegateArtifact = { kind: "job"; job: Job };
 export type ToolArtifact = { kind: "tool"; step: ToolStep };
 
@@ -70,4 +72,17 @@ export function convertItem(item: Item): ThreadMessageLike {
     content,
     metadata: { custom: meta },
   };
+}
+
+type QueueItem = { id: string; prompt: string; parts: { type: "text"; text: string }[] };
+
+// 入力欄の上に並べる待ちの文。まだ記録に無い文は、返事の途中か、前に待ちがあるときだけ足す。
+export function queueItemsOf(timeline: Timeline, unrecorded: readonly QueuedMessage[]): QueueItem[] {
+  const { queued } = timeline;
+  const holding = conversationStatus(timeline) === "running" || queued.length > 0;
+  const sending = holding ? unrecorded.filter((message) => messageState(timeline, message.messageId) === undefined) : [];
+  return [...queued, ...sending].map(({ messageId, text, images }) => {
+    const shown = images ? `${text}（画像${images.length}枚）` : text;
+    return { id: messageId, prompt: shown, parts: [{ type: "text", text: shown }] };
+  });
 }
