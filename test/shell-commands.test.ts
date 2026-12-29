@@ -231,7 +231,7 @@ describe.skipIf(process.platform !== "darwin")("bot の立場から叩く", () =
     const probe = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
     port = probe.port!;
     probe.stop(true);
-    app = new App(loadConfig({ home, space: join(home, "space"), settingsFile: join(home, "config.json"), agentsRoot: ROOT, port, allowedOrigins: [`http://127.0.0.1:${port}`], publicHosts: ["cos.example.com"] }));
+    app = new App(loadConfig({ home, space: join(home, "space"), settingsFile: join(home, "config.json"), agentsRoot: ROOT, port, allowedOrigins: [`http://127.0.0.1:${port}`] }));
     server = Bun.serve({ hostname: "127.0.0.1", port, fetch: createFetch(app, join(home, "web")) });
     const { id } = app.conversations.create();
     const text = fence(`touch ${home}/ran`);
@@ -268,7 +268,7 @@ describe.skipIf(process.platform !== "darwin")("bot の立場から叩く", () =
     expect(await ran()).toBe(false);
   }, 20_000);
 
-  test("見出しの足りない要求、別のサイト、公開の Host、GET は動かさない", async () => {
+  test("見出しの足りない要求、別のサイト、手元でない Host、GET は動かさない", async () => {
     const url = `http://127.0.0.1:${port}/api/conversations/${block.id}/commands`;
     const post = (headers: Record<string, string>) => createFetch(app, home)(new Request(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: block.body }));
     const host = `127.0.0.1:${port}`;

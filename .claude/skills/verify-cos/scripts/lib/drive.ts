@@ -2,6 +2,7 @@ import { driveAttention } from "../features/attention.ts";
 import { driveBots } from "../features/bots.ts";
 import { driveChat } from "../features/chat.ts";
 import { driveCommands } from "../features/commands.ts";
+import { driveConnection } from "../features/connection.ts";
 import { driveDelegation } from "../features/delegation.ts";
 import { driveLimits } from "../features/limits.ts";
 import { driveOpen } from "../features/open.ts";
@@ -10,7 +11,6 @@ import { driveRecords } from "../features/records.ts";
 import { driveRunning } from "../features/running.ts";
 import { driveScroll } from "../features/scroll.ts";
 import { driveSending } from "../features/sending.ts";
-import { driveSite } from "../features/site.ts";
 import { browserUse } from "./browser.ts";
 import { NetworkWatch } from "./network.ts";
 import { PAGE_DIAGNOSTICS } from "./page.ts";
@@ -35,7 +35,7 @@ const DRIVERS: Record<string, (run: Run) => Promise<void>> = {
   open: driveOpen,
   "scroll-wide": (run) => driveScroll(run, 1440, 900),
   "scroll-narrow": (run) => driveScroll(run, 390, 844),
-  site: driveSite,
+  connection: driveConnection,
   attention: driveAttention,
   sending: driveSending,
 };

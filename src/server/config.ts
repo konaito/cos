@@ -51,11 +51,13 @@ export type Config = {
   // 無ければ、同時に動く bot の数に上限は無い。
   maxBots?: number;
   allowedOrigins: string[];
-  publicHosts: string[];
 };
 
 // 決めないとアカウントごとの既定になり、同じ依頼でも Sonnet と Opus が替わる。選んだ根拠は docs/design.md の「モデル」。
 const DEFAULT_MODEL = "sonnet";
+
+// 足してよい Origin は手元だけ。前の版の常駐が残した外の Origin は、環境変数にあっても通さない。
+const LOCAL_ORIGIN = /^http:\/\/(127\.0\.0\.1|localhost):\d+$/;
 
 const GITHUB_REMOTE = /github\.com[:/]([\w-]+\/[\w.-]+?)(?:\.git)?\/?$/i;
 
@@ -109,9 +111,8 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     allowedOrigins: [
       `http://127.0.0.1:${port}`,
       `http://localhost:${port}`,
-      ...listEnv("COS_ALLOWED_ORIGINS"),
+      ...listEnv("COS_ALLOWED_ORIGINS").filter((origin) => LOCAL_ORIGIN.test(origin)),
     ],
-    publicHosts: listEnv("COS_PUBLIC_HOSTS"),
     ...overrides,
   };
 }

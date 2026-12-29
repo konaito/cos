@@ -144,7 +144,7 @@ async function chooseModel(app: App, body: ModelChoice | null | undefined): Prom
   }
 }
 
-// コマンドを動かす口は、手元の画面だけ。公開の Host からは通さず、ブラウザ自身が付ける見出しと、つないできたプロセスを確かめる。
+// コマンドを動かす口は、ほかの API より狭くする。ブラウザ自身が付ける見出しと、つないできたプロセスを確かめる。
 async function refusedCommand({ app, request, clientPort }: Call): Promise<string | undefined> {
   const { port } = app.config;
   const host = request.headers.get("host");
