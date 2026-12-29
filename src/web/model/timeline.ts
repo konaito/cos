@@ -66,7 +66,8 @@ export type RunItem = {
   held?: true;
 };
 
-export type UserItem = { kind: "user"; id: string; seq: number; at: string; text: string; images?: string[]; messageId?: string };
+// previews は、この画面が送った画像の手元の控え。sending は、サーバーの記録がまだ届いていない。どちらも画面だけが持つ。
+export type UserItem = { kind: "user"; id: string; seq: number; at: string; text: string; images?: string[]; messageId?: string; previews?: string[]; sending?: true };
 export type Item = UserItem | RunItem;
 
 // images は、画像の URL。サーバーから読んだ分は /api/images/、送る前の分はデータの URL。

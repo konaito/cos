@@ -8,10 +8,11 @@ import { api, connectionProblem } from "../lib/api.ts";
 import { ACCEPT, filePaths, pastedFiles, prepareImage, withPaths, type DraftImage } from "../lib/attach.ts";
 import { navigate, paths, useLocation } from "../lib/router.tsx";
 import { drafts } from "../model/drafts.ts";
-import { joinDraft, Outbox, retrying } from "../model/outbox.ts";
+import { joinDraft, Outbox, retrying, type OutboxMessage } from "../model/outbox.ts";
+import { placeMessages } from "../model/sending.ts";
 import { useConversation } from "../model/store.ts";
 import { convertItem, type DelegateArtifact, type RunMeta as RunMetaData, type ToolArtifact } from "../model/thread.ts";
-import { conversationStatus, lastRun, messageState, rootJobs, runningJobsOf, type Item, type QueuedMessage, type RunItem } from "../model/timeline.ts";
+import { conversationStatus, lastRun, messageState, rootJobs, runningJobsOf, type Item, type RunItem } from "../model/timeline.ts";
 import { JobList, StopJobContext, ToolStepView } from "./JobCard.tsx";
 import { LimitBanner } from "./LimitBanner.tsx";
 import { ModelPicker } from "./ModelPicker.tsx";
@@ -25,7 +26,8 @@ type QueueAdapter = NonNullable<ExternalStoreAdapter<Item>["queue"]>;
 type NewMessage = Parameters<QueueAdapter["enqueue"]>[0];
 // 入力欄に書きかけの物。
 type Draft = { text: string; images: DraftImage[] };
-type Handoff = { draft: Draft; error?: string };
+// sent は、新しい会話で送り終えた文。出来た会話の画面は、記録が届くまでこれを出し続ける。
+type Handoff = { draft: Draft; error?: string; sent?: readonly OutboxMessage[] };
 const EMPTY_DRAFT: Draft = { text: "", images: [] };
 const restored = (images: string[]): DraftImage[] => images.map((src) => ({ name: "画像", src }));
 const joinDrafts = (back: Draft, draft: Draft): Draft => ({ text: joinDraft(back.text, draft.text), images: [...back.images, ...draft.images] });
@@ -103,7 +105,12 @@ export function ChatView({ id, serverLimit, onActivity, botBar }: ChatViewProps)
   const { sessions, reload } = useSessions(id, `${status} ${runningJobs} ${problem ?? ""}`);
   const link = sessions?.entrance;
   const blocked = link?.state === "missing" || link?.state === "unreadable";
-  const [unrecorded, setUnrecorded] = useState<readonly QueuedMessage[]>([]);
+  const [unrecorded, setUnrecorded] = useState<readonly OutboxMessage[]>([]);
+  const [carried] = useState(() => handoffs.get(id ?? NEW_CONVERSATION)?.sent ?? []);
+  const sent = useMemo(() => [...carried, ...unrecorded], [carried, unrecorded]);
+  const outgoing = useRef<readonly OutboxMessage[]>([]);
+  // 送った画像は、記録に移った後も手元の物を出す。
+  const [previews] = useState(() => new Map(carried.flatMap(({ messageId, images }) => (images ? [[messageId, images] as const] : []))));
   const [leaving, setLeaving] = useState<ReadonlySet<string>>(new Set());
   const createdId = useRef(id);
   const mounted = useRef(false);
@@ -123,7 +130,7 @@ export function ChatView({ id, serverLimit, onActivity, botBar }: ChatViewProps)
     }
     if (createdId.current === undefined) return;
     const earlier = handoffs.get(createdId.current);
-    handoffs.set(createdId.current, { draft: joinDrafts(back, earlier?.draft ?? EMPTY_DRAFT), error });
+    handoffs.set(createdId.current, { ...earlier, draft: joinDrafts(back, earlier?.draft ?? EMPTY_DRAFT), error });
   }, []);
 
   const [outbox] = useState(
@@ -137,12 +144,16 @@ export function ChatView({ id, serverLimit, onActivity, botBar }: ChatViewProps)
         isRetryable: isUnreachable,
         isRecorded: (messageId) => messageState(latest.current.timeline, messageId) !== undefined,
         wait,
-        onChange: setUnrecorded,
+        onChange: (messages) => {
+          for (const { messageId, images } of messages) if (images) previews.set(messageId, images);
+          outgoing.current = messages;
+          setUnrecorded(messages);
+        },
         onDrained: () => {
           latest.current.onActivity();
           const created = createdId.current;
           if (id !== undefined || created === undefined || !mounted.current) return;
-          handoffs.set(created, { draft: composer.current.read(), error: failure.current });
+          handoffs.set(created, { draft: composer.current.read(), error: failure.current, sent: outgoing.current.filter((message) => message.delivered) });
           // 書きかけは出来た会話へ移すので、新しい会話の側には残さない。
           drafts.write(NEW_CONVERSATION, "");
           navigate(paths.conversation(created));
@@ -168,7 +179,7 @@ export function ChatView({ id, serverLimit, onActivity, botBar }: ChatViewProps)
 
   const takeBack = useCallback(
     async (messageId: string, restore: boolean) => {
-      const found = [...latest.current.timeline.queued, ...unrecorded].find((message) => message.messageId === messageId);
+      const found = [...latest.current.timeline.queued, ...sent].find((message) => message.messageId === messageId);
       if (found === undefined) return;
       setProblem(undefined);
       setLeaving((ids) => new Set(ids).add(messageId));
@@ -191,7 +202,7 @@ export function ChatView({ id, serverLimit, onActivity, botBar }: ChatViewProps)
         keep(`取り消せませんでした（${reasonText(reason)}）`);
       }
     },
-    [outbox, unrecorded, giveBack],
+    [outbox, sent, giveBack],
   );
 
   const stop = useCallback(async (request: (conversationId: string) => Promise<boolean>, alreadyOver: string): Promise<boolean> => {
@@ -213,15 +224,22 @@ export function ChatView({ id, serverLimit, onActivity, botBar }: ChatViewProps)
   const stopAll = useCallback(() => stop((target) => api.stop(target, "all"), "すでに全部終わっています"), [stop]);
   const stopJob = useCallback((jobId: string) => stop((target) => api.stopJob(target, jobId), "このbotはすでに終わっています"), [stop]);
 
-  const { queued } = timeline;
-  const holding = status === "running" || queued.length > 0;
-  const queueItems = useMemo(() => {
-    const sending = holding ? unrecorded.filter((message) => messageState(timeline, message.messageId) === undefined) : [];
-    return [...queued, ...sending].map(({ messageId, text, images }) => {
-      const shown = images ? `${text}（画像${images.length}枚）` : text;
-      return { id: messageId, prompt: shown, parts: [{ type: "text" as const, text: shown }] };
+  const { bubble, rows } = useMemo(() => placeMessages(timeline, sent), [timeline, sent]);
+  const messages = useMemo(() => {
+    const items = timeline.items.map((item) => {
+      const kept = item.kind === "user" && item.messageId !== undefined ? previews.get(item.messageId) : undefined;
+      return kept ? { ...item, previews: kept } : item;
     });
-  }, [timeline, queued, holding, unrecorded]);
+    return bubble ? [...items, bubble] : items;
+  }, [timeline.items, bubble, previews]);
+  const queueItems = useMemo(
+    () =>
+      rows.map(({ messageId, text, images }) => {
+        const shown = images ? `${text}（画像${images.length}枚）` : text;
+        return { id: messageId, prompt: shown, parts: [{ type: "text" as const, text: shown }] };
+      }),
+    [rows],
+  );
   const queue = useMemo<QueueAdapter>(
     () => ({
       items: queueItems,
@@ -234,10 +252,13 @@ export function ChatView({ id, serverLimit, onActivity, botBar }: ChatViewProps)
     }),
     [queueItems, send, takeBack],
   );
-  const queueActions = useMemo(() => ({ leaving, edit: (messageId: string) => void takeBack(messageId, true) }), [leaving, takeBack]);
+  const queueActions = useMemo(
+    () => ({ leaving, edit: (messageId: string) => void takeBack(messageId, true), sending: new Set(rows.flatMap((row) => (row.sending ? [row.messageId] : []))), previews }),
+    [leaving, takeBack, rows, previews],
+  );
 
   const runtime = useExternalStoreRuntime<Item>({
-    messages: timeline.items,
+    messages,
     convertMessage: convertItem,
     isRunning: status === "running",
     isDisabled: !snapshot.loaded,

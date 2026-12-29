@@ -328,27 +328,35 @@ const AssistantActionBar: FC = () => {
 const UserText: FC<{ text: string }> = ({ text }) => <p className="whitespace-pre-wrap">{text}</p>;
 
 const UserMessage: FC = () => {
-  const images = useAuiState((s) => (s.message.metadata.custom as { images?: string[] }).images);
+  const { images, previews, sending } = useAuiState((s) => s.message.metadata.custom as { images?: string[]; previews?: string[]; sending?: true });
   return (
     <MessagePrimitive.Root
       data-slot="aui_user-message-root"
-      className="grid auto-rows-auto grid-cols-[minmax(72px,1fr)_auto] content-start gap-y-2 px-2 [&:where(>*)]:col-start-2"
+      className="relative grid auto-rows-auto grid-cols-[minmax(72px,1fr)_auto] content-start gap-y-2 px-2 [&:where(>*)]:col-start-2"
       data-role="user"
+      data-sending={sending}
     >
       {images && (
-        <div data-part="user-images" className="col-start-2 flex flex-wrap justify-end gap-2">
+        <div data-part="user-images" className={cn("col-start-2 flex flex-wrap justify-end gap-2", sending && "opacity-50")}>
           {images.map((src, index) => (
-            <a key={index} href={src} target="_blank" rel="noreferrer">
-              <img src={src} alt={`添えた画像${index + 1}`} className="max-h-60 max-w-60 rounded-lg border object-contain" />
+            // 送った画面は手元の控えを出し続ける。サーバーから読み直すと、その間だけ画像が消える。
+            <a key={index} href={sending ? undefined : src} target="_blank" rel="noreferrer">
+              <img src={previews?.[index] ?? src} alt={`添えた画像${index + 1}`} className="max-h-60 max-w-60 rounded-lg border object-contain" />
             </a>
           ))}
         </div>
       )}
-      <div className="aui-user-message-content-wrapper relative col-start-2 min-w-0">
+      <div className={cn("aui-user-message-content-wrapper relative col-start-2 min-w-0", sending && "opacity-50")}>
         <div className="aui-user-message-content peer bg-muted text-foreground rounded-(--composer-radius) px-4 py-2 wrap-break-word empty:hidden">
           <MessagePrimitive.Parts components={{ Text: UserText }} />
         </div>
       </div>
+      {/* 消えても下が動かないよう、発言の間の余白に重ねる。 */}
+      {sending && (
+        <span role="status" data-part="sending" className="text-muted-foreground absolute top-full right-2 mt-0.5 text-xs">
+          送信中
+        </span>
+      )}
     </MessagePrimitive.Root>
   );
 };

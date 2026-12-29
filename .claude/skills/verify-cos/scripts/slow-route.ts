@@ -57,6 +57,8 @@ export function startSlowRoute({ target, web, kbps, delayMs }: Options): SlowRou
       await Bun.sleep(delayMs + (holds.find(({ match }) => match.test(path))?.ms ?? 0));
       const headers = new Headers(request.headers);
       for (const name of ["host", "origin", "accept-encoding"]) headers.delete(name);
+      // サーバーは、書き込みの Origin が自分でないと断る。
+      if (request.headers.has("origin")) headers.set("origin", new URL(target).origin);
       const upstream = await fetch(target + path, {
         method: request.method,
         headers,
