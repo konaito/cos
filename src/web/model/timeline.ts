@@ -36,6 +36,7 @@ export type RunItem = {
   durationMs?: number;
   endedAt?: string;
   interrupted?: boolean;
+  paused?: boolean;
   held?: true;
 };
 
@@ -239,6 +240,7 @@ export function applyEvent(timeline: Timeline, event: StreamEvent): Timeline {
           durationMs: event.durationMs,
           endedAt: at,
           interrupted: event.interrupted,
+          paused: event.paused,
           held: event.held,
         }),
       };

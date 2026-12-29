@@ -9,6 +9,7 @@ import { jobStatsOf } from "./display.ts";
 import { EventLogs } from "./events.ts";
 import { floorOf } from "./floor.ts";
 import { ModelChoices } from "./models.ts";
+import { askTitle } from "./titles.ts";
 import { readJson, statusFile } from "./updatefiles.ts";
 
 export class App {
@@ -26,6 +27,7 @@ export class App {
     this.models = new ModelChoices(config);
     this.conversations = new ConversationManager(config, this.logs, {
       models: this.models,
+      title: (material) => askTitle(config, material),
       onLimit: (limit, profile) => {
         this.limit = { ...limit, profile };
       },

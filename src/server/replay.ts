@@ -157,8 +157,8 @@ type Run = {
   events: TimedEvent[];
 };
 
-function finishedBody({ status, interrupted, detail, limit, turns, usage, durationMs, held, carried }: KeptRun): PersistedBody {
-  return { kind: "run_finished", status, interrupted, detail, limit, turns, usage, durationMs, held, carried };
+function finishedBody({ status, interrupted, paused, detail, limit, turns, usage, durationMs, held, carried }: KeptRun): PersistedBody {
+  return { kind: "run_finished", status, interrupted, paused, detail, limit, turns, usage, durationMs, held, carried };
 }
 
 function endOf(run: Run): { at: string; status: RunStatus; body: PersistedBody } {

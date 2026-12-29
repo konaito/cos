@@ -1,7 +1,10 @@
 import type { RunStatus } from "../shared/protocol.ts";
 import type { Policy } from "./access.ts";
-import type { Claims } from "./claims.ts";
+import type { Claims, HeldClaims } from "./claims.ts";
 import type { Letter } from "./mail.ts";
+
+// 更新のために止めた bot を、続きから動かすのに要る物。時間とターン数の上限は、止める前の分も数える。
+export type PausedBot = { ranMs: number; turnsLeft?: number; text: string; claims?: HeldClaims };
 
 export type BotRecord = {
   id: string;
@@ -17,6 +20,8 @@ export type BotRecord = {
   inbox?: Letter[];
   // 止める操作を受けた。始まる前にサーバーが止まっても、始め直さない。
   stopped?: true;
+  // サーバーの更新のために止めた。サーバーを立て直しても、続きから自動で動かす。
+  paused?: PausedBot;
 };
 
 export type Life = { abort: AbortController; policy: Policy; claims: Claims; startedAt: number; wake: () => void; ended: Promise<void> };
@@ -26,7 +31,7 @@ export type Member = { record: BotRecord; inbox: Letter[]; handed: Letter[]; doi
 // 会話1つの中の bot。終わった bot も、続きを頼めるように残す。
 export class Members {
   readonly #all = new Map<string, Member>();
-  // 始まる前にサーバーが止まり、後回しが解けたら始める bot。
+  // 後回しが解けたら動かす bot。始まる前にサーバーが止まった分と、更新のために止めた分。
   readonly unstarted = new Set<string>();
 
   constructor(

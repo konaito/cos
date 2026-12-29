@@ -24,6 +24,7 @@
     "check:approvals": "bun run scripts/check-approvals.ts",
     "check:parallel": "bun run scripts/check-parallel.ts",
     "check:restart": "bun run scripts/check-restart.ts",
+    "check:update": "bun run scripts/check-update.ts",
     "check:pipeline": "bun run scripts/check-pipeline.ts",
     "check:worktree": "bun run scripts/check-worktree.ts",
     "check:queue": "bun run scripts/check-queue.ts",

@@ -17,7 +17,7 @@ afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-type Turn = TurnRequest & {
+type Turn = Omit<TurnRequest, "pause"> & {
   say: (text: string) => void;
   use: (tool: string, input?: object) => Promise<{ text: string; isError: boolean }>;
   // 道具の区切り。途中で届いた文を受け取る。

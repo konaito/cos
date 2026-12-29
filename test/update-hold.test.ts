@@ -1,14 +1,18 @@
 // 後回しと、サーバーを立て直しても失わないこと。
 import { afterAll, describe, expect, test } from "bun:test";
-import { cpSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { query, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { BotRuns } from "../src/server/botruns.ts";
+import { Claims, type HeldClaims } from "../src/server/claims.ts";
 import { currentPolicy, runTurn, type TurnRequest, type TurnResult } from "../src/server/claude.ts";
 import { loadConfig, type Config } from "../src/server/config.ts";
 import { ConversationManager } from "../src/server/conversations.ts";
+import { RESUME_TEXT } from "../src/server/crewtext.ts";
 import { EventLogs } from "../src/server/events.ts";
 import { floorOf } from "../src/server/floor.ts";
+import { PAUSED } from "../src/server/gate.ts";
 import { letter } from "../src/server/mail.ts";
 import { controlFile, writeJson } from "../src/server/updatefiles.ts";
 
@@ -18,7 +22,7 @@ afterAll(() => {
 });
 
 type Turn = TurnRequest & { text: string; use: (tool: string, input: object) => Promise<{ text: string; isError: boolean }> };
-type Script = (turn: Turn) => Promise<string | void | { unread: TurnRequest["letters"] }>;
+type Script = (turn: Turn) => Promise<string | void | { unread: TurnRequest["letters"]; paused?: true }>;
 
 const temp = () => {
   const root = mkdtempSync(join(tmpdir(), "cos-hold-"));
@@ -27,8 +31,8 @@ const temp = () => {
 };
 
 // started が false の1体は、Claude Code が始まる前の状態で script を待つ。
-function world(script: Script, root = temp(), started: (request: TurnRequest) => boolean = () => true) {
-  const config: Config = { ...loadConfig({ home: root, space: join(root, "space"), settingsFile: join(root, "config.json"), agentsRoot: join(import.meta.dir, "..") }), camHome: undefined, tracker: undefined, bashGuard: undefined };
+function world(script: Script, root = temp(), started: (request: TurnRequest) => boolean = () => true, tracker?: Config["tracker"]) {
+  const config: Config = { ...loadConfig({ home: root, space: join(root, "space"), settingsFile: join(root, "config.json"), agentsRoot: join(import.meta.dir, "..") }), camHome: undefined, tracker, bashGuard: undefined };
   const turns: TurnRequest[] = [];
   const turn = async (_config: Config, request: TurnRequest): Promise<TurnResult> => {
     turns.push(request);
@@ -43,7 +47,8 @@ function world(script: Script, root = temp(), started: (request: TurnRequest) =>
         return { text: content[0]!.text, isError: isError === true };
       },
     });
-    return { sessionId, durationMs: 1, rounds: 1, made: [], unread: typeof text === "object" ? text.unread : [], status: "done", text: typeof text === "string" ? text : "" };
+    const ended = typeof text === "object" ? text : { unread: [] };
+    return { sessionId, durationMs: 1, rounds: 1, made: [], status: ended.paused ? "aborted" : "done", text: typeof text === "string" ? text : "", ...ended };
   };
   const manager = new ConversationManager(config, new EventLogs(), { turn, link: async () => ({ state: "none" }) });
   const { gate } = floorOf(config);
@@ -51,7 +56,12 @@ function world(script: Script, root = temp(), started: (request: TurnRequest) =>
     writeJson(controlFile(root), { id: "x", mode: "drain", until: holding ? Date.now() + 60_000 : 0 });
     gate.sync(() => manager.busy());
   };
-  return { manager, turns, root, control };
+  // 更新役の指示。動いている返事と bot を止める。
+  const pause = () => {
+    writeJson(controlFile(root), { id: "x", mode: "pause", until: Date.now() + 60_000 });
+    gate.sync(() => manager.busy());
+  };
+  return { manager, turns, root, gate, control, pause };
 }
 
 async function until(check: () => boolean): Promise<void> {
@@ -68,6 +78,7 @@ const copyOf = (root: string) => {
   rmSync(controlFile(home), { force: true });
   return home;
 };
+const DEV_IMPL = { bot: "skill-publisher", title: "公開", prompt: "公開" };
 const START = { bot: "researcher", title: "調べ", prompt: "調べてほしい" };
 const idOf = (text: string) => /id=([\w-]+)/.exec(text)![1]!;
 
@@ -359,5 +370,293 @@ describe("bot が読んだ文は、立て直しの後に渡し直さない", () 
     after.manager.send(id, "続けて");
     await after.manager.settled(id);
     expect(got).toEqual(["続けて"]);
+  });
+});
+
+describe("更新のために止めて、続きから動かす", () => {
+  // 合図が来るまで道具の区切りをくり返し、来たら区切りで番を終える。cut なら、区切りが来ないまま打ち切られる。
+  const work = async ({ pause, resume, letters }: Turn, by: "asked" | "cut" = "asked") => {
+    if (resume !== undefined && letters[0]!.text === RESUME_TEXT) return "続きから終わった";
+    if (!pause![by].aborted) await new Promise((resolve) => pause![by].addEventListener("abort", resolve, { once: true }));
+    return { unread: [], paused: true as const };
+  };
+  const DEV = { bot: "dev-manager", title: "開発", prompt: "開発" };
+
+  test("動いているマネージャーと下の bot は、立て直した後に、それぞれの続きから終わって1回だけ報告する", async () => {
+    const before = world(async (turn) => {
+      if (turn.bot === "implementer") return work(turn);
+      if (turn.bot === "dev-manager") return void (await turn.use("start_bot", { bot: "implementer", title: "実装", prompt: "実装" }));
+      if (turn.text === "頼む") await turn.use("start_bot", DEV);
+    });
+    const { id } = before.manager.create();
+    before.manager.send(id, "頼む");
+    await until(() => before.turns.length === 3 && !before.manager.get(id)!.replying);
+    before.pause();
+    await until(() => !before.manager.busy());
+    expect(before.manager.jobs().map((job) => job.status)).toEqual(["running", "running"]);
+    expect(before.manager.pausedBots().size).toBe(2);
+    before.manager.send(id, "聞こえる？");
+
+    const got: string[] = [];
+    const after = world(async (turn) => {
+      got.push(`${turn.bot} ${turn.resume}: ${turn.text}`);
+      if (turn.bot === "implementer") return work(turn);
+      return turn.bot === "dev-manager" ? "まとめた" : undefined;
+    }, copyOf(before.root));
+    await after.manager.recover();
+    await until(() => got.length === 4 && !after.manager.busy());
+    expect(after.manager.jobs().map((job) => job.status)).toEqual(["done", "done"]);
+    const session = (bot: string) => before.turns.findIndex((turn) => turn.bot === bot) + 1;
+    expect(got).toContain(`implementer s-${session("implementer")}: ${RESUME_TEXT}`);
+    expect(got).toContain("cos s-1: 聞こえる？");
+    expect(got.filter((line) => line.startsWith("dev-manager") && line.includes("続きから終わった"))).toHaveLength(1);
+    expect(got.filter((line) => line.startsWith("cos") && line.includes("まとめた"))).toHaveLength(1);
+    expect(after.manager.log(id).read().filter((event) => event.kind === "job_finished")).toHaveLength(2);
+    expect(after.manager.pausedBots().size).toBe(0);
+  });
+
+  test("途中の CoS の返事は、更新で止めたと記録し、続きから1回だけ始まる。待ちの文も一緒に渡る", async () => {
+    const before = world((turn) => work(turn));
+    const { id } = before.manager.create();
+    before.manager.send(id, "頼む");
+    await until(() => before.turns.length === 1);
+    before.pause();
+    await until(() => !before.manager.busy());
+    expect(before.manager.log(id).read().at(-1)).toMatchObject({ kind: "run_finished", status: "aborted", paused: true });
+    expect(await restart(before.root, id)).toEqual([RESUME_TEXT]);
+    before.manager.send(id, "次の依頼");
+    expect(await restart(before.root, id)).toEqual([`${RESUME_TEXT}\n次の依頼`]);
+  });
+
+  test("サーバーを立て直さずに後回しが解けても、続きから動く", async () => {
+    const w = world((turn) => (turn.bot === "cos" ? (turn.text === "頼む" ? turn.use("start_bot", START).then(() => {}) : Promise.resolve()) : work(turn)));
+    const { id } = w.manager.create();
+    w.manager.send(id, "頼む");
+    await until(() => w.turns.length === 2 && !w.manager.get(id)!.replying);
+    w.pause();
+    await until(() => !w.manager.busy());
+    expect(w.manager.get(id)!.running).toBe(true);
+    w.control(false);
+    await w.manager.settled(id);
+    expect(w.manager.jobs()[0]).toMatchObject({ status: "done", reply: "続きから終わった" });
+  });
+
+  test("道具の区切りが来なければ、待つ長さを過ぎた所で打ち切る", async () => {
+    const w = world((turn) => work(turn, "cut"));
+    w.gate.graceMs = 50;
+    const { id } = w.manager.create();
+    w.manager.send(id, "頼む");
+    await until(() => w.turns.length === 1);
+    w.pause();
+    expect(w.manager.busy()).toBe(true);
+    await until(() => !w.manager.busy());
+    expect(await restart(w.root, id)).toEqual([RESUME_TEXT]);
+  });
+
+  test("空きを待っている bot と、まだ始まっていない bot も失わない", async () => {
+    const before = world(async (turn) => {
+      if (turn.bot !== "cos") return work(turn);
+      for (let n = 1; n <= 9; n++) await turn.use("start_bot", { ...START, title: `${n}`, prompt: `依頼${n}` });
+    });
+    const { id } = before.manager.create();
+    before.manager.send(id, "頼む");
+    await until(() => before.turns.length === 9 && !before.manager.get(id)!.replying);
+    before.pause();
+    await until(() => !before.manager.busy());
+    const got: string[] = [];
+    const after = world(async (turn) => void (turn.bot === "cos" || got.push(turn.text)), copyOf(before.root));
+    await after.manager.recover();
+    await until(() => got.length === 9 && !after.manager.busy());
+    expect(got.filter((text) => text === RESUME_TEXT)).toHaveLength(8);
+    expect(got).toContain("依頼9");
+  });
+
+  test("止めてある間に持ち主が止めた bot は、立て直した後も動かない", async () => {
+    const before = world(async (turn) => {
+      if (turn.bot === "implementer") return work(turn);
+      if (turn.bot === "dev-manager") return void (await turn.use("start_bot", { bot: "implementer", title: "実装", prompt: "実装" }));
+      await turn.use("start_bot", DEV);
+    });
+    const { id } = before.manager.create();
+    before.manager.send(id, "頼む");
+    await until(() => before.turns.length === 3 && !before.manager.get(id)!.replying);
+    before.pause();
+    await until(() => !before.manager.busy());
+    expect(before.manager.stop(id, "all")).toBe(true);
+    await before.manager.settled(id);
+    expect(before.manager.jobs().map((job) => job.status)).toEqual(["aborted", "aborted"]);
+    const after = world(async () => {}, copyOf(before.root));
+    await after.manager.recover();
+    await after.manager.settled(id);
+    expect(after.turns).toEqual([]);
+  });
+
+  test("止めてある返事を持ち主が止めると、次に送るまで続けない", async () => {
+    const before = world((turn) => work(turn));
+    const { id } = before.manager.create();
+    before.manager.send(id, "頼む");
+    await until(() => before.turns.length === 1);
+    before.pause();
+    await until(() => !before.manager.busy());
+    expect(before.manager.stop(id, "reply")).toBe(true);
+    expect(await restart(before.root, id)).toEqual([]);
+  });
+
+  test("ターン数の上限と、記録する動いた時間は、止める前の分も数える", async () => {
+    const before = world(async (turn) => (turn.bot === "cos" ? void (await turn.use("start_bot", START)) : work(turn)));
+    const { id } = before.manager.create();
+    before.manager.send(id, "頼む");
+    await until(() => before.turns.length === 2 && !before.manager.get(id)!.replying);
+    await Bun.sleep(30);
+    before.pause();
+    await until(() => !before.manager.busy());
+    const after = world(async (turn) => (turn.bot === "cos" ? undefined : "終わり"), copyOf(before.root));
+    await after.manager.recover();
+    await until(() => after.turns.length === 2 && !after.manager.busy());
+    const limits = [before, after].map(({ turns }) => turns.find((turn) => turn.bot === "researcher")!.maxTurns!);
+    expect(limits[1]).toBe(limits[0]! - 1);
+    const ended = after.manager.log(id).read().find((event) => event.kind === "job_finished");
+    expect(ended?.durationMs).toBeGreaterThanOrEqual(30);
+  });
+
+  test("止める前に何日動いていても、続きは時間で止まらない", async () => {
+    const before = world(async (turn) => (turn.bot === "cos" ? void (await turn.use("start_bot", START)) : work(turn)));
+    const { id } = before.manager.create();
+    before.manager.send(id, "頼む");
+    await until(() => before.turns.length === 2 && !before.manager.get(id)!.replying);
+    before.pause();
+    await until(() => !before.manager.busy());
+    const root = copyOf(before.root);
+    const file = join(root, "conversations", `${id}.json`);
+    const saved = JSON.parse(readFileSync(file, "utf8"));
+    const week = 7 * 24 * 60 * 60_000;
+    expect(saved.bots[0].paused.ranMs).toBeGreaterThanOrEqual(0);
+    saved.bots[0].paused.ranMs = week;
+    writeFileSync(file, JSON.stringify(saved));
+    const after = world(async (turn) => {
+      if (turn.bot === "cos") return;
+      await Bun.sleep(20);
+      return "終わり";
+    }, root);
+    await after.manager.recover();
+    await until(() => after.turns.length === 2 && !after.manager.busy());
+    const ended = after.manager.log(id).read().find((event) => event.kind === "job_finished");
+    expect(ended).toMatchObject({ status: "done" });
+    expect(ended?.durationMs).toBeGreaterThanOrEqual(week);
+  });
+});
+
+describe("止めてある間に片付けない物", () => {
+  test("取った担当は持ったまま渡り、台帳に聞き直さず、同じ担当のほかの bot は断る", async () => {
+    const asked: string[] = [];
+    const run = async (args: string[]) => (asked.push(args.join(" ")), { code: 0, text: "" });
+    const board = new Map();
+    const first = new Claims("cos:c-1:b-1-x", run, () => {}, [], 1, board);
+    await first.claim("alice/demo", 7, "b-2");
+    const held = JSON.parse(JSON.stringify(first.suspend())) as HeldClaims;
+    expect(board.size).toBe(0);
+    const second = new Claims(held.id, run, () => {}, [], 1, board);
+    second.resume(held);
+    expect((await second.claim("alice/demo", 7, "b-3")).code).toBe(2);
+    expect((await second.claim("alice/demo", 7, "b-2")).code).toBe(0);
+    expect(asked).toHaveLength(1);
+    expect(await second.releaseAll()).toEqual([]);
+    expect(asked[1]).toStartWith("release --session cos:c-1:b-1-x:demo-7");
+  });
+
+  test("止めてある bot の担当は、外し残しとして外さない", async () => {
+    const tracker = join(temp(), "tracker.ts");
+    const log = `${tracker}.log`;
+    writeFileSync(tracker, `require("fs").appendFileSync(${JSON.stringify(log)}, process.argv.slice(2).join(" ") + "\\n")`);
+    const settings = { script: tracker, aliases: [], reads: [] };
+    const before = world(async (turn) => {
+      if (turn.bot === "cos") return void (await turn.use("start_bot", DEV_IMPL));
+      await turn.claims!.claim("alice/demo", 7, turn.id);
+      if (!turn.pause!.asked.aborted) await new Promise((resolve) => turn.pause!.asked.addEventListener("abort", resolve, { once: true }));
+      return { unread: [], paused: true as const };
+    }, temp(), () => true, settings);
+    const { id } = before.manager.create();
+    before.manager.send(id, "頼む");
+    await until(() => existsSync(log) && !before.manager.get(id)!.replying);
+    before.pause();
+    await until(() => !before.manager.busy());
+    let during = "";
+    const after = world(async (turn) => {
+      if (turn.bot !== "cos") during = readFileSync(log, "utf8");
+    }, copyOf(before.root), () => true, settings);
+    await after.manager.recover();
+    await until(() => readFileSync(log, "utf8").includes("release"));
+    await after.manager.settled(id);
+    expect(during.trim().split("\n")).toEqual([expect.stringMatching(/^claim /)]);
+  });
+
+  test("書きかけの記憶の写しは、立て直しの片付けでも、続きの始まりでも消えない", async () => {
+    const config = loadConfig({ home: temp(), agentsRoot: join(import.meta.dir, "..") });
+    const settings = { ...config, space: join(config.home, "space") };
+    const policy = currentPolicy(settings);
+    const bot = policy.agents.find((agent) => policy.of(agent.name).memoryDir !== undefined)!.name;
+    const { memoryDir } = policy.of(bot);
+    const copyIn = (text: string) => /記憶の写し: (.*)\/$/m.exec(text)![1]!;
+    const copy = copyIn(new BotRuns(settings).begin({ id: "b-1", bot }, policy));
+    writeFileSync(join(copy, "MEMORY.md"), "書きかけ\n");
+    const runs = new BotRuns(settings);
+    await runs.recover(policy, new Set(["b-1"]));
+    expect(copyIn(runs.begin({ id: "b-1", bot, resumed: true }, policy))).toBe(copy);
+    expect(readFileSync(join(copy, "MEMORY.md"), "utf8")).toBe("書きかけ\n");
+    await runs.end("b-1");
+    expect(readFileSync(join(memoryDir!, "MEMORY.md"), "utf8")).toBe("書きかけ\n");
+  });
+});
+
+describe("runTurn を更新のために止める", () => {
+  type Hook = (input: object) => Promise<{ continue?: boolean; hookSpecificOutput?: { permissionDecision?: string } }>;
+  type Options = { abortController: AbortController; hooks: Record<"PreToolUse" | "PostToolUse", { hooks: Hook[] }[]> };
+  async function run(flow: (options: Options, asked: AbortController, cut: AbortController, first: string) => AsyncGenerator<object>) {
+    const root = temp();
+    const config = { ...loadConfig({ home: root, space: join(root, "space"), settingsFile: join(root, "config.json"), agentsRoot: join(import.meta.dir, "..") }), camHome: undefined, tracker: undefined, bashGuard: undefined };
+    const [asked, cut] = [new AbortController(), new AbortController()];
+    const ask = (({ prompt, options }: { prompt: AsyncIterable<{ uuid: string }>; options: Options }) =>
+      (async function* () {
+        const first = (await prompt[Symbol.asyncIterator]().next()).value!.uuid;
+        yield { type: "system", subtype: "init", session_id: "s-1", model: "m", agents: [], apiKeySource: "none", mcp_servers: [], user_message_uuids: [first] };
+        yield* flow(options, asked, cut, first);
+      })()) as unknown as typeof query;
+    return runTurn(config, { bot: "cos", policy: currentPolicy(config), letters: [letter("頼む")], signal: new AbortController().signal, pause: { asked: asked.signal, cut: cut.signal }, onEvent: () => {} }, { ask, graceMs: 50 });
+  }
+  const end = (reason: string) => ({ type: "result", subtype: "success", is_error: false, result: "", num_turns: 1, terminal_reason: reason });
+
+  test("合図の後は、次の道具を動かさず、終わった道具の後で番を終える", async () => {
+    const answers: unknown[] = [];
+    const result = await run(async function* (options, asked) {
+      const [before, after] = [options.hooks.PreToolUse.at(-1)!.hooks[0]!, options.hooks.PostToolUse[0]!.hooks[0]!];
+      answers.push(await before({}), await after({}));
+      asked.abort(PAUSED);
+      answers.push(await before({}), await after({}));
+      yield end("hook_stopped");
+    });
+    expect(answers).toEqual([{}, {}, expect.objectContaining({ continue: false, hookSpecificOutput: expect.objectContaining({ permissionDecision: "deny" }) }), expect.objectContaining({ continue: false })]);
+    expect(result).toMatchObject({ status: "aborted", paused: true, sessionId: "s-1", unread: [] });
+  });
+
+  test("打ち切りの合図で、道具の途中でも止まる", async () => {
+    const result = await run(async function* (_options, _asked, cut) {
+      setTimeout(() => cut.abort(PAUSED), 5);
+      await forever();
+    });
+    expect(result).toMatchObject({ status: "aborted", paused: true, sessionId: "s-1" });
+  });
+
+  test("合図が来ても、最後まで終えた返事と利用上限は、そのままの結果にする", async () => {
+    const done = await run(async function* (_options, asked) {
+      asked.abort(PAUSED);
+      yield end("completed");
+    });
+    expect([done.status, done.paused]).toEqual(["done", undefined]);
+    const limited = await run(async function* (options, asked) {
+      asked.abort(PAUSED);
+      await options.hooks.PostToolUse[0]!.hooks[0]!({});
+      yield { type: "rate_limit_event", rate_limit_info: { status: "rejected", rateLimitType: "five_hour" } };
+    });
+    expect([limited.status, limited.paused]).toEqual(["usage_limit", undefined]);
   });
 });
