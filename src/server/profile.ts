@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { LimitInfo } from "../shared/protocol.ts";
 import type { Config } from "./config.ts";
 
-export type ProfileChoice =
+type ProfileChoice =
   | { ok: true; profile: string; launcher?: string }
   | { ok: false; limit: LimitInfo };
 

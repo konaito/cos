@@ -1,5 +1,5 @@
 export type ClaimResult = { code: number; text: string };
-export type ClaimRunner = (args: string[]) => Promise<ClaimResult>;
+type ClaimRunner = (args: string[]) => Promise<ClaimResult>;
 
 export const ALREADY_TAKEN = 2;
 

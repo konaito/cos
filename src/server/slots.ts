@@ -1,5 +1,5 @@
-export type SlotState = { limit: number; running: number; waiting: number };
-export type SlotOptions = { signal?: AbortSignal };
+type SlotState = { limit: number; running: number; waiting: number };
+type SlotOptions = { signal?: AbortSignal };
 
 type Waiting = { id: string; start: () => void; cancel: (reason: unknown) => void };
 

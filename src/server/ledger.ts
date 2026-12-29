@@ -1,7 +1,6 @@
-import type { LogEvent, PersistedBody, RunStatus } from "../shared/protocol.ts";
+import type { LogEvent, PersistedBody, RunStatus, Said } from "../shared/protocol.ts";
 import { TERMINAL } from "./replay.ts";
 
-export type Said = { text: string; images?: string[] };
 export type FinishedJob = { jobId: string; botId: string; title: string; status: RunStatus; reply: string; durationMs?: number };
 
 // 会話のログから読める、まだ片付いていない物。サーバーを立て直しても、ログを読み直せば同じになる。

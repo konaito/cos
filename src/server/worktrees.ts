@@ -42,7 +42,7 @@ export const madeBetween = (linked: readonly Linked[], from: string, to: string)
   linked.filter(({ madeAt }) => madeAt >= Date.parse(from) - SLACK_MS && madeAt <= Date.parse(to) + SLACK_MS);
 
 // 同じ場所が、リンクの有無で2件にならないようにする。
-export function canonical(path: string): string {
+function canonical(path: string): string {
   if (existsSync(path)) return realpathSync(path);
   const parent = dirname(path);
   return parent === path ? path : join(canonical(parent), basename(path));

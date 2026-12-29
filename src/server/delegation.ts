@@ -12,7 +12,7 @@ export function callableBots(agent: Pick<AgentFile, "tools">): string[] | undefi
   return lists.flatMap((list) => list.split(",").map((name) => name.trim())).filter((name) => name !== "");
 }
 
-export type Caller = { agentId?: string; agentType?: string };
+type Caller = { agentId?: string; agentType?: string };
 
 export function delegationViolation(caller: Caller, target: string, policy: Policy): string | undefined {
   const loadable = policy.agents.filter((agent) => agent.loadable);

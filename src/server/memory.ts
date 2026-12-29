@@ -7,7 +7,7 @@ import { findPath, isInside } from "./paths.ts";
 import { writeViolation } from "./readonly.ts";
 
 const runDir = (memoryDir: string, id: string) => join(memoryDir, RUNNING_DIR, id);
-export const memoryCopy = (memoryDir: string, id: string) => join(runDir(memoryDir, id), "mine");
+const memoryCopy = (memoryDir: string, id: string) => join(runDir(memoryDir, id), "mine");
 const baseCopy = (memoryDir: string, id: string) => join(runDir(memoryDir, id), "base");
 
 export function openMemory(memoryDir: string, id: string): string {

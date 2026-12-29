@@ -29,7 +29,7 @@ Claude Codeのセッションの外側（サーバー、ディスク、控え、
 | claudeの子や孫だけが残る | `stopLeftovers`は控えた親で判断する | 親が先に終わると、組に残った子は止めない | 未対応（組の中身を、使い回されたPIDと見分ける手段が無い） |
 | 返事やbotの途中で再起動した | `conversations.ts`の`open`、`crew.ts`の`recover` | 途中の返事とbotを「止まった」と閉じ、待ちの文を続ける | 対応済み（テストあり: records、crew） |
 | worktree、稼働の控え、記憶の写しが残る | `botruns.ts`の`recover` | 次に立てたときに片付ける。失敗した分は残して次に試す | 対応済み（テストあり: botruns） |
-| 担当が残る | `crew.ts`の`releaseLeftovers` | 会話を開くときに外し直す | 対応済み（テストあり: claims） |
+| 担当が残る | `crewclaims.ts`の`releaseLeftovers` | 会話を開くときに外し直す | 対応済み（テストあり: claims） |
 | verifierの合格の控え | `approvals.ts`の`SealedHeads` | 再起動をまたいで残る。壊れていれば、どの合格も使わない | 対応済み（テストあり: approvals） |
 | ポートが使われている、起動時の設定が読めない | `index.ts`、`settings.ts`の`readSettings` | 理由を出して起動しない。常駐では`scripts/service/supervise.ts`が再起動し、やめるときに`service.notify`で知らせる | 対応済み（テストなし、前からの扱い。`supervise.ts`はservice.test） |
 | 同じ置き場でサーバーを2つ、別のポートで立てる | `index.ts` | 互いの会話を止まったと読むことがある | 未対応（置き場の鍵が要る。使い方に無い） |
@@ -40,7 +40,7 @@ Claude Codeのセッションの外側（サーバー、ディスク、控え、
 | --- | --- | --- | --- |
 | どこかで投げ落とした例外や拒否 | [N]。Bunは受け手が無いとプロセスを終える | 待ち受けを始めた後は、ログに出して動かし続ける。画面には出ない | 対応済み（テストあり: server-process） |
 | 画面1つへのSSEの送信が投げる | `events.ts`の`notify` | その受け手だけを外す。返事は続く | 対応済み（テストあり: server-log） |
-| 閉じた流れへのkeep-alive | `http.ts`の`sse` | 投げずに片付ける | 対応済み（テストなし、閉じた直後の一瞬を再現できない） |
+| 閉じた流れへのkeep-alive | `sse.ts`の`sse` | 投げずに片付ける | 対応済み（テストなし、閉じた直後の一瞬を再現できない） |
 | APIの処理が投げる | `http.ts`の`createFetch` | 理由の入った500を返す。CoSの見出しが付くので、サイトでも理由が出る | 対応済み（テストあり: server-http） |
 
 ## ディスクの書き込み失敗
@@ -50,11 +50,11 @@ Claude Codeのセッションの外側（サーバー、ディスク、控え、
 | 状態 | 根拠 | 扱い | 区分 |
 | --- | --- | --- | --- |
 | 画面の控え（`.jsonl`）に書けない | `events.ts`の`append` | 投げずに覚えておき、次の書き込みで全部を書き直す。返事の後に知らせる | 対応済み（テストあり: server-log） |
-| 会話のJSONに、返事やbotの途中で書けない | `conversations.ts`の`save` | 投げずに覚えておき、次の書き込みで書く。知らせる。書けた後にまた失敗したら、もう一度知らせる | 対応済み（テストあり: server-conversations） |
+| 会話のJSONに、返事やbotの途中で書けない | `conversationstore.ts`の`save` | 投げずに覚えておき、次の書き込みで書く。知らせる。書けた後にまた失敗したら、もう一度知らせる | 対応済み（テストあり: server-conversations） |
 | 上の2つが書けないまま、サーバーが止まる | 同上 | その間の分は欠けることがある | 未対応（書ける場所が無い。知らせの文で伝える） |
 | 文を受けるときに書けない（画像を含む） | `conversations.ts`の`send` | 受けずに理由を返す。文は入力欄に戻る。同じIDの受け付け済みの文は、受け付けたと返す | 対応済み（テストあり: server-conversations） |
-| モデルの選択を書けない | `http.ts` | 理由を返す | 対応済み（テストなし、理由の文だけの変更） |
-| 担当の控えを書けない | `claims.ts`の`persist`は`conversations.ts`の`save`に行く | メモリに持って続ける。落ちると外し直せない担当が残りうる | 未対応（上と同じ。知らせは出る） |
+| モデルの選択を書けない | `routes.ts`の`chooseModel` | 理由を返す | 対応済み（テストなし、理由の文だけの変更） |
+| 担当の控えを書けない | `claims.ts`の`persist`は`conversationstore.ts`の`save`に行く | メモリに持って続ける。落ちると外し直せない担当が残りうる | 未対応（上と同じ。知らせは出る） |
 | 記憶のまとめ、稼働の控え、合格の控えを書けない | `botruns.ts`の`#settle`、`approvals.ts`の`update` | 残して次に試す。合格は捨てる側にする | 対応済み（テストあり: botruns、approvals） |
 | Claude Codeがディスク不足で記録を書けない | 型`SDKSessionWritesLostMessage`、[E] could-not-save-because-the-disk-is-full | SDKのメッセージの扱いは、この文書の範囲の外 | 未対応（`reducer.ts`の担当） |
 
@@ -62,18 +62,18 @@ Claude Codeのセッションの外側（サーバー、ディスク、控え、
 
 | 状態 | 根拠 | 扱い | 区分 |
 | --- | --- | --- | --- |
-| 会話のJSONが壊れている、形が違う | `conversations.ts`の`read`、`restore` | 前は一覧、botの一覧、起動時の再開が全部止まった。画面の控えから作り直し、元は`.damaged-<時刻>`に残して知らせる。作り直しを書けなければ元の`.json`も残り、立て直した後にもう一度作り直す | 対応済み（テストあり: server-conversations） |
+| 会話のJSONが壊れている、形が違う | `conversationstore.ts`の`read`、`#restore` | 前は一覧、botの一覧、起動時の再開が全部止まった。画面の控えから作り直し、元は`.damaged-<時刻>`に残して知らせる。作り直しを書けなければ元の`.json`も残り、立て直した後にもう一度作り直す | 対応済み（テストあり: server-conversations） |
 | 作り直したJSONに戻らない物 | 控えにbotのセッションと担当が無い | botの続きと担当は引き継げない。知らせの文で伝える | 未対応（元の情報が無い） |
 | 会話のJSONを開けない（権限など） | `conversations.ts`の`list` | その会話だけ「読めない会話」と出す。ほかは動く | 対応済み（テストあり: server-conversations） |
-| 会話のJSONの書きかけ | `conversations.ts`の`write` | 別名に書いてから替える | 対応済み（テストなし、書き込みの途中で落とせない） |
+| 会話のJSONの書きかけ | `conversationstore.ts`の`write` | 別名に書いてから替える | 対応済み（テストなし、書き込みの途中で落とせない） |
 | 控えの最後の行が書きかけ | `events.ts`の`append` | 改行を入れてから足し、次の1件を道連れにしない | 対応済み（テストあり: server-log） |
 | 控えに出来事の形でない行がある | `events.ts`の`parse` | 捨てて、壊れていると扱う。書き直すときは、元を`.damaged-<時刻>`に残す | 対応済み（テストあり: server-log） |
 | セッションの無い会話の控えが壊れた | `conversations.ts`の`#prepare` | 前は持ち主の文が消えることがあった。読める行で書き直す | 対応済み（テストあり: server-conversations） |
 | セッションのある会話の控えが壊れた | `records.ts`の`rebuild` | 記録から作り直し、元は残す。記録にまだ無い文は画面から消えうる | 対応済み（テストあり: records）。消えうる分は未対応 |
 | 記録から作り直す処理が投げる | `conversations.ts`の`#prepare` | 前は、立て直すまでその会話を開けなかった。知らせて開き、空の控えは次に作り直す | 対応済み（テストあり: server-conversations） |
-| 会話を開く処理が失敗する | `conversations.ts`の`open`、`http.ts`の`opened` | 失敗を覚えず次に試す。いまある控えは見せる | 対応済み（テストなし、上の直しで投げる道を作れない） |
+| 会話を開く処理が失敗する | `conversations.ts`の`open`、`routes.ts`の`opened` | 失敗を覚えず次に試す。いまある控えは見せる | 対応済み（テストなし、上の直しで投げる道を作れない） |
 | 設定や定義が動いている間に壊れた | `claude.ts`の`currentPolicy` | 返事はエラーで終わって理由が出る。botの一覧は理由つきの500 | 対応済み（テストあり: server-conversationsが返事、server-httpがbotの一覧） |
-| 同上の間に、botを立てる、追加で頼む | `crew.ts`の`#bringUp`が投げる | サーバーは落ちないが、そのbotは立て直すまで動いているように見える | 未対応（`crew.ts`の担当） |
+| 同上の間に、botを立てる、追加で頼む | `botlives.ts`の`bringUp`が投げる | サーバーは落ちないが、そのbotは立て直すまで動いているように見える | 未対応（`botlives.ts`の担当） |
 | 選んだモデルの控えが壊れた | `models.ts`の`#stored` | 既定で動かす | 対応済み（テストあり: models） |
 
 ## Claude Codeの保存場所の記録
@@ -99,7 +99,7 @@ Claude Codeのセッションの外側（サーバー、ディスク、控え、
 
 | 状態 | 根拠 | 扱い | 区分 |
 | --- | --- | --- | --- |
-| SSEが切れてつなぎ直す | [H] Last-Event-ID、`http.ts`の`resumeFrom` | 続きだけを流す | 対応済み（テストあり: server-http） |
+| SSEが切れてつなぎ直す | [H] Last-Event-ID、`sse.ts`の`resumeFrom` | 続きだけを流す | 対応済み（テストあり: server-http） |
 | 切れている間に控えが欠けた、作り直された | 同上 | 前は番号がずれて、出来事が出ないままになった。idを「番号:時刻」にし、合わなければ`event: reset`を送って始めから流す | 対応済み（テストあり: server-http、server-web） |
 | つないでいる画面があるまま控えを作り直す | `events.ts`の`replace` | 足りない番号を送る。前からある番号の中身の違いは、次につなぎ直すまで残る | 対応済み（テストなし、記録が読めない状態からの作り直しでだけ起こる） |
 | 通信が止まったまま切れない（中継の途中） | `store.ts`はEventSourceの`onerror`で知る | 画面は気づかない | 未対応（keep-aliveの行は画面から見えない。出来事の形を足す必要がある） |
