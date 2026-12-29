@@ -6,9 +6,10 @@ import { workDir, workRoot } from "./workplace.ts";
 
 // 1体ごとに違う置き場と、持ち主が設定に書いた bot ごとの追記。bot-maker には定義の置き場も渡す。
 export function ownPlace(space: string, policy: Policy, { id, bot }: { id: string; bot: string }, begun = "", agentsDir = ""): string {
-  const { notes } = policy.of(bot);
+  const { notes, access, fenced, research } = policy.of(bot);
+  const saving = fenced && access === "read" && !research ? "置き場はサーバーが作ってある。読むだけの bot も、ここには Write で文書（.md、.txt、.json、.csv など）を保存できる。mkdir とリダイレクトは使えない。\n" : "";
   const definitions = bot === BOT_MAKER && agentsDir ? `bot の定義の置き場: ${agentsDir}/（足した bot は local/）` : "";
-  const place = `この呼び出し専用の作業の置き場: ${workDir(space, bot, id)}/\n${begun}`.trimEnd() + (definitions && `\n${definitions}`);
+  const place = `この呼び出し専用の作業の置き場: ${workDir(space, bot, id)}/\n${saving}${begun}`.trimEnd() + (definitions && `\n${definitions}`);
   return notes ? `${place}\n\n持ち主の設定にある、この bot への追記:\n${notes}` : place;
 }
 

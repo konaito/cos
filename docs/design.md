@@ -317,8 +317,8 @@ maxTurns: 20
 - CoSが割り振りに使うのは`description`だけです。使う場面と、しないことを書きます
 - `description`の無い定義をClaude Codeは読み込みません。画面のbotの一覧に、読み込まれない理由が出ます
 - `memory: project`を付けると、botは`~/.cos/space/.claude/agent-memory/<名前>/`に記憶を持ちます。`memory: user`はアカウントごとに分かれるので使いません
-- `memory`を付けたbotには、Claude CodeがRead、Write、Editを足します。`access`を`read`にしたbotが書けるのは、自分の記憶だけです
-- `tools`と`disallowedTools`は、設定で狭めたbotにだけ効きます。ほかのbotでは、サーバーが2つを外した定義をSDKの`agents`で渡します。ファイルより先に読まれます。`hooks`は設定に足して渡し、`memory`、`skills`、`mcpServers`、`effort`、`initialPrompt`は引き継ぎます。`permissionMode`は引き継ぎません
+- `memory`を付けたbotには、Claude CodeがRead、Write、Editを足します。`access`を`read`にしたbotが書けるのは、自分の記憶と、呼び出し専用の作業の置き場だけです
+- `tools`と`disallowedTools`は、設定で狭めたbotにだけ効きます。ほかのbotでは、サーバーが2つを外した定義をSDKの`agents`で渡します。`read`にしたbotの定義の`tools`に`Write`が無いときは、`Write`を足した定義を同じ方法で渡します（researcherと、`disallowedTools`に`Write`がある定義は除く）。ファイルより先に読まれます。`hooks`は設定に足して渡し、`memory`、`skills`、`mcpServers`、`effort`、`initialPrompt`は引き継ぎます。`permissionMode`は引き継ぎません
 - `maxTurns`でbotのターン数に上限を付けます
 - ほかのbotを呼べるのは、`cos-access: manage`の標準のbotだけです。`tools`に`Agent(<名前>, <名前>)`と書いた相手だけを`start_bot`で立てられ、相手になったbotはCoSからは直接立てられなくなります。`tools`には`mcp__cos__start_bot`などの4つも書きます。`bot-maker`の`Agent(local/*)`は足したbotの全部で、相手になってもCoSから直接立てられます
 - 制限の無いbotは、利用者のスキルを全部使えます。`skills`に名前を書くと、始まりに読み込みます。サーバーはそのスキルを作業場所にもつなぎます。探す先は`~/.agents/skills`と`~/.claude/skills`です。狭めたbotは利用者の設定を読まないので、使える利用者のスキルは、作業場所につないだ物（どれかのbotの定義の`skills`に名前がある物）だけです。`none`のbotは`Skill`を使えません
@@ -384,7 +384,7 @@ maxTurns: 20
 | 指定 | 値 | 理由 |
 | --- | --- | --- |
 | `agent` | `cos`か、botの名前 | セッション全体をその定義にする。記憶と上限は定義のとおりに効く |
-| `agents` | 定義から`tools`と`disallowedTools`を外した物 | 制限の無いbotだけ |
+| `agents` | 制限の無いbotは、定義から`tools`と`disallowedTools`を外した物。`read`のbotは、`tools`に`Write`を足した物 | `read`のbotは、定義の`tools`に`Write`が無いときだけ（「botの権限」） |
 | `systemPrompt` | 共通の決まりと置き場を足す | botだけ。定義の文の後ろに付く |
 | `cwd` | `~/.cos/space` | botがcwdで`git`や`gh`を打っても、このリポジトリに当たらない |
 | `additionalDirectories` | このリポジトリ | `.claude/agents/`を読み込ませる |
@@ -433,9 +433,9 @@ CoSのモデルとeffortは、画面の入力欄の下でも選べます（`src/
 
 定義（`.claude/agents/`）は全部の会話で共有し、botの実体は呼び出しごとに別に動きます。`start_bot`を呼ぶたびに、別のセッションの実体が立ちます。
 
-作業の置き場は、呼び出しごとに`~/.cos/space/work/<名前>/<botのID>/`です。IDは`start_bot`のときにサーバーが付けます。パスは`src/server/contract.ts`の`ownPlace`が、共通の決まりに足します。ディレクトリは、botがファイルを作るときにできます。
+作業の置き場は、呼び出しごとに`~/.cos/space/work/<名前>/<botのID>/`です。IDは`start_bot`のときにサーバーが付けます。パスは`src/server/contract.ts`の`ownPlace`が、共通の決まりに足します。ディレクトリは、botを立てたときにサーバーが作ります。
 
-置き場を分けるのは、指示の段です。hookは、botがほかの呼び出しの置き場に書くことを止めません。前に作ったディレクトリのパスを記憶に残して使い回すbot（`skill-publisher`）は、同じディレクトリに戻ります。同じリポジトリを2体が同時に直すと、そこは重なります。
+`read`にしたbotのWrite、Edit、NotebookEditは、自分の置き場の中だけを通します（「botの権限」）。ほかのbotが置き場を分けるのは指示の段で、hookは、ほかの呼び出しの置き場に書くことを止めません。前に作ったディレクトリのパスを記憶に残して使い回すbot（`skill-publisher`）は、同じディレクトリに戻ります。同じリポジトリを2体が同時に直すと、そこは重なります。
 
 cwd（`~/.cos/space`）と一時ディレクトリは、実体をまたいで共有します。verifierの合格の控えも、リポジトリとPRの番号で引くので共有です。
 
@@ -488,7 +488,7 @@ Claude Codeの`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`は使いません。上限�
 | 設定 | 柵 | できること |
 | --- | --- | --- |
 | 書かない、`write` | なし | 制限なし |
-| `read` | あり | 手元のファイルとWebを読む、読むだけのBash。書けるのは自分の記憶だけ |
+| `read` | あり | 手元のファイルとWebを読む、読むだけのBash。書けるのは自分の記憶と、呼び出し専用の作業の置き場だけ |
 | `none` | あり | Read、Grep、Globだけ。定義の`tools`がWebSearchとWebFetchだけのbotは、その2つも |
 | `fenced` | あり | 定義の役の柵。標準のbotは`cos-access`、追加のbotは`write` |
 
@@ -518,6 +518,15 @@ Claude Codeの`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`は使いません。上限�
 - `~/.cos/space/.claude/agents/`
 
 worktree（`<本体>.wt/`）は入りません。`add_bot`、`edit_bot`、`remove_bot`、`restore_bot`はサーバーが書くので、そのまま使えます。合格の控えと鍵の置き場は、読むことも止めます。`Grep`と`Glob`は、置き場の中を指す形と、`~/.cos`を起点にした`Grep`を止め、ホームや`/`からの検索は通します。`read`、`none`、researcher、柵を掛けた`manage`のbotでは、置き場より上のどのフォルダを起点にした`Grep`も止めます。このうちBashを使える`read`と`manage`のbotは、置き場を閉じた包みでBashを動かします（「Bashの包み」）。
+
+**`read`のbotが書ける作業の置き場。** 書けるのは`~/.cos/space/work/<自分の名前>/<自分の呼び出しID>/`の中だけです。呼び出しIDは、サーバーがセッションに付けた値を使います。判定は`src/server/workplace.ts`の`inOwnWork`です。
+
+- `..`を含むパスと相対パスは通しません
+- `work/`より下にシンボリックリンクがあるパスは通しません。置き場そのものや、botの名前のフォルダがリンクの場合も同じです
+- 書けるのは文書の拡張子（`.md`、`.txt`、`.json`、`.jsonl`、`.csv`、`.tsv`、`.log`、`.html`、`.svg`、`.xml`、`.yaml`、`.yml`、`.diff`、`.patch`）のファイルだけです。`.`で始まる名前は、フォルダも含めて通しません。置き場に`cd`すると、`git`は`HEAD`や`.git`を、`bun`は`bunfig.toml`を読み、書いた中身のコマンドを動かすためです
+- `CLAUDE.md`、`CLAUDE.local.md`、`AGENTS.md`、`agent-browser.json`は、拡張子が当たっても通しません。指示や設定として読み込まれるためです
+- Bashは今までどおりです。`mkdir`とリダイレクトは通りません。`scripts`に入れたスクリプトは引数を見ないので、置き場の外にも書けます
+- researcherと`none`のbotは、置き場にも書けません
 
 **researcherは読むだけ。** 定義の`cos-access: research`の役は、設定に何を書いても広がらず、`read`の柵に加えて`Bash`と`Skill`も止めます。自分の記憶への書き込みは、ほかの`read`のbotと同じです。設定の`bots.researcher.scripts`のスクリプトは動きません。
 
