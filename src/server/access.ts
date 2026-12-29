@@ -1,5 +1,5 @@
 import type { HookCallback } from "@anthropic-ai/claude-agent-sdk";
-import { ADD_BOT_TOOL, BOT_MAKER, ENTRANCE_AGENT, LEAD_TOOLS, type BotAccess } from "../shared/protocol.ts";
+import { BOT_MAKER, BOT_MAKER_TOOLS, ENTRANCE_AGENT, LEAD_TOOLS, type BotAccess } from "../shared/protocol.ts";
 import { clashes, memoryDirOf, type AgentFile } from "./agents.ts";
 import { denyFinal, writeTarget } from "./hooks.ts";
 import { isInside } from "./paths.ts";
@@ -108,7 +108,7 @@ function entranceViolation(tool: string, byOwner: boolean): string | undefined {
 export function toolViolation(tool: string, input: unknown, cwd: string, bot: string | undefined, isMain: boolean, policy: Policy, byOwner = false): string | undefined {
   if (DELEGATION.has(tool)) return `組み込みの ${tool} は使わない。bot を立てるのは start_bot`;
   if (bot === ENTRANCE_AGENT && isMain) return entranceViolation(tool, byOwner);
-  if (tool === ADD_BOT_TOOL) return bot === BOT_MAKER ? undefined : `bot を足せるのは ${BOT_MAKER} だけ`;
+  if (BOT_MAKER_TOOLS.includes(tool)) return bot === BOT_MAKER ? undefined : `足した bot を足す、直す、消す、戻すのは ${BOT_MAKER} だけ`;
   const { access, fenced, tools, memoryDir, research } = policy.of(bot);
   if (LEADING.has(tool)) return access === "manage" ? undefined : `${bot ?? "この bot"} は、ほかの bot を呼べない`;
   if (!fenced) return undefined;

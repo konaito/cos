@@ -3,6 +3,7 @@ import { BotRuns } from "./botruns.ts";
 import type { ClaimBoard } from "./claims.ts";
 import type { Config } from "./config.ts";
 import { Gate } from "./gate.ts";
+import type { Members } from "./members.ts";
 import { Permits } from "./permits.ts";
 import { ClaudeProcesses } from "./processes.ts";
 import { Slots } from "./slots.ts";
@@ -21,6 +22,8 @@ export type Floor = {
   gate: Gate;
   // 持ち主の1回の許可を待つ操作。
   permits: Permits;
+  // 会話ごとの bot。どれかの会話で動いている bot は消さない。
+  members: Set<Members>;
 };
 
 const byHome = new Map<string, Floor>();
@@ -37,6 +40,7 @@ export function floorOf(config: Config): Floor {
     load: new Map(),
     gate: new Gate(config.home),
     permits: new Permits(),
+    members: new Set(),
   };
   byHome.set(config.home, made);
   return made;

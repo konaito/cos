@@ -67,8 +67,11 @@ export class BotLives {
     const ended = Promise.withResolvers<void>();
     let life: Life;
     try {
+      const policy = currentPolicy(this.config);
+      // 消した bot を続きから動かすと、定義の無い claude が立つ。
+      if (!stopping && !policy.agents.some((agent) => agent.name === record.bot && agent.loadable)) throw new Error(`${record.bot} の定義が無い（消されたか、読めない）`);
       const claims = this.claims.of(member, paused?.claims);
-      life = { abort: new AbortController(), policy: currentPolicy(this.config), claims, startedAt: Date.now() - (paused?.ranMs ?? 0), wake: () => {}, ended: ended.promise };
+      life = { abort: new AbortController(), policy, claims, startedAt: Date.now() - (paused?.ranMs ?? 0), wake: () => {}, ended: ended.promise };
     } catch (error) {
       // 定義や設定を読めないとき。始まったと書いたままにすると、動いているように見え続ける。
       const reply = notStartedReport(member, error, earlier ?? (paused?.text || undefined));

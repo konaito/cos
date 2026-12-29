@@ -3,7 +3,7 @@ import { z } from "zod";
 import { BOT_MAKER, ENTRANCE_AGENT } from "../shared/protocol.ts";
 import type { Policy } from "./access.ts";
 import type { AgentFile } from "./agents.ts";
-import { addBotTool } from "./botmaker.ts";
+import { botMakerTools } from "./botmaker.ts";
 import type { Config } from "./config.ts";
 import { callableBots, delegationViolation } from "./delegation.ts";
 
@@ -61,5 +61,5 @@ export function entranceDesk(policy: Policy, lead: Lead): McpSdkServerConfigWith
 
 export function managerDesk(config: Config, bot: string, policy: Policy, lead: Lead): McpSdkServerConfigWithInstance {
   const tools = leadTools(lead, catalogOf(bot, policy));
-  return createSdkMcpServer({ name: "cos", alwaysLoad: true, tools: bot === BOT_MAKER ? [...tools, addBotTool(config)] : tools });
+  return createSdkMcpServer({ name: "cos", alwaysLoad: true, tools: bot === BOT_MAKER ? [...tools, ...botMakerTools(config)] : tools });
 }
