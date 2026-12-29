@@ -4,6 +4,8 @@ import type { JobStatus } from "../model/jobs.ts";
 
 const dateTime = new Intl.DateTimeFormat("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const timeOnly = new Intl.DateTimeFormat("ja-JP", { hour: "2-digit", minute: "2-digit" });
+const fullDate = new Intl.DateTimeFormat("ja-JP", { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+const exact = new Intl.DateTimeFormat("ja-JP", { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 function sameDay(a: Date, b: Date): boolean {
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
@@ -12,6 +14,15 @@ function sameDay(a: Date, b: Date): boolean {
 export function formatWhen(iso: string | number | Date, now: Date = new Date()): string {
   const date = new Date(iso);
   return sameDay(date, now) ? timeOnly.format(date) : dateTime.format(date);
+}
+
+export type ReplyTime = { iso: string; label: string; exact: string };
+
+export function replyTime(iso: string | undefined, now: Date = new Date()): ReplyTime | undefined {
+  const date = new Date(iso ?? "");
+  if (Number.isNaN(date.getTime())) return undefined;
+  const format = sameDay(date, now) ? timeOnly : date.getFullYear() === now.getFullYear() ? dateTime : fullDate;
+  return { iso: date.toISOString(), label: format.format(date), exact: exact.format(date) };
 }
 
 export function formatDateTime(iso: string | number | Date): string {

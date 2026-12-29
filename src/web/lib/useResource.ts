@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { reasonText } from "./format.ts";
 import { Latest } from "./latest.ts";
 import { useLatest } from "./useLatest.ts";
@@ -58,4 +58,15 @@ export function useNow(intervalMs: number, active = true): number {
     return () => clearInterval(timer);
   }, [intervalMs, active]);
   return now;
+}
+
+const dayNow = () => new Date().toDateString();
+
+function watchDay(onChange: () => void): () => void {
+  const timer = setInterval(onChange, 30_000);
+  return () => clearInterval(timer);
+}
+
+export function useToday(): string {
+  return useSyncExternalStore(watchDay, dayNow, dayNow);
 }

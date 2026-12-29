@@ -1,6 +1,7 @@
 import { ShimmerLabel } from "@/components/assistant-ui/elements/surfaces";
 import { Notice, type NoticeTone } from "../components/Notice.tsx";
-import { formatDuration, profileLabel } from "../lib/format.ts";
+import { formatDuration, profileLabel, replyTime } from "../lib/format.ts";
+import { useToday } from "../lib/useResource.ts";
 import { jobsOf } from "../model/queries.ts";
 import type { RunItem } from "../model/timeline.ts";
 
@@ -65,6 +66,7 @@ export function RunNotice({ run }: { run: RunItem }) {
 }
 
 export function RunMeta({ run }: { run: RunItem }) {
+  useToday();
   if (run.status === "running" || run.continued) return null;
   const facts = [
     run.durationMs !== undefined ? formatDuration(run.durationMs) : undefined,
@@ -72,9 +74,17 @@ export function RunMeta({ run }: { run: RunItem }) {
     run.model,
     profileLabel(run.profile),
   ].filter((fact): fact is string => Boolean(fact));
-  if (facts.length === 0) return null;
+  // 中断扱いの返事の endedAt は、サーバーを立て直した時刻か次の文が届いた時刻で、返事の時刻ではない。
+  const made = run.interrupted ? undefined : replyTime(run.endedAt);
+  if (!made && facts.length === 0) return null;
   return (
     <p className="text-muted-foreground text-xs" data-part="run-meta">
+      {made && (
+        <time className="whitespace-nowrap" dateTime={made.iso} title={made.exact}>
+          {made.label}
+        </time>
+      )}
+      {made && facts.length > 0 && " · "}
       {facts.join(" · ")}
     </p>
   );
