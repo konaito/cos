@@ -37,7 +37,7 @@ type Ask = TestServer["ask"];
 
 const withServer = <T>(run: (ask: Ask) => Promise<T>) =>
   withTestServer(
-    { label: "approvals", env: { COS_HOME: home, COS_BASH_GUARD: "" }, settings: { github: { owner: OWNER, commitEmail: NOREPLY, ownRepos: [`${OWNER}/cos`] } } },
+    { label: "approvals", env: { COS_HOME: home, COS_BASH_GUARD: "" }, settings: { github: { owner: OWNER, commitEmail: NOREPLY, ownRepos: [`${OWNER}/cos`] }, bots: Object.fromEntries(["dev-manager", "implementer", "verifier"].map((name) => [name, { access: "fenced" }])) } },
     async (server) => {
       server.define("dev-manager", bot("dev-manager", "Bash", "manage", RUNS));
       server.define("implementer", bot("implementer", "Bash", "implement", RUNS));

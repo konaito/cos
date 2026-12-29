@@ -1,6 +1,5 @@
 "use client";
 
-import { MarkdownText } from "@/components/assistant-ui/elements/markdown-text";
 import { TooltipIconButton } from "@/components/assistant-ui/elements/tooltip-icon-button";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -24,6 +23,8 @@ import { createContext, useContext, type ComponentProps, type ComponentType, typ
 export type ThreadComponents = {
   ToolCall: ToolCallMessagePartComponent;
   MessageStatus: ComponentType;
+  // CoS の返事の本文。
+  Text: ComponentType;
   MessageMeta: ComponentType;
 };
 
@@ -268,7 +269,7 @@ const ComposerAction: FC<{ actions: ReactNode }> = ({ actions }) => {
 };
 
 const AssistantMessage: FC = () => {
-  const { ToolCall, MessageStatus, MessageMeta } = useThreadComponents();
+  const { ToolCall, MessageStatus, MessageMeta, Text } = useThreadComponents();
 
   return (
     <MessagePrimitive.Root
@@ -286,7 +287,7 @@ const AssistantMessage: FC = () => {
               case "group-tool":
                 return <div className="flex flex-col gap-2 empty:hidden">{children}</div>;
               case "text":
-                return <MarkdownText />;
+                return <Text />;
               case "tool-call":
                 return <ToolCall {...part} />;
               default:

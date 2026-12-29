@@ -6,7 +6,6 @@ import { App } from "../src/server/app.ts";
 import { loadConfig } from "../src/server/config.ts";
 import { createFetch } from "../src/server/http.ts";
 import { MAX_WORK_IMAGE_BYTES, workImage } from "../src/server/workimage.ts";
-import { relay } from "../src/site/lib/relay.ts";
 
 const root = mkdtempSync(join(tmpdir(), "cos-files-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -86,14 +85,9 @@ describe("GET /api/files", () => {
   const host = `127.0.0.1:${config.port}`;
   const get = (path: string, headers: Record<string, string> = {}) => handle(new Request(`http://${host}/api/files?path=${encodeURIComponent(path)}`, { headers: { host, ...headers } }));
 
-  test("中継を通しても、中身と守りの見出しが変わらない", async () => {
-    const send = (async (target: URL, sent: RequestInit) => {
-      const headers = new Headers(sent.headers);
-      headers.set("host", host);
-      return handle(new Request(`http://${host}${target.pathname}${target.search}`, { ...sent, headers }));
-    }) as unknown as typeof fetch;
+  test("中身に、守りの見出しを付けて返す", async () => {
     const path = put(join(dir, "図 1.svg"), SVG);
-    const response = await relay(new Request(`https://cos.example.com/api/files?path=${encodeURIComponent(path)}`), { apiOrigin: "https://cos-api.example.com", clientId: "a", clientSecret: "b" }, send);
+    const response = await get(path);
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("image/svg+xml");
     expect(response.headers.get("x-content-type-options")).toBe("nosniff");
@@ -102,7 +96,7 @@ describe("GET /api/files", () => {
     expect(response.headers.get("cross-origin-resource-policy")).toBe("same-origin");
     expect(await response.text()).toBe(SVG);
 
-    const png = await relay(new Request(`https://cos.example.com/api/files?path=${encodeURIComponent(put(join(dir, "b.png"), PNG))}`), { apiOrigin: "https://cos-api.example.com", clientId: "a", clientSecret: "b" }, send);
+    const png = await get(put(join(dir, "b.png"), PNG));
     expect(Buffer.from(await png.arrayBuffer())).toEqual(PNG);
   });
 

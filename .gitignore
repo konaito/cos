@@ -5,6 +5,7 @@ dist/
 .env.*
 *.log
 .DS_Store
+# 前の版が作った物。無視をやめると、残っている checkout で自動の更新が止まる
 .void/
 .void-wrangler.jsonc
 .cloudflare/

@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import type { Effort } from "../shared/protocol.ts";
 import { cosHome, readSettings, settingsPath, type Settings, type Tracker } from "./settings.ts";
 
-function intEnv(name: string, fallback: number): number {
+function intEnv<F extends number | undefined>(name: string, fallback: F): number | F {
   const raw = process.env[name];
   if (raw === undefined || raw === "") return fallback;
   const n = Number(raw);
@@ -48,16 +48,16 @@ export type Config = {
   bashGuard?: string;
   tracker?: Tracker;
   maxTurns: number;
-  maxBots: number;
+  // 無ければ、同時に動く bot の数に上限は無い。
+  maxBots?: number;
   allowedOrigins: string[];
-  publicHosts: string[];
 };
 
 // 決めないとアカウントごとの既定になり、同じ依頼でも Sonnet と Opus が替わる。選んだ根拠は docs/design.md の「モデル」。
 const DEFAULT_MODEL = "sonnet";
 
-// 選んだ根拠は docs/design.md の「同時に動く数」。
-const DEFAULT_MAX_BOTS = 8;
+// 足してよい Origin は手元だけ。前の版の常駐が残した外の Origin は、環境変数にあっても通さない。
+const LOCAL_ORIGIN = /^http:\/\/(127\.0\.0\.1|localhost):\d+$/;
 
 const GITHUB_REMOTE = /github\.com[:/]([\w-]+\/[\w.-]+?)(?:\.git)?\/?$/i;
 
@@ -107,13 +107,12 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     bashGuard: bashGuard || undefined,
     tracker: settings.tracker,
     maxTurns: intEnv("COS_MAX_TURNS", 40),
-    maxBots: intEnv("COS_MAX_BOTS", settings.maxBots ?? DEFAULT_MAX_BOTS),
+    maxBots: intEnv("COS_MAX_BOTS", settings.maxBots),
     allowedOrigins: [
       `http://127.0.0.1:${port}`,
       `http://localhost:${port}`,
-      ...listEnv("COS_ALLOWED_ORIGINS"),
+      ...listEnv("COS_ALLOWED_ORIGINS").filter((origin) => LOCAL_ORIGIN.test(origin)),
     ],
-    publicHosts: listEnv("COS_PUBLIC_HOSTS"),
     ...overrides,
   };
 }

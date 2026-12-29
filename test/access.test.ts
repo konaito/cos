@@ -10,53 +10,68 @@ import { EventLogs } from "../src/server/events.ts";
 import { denyAgentsDirWrites } from "../src/server/guard.ts";
 import { parseSettings } from "../src/server/settings.ts";
 import { foreignAgents } from "../src/server/space.ts";
-import { defaults, local, policyOf, ROOT, signal, SPACE, type HookOutput } from "./support.ts";
+import { defaults, FENCED, local, policyOf, ROOT, signal, SPACE, type HookOutput } from "./support.ts";
 
 const verdict = (tool: string, name: string, rules: ReturnType<typeof policyOf>, input: unknown = { file_path: "/tmp/a" }) => toolViolation(tool, input, "/tmp", name, false, rules);
 
-describe("追加の bot の権限", () => {
-  const full = local("extra", "tools: Read, Write, Edit, Bash, WebFetch\ncos-access: write");
-  test("何も書かなければ読むだけ。定義に cos-access と書いても広がらない", () => {
-    const rules = policyOf([...defaults, full]);
-    for (const tool of ["Write", "Edit", "Bash", "WebFetch", "Agent", "mcp__x__y"]) expect(verdict(tool, "extra", rules)).toBeString();
-    for (const tool of ["Read", "Grep", "Glob"]) expect(verdict(tool, "extra", rules)).toBeUndefined();
-    expect(rules.missing(full)).toBe("write");
-  });
-  test("設定で許したときだけ広がる", () => {
-    const rules = policyOf([...defaults, full], { extra: { access: "write" } });
-    expect(verdict("Write", "extra", rules)).toBeUndefined();
-    expect(rules.missing(full)).toBeUndefined();
-  });
-  test("Web だけの bot は Web を読めるが、手元と Web の両方は許しが要る", () => {
-    const web = local("web", "tools: WebSearch, WebFetch");
-    const both = local("both", "tools: Read, WebFetch");
-    const rules = policyOf([web, both]);
-    expect(verdict("WebFetch", "web", rules)).toBeUndefined();
-    expect(rules.missing(web)).toBeUndefined();
-    expect(verdict("WebFetch", "both", rules)).toBeString();
-    expect(rules.missing(both)).toBe("read");
-  });
-  test("hook や MCP を書いた定義と、道具を書かない定義は、書き込みの許しが要ると出す", () => {
-    for (const fields of ["tools: Read\nhooks: {}", "tools: Read\nmcpServers: {}", ""]) {
-      const agent = local("odd", fields);
-      expect(policyOf([agent]).missing(agent)).toBe("write");
+describe("bot の権限", () => {
+  const extra = local("extra", "tools: Read\ndisallowedTools: Bash\ncos-access: read");
+  const ANY = ["Read", "Write", "Edit", "Bash", "WebFetch", "Skill", "mcp__x__y"];
+
+  test("設定が無ければ、定義の tools や cos-access に関係なく、何でも使える", () => {
+    const rules = policyOf([...defaults, extra]);
+    for (const name of ["extra", "progress", "skill-publisher", "implementer", "verifier", "dev-manager"]) {
+      expect(rules.of(name).fenced).toBe(false);
+      for (const tool of ANY) expect(verdict(tool, name, rules)).toBeUndefined();
     }
+  });
+  test("定義の cos-access は、役だけを決める", () => {
+    const rules = policyOf([...defaults, local("boss", "cos-access: manage")]);
+    expect(["dev-manager", "implementer", "verifier", "progress", "boss"].map((name) => rules.of(name).access)).toEqual(["manage", "implement", "verify", "write", "write"]);
+  });
+  test("組み込みの Agent と、add_bot は、どの bot も使わない。bot を立てられるのはマネージャーだけ", () => {
+    const rules = policyOf([...defaults, extra]);
+    for (const tool of ["Agent", "Task", "mcp__cos__add_bot"]) expect(verdict(tool, "extra", rules)).toBeString();
+    expect(verdict("mcp__cos__start_bot", "extra", rules)).toBeString();
+    expect(verdict("mcp__cos__start_bot", "dev-manager", rules)).toBeUndefined();
+  });
+  test("入口の CoS は、設定に何を書いても bot を立てる道具だけ", () => {
+    const settings: Parameters<typeof policyOf>[1][] = [{}, { cos: { access: "write" } }];
+    for (const bots of settings) {
+      const rules = policyOf(defaults, bots);
+      expect(toolViolation("Bash", {}, "/tmp", "cos", true, rules)).toBeString();
+      expect(toolViolation("mcp__cos__start_bot", {}, "/tmp", "cos", true, rules)).toBeUndefined();
+    }
+  });
+  test("設定の none は、手元を読むだけ", () => {
+    const rules = policyOf([...defaults, extra], { extra: { access: "none" }, implementer: { access: "none" } });
+    for (const name of ["extra", "implementer"]) {
+      for (const tool of ["Write", "Edit", "Bash", "WebFetch", "mcp__x__y"]) expect(verdict(tool, name, rules)).toBeString();
+      for (const tool of ["Read", "Grep", "Glob"]) expect(verdict(tool, name, rules)).toBeUndefined();
+    }
+  });
+  test("設定の read は、読むことと自分の記憶への書き込みだけ", () => {
+    const rules = policyOf(defaults, { "skill-publisher": { access: "read" } });
+    for (const tool of ["Bash", "WebFetch", "Read"]) expect(verdict(tool, "skill-publisher", rules)).toBeUndefined();
+    expect(verdict("mcp__x__y", "skill-publisher", rules)).toBeString();
+    expect(verdict("Write", "skill-publisher", rules, { file_path: join(SPACE, ".claude/agent-memory/skill-publisher/MEMORY.md") })).toBeUndefined();
+    expect(verdict("Write", "skill-publisher", rules, { file_path: join(SPACE, ".claude/agent-memory/researcher/MEMORY.md") })).toBeString();
+  });
+  test("設定の write は、何も書かないのと同じ", () => {
+    expect(policyOf([extra], { extra: { access: "write" } }).of("extra")).toEqual(policyOf([extra]).of("extra"));
+  });
+  test("設定の fenced は、定義の役の柵を掛ける", () => {
+    const rules = policyOf([...defaults, extra], FENCED);
+    expect(["progress", "implementer"].map((name) => [rules.of(name).access, rules.of(name).fenced])).toEqual([["read", true], ["implement", true]]);
+    expect(policyOf([extra], { extra: { access: "fenced" } }).of("extra")).toMatchObject({ access: "write", fenced: true });
   });
   test("設定に manage や implement は書けない", () => {
     expect(() => parseSettings({ bots: { extra: { access: "manage" } } })).toThrow("bots.extra.access");
     expect(() => parseSettings({ bots: { extra: { acess: "write" } } })).toThrow();
   });
-  test("標準の bot の権限は、設定では変わらない", () => {
-    expect(policyOf(defaults, { progress: { access: "write" } }).of("progress").access).toBe("read");
-  });
   test("知らない名前と、名前の無い呼び出しは、いちばん狭い", () => {
     expect(verdict("Bash", "ghost", policyOf(defaults))).toBeString();
-    expect(policyOf(defaults).of("constructor").access).toBe("none");
-  });
-  test("researcher が書けるのは、自分の記憶だけ", () => {
-    const rules = policyOf(defaults);
-    expect(verdict("Write", "researcher", rules, { file_path: join(SPACE, ".claude/agent-memory/researcher/MEMORY.md") })).toBeUndefined();
-    expect(verdict("Write", "researcher", rules, { file_path: join(SPACE, ".claude/agent-memory/skill-publisher/MEMORY.md") })).toBeString();
+    expect(policyOf(defaults).of("constructor")).toMatchObject({ access: "none", fenced: true });
   });
 });
 
@@ -97,9 +112,9 @@ test("作業場所の側の定義を見つける", () => {
   expect(foreignAgents(space, home)).toEqual([join(planted, "researcher.md")]);
 });
 
-test("どの bot も、設定ファイルと追加の定義を書けない", async () => {
+test("柵を掛けた bot は、設定ファイルと追加の定義を書けない", async () => {
   const places = { agentsRoot: ROOT, home: "/nowhere/a/.cos", space: "/nowhere/a/.cos/space", settingsFile: "/nowhere/a/.cos/config.json" };
-  const rules = policyOf([...defaults, local("extra")], { extra: { access: "write" } });
+  const rules = policyOf([...defaults, local("extra")], { ...FENCED, extra: { access: "fenced" } });
   const decide = async (agent_type: string, tool_name: string, tool_input: unknown) =>
     ((await denyAgentsDirWrites(rules, places)({ hook_event_name: "PreToolUse", cwd: "/tmp", agent_type, tool_name, tool_input } as never, "t", signal)) as HookOutput).hookSpecificOutput?.permissionDecision;
   for (const name of ["extra", "implementer", "skill-publisher"]) {

@@ -1,7 +1,7 @@
 import { existsSync, openSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { LogEvent, ServerState } from "../../../../../src/shared/protocol.ts";
-import { CLAUDE_DIR, PROFILE, PUBLIC_HOST, REPO, RUN_DIR, saveState, type State } from "./place.ts";
+import { CLAUDE_DIR, PROFILE, REPO, RUN_DIR, saveState, type State } from "./place.ts";
 import { alive, die, environmentOf, listenersOn, sleep, stopProcess } from "./process.ts";
 
 export function usesFakeClaude(state: State): boolean {
@@ -41,7 +41,7 @@ export function readLog(state: State, id: string): LogEvent[] {
 }
 
 const ENTRY = "src/server/index.ts";
-type ServerPlace = Pick<State, "home" | "agentsRoot" | "camHome" | "port" | "siteUrl">;
+type ServerPlace = Pick<State, "home" | "agentsRoot" | "camHome" | "port">;
 
 function serverEnvironment(state: ServerPlace): Record<string, string> {
   const env: Record<string, string> = {};
@@ -54,8 +54,6 @@ function serverEnvironment(state: ServerPlace): Record<string, string> {
     COS_SPACE: join(state.home, "space"),
     COS_AGENTS_ROOT: state.agentsRoot,
     COS_PORT: String(state.port),
-    COS_PUBLIC_HOSTS: PUBLIC_HOST,
-    COS_ALLOWED_ORIGINS: state.siteUrl,
     COS_PROFILE: PROFILE,
     COS_BASH_GUARD: "",
     COS_MAX_BOTS: "16",

@@ -2,6 +2,7 @@ import { useAuiState } from "@assistant-ui/react";
 import type { ThreadComponents } from "@/components/assistant-ui/elements/thread.aui";
 import type { DelegateArtifact, RunMeta as RunMetaData, ToolArtifact } from "../model/thread.ts";
 import type { RunItem } from "../model/timeline.ts";
+import { ReplyText } from "./ReplyText.tsx";
 import { RunActivity, RunMeta, RunNotice } from "./RunFooter.tsx";
 import { ToolStepView } from "./ToolStepView.tsx";
 
@@ -32,4 +33,4 @@ function MessageMeta() {
   return run ? <RunMeta run={run} /> : null;
 }
 
-export const MESSAGE_PARTS: ThreadComponents = { ToolCall: ToolPart, MessageStatus, MessageMeta };
+export const MESSAGE_PARTS: ThreadComponents = { ToolCall: ToolPart, MessageStatus, MessageMeta, Text: ReplyText };

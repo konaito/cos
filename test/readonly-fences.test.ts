@@ -50,6 +50,17 @@ describe("読むだけの bot に掛かる柵をまとめて", () => {
     "for n in 1; do echo $n; gh issue list -R alice/x; done",
     "n=2; gh pr view $n -R alice/x",
     "gh pr view 1 -R alice/x; for n in 2; do gh pr view $n -R alice/x; done",
+    // 足したコマンドと形でも、署名の鍵の置き場は読めない
+    "diff ../approvals/key /dev/null",
+    "cmp ../approvals/key /dev/null",
+    "shasum ../approvals/key",
+    "file ../approvals/key",
+    "du -a ../approvals",
+    "sed -n '1,20p' ../approvals/key",
+    "git grep --no-index x ../approvals",
+    "test -s ../approvals/key",
+    "cat </dev/null ../approvals/key",
+    "for n in 1; do grep -r x ../approvals; done",
   ];
   for (const command of denied) test(`止める: ${command}`, async () => expect(await verdict(command)).toBe("deny"));
 
@@ -60,7 +71,7 @@ describe("読むだけの bot に掛かる柵をまとめて", () => {
   ];
   for (const command of allowed) test(`通す: ${command}`, async () => expect(await verdict(command)).toBe("pass"));
 
-  // trust.ts は読むだけでない bot にも掛かる。変数を書き換える組み込みがあれば、書いてある値を信じない。
+  // trust.ts は、柵を掛けた bot なら読むだけでなくても掛かる。変数を書き換える組み込みがあれば、書いてある値を信じない。
   const rewrites = [
     "n=1; read n; gh pr view $n -R alice/x",
     "n=1; export n=2; gh pr view $n -R alice/x",

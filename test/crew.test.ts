@@ -328,6 +328,52 @@ describe("1体ごとに切り離す", () => {
     expect(most).toBe(2);
     expect(manager.jobs().every((job) => job.status === "done")).toBe(true);
   });
+
+  test("同時に動く数の上限は、設定が無ければ無く、config.example.json を写しても掛からない", () => {
+    const env = process.env.COS_MAX_BOTS;
+    delete process.env.COS_MAX_BOTS;
+    try {
+      for (const settingsFile of [join(tmpdir(), "cos-no-settings.json"), join(import.meta.dir, "..", "config.example.json")]) {
+        expect(loadConfig({ settingsFile }).maxBots).toBeUndefined();
+      }
+      process.env.COS_MAX_BOTS = "3";
+      expect(loadConfig({ settingsFile: join(tmpdir(), "cos-no-settings.json") }).maxBots).toBe(3);
+    } finally {
+      if (env === undefined) delete process.env.COS_MAX_BOTS;
+      else process.env.COS_MAX_BOTS = env;
+    }
+  });
+
+  test("何も設定しなければ、返らない bot があっても、9体以上が同時に始まって終わる", async () => {
+    const stuck = gate();
+    const rest = gate();
+    const names = Array.from({ length: 12 }, (_, n) => `${n + 1}`);
+    let now = 0;
+    const { manager } = world(
+      async ({ bot, use, text, wait }) => {
+        if (bot === "cos") {
+          if (text === "頼む") await use("start_bot", { bot: "researcher", title: "固まる", prompt: "固まる" });
+          if (text === "続けて頼む") await Promise.all(names.map((name) => use("start_bot", { bot: "researcher", title: name, prompt: name })));
+          return "受けた";
+        }
+        now++;
+        await wait(text === "固まる" ? stuck.promise : rest.promise);
+        now--;
+        return "できた";
+      },
+      { maxBots: loadConfig({ settingsFile: join(tmpdir(), "cos-no-settings.json") }).maxBots },
+    );
+    const { id } = manager.create();
+    manager.send(id, "頼む");
+    await until(() => now === 1);
+    manager.send(id, "続けて頼む");
+    await until(() => now === names.length + 1);
+    rest.resolve();
+    await until(() => manager.jobs().filter((job) => job.status === "done").length === names.length);
+    expect(manager.jobs().filter((job) => job.status === "running").map((job) => job.description)).toEqual(["固まる"]);
+    stuck.resolve();
+    await manager.settled(id);
+  });
 });
 
 describe("渡せる相手と権限は広がらない", () => {

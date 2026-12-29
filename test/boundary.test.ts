@@ -1,5 +1,5 @@
-// 画面に出すためだけのコードと型を、残りから離しておく試験。この試験は持ち主がマージする側に残す。
-// bot がマージできるのは views.ts だけ。display.ts は見張りと同じプロセスで動き、ここをすり抜ける書き方ができるので、持ち主がマージする（docs/design.md の「CoS自身のリポジトリ」）。
+// 画面に出すためだけのコードと型を、残りから離しておく試験。
+// display.ts は、受け取った物だけから返す。views.ts は型だけで、実行時に読み込まれない（docs/design.md の「CoS自身のリポジトリ」）。
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -91,8 +91,8 @@ describe("画面に返す型（views.ts）", () => {
     expect(runtimeCodeOf(`${await read("src/shared/views.ts")}\n${added}\n`)).not.toBe("");
   });
 
-  test("サーバーもサイトも、実行時には読み込まない", async () => {
-    const paths = sources("src/server", "src/shared", "src/site", "scripts");
+  test("サーバーは、実行時には読み込まない", async () => {
+    const paths = sources("src/server", "src/shared", "scripts");
     expect(paths).toContain("src/shared/protocol.ts");
     for (const path of paths) expect([path, (await loadedBy(path)).filter((from) => from.endsWith("/views.ts"))]).toEqual([path, []]);
   });

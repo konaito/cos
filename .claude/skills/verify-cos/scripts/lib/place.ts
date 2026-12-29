@@ -13,8 +13,6 @@ export const GH_ANSWER = join(RUN_DIR, "gh-answer");
 // 偽の claude が会話の記録を置き、サーバーが読む場所。本物の ~/.claude は使わない。
 export const CLAUDE_DIR = join(RUN_DIR, "claude");
 
-export const PUBLIC_HOST = "cos-api.verify";
-
 export type State = {
   pid: number;
   port: number;
@@ -28,8 +26,6 @@ export type State = {
   evidenceDir: string;
   startedAt: string;
   copiedRecords: number;
-  sitePid: number;
-  siteUrl: string;
 };
 
 export function mainCheckout(): string {
