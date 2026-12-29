@@ -124,7 +124,7 @@ botの定義は、Claude Codeの[subagent](https://code.claude.com/docs/en/sub-a
 | --- | --- |
 | dev-manager | 自分のリポジトリの修正や追加と、新しいプロジェクトの立ち上げを受け持つ。コードは下の2体に渡し、検証に通ったPRをマージする |
 | implementer | worktreeでコードを書き、試験を流し、PRを出す |
-| verifier | PRの差分を読み、試験を自分で流して、合格か不合格かを返す |
+| verifier | PRの差分を読み、足りない試験を流して、合格か不合格かを返す |
 | progress | 自分のプロジェクトと仕事の進み具合を、手元とGitHubから読んで答える |
 | researcher | Webを調べて、出典つきのまとめを返す |
 | skill-publisher | 渡された本文をAgent Skillにして、privateのGitHubリポジトリに上げる |

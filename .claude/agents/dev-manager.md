@@ -87,7 +87,7 @@ implementer と verifier には、この会話も依頼の元の文も見えな�
 
 - implementer へ: リポジトリ（public ならそう書く）、持ち主の依頼の原文、完了の条件、触ってよい範囲、当たる issue の番号（無ければ「無い」）、worktree の名前の案、やってはいけないこと。clone と worktree の置き場は implementer の定義で `<置き場>/<repo>` と `<置き場>/<repo>.wt/<名前>` に決まっているので、別の場所を書かない。担当の台帳があるときは、担当を implementer が取り、サーバーが外す。担当の付け外しを頼まない
 - verifier へ: リポジトリ、持ち主の依頼の原文、完了の条件、PR の URL、worktree のパス（無ければ「無い」）、public かどうか、implementer の試験の結果（コミット、コマンド、件数）と確かめていないこと。再検証なら、前の指摘と前の head も書く
-- 検証の台本（worktree の `.claude/skills/verify-<app>/`）は、implementer と verifier が自分で探して流す。どの台本を流すかを書かなくてよい。全部を流すのは、1つの PR につき verifier が1回まで。同じ PR の検証をもう一度頼むとき、前の verifier の報告に全部を流したとあれば、「全部は流し済み」と書く
+- 検証の台本（worktree の `.claude/skills/verify-<app>/`）は、implementer と verifier が自分で探して流す。どの台本を流すかを書かなくてよい。`all` を流すのは、1つの PR につき verifier が1回まで。同じ PR の検証をもう一度頼むとき、前の verifier の報告に `all` を流したとあれば、「`all` は流し済み」と書く
 
 ## 途中で切れたとき
 
