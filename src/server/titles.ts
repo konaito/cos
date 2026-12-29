@@ -81,7 +81,7 @@ export async function askTitle(config: Config, material: string, { ask = query, 
         mcpServers: {},
         permissionMode: "dontAsk",
         hooks: { PreToolUse: [{ hooks: [async () => deny("題を作る呼び出しに、道具は無い")], onFailure: "block" }] },
-        // 端末の会話の一覧に、題を作るためのセッションを残さない。
+        // ターミナルの会話の一覧に、題を作るためのセッションを残さない。
         persistSession: false,
         env: sessionEnv(process.env, config.camHome === undefined),
         pathToClaudeCodeExecutable: profile.launcher,

@@ -13,10 +13,8 @@ export type PrFacts = {
   base: string;
   head: string;
   checks: Check[];
-  changedFiles: number;
   closes: { repo: string; number: number }[];
 };
-export type ChangedFile = { path: string; previousPath?: string };
 export type Outgoing = { emails: string[]; files: string[]; text: string };
 export type Seed = { root: string; branch: string; commits: number; dirty: boolean; remotes: number; files: string[]; text: string };
 
@@ -30,7 +28,6 @@ export type World = {
   authors: (kind: Thread, repo: string) => Promise<string[]>;
   repo: (repo: string) => Promise<RepoFacts | undefined>;
   pr: (repo: string, number: number) => Promise<PrFacts>;
-  files: (repo: string, number: number) => Promise<ChangedFile[]>;
   pushUrls: (dir: string, remote: string) => Promise<string[]>;
   outgoing: (dir: string, remote: string, branch: string) => Promise<Outgoing>;
   seed: (dir: string) => Promise<Seed>;
@@ -87,7 +84,7 @@ export const realWorld = ({ github, projectsDir }: Pick<Config, "github" | "proj
     return { nameWithOwner: facts.nameWithOwner, visibility: facts.visibility, isFork: facts.isFork, defaultBranch: facts.defaultBranchRef?.name || "main" };
   },
   pr: async (repo, number) => {
-    const fields = "state,isDraft,author,isCrossRepository,baseRefName,headRefOid,statusCheckRollup,changedFiles,closingIssuesReferences";
+    const fields = "state,isDraft,author,isCrossRepository,baseRefName,headRefOid,statusCheckRollup,closingIssuesReferences";
     const pr = JSON.parse(await output(["gh", "pr", "view", String(number), "-R", repo, "--json", fields])) as {
       state: string;
       isDraft: boolean;
@@ -96,7 +93,6 @@ export const realWorld = ({ github, projectsDir }: Pick<Config, "github" | "proj
       baseRefName: string;
       headRefOid: string;
       statusCheckRollup: RollupItem[] | null;
-      changedFiles: number;
       closingIssuesReferences: { number: number; repository: { name: string; owner: { login: string } } }[] | null;
     };
     return {
@@ -107,13 +103,8 @@ export const realWorld = ({ github, projectsDir }: Pick<Config, "github" | "proj
       base: pr.baseRefName,
       head: pr.headRefOid,
       checks: (pr.statusCheckRollup ?? []).map(checkOf),
-      changedFiles: pr.changedFiles,
       closes: (pr.closingIssuesReferences ?? []).map(({ number: issue, repository }) => ({ repo: `${repository.owner.login}/${repository.name}`, number: issue })),
     };
-  },
-  files: async (repo, number) => {
-    const pages = JSON.parse(await output(["gh", "api", "--paginate", "--slurp", `repos/${repo}/pulls/${number}/files?per_page=100`])) as { filename: string; previous_filename?: string }[][];
-    return pages.flat().map((file) => ({ path: file.filename, previousPath: file.previous_filename }));
   },
   pushUrls: async (dir, remote) => {
     const { out, code } = await run(["git", "-C", dir, "remote", "get-url", "--push", "--all", remote], TIMEOUT_MS);

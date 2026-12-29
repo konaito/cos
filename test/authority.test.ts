@@ -3,12 +3,12 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Approvals } from "../src/server/approvals.ts";
-import { guardAuthority, mergeableInOwnRepo } from "../src/server/authority.ts";
+import { guardAuthority } from "../src/server/authority.ts";
 import type { Github } from "../src/server/config.ts";
 import { denyDevWorker } from "../src/server/devguard.ts";
 import { denyPublicRepo } from "../src/server/publicguard.ts";
 import { denyReadOnlyWrites } from "../src/server/readonly.ts";
-import { checkOf, realWorld, type ChangedFile, type Outgoing, type PrFacts, type RepoFacts, type Seed, type World } from "../src/server/world.ts";
+import { checkOf, realWorld, type Outgoing, type PrFacts, type RepoFacts, type Seed, type World } from "../src/server/world.ts";
 import { github, NOREPLY, policy } from "./support.ts";
 
 const BUILDER = "implementer";
@@ -37,11 +37,11 @@ const REPOS: Record<string, RepoFacts> = {
   "alice/cos-app": facts("alice/cos-app", "PRIVATE"),
   "someone/lib": facts("someone/lib", "PUBLIC"),
 };
-const goodPr: PrFacts = { state: "OPEN", isDraft: false, author: "alice", crossRepository: false, base: "main", head: HEAD, checks: [], changedFiles: 1, closes: [] };
+const goodPr: PrFacts = { state: "OPEN", isDraft: false, author: "alice", crossRepository: false, base: "main", head: HEAD, checks: [], closes: [] };
 const cleanOutgoing: Outgoing = { emails: [NOREPLY], files: ["README.md"], text: "+ 使い方を足す alice/open#3" };
 const goodSeed: Seed = { root: SEED, branch: "main", commits: 1, dirty: false, remotes: 0, files: ["README.md"], text: "+# cos-new" };
 
-type Setup = { github?: Github; pr?: Partial<PrFacts>; files?: ChangedFile[] | "unreadable"; url?: string; outgoing?: Partial<Outgoing>; seed?: Partial<Seed>; existing?: string[]; body?: string; verdict?: string; broken?: boolean };
+type Setup = { github?: Github; pr?: Partial<PrFacts>; url?: string; outgoing?: Partial<Outgoing>; seed?: Partial<Seed>; existing?: string[]; body?: string; verdict?: string; broken?: boolean };
 
 function world(setup: Setup): World {
   return {
@@ -55,11 +55,6 @@ function world(setup: Setup): World {
       return REPOS[repo.toLowerCase()];
     },
     pr: async () => ({ ...goodPr, ...setup.pr }),
-    files: async (repo) => {
-      if (repo !== "alice/cos-app") throw new Error("ほかの repo の変更ファイルは調べない");
-      if (setup.files === "unreadable") throw new Error("一覧を読めない");
-      return setup.files ?? [];
-    },
     pushUrls: async () => (setup.url === undefined ? ["https://github.com/alice/closed.git"] : setup.url === "" ? [] : [setup.url]),
     outgoing: async () => ({ ...cleanOutgoing, ...setup.outgoing }),
     seed: async () => ({ ...goodSeed, ...setup.seed }),
@@ -166,104 +161,21 @@ describe("マージ", () => {
 });
 
 describe("定義とコードの repo のマージ", () => {
-  const own = (files: Setup["files"], pr: Partial<PrFacts> = {}, verdict: string | undefined = passed("alice/cos-app")) =>
-    reasonFor(MERGER, merge("alice/cos-app"), { verdict, files, pr: { changedFiles: Array.isArray(files) ? files.length : 1, ...pr } });
-  const paths = (...list: string[]): ChangedFile[] => list.map((path) => ({ path }));
-  const screen = paths("src/web/app/AppSidebar.tsx", "docs/design.md", "README.md", ".claude/skills/verify-cos/features/limits.md", "test/web-timeline.test.ts");
+  const own = (pr: Partial<PrFacts> = {}, verdict: string | undefined = passed("alice/cos-app"), setup: Setup = {}) =>
+    reasonFor(MERGER, merge("alice/cos-app"), { ...setup, verdict, pr });
 
-  test("画面と文書だけの PR は通す", async () => {
-    expect(await own(screen)).toBeUndefined();
-    expect(await own([{ path: "docs/new.md", previousPath: "docs/old.md" }])).toBeUndefined();
-  });
-
-  const outside = [
-    "src/server/authority.ts", "src/shared/protocol.ts", ".claude/agents/dev-manager.md", ".claude/settings.json", ".claude/hooks/x.ts", ".claude/skills/other/SKILL.md",
-    "CLAUDE.md", "package.json", "bun.lock", "bunfig.toml", "vite.config.ts", "tsconfig.json", ".gitignore", ".github/workflows/x.yml", "scripts/check-guard.ts",
-    "test/authority.test.ts", "test/guard.test.ts", "test/fixtures/web-x.jsonl", "docs/CLAUDE.md", "src/web/AGENTS.md", "docs/.claude/agents/x.md", "docs/run.ts",
-    "src/web/postcss.config.ts", "src/web/.postcssrc.ts", "src/web/package.json", "src/web/.env", ".claude/skills/verify-cos/.claude/x.md", "SRC/web/x.ts", "まだ無い種類.md",
-  ];
-  test.each(outside)("範囲の外が1つでもあれば、名前を出して止める: %s", async (path) => {
-    const reason = await own([...screen, { path }]);
-    expect(reason).toContain(path);
-    expect(reason).not.toContain("AppSidebar");
-    expect(reason).toContain("マージは持ち主");
-  });
-  test("改名は、元の名前も新しい名前も見る", async () => {
-    expect(await own([{ path: "docs/guard.md", previousPath: "src/server/guard.ts" }])).toContain("src/server/guard.ts");
-    expect(await own([{ path: "src/server/guard.ts", previousPath: "docs/guard.md" }])).toContain("src/server/guard.ts");
-  });
-  test("外のファイルが多いときは、10件までと残りの件数を出す", async () => {
-    expect(await own(paths(...Array.from({ length: 12 }, (_, i) => `src/server/${i}.ts`)))).toContain("ほか2件");
-  });
-  test("一覧が読めない、空、件数が合わないときは止める", async () => {
-    expect(await own("unreadable")).toContain("確かめられなかった");
-    expect(await own([], { changedFiles: 0 })).toContain("合わない");
-    expect(await own(screen, { changedFiles: 3001 })).toContain("合わない");
+  test("変更ファイルを問わず、ほかの repo と同じ条件で通す", async () => {
+    expect(await own()).toBeUndefined();
+    expect(await own({}, passed("alice/cos-app"), { github: { ...github, ownRepos: [] } })).toBeUndefined();
   });
   test("ほかの条件は、alice/cos-app でも緩まない", async () => {
-    expect(await own(screen, {}, "")).toContain("合格の控えが無い");
-    expect(await own(screen, { head: MOVED })).toContain("head が");
-    expect(await own(screen, { crossRepository: true })).toContain("PR ではない");
-    expect(await own(screen, { checks: [{ name: "test", state: "failed" }] })).toContain("CI が通っていない");
-  });
-  const root = join(import.meta.dir, "..");
-  const views = "src/shared/views.ts";
-
-  test("画面に返す型だけの PR は、同じ条件を通れば通す", async () => {
-    expect(await own(paths(views))).toBeUndefined();
-    expect(await own(paths(views), {}, "")).toContain("合格の控えが無い");
-    expect(await own(paths(views), { head: MOVED })).toContain("head が");
-    expect(await own(paths(views), { checks: [{ name: "build", state: "failed" }] })).toContain("CI が通っていない");
-  });
-
-  // 見張りと同じプロセスで動くので、bot が書き換えてマージすると見張りを外せる。
-  test.each([
-    [["src/server/display.ts"]], [["src/server/links.ts"]], [["test/display.test.ts"]], [["test/links.test.ts"]],
-    [["src/server/display.ts", "src/server/links.ts"]],
-    [["src/server/display.ts", "src/server/links.ts", "test/display.test.ts", "test/links.test.ts"]],
-  ])("見張りと同じプロセスで動くコードと、その試験だけの PR は止める: %j", async (changed) => {
-    const reason = await own(paths(...changed));
-    for (const path of changed) expect(reason).toContain(path);
-    expect(reason).toContain("マージは持ち主");
-  });
-
-  test.each([
-    ...["access", "agents", "app", "approvals", "authority", "botmaker", "botruns", "claims", "claude", "commands", "config", "contract", "conversations", "creates", "crew", "delegation", "desk", "devguard", "env", "floor", "ghargs", "guard", "hooks", "http", "index", "leaks", "ledger", "memory", "owners", "paths", "posts", "processes", "profile", "publicguard", "pushes", "readonly", "reducer", "settings", "space", "trackerguard", "transcript", "trust", "workplace", "world"].map((name) => `src/server/${name}.ts`),
-    ...["display", "events", "images", "kept", "links", "models", "notice", "records", "replay", "slots"].map((name) => `src/server/${name}.ts`),
-    "src/shared/protocol.ts", "test/boundary.test.ts", "src/server/sub/links.ts", "src/server/sub/display.ts", "src/server/links.tsx", "src/server/views.ts", "src/shared/sub/views.ts", "src/shared/views.tsx", "test/views.test.ts", "test/display.test.ts", "test/images.test.ts", "test/links.test.ts", "test/models.test.ts", "test/records.test.ts", "test/replay.test.ts", "test/slots.test.ts", "test/support.ts", "test/transcript-fixture.ts",
-  ])("サーバー側でも止める: %s", async (path) => {
-    expect(await own(paths(views, path))).toContain(path);
-  });
-
-  test("通る側への改名でも、元の名前で止める", async () => {
-    expect(await own([{ path: views, previousPath: "src/server/guard.ts" }])).toContain("src/server/guard.ts");
-    expect(await own([{ path: "test/web-x.test.ts", previousPath: "test/guard.test.ts" }])).toContain("test/guard.test.ts");
-    expect(await own([{ path: "src/server/crew.ts", previousPath: views }])).toContain("src/server/crew.ts");
-  });
-
-  test("いまの repo で通るサーバー側のファイルは、views.ts だけ", () => {
-    const tracked = ["src/server", "src/shared", "src/site", "scripts", ".claude/agents", "test"]
-      .flatMap((dir) => [...new Bun.Glob(`${dir}/**/*`).scanSync({ cwd: root, dot: true })])
-      .filter((path) => !path.startsWith("test/web-"));
-    expect(tracked.length).toBeGreaterThan(40);
-    expect(tracked.filter(mergeableInOwnRepo).sort()).toEqual([views]);
-  });
-
-  // 見張りが読み込むファイルを bot がマージできると、そこを書き換えて見張りを緩められる。
-  test("見張りが直接か間接に import するファイルは、どれも範囲の外", async () => {
-    const reached = new Set<string>();
-    const transpiler = new Bun.Transpiler({ loader: "ts" });
-    const follow = async (path: string): Promise<void> => {
-      if (reached.has(path)) return;
-      reached.add(path);
-      // 型だけの import は、実行時に読み込まれないので数えない。
-      for (const { path: from } of transpiler.scanImports(await Bun.file(join(root, path)).text())) {
-        if (from.startsWith(".")) await follow(join(dirname(path), from));
-      }
-    };
-    for (const name of ["access", "approvals", "authority", "commands", "creates", "devguard", "ghargs", "guard", "hooks", "leaks", "memory", "owners", "paths", "posts", "publicguard", "pushes", "readonly", "trackerguard", "trust", "world"]) await follow(`src/server/${name}.ts`);
-    expect(reached).toContain("src/shared/protocol.ts");
-    expect([...reached].filter(mergeableInOwnRepo)).toEqual([]);
+    expect(await own({}, "")).toContain("合格の控えが無い");
+    expect(await own({ head: MOVED })).toContain("head が");
+    expect(await own({ author: "someone" })).toContain("PR ではない");
+    expect(await own({ crossRepository: true })).toContain("PR ではない");
+    expect(await own({ base: "other" })).toContain("base");
+    expect(await own({ checks: [{ name: "test", state: "failed" }] })).toContain("CI が通っていない");
+    expect(await own({ closes: [{ repo: "alice/open", number: 5 }] })).toContain("alice でない人の issue");
   });
 });
 

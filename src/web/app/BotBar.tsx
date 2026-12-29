@@ -33,7 +33,7 @@ export function BotBarToggle({ bar }: { bar: BotBarState }) {
 }
 
 // 広い画面では右の列にする。狭い画面では右上へ重ね、入力欄を塞がないように、高さを下の帯より上の空きに収める。
-// 3.5rem は上の位置（top-14）。長い入力で空きが無くなっても、見出しと中身の少しが見える 6rem は残す（ごく低い画面では 40dvh まで）。
+// 3.5rem は上の位置。お知らせで header が高いときは、その分の --header-extra を足す。長い入力で空きが無くなっても、見出しと中身の少しが見える 6rem は残す（ごく低い画面では 40dvh まで）。
 // 空きが 6rem に足りないと入力欄に重なるので、幅を 24rem から 16rem に狭める。幅の式は空きの高さから作る（9.5rem は 3.5rem と 6rem の和。100dvh は画面全体の枠の高さ）。
 export function BotBar({ bar }: { bar: BotBarState }) {
   // 閉じている間も中身は残す。開いたカードと読んでいた位置が変わらないようにするため。
@@ -44,7 +44,7 @@ export function BotBar({ bar }: { bar: BotBarState }) {
       aria-label="アクティビティ"
       hidden={!bar.open}
       className={cn(
-        "bg-sidebar text-sidebar-foreground border-sidebar-border absolute top-14 right-2 z-20 flex max-h-[max(min(6rem,40dvh),min(50dvh,calc(100%-3.5rem-var(--composer-footer-height,0px))))] w-[min(clamp(16rem,calc((100dvh-9.5rem-var(--composer-footer-height,0px))*999),24rem),calc(100%-1rem))] flex-col rounded-xl border shadow-lg lg:static lg:max-h-none lg:w-80 lg:shrink-0 lg:rounded-none lg:border-y-0 lg:border-r-0 lg:shadow-none xl:w-md",
+        "bg-sidebar text-sidebar-foreground border-sidebar-border absolute top-[calc(3.5rem+var(--header-extra,0px))] right-2 z-20 flex max-h-[max(min(6rem,40dvh),min(50dvh,calc(100%-3.5rem-var(--header-extra,0px)-var(--composer-footer-height,0px))))] w-[min(clamp(16rem,calc((100dvh-9.5rem-var(--header-extra,0px)-var(--composer-footer-height,0px))*999),24rem),calc(100%-1rem))] flex-col rounded-xl border shadow-lg lg:static lg:max-h-none lg:w-80 lg:shrink-0 lg:rounded-none lg:border-y-0 lg:border-r-0 lg:shadow-none xl:w-md",
         !bar.open && "hidden",
       )}
     >

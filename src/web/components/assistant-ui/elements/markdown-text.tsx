@@ -30,6 +30,7 @@ import { cn } from "@/lib/utils";
 type MarkdownTextProps = Partial<TextMessagePartProps> & {
   components?: Parameters<typeof memoizeMarkdownComponents>[0];
   componentsByLanguage?: MarkdownTextPrimitiveProps["componentsByLanguage"];
+  remarkPlugins?: NonNullable<MarkdownTextPrimitiveProps["remarkPlugins"]>;
 };
 
 const isShallowEqual = (
@@ -55,6 +56,7 @@ const useShallowStable = <T extends Record<string, unknown> | undefined>(
 const MarkdownTextImpl: FC<MarkdownTextProps> = ({
   components,
   componentsByLanguage,
+  remarkPlugins = [],
 }) => {
   const { text } = useMessagePartText();
   const stableComponents = useShallowStable(components);
@@ -70,7 +72,7 @@ const MarkdownTextImpl: FC<MarkdownTextProps> = ({
   return (
     <>
       <MarkdownTextPrimitive
-        remarkPlugins={[remarkGfm, remarkBareUrls]}
+        remarkPlugins={[remarkGfm, remarkBareUrls, ...remarkPlugins]}
         className="aui-md"
         components={markdownComponents}
         componentsByLanguage={stableComponentsByLanguage}

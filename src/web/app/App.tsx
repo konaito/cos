@@ -77,7 +77,8 @@ export function App() {
 
   return (
     <TooltipProvider>
-      <SidebarProvider className="relative h-dvh" data-route={route.name}>
+      {/* --header-extra は、下の header がお知らせで高くなる分。右上に重ねるアクティビティが、その分だけ下がる */}
+      <SidebarProvider className="relative h-dvh max-md:has-[header_[data-part=update-waiting]]:[--header-extra:1rem]" data-route={route.name}>
         <AppSidebar route={route} conversations={conversations} bots={bots.data} attention={attention.data?.items} update={state.data?.update} />
         <SidebarInset className="min-w-0 overflow-hidden">
           {/* 狭い幅では、お知らせがあるときだけ下に1行足す */}
@@ -105,6 +106,7 @@ export function App() {
                 key={route.name === "conversation" ? route.id : "new"}
                 id={conversationId}
                 serverLimit={state.data?.limit}
+                bots={bots.data}
                 onActivity={onActivity}
                 botBar={{ host: botBar.host, report: botBar.report }}
                 unread={attention.data?.items.find((item) => item.kind === "review" && item.conversationId === conversationId)}
