@@ -11,7 +11,7 @@ Claude CodeベースのChief of Staffです。Webのチャットで入口の1体
 ## 公開のリポジトリに置かない物
 
 - `.claude/agents/local/`の中身、`~/.cos/`の中身
-- 特定の人のアカウント名、メールアドレス、手元の絶対パス、Cloudflareの識別子、privateのリポジトリの名前。値は`~/.cos/config.json`かビルド変数に置き、ここには見本だけを置きます
+- 特定の人のアカウント名、メールアドレス、手元の絶対パス、Cloudflareの識別子、privateのリポジトリの名前。値は`~/.cos/config.json`に置き、ここには見本だけを置きます
 - 会話や試験の生の記録。`test/fixtures/`に足すときは、ID、日時、パス、署名を作り物に置き換えます
 
 ## 柵を変えるとき

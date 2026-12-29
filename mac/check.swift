@@ -30,7 +30,6 @@ enum Check {
             case "look": await look()
             case "restart": await restart()
             case "unreachable": await unreachable()
-            case "login": await login()
             default: break
             }
             if environment["COS_CHECK_KEEP"] == nil { exit(failed ? 1 : 0) }
@@ -271,13 +270,6 @@ enum Check {
         app.home = URL(string: environment["COS_CHECK_REAL"]!)!
         (app.failure.arrangedSubviews[1] as! NSButton).performClick(nil)
         expect("届くようになると、ボタンで戻る", await wait { let ready = await composerReady(); return ready && app.failure.isHidden })
-    }
-
-    static func login() async {
-        expect("ログイン画面が窓の中に出る", await wait(30) { await js("return !!document.querySelector('input[type=email]')") as? Bool == true })
-        expect("ログイン画面は CoS の外の宛先にある", webView.url?.host != app.home.host)
-        expect("既定のブラウザには何も渡さない", outside.isEmpty)
-        await snapshot("login")
     }
 
     static var alerts = 0

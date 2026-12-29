@@ -1,5 +1,3 @@
-export const SERVER_HEADER = "x-cos-server";
-export const UNREACHABLE_CODE = "server_unreachable";
 
 export type RunStatus = "done" | "error" | "usage_limit" | "timeout" | "max_turns" | "aborted";
 

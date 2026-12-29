@@ -1,12 +1,11 @@
 import { existsSync, statSync } from "node:fs";
 import { join, normalize, sep } from "node:path";
-import { SERVER_HEADER } from "../shared/protocol.ts";
 import type { App } from "./app.ts";
 import { answerApi, json } from "./routes.ts";
 
-export function hostAllowed(host: string | null, port: number, publicHosts: string[] = []): boolean {
+export function hostAllowed(host: string | null, port: number): boolean {
   if (host === null) return false;
-  return host === `127.0.0.1:${port}` || host === `localhost:${port}` || publicHosts.includes(host);
+  return host === `127.0.0.1:${port}` || host === `localhost:${port}`;
 }
 
 export function originAllowed(origin: string | null, method: string, allowed: string[]): boolean {
@@ -27,8 +26,8 @@ function staticFile(webRoot: string, pathname: string): Response | undefined {
 function createHandler(app: App, webRoot: string) {
   return async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
-    const { port, allowedOrigins, publicHosts } = app.config;
-    if (!hostAllowed(request.headers.get("host"), port, publicHosts)) return json({ error: "この Host では受け付けない" }, 403);
+    const { port, allowedOrigins } = app.config;
+    if (!hostAllowed(request.headers.get("host"), port)) return json({ error: "この Host では受け付けない" }, 403);
     if (!originAllowed(request.headers.get("origin"), request.method, allowedOrigins)) {
       return json({ error: "この Origin からは受け付けない" }, 403);
     }
@@ -44,13 +43,10 @@ function createHandler(app: App, webRoot: string) {
 
 export function createFetch(app: App, webRoot: string) {
   const handle = createHandler(app, webRoot);
-  return async (request: Request): Promise<Response> => {
-    // 投げたままにすると、見出しの無い応答になり、サイトの中継が「サーバーにつながらない」と読んで理由が消える。
-    const response = await handle(request).catch((error) => {
+  return (request: Request): Promise<Response> =>
+    // 投げたままにすると、画面に理由が出ない。
+    handle(request).catch((error) => {
       console.error(`${request.method} ${new URL(request.url).pathname} に失敗した: ${String(error)}`);
       return json({ error: `サーバーの中で失敗した（${String(error).slice(0, 300)}）` }, 500);
     });
-    response.headers.set(SERVER_HEADER, "1");
-    return response;
-  };
 }
