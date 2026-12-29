@@ -3,21 +3,23 @@ import { ENTRANCE_AGENT, type EventBody, type RunStatus } from "../shared/protoc
 import { gateTools, Policy } from "./access.ts";
 import { readAgents } from "./agents.ts";
 import { denyApprovalsAccess } from "./approvals.ts";
-import { guardAuthority, realWorld } from "./authority.ts";
+import { guardAuthority } from "./authority.ts";
 import type { Claims } from "./claims.ts";
 import type { Config, Effort } from "./config.ts";
 import { denyDevWorker } from "./devguard.ts";
 import { sessionEnv } from "./env.ts";
 import { floorOf } from "./floor.ts";
-import { denyAgentsDirWrites, denyPublicRepo } from "./guard.ts";
+import { denyAgentsDirWrites } from "./guard.ts";
 import { imageBlock } from "./images.ts";
 import { guardMemory } from "./memory.ts";
+import { denyPublicRepo } from "./publicguard.ts";
 import { denyReadOnlyWrites } from "./readonly.ts";
 import { MessageReducer, type Outcome } from "./reducer.ts";
 import { readSettings } from "./settings.ts";
 import { guardTracker } from "./trackerguard.ts";
 import { denyUpdateAccess } from "./updateguard.ts";
 import { withholdOutsiders } from "./trust.ts";
+import { realWorld } from "./world.ts";
 
 // 受信箱の1件。持ち主の文、bot への依頼、bot が終わった知らせのどれか。
 export type Letter = { id: string; text: string; images?: string[] };
