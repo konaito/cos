@@ -57,7 +57,8 @@ export function ShellBlock({ node, language, code }: SyntaxHighlighterProps) {
           </div>
         )}
         {/* 動かすコマンドは、横に隠さず折り返して全部見せる。 */}
-        <pre data-part="shell-code" className="min-w-0 flex-1 p-3.5 font-mono text-[13px] leading-relaxed break-all whitespace-pre-wrap">
+        {/* 右から左の文字（ヘブライ、アラビアなど）で並びが入れ替わらないように、打たれる順のまま左から出す。 */}
+        <pre data-part="shell-code" dir="ltr" style={{ unicodeBidi: "bidi-override" }} className="min-w-0 flex-1 p-3.5 font-mono text-[13px] leading-relaxed break-all whitespace-pre-wrap">
           <code>{revealHidden(source).text}</code>
         </pre>
       </div>

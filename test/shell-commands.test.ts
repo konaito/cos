@@ -57,22 +57,33 @@ describe("どのブロックを動かせるか", () => {
 
 describe("呼び出し元の確かめ", () => {
   const chrome = "/Applications/Google Chrome.app/Contents/Frameworks/x/Google Chrome Helper";
-  const system = (executable: string, command = executable, parent = 1, files: string[] = []): System => ({
+  const profile = "/example/Library/Application Support/Google/Chrome/Default/Cookies";
+  const system = (executable: string, command = executable, parent = 1, files: string[] = [profile], helper = "helper"): System => ({
     peers: async () => [200],
-    table: async () => new Map([[200, { parent: 100, command: "helper" }], [100, { parent, command }]]),
+    table: async () => new Map([[200, { parent: 100, command: helper }], [100, { parent, command }]]),
     executable: async () => executable,
     files: async () => files,
   });
-  const check = (made: System, extra?: string) => callerCheck(4517, extra, made, 999)(50_000);
+  const check = (made: System, extra?: string) => callerCheck(4517, extra, made, 999, "/example")(50_000);
 
   test("ブラウザと CoS のアプリの接続だけを通す", async () => {
     expect(await check(system(chrome))).toBeUndefined();
+    const dia = "/Applications/Dia.app/Contents/Frameworks/x/Browser Helper";
+    // 普段のプロファイルでも、子のプロセスには置き場の指定が付く。
+    const helper = `${dia} --type=utility --user-data-dir=/example/Library/Application Support/Dia/User Data`;
+    expect(await check(system(dia, "/Applications/Dia.app/Contents/MacOS/Dia", 1, ["/example/Library/Application Support/Dia/User Data/Default/Cookies"], helper))).toBeUndefined();
     const webkit = "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.WebKit.Networking";
     const owned = (path: string) => check(system(webkit, webkit, 1, [`/example/Library/${path}`]));
     for (const path of ["WebKit/local.cos.mac/x", "Caches/com.apple.Safari/x", "Containers/com.apple.Safari/Data/x"]) expect(await owned(path)).toBeUndefined();
-    for (const path of ["WebKit/com.apple.osascript/x", "WebKit/swift-frontend/x", "WebKit/local.cos.macx/x", "Caches/com.example.app/x"]) expect(await owned(path)).toBeDefined();
-    for (const other of ["/usr/bin/curl", "/opt/homebrew/bin/bun", "/Volumes/disk/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/tmp/Applications/Google Chrome.app/Contents/x"]) {
+    for (const path of ["WebKit/com.apple.osascript/x", "WebKit/swift-frontend/x", "WebKit/local.cos.macx/x", "Caches/com.example.app/x", "x/Library/WebKit/local.cos.mac/x"]) expect(await owned(path)).toBeDefined();
+    for (const other of ["/usr/bin/curl", "/opt/homebrew/bin/bun", "/Volumes/disk/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/tmp/Applications/Google Chrome.app/Contents/x", "/Applications/Firefox.app/Contents/MacOS/firefox", "/Applications/Other.app/Contents/MacOS/Other"]) {
       expect(await check(system(other))).toContain("ブラウザ");
+    }
+  });
+
+  test("一時のプロファイルのブラウザは、指定が無くても通さない", async () => {
+    for (const files of [[], ["/private/var/folders/x/profile/Default/Cookies"], ["/tmp/home/Library/Application Support/Google/Chrome/Default/Cookies"], ["/example/Library/Application Support/Google/Chrome Beta/Default/Cookies"]]) {
+      expect(await check(system(chrome, chrome, 1, files))).toContain("普段のプロファイル");
     }
   });
 
@@ -81,8 +92,15 @@ describe("呼び出し元の確かめ", () => {
   });
 
   test("自動操作のブラウザと、分からない相手は通さない", async () => {
-    expect(await check(system(chrome, `${chrome} --headless=new`))).toContain("自動操作");
-    expect(await check(system(chrome, `${chrome} --remote-debugging-port=9222`))).toContain("自動操作");
+    for (const flags of [
+      "--headless=new", "-headless=new", "-headless", "--headless", "--HEADLESS", "-Headless about:blank",
+      "--remote-debugging-port=9222", "-remote-debugging-port=0", "-remote-debugging-port 0", "-remote-debugging-pipe", "--remote-debugging-io-pipes=3,4",
+      "about:blank -remote-debugging-port=0", "--no-first-run -enable-automation", "-marionette", "-load-extension=/tmp/x", "--disable-extensions-except=/tmp/x",
+      "-user-data-dir=/tmp/p", "--user-data-dir /tmp/p", "--utility-cmd-prefix=/tmp/x", "-remote-allow-origins=*",
+    ]) {
+      expect(await check(system(chrome, `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome ${flags}`)), flags).toContain("自動操作");
+    }
+    expect(await check(system(chrome, `${chrome} --no-first-run --restart`, 1, [profile], `${chrome} -remote-debugging-port=1`))).toContain("自動操作");
     expect(await check({ ...system(chrome), peers: async () => [] })).toBeDefined();
     expect(await callerCheck(4517, undefined, system(chrome), 999)(undefined)).toBeDefined();
   });
