@@ -78,9 +78,19 @@ export class Policy {
   }
 }
 
-export function toolViolation(tool: string, input: unknown, cwd: string, bot: string | undefined, isMain: boolean, policy: Policy): string | undefined {
+// 入口の CoS の手元の道具。bot の報告や Web の文がそのままコマンドにならないよう、知らせだけで始まった返事では通さない。
+const ENTRANCE_HANDS: ReadonlySet<string> = new Set(["Bash", "Read"]);
+
+function entranceViolation(tool: string, byOwner: boolean): string | undefined {
+  if (LEADING.has(tool) || tool === ADD_BOT_TOOL) return undefined;
+  if (!ENTRANCE_HANDS.has(tool)) return `入口の CoS は ${tool} を使わない`;
+  return byOwner ? undefined : `この返事は bot の知らせだけで始まったので、${tool} は使えない。要る操作は、何をするかを持ち主に伝える。持ち主の文が届いた返事で使える`;
+}
+
+// byOwner は、いまの返事に持ち主の文が届いているか。分からないときは false。
+export function toolViolation(tool: string, input: unknown, cwd: string, bot: string | undefined, isMain: boolean, policy: Policy, byOwner = false): string | undefined {
   if (DELEGATION.has(tool)) return `組み込みの ${tool} は使わない。bot を立てるのは start_bot`;
-  if (bot === ENTRANCE_AGENT && isMain) return LEADING.has(tool) || tool === ADD_BOT_TOOL ? undefined : `入口の CoS は ${tool} を使わない`;
+  if (bot === ENTRANCE_AGENT && isMain) return entranceViolation(tool, byOwner);
   if (tool === ADD_BOT_TOOL) return "bot を足せるのは入口の CoS だけ";
   const { access, fenced, tools, memoryDir } = policy.of(bot);
   if (LEADING.has(tool)) return access === "manage" ? undefined : `${bot ?? "この bot"} は、ほかの bot を呼べない`;
@@ -100,11 +110,11 @@ export function toolViolation(tool: string, input: unknown, cwd: string, bot: st
 }
 
 // session はこのセッションの bot。柵の無い bot の中で動くもの（skill の fork など）は、agent_type が違っても柵を掛けない。
-export function gateTools(policy: Policy, session?: string): HookCallback {
+export function gateTools(policy: Policy, session?: string, byOwner: () => boolean = () => false): HookCallback {
   return async (input) => {
     if (input.hook_event_name !== "PreToolUse") return {};
     const bot = session !== undefined && !policy.of(session).fenced ? session : input.agent_type;
-    const reason = toolViolation(input.tool_name, input.tool_input, input.cwd, bot, input.agent_id === undefined, policy);
+    const reason = toolViolation(input.tool_name, input.tool_input, input.cwd, bot, input.agent_id === undefined, policy, byOwner());
     return reason ? denyFinal(reason) : {};
   };
 }

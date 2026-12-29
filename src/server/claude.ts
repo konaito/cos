@@ -34,6 +34,8 @@ type Who = {
   // 定義の文の後ろに足す、共通の決まりと置き場。
   rules?: string;
   maxTurns?: number;
+  // 入口の CoS の返事に、持ち主の文が届いているか。道具を使うたびに読む。
+  byOwner?: () => boolean;
   // 画面で選んだモデルと effort。入口の CoS にだけ使う。
   chosen?: { model?: string; effort?: Effort };
 };
@@ -64,7 +66,7 @@ export function currentPolicy(config: Config): Policy {
   return new Policy(readAgents(config.agentsDir), readSettings(config.settingsFile).bots, config.space);
 }
 
-export function sessionOptions(config: Config, launcher: string | undefined, { bot, id, policy, claims, desk, rules, maxTurns, chosen }: Who): Options {
+export function sessionOptions(config: Config, launcher: string | undefined, { bot, id, policy, claims, desk, rules, maxTurns, chosen, byOwner }: Who): Options {
   const world = realWorld(config);
   const { approvals } = floorOf(config);
   const model = policy.agents.find((agent) => agent.name === bot)?.model;
@@ -75,7 +77,8 @@ export function sessionOptions(config: Config, launcher: string | undefined, { b
   const entrance = bot === ENTRANCE_AGENT;
   const agent = policy.agents.find((candidate) => candidate.name === bot);
   const open = !fenced && agent ? unrestricted(agent) : undefined;
-  const confined = fenced && ["write", "implement", "verify"].includes(access) ? confinement(config) : undefined;
+  // 入口の CoS は access が none でも Bash を持つので、包みの条件に残す。
+  const confined = entrance || (fenced && ["write", "implement", "verify"].includes(access)) ? confinement(config) : undefined;
   const flagHooks = {
     ...open?.hooks,
     ...(confined && { SessionStart: [...(open?.hooks?.SessionStart ?? []), { hooks: [{ type: "command" as const, command: CHECK }] }] }),
@@ -116,7 +119,7 @@ export function sessionOptions(config: Config, launcher: string | undefined, { b
     mcpServers: desk ? { cos: desk } : {},
     hooks: {
       PreToolUse: [
-        { hooks: [gateTools(policy, bot)], onFailure: "block" },
+        { hooks: [gateTools(policy, bot, byOwner)], onFailure: "block" },
         ...(fenced ? fences : [{ matcher: "Bash", hooks: [serveClaims(config.tracker, claims, id)], timeout: 200 }]),
       ],
     },
