@@ -499,6 +499,37 @@ describe("bot の始まりと終わりの失敗", () => {
   });
 });
 
+describe("bot-maker を動かせる返事", () => {
+  const job = { bot: "bot-maker", title: "作る", prompt: "作る" };
+
+  test("持ち主の文が入った返事では動かせ、知らせだけで始まった返事では動かせない", async () => {
+    const answers: { text: string; isError: boolean }[] = [];
+    const { manager } = setup(async (request) => {
+      if (request.bot === "cos") answers.push(await call(toolsOf(request), "start_bot", job));
+    });
+    const { id } = manager.create();
+    manager.send(id, "頼む");
+    await manager.settled(id);
+    expect(answers.map((answer) => answer.isError)).toEqual([false, true]);
+    expect(answers[1]!.text).toContain("持ち主の文が入った返事でだけ");
+  });
+
+  test("知らせだけで始まった返事からは、終わった bot-maker に続きも頼めない", async () => {
+    const told: { text: string; isError: boolean }[] = [];
+    let jobId = "";
+    const { manager } = setup(async (request) => {
+      if (request.bot === "bot-maker") return void request.onSession?.({ sessionId: "s-maker", model: "m", agents: [] });
+      if (textsOf(request).includes("頼む")) jobId = (await call(toolsOf(request), "start_bot", job)).text.match(/id=(b-[\w-]+)/)![1]!;
+      else told.push(await call(toolsOf(request), "tell_bot", { id: jobId, text: "直して" }));
+    });
+    const { id } = manager.create();
+    manager.send(id, "頼む");
+    await manager.settled(id);
+    expect(told.map((answer) => answer.isError)).toEqual([true]);
+    expect(told[0]!.text).toContain("持ち主の文が入った返事でだけ");
+  });
+});
+
 test("返事の後始末で失敗しても、サーバーを落とさず、次の1通を受ける", async () => {
   const { config, ports } = setup(async () => {});
   let broken = true;

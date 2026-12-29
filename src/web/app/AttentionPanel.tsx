@@ -81,7 +81,7 @@ function Row({ item, showKind, onNavigate, onAcked }: { item: AttentionItem; sho
     api.ack({ key: item.key, fingerprint: item.fingerprint }).then(onAcked, () => setFailed(true));
   };
   return (
-    <li data-attention-item={item.key} data-attention-kind={item.kind} data-check={item.check ?? ""} className="bg-card flex flex-col gap-1.5 rounded-lg border p-3 text-sm">
+    <li data-attention-item={item.key} data-attention-kind={item.kind} data-check={item.check ?? ""} className="bg-card flex flex-col gap-1.5 rounded-xl border p-3 text-sm">
       <Link href={paths.conversation(item.conversationId, item.jobId)} onClick={onNavigate} className="truncate font-medium underline-offset-2 hover:underline">
         {item.conversationTitle}
       </Link>

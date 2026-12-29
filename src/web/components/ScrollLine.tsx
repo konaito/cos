@@ -38,7 +38,7 @@ export function ScrollLine({ text, more = false, onWant, className, ...props }: 
       onPointerDown={() => onWant?.(true)}
       className={cn(
         mono,
-        "bg-foreground/[0.06] text-foreground/70 focus-visible:ring-ring/50 block min-w-0 overflow-x-auto overflow-y-hidden overscroll-x-contain rounded-md px-1.5 py-0.5 whitespace-nowrap outline-none [scrollbar-width:none] focus-visible:ring-1 focus-visible:ring-inset",
+        "bg-secondary text-muted-foreground block min-w-0 overflow-x-auto overflow-y-hidden overscroll-x-contain rounded-md px-1.5 py-0.5 whitespace-nowrap [scrollbar-width:none]",
         className,
       )}
       {...props}

@@ -102,8 +102,8 @@ export const Thread: FC<ThreadProps> = ({
         className={cn("aui-root aui-thread-root bg-background @container flex h-full flex-col", className)}
         style={{
           ["--thread-max-width" as string]: "44rem",
-          ["--composer-bg" as string]: "color-mix(in oklab, var(--color-muted) 30%, transparent)",
-          ["--composer-radius" as string]: "1rem",
+          ["--composer-bg" as string]: "var(--background)",
+          ["--composer-radius" as string]: "var(--radius-xl)",
           ["--composer-padding" as string]: "8px",
         }}
         {...props}
@@ -168,7 +168,7 @@ const ThreadScrollToBottom: FC = () => {
       <TooltipIconButton
         tooltip="一番下へ移動"
         variant="outline"
-        className="aui-thread-scroll-to-bottom dark:border-border dark:bg-background dark:hover:bg-accent absolute -top-12 z-10 self-center rounded-full p-4 disabled:invisible"
+        className="aui-thread-scroll-to-bottom border-input absolute -top-12 z-10 self-center p-4 disabled:invisible"
       >
         <ArrowDownIcon />
       </TooltipIconButton>
@@ -179,7 +179,7 @@ const ThreadScrollToBottom: FC = () => {
 export const ThreadWelcome: FC<{ children: ReactNode }> = ({ children }) => {
   return (
     <div className="aui-thread-welcome-root mb-6 flex flex-col px-2">
-      <h1 className="aui-thread-welcome-message-inner fade-in slide-in-from-bottom-1 animate-in fill-mode-both text-2xl font-medium tracking-tight duration-200 motion-reduce:animate-none">
+      <h1 className="aui-thread-welcome-message-inner fade-in slide-in-from-bottom-1 animate-in fill-mode-both text-xl font-semibold duration-200 motion-reduce:animate-none">
         {children}
       </h1>
     </div>
@@ -191,7 +191,7 @@ const Composer: FC<{ queue: ReactNode; actions: ReactNode }> = ({ queue, actions
     <ComposerPrimitive.Root className="aui-composer-root relative flex w-full flex-col">
       <div
         data-slot="aui_composer-shell"
-        className="border-foreground/10 focus-within:border-foreground/25 flex w-full cursor-text flex-col gap-2 rounded-(--composer-radius) border bg-(--composer-bg) p-(--composer-padding) transition-[border-color]"
+        className="border-input has-[textarea:focus-visible]:border-ring has-[textarea:focus-visible]:outline-ring has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:-outline-offset-1 flex w-full cursor-text flex-col gap-2 rounded-(--composer-radius) border bg-(--composer-bg) p-(--composer-padding) transition-[border-color]"
       >
         {queue}
         <div data-part="composer-images" className="flex flex-wrap gap-2 px-1 empty:hidden">
@@ -199,7 +199,7 @@ const Composer: FC<{ queue: ReactNode; actions: ReactNode }> = ({ queue, actions
         </div>
         <ComposerPrimitive.Input
           placeholder="CoSに頼むことを入力"
-          className="aui-composer-input caret-primary placeholder:text-muted-foreground/60 max-h-48 min-h-10 w-full resize-none bg-transparent px-2.5 py-1 text-base leading-6 outline-none"
+          className="aui-composer-input caret-foreground placeholder:text-muted-foreground max-h-48 min-h-10 w-full resize-none bg-transparent px-2.5 py-1 text-base leading-6 outline-none"
           rows={1}
           autoFocus
           submitMode="enter"
@@ -241,7 +241,7 @@ const ComposerAction: FC<{ actions: ReactNode }> = ({ actions }) => {
             type="button"
             variant="default"
             size="icon"
-            className="aui-composer-cancel size-7 rounded-full"
+            className="aui-composer-cancel size-7"
             aria-label="停止"
             title="停止"
             data-testid="stop"
@@ -257,7 +257,7 @@ const ComposerAction: FC<{ actions: ReactNode }> = ({ actions }) => {
           type="button"
           variant="default"
           size="icon"
-          className="aui-composer-send size-7 rounded-full"
+          className="aui-composer-send size-7"
           aria-label="送信"
           data-testid="composer-send"
         >
@@ -339,7 +339,7 @@ const UserMessage: FC = () => {
       data-sending={sending}
     >
       {images && (
-        <div data-part="user-images" className={cn("col-start-2 flex flex-wrap justify-end gap-2", sending && "opacity-50")}>
+        <div data-part="user-images" className={cn("col-start-2 flex flex-wrap justify-end gap-2", sending && "opacity-70")}>
           {images.map((src, index) => (
             // 送った画面は手元の控えを出し続ける。サーバーから読み直すと、その間だけ画像が消える。
             <a key={index} href={sending ? undefined : src} target="_blank" rel="noreferrer">
@@ -348,7 +348,7 @@ const UserMessage: FC = () => {
           ))}
         </div>
       )}
-      <div className={cn("aui-user-message-content-wrapper relative col-start-2 min-w-0", sending && "opacity-50")}>
+      <div className={cn("aui-user-message-content-wrapper relative col-start-2 min-w-0", sending && "opacity-70")}>
         <div className="aui-user-message-content peer bg-muted text-foreground rounded-(--composer-radius) px-4 py-2 wrap-break-word empty:hidden">
           <MessagePrimitive.Parts components={{ Text: UserText }} />
         </div>

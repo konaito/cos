@@ -40,7 +40,7 @@ export function TaskStateIcon({
     return (
       <CheckIcon
         aria-hidden
-        className={cn("size-3.5 shrink-0 text-emerald-500", className)}
+        className={cn("size-3.5 shrink-0 text-success", className)}
       />
     );
   }
@@ -75,7 +75,7 @@ export function TaskStateIcon({
     <span
       aria-hidden
       className={cn(
-        "border-foreground/35 m-1 size-1.5 shrink-0 rounded-full border",
+        "border-muted-foreground m-1 size-1.5 shrink-0 rounded-full border",
         className,
       )}
     />
@@ -126,7 +126,7 @@ export function TaskCard({
       data-state={state}
       className={cn(
         paper,
-        "flex w-full max-w-sm flex-col overflow-hidden rounded-2xl",
+        "flex w-full max-w-sm flex-col overflow-hidden rounded-xl",
         className,
       )}
       {...props}
@@ -137,11 +137,11 @@ export function TaskCard({
           aria-expanded={hasTranscript ? isOpen : undefined}
           disabled={!hasTranscript || inert}
           onClick={toggle}
-          className="hover:enabled:bg-foreground/[0.03] flex min-w-0 flex-1 items-center gap-2.5 px-3.5 py-2.5 text-start transition-colors disabled:cursor-default"
+          className="hover:enabled:bg-accent flex min-w-0 flex-1 items-center gap-2.5 px-3.5 py-2.5 text-start transition-colors disabled:cursor-default"
         >
           <TaskStateIcon state={state} />
           <span className="sr-only">{STATE_LABEL[state]}</span>
-          <span className="min-w-0 flex-1 truncate text-[13.5px]">{label}</span>
+          <span className="min-w-0 flex-1 truncate text-sm">{label}</span>
           {meta !== undefined && (
             <span
               className={cn(
@@ -174,7 +174,7 @@ export function TaskCard({
       {isRenderable(actions) && (
         <div
           data-slot="task-card-actions"
-          className="border-border/60 border-t px-3.5 py-2.5"
+          className="border-border border-t px-3.5 py-2.5"
         >
           {actions}
         </div>
@@ -182,7 +182,7 @@ export function TaskCard({
       {hasTranscript && isOpen && (
         <div
           data-slot="task-card-transcript"
-          className="border-border/60 flex flex-col gap-2 border-t px-3.5 py-2.5"
+          className="border-border flex flex-col gap-2 border-t px-3.5 py-2.5"
         >
           {children}
         </div>
@@ -190,7 +190,7 @@ export function TaskCard({
       {isRenderable(result) && (
         <div
           data-slot="task-card-result"
-          className="border-border/60 text-foreground/70 border-t px-3.5 py-2 text-xs leading-relaxed"
+          className="border-border text-muted-foreground border-t px-3.5 py-2 text-xs leading-relaxed"
         >
           {result}
         </div>

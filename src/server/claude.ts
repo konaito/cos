@@ -1,7 +1,7 @@
 import { query, type HookCallback, type McpSdkServerConfigWithInstance, type Options } from "@anthropic-ai/claude-agent-sdk";
 import { ENTRANCE_AGENT, type EventBody } from "../shared/protocol.ts";
 import { gateTools, Policy } from "./access.ts";
-import { readAgents, unrestricted } from "./agents.ts";
+import { readAgents, unrestricted, withTool } from "./agents.ts";
 import { denyApprovalsAccess } from "./approvals.ts";
 import { guardAuthority } from "./authority.ts";
 import type { Claims } from "./claims.ts";
@@ -78,20 +78,23 @@ export function sessionOptions(config: Config, launcher: string | undefined, { b
   const model = policy.agents.find((agent) => agent.name === bot)?.model;
   const ownModel = model === "inherit" ? undefined : model;
   const choice = bot === ENTRANCE_AGENT ? chosen : undefined;
-  const { access, fenced } = policy.of(bot);
+  const { access, fenced, research } = policy.of(bot);
   const entrance = bot === ENTRANCE_AGENT;
   const agent = policy.agents.find((candidate) => candidate.name === bot);
   const open = !fenced && agent ? unrestricted(agent) : undefined;
+  // 読むだけの bot が作業の置き場に保存できるように、定義の tools に Write を足して渡す。書ける場所は gateTools が絞る。
+  const widened = fenced && !entrance && access === "read" && !research && agent ? withTool(agent, "Write") : undefined;
+  const redefined = open ?? widened;
   // 入口の CoS は access が none でも Bash を持つので、包みの条件に残す。
   const confined = entrance || (fenced && ["write", "implement", "verify"].includes(access)) ? confinement(config) : undefined;
   const narrowed = !entrance && fenced && ["none", "read", "manage"].includes(access);
   const readsByBash = narrowed && access !== "none";
   const keyWall = readsByBash ? keyConfinement(config) : undefined;
   const flagHooks = {
-    ...open?.hooks,
-    ...((confined || keyWall) && { SessionStart: [...(open?.hooks?.SessionStart ?? []), { hooks: [{ type: "command" as const, command: CHECK }] }] }),
+    ...redefined?.hooks,
+    ...((confined || keyWall) && { SessionStart: [...(redefined?.hooks?.SessionStart ?? []), { hooks: [{ type: "command" as const, command: CHECK }] }] }),
     ...(config.bashGuard && {
-      PreToolUse: [...(open?.hooks?.PreToolUse ?? []), { matcher: "Bash", hooks: [{ type: "command" as const, command: `/usr/bin/python3 ${JSON.stringify(config.bashGuard)}` }] }],
+      PreToolUse: [...(redefined?.hooks?.PreToolUse ?? []), { matcher: "Bash", hooks: [{ type: "command" as const, command: `/usr/bin/python3 ${JSON.stringify(config.bashGuard)}` }] }],
     }),
   };
   const fences: NonNullable<Options["hooks"]>["PreToolUse"] = [
@@ -130,7 +133,7 @@ export function sessionOptions(config: Config, launcher: string | undefined, { b
     cwd: config.space,
     additionalDirectories: [config.agentsRoot],
     agent: bot,
-    ...(open && { agents: { [bot]: open.definition } }),
+    ...(redefined && { agents: { [bot]: redefined.definition } }),
     // 柵を掛ける bot（窓口の CoS を含む）には、利用者の設定、スキル、plugin、MCP を読ませない。
     // 利用者と plugin の hook は柵の外で動き、MCP の道具は cos の柵が知らない。
     settingSources: fenced ? ["project"] : ["user", "project", "local"],
@@ -144,7 +147,7 @@ export function sessionOptions(config: Config, launcher: string | undefined, { b
     mcpServers: desk ? { cos: desk } : {},
     hooks: {
       PreToolUse: [
-        { hooks: [gateTools(policy, bot, byOwner)], onFailure: "block" },
+        { hooks: [gateTools(policy, bot, byOwner, id)], onFailure: "block" },
         ...stops,
         ...(fenced ? fences : [{ matcher: "Bash", hooks: [serveClaims(config.tracker, claims, id)], timeout: 200 }]),
       ],

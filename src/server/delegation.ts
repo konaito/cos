@@ -2,6 +2,9 @@ import { ENTRANCE_AGENT } from "../shared/protocol.ts";
 import type { Policy } from "./access.ts";
 import type { AgentFile } from "./agents.ts";
 
+// 一覧の local/* は、足した bot の全部。名前を挙げていないので、CoS からも直接呼べるまま。
+const ADDED = "local/*";
+
 // 誰が誰を立ててよいかは、マネージャーの定義の tools にある Agent(名前, …) の一覧で決める。
 export function callableBots(agent: Pick<AgentFile, "tools">): string[] | undefined {
   const lists = (agent.tools ?? []).flatMap((tool) => {
@@ -18,7 +21,8 @@ export function delegationViolation(caller: Caller, target: string, policy: Poli
   const loadable = policy.agents.filter((agent) => agent.loadable);
   if (loadable.length === 0) return "bot の定義が読めない";
   if (target === "") return "どの bot を呼ぶかが書かれていない";
-  if (!loadable.some((agent) => agent.name === target && !agent.entrance)) return `${target} という bot は無い`;
+  const found = loadable.find((agent) => agent.name === target && !agent.entrance);
+  if (!found) return `${target} という bot は無い`;
   if (caller.agentType === undefined) return "呼び元の bot が分からない";
 
   if (caller.agentId === undefined && caller.agentType === ENTRANCE_AGENT) {
@@ -29,5 +33,6 @@ export function delegationViolation(caller: Caller, target: string, policy: Poli
   if (!self) return `呼び元の ${caller.agentType} の定義が読めない`;
   const list = policy.is(self.name, "manage") ? callableBots(self) : undefined;
   if (!list) return `${self.name} の定義に、ほかの bot を呼ぶ権限が無い`;
-  return list.includes(target) ? undefined : `${self.name} が呼んでよいのは ${list.join("、")} だけ`;
+  if (list.includes(target) || (list.includes(ADDED) && found.origin === "local")) return undefined;
+  return `${self.name} が呼んでよいのは ${list.map((name) => (name === ADDED ? "足した bot" : name)).join("、")} だけ`;
 }

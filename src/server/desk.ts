@@ -1,6 +1,6 @@
 import { createSdkMcpServer, tool, type McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
-import { ENTRANCE_AGENT } from "../shared/protocol.ts";
+import { BOT_MAKER, ENTRANCE_AGENT } from "../shared/protocol.ts";
 import type { Policy } from "./access.ts";
 import type { AgentFile } from "./agents.ts";
 import { addBotTool } from "./botmaker.ts";
@@ -55,10 +55,11 @@ function leadTools(lead: Lead, catalog: string) {
   ];
 }
 
-export function entranceDesk(config: Config, policy: Policy, lead: Lead, asked: () => boolean): McpSdkServerConfigWithInstance {
-  return createSdkMcpServer({ name: "cos", alwaysLoad: true, tools: [...leadTools(lead, catalogOf(ENTRANCE_AGENT, policy)), addBotTool(config, asked)] });
+export function entranceDesk(policy: Policy, lead: Lead): McpSdkServerConfigWithInstance {
+  return createSdkMcpServer({ name: "cos", alwaysLoad: true, tools: leadTools(lead, catalogOf(ENTRANCE_AGENT, policy)) });
 }
 
-export function managerDesk(bot: string, policy: Policy, lead: Lead): McpSdkServerConfigWithInstance {
-  return createSdkMcpServer({ name: "cos", alwaysLoad: true, tools: leadTools(lead, catalogOf(bot, policy)) });
+export function managerDesk(config: Config, bot: string, policy: Policy, lead: Lead): McpSdkServerConfigWithInstance {
+  const tools = leadTools(lead, catalogOf(bot, policy));
+  return createSdkMcpServer({ name: "cos", alwaysLoad: true, tools: bot === BOT_MAKER ? [...tools, addBotTool(config)] : tools });
 }

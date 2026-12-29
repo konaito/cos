@@ -26,12 +26,12 @@ function AckHereButton({ items, onAcked }: { items: AttentionItem[]; onAcked: ()
   };
   return (
     <>
-      <Button variant="outline" data-testid="attention-ack-here" data-count={items.length} aria-label={label} title={label} onClick={ack} className="rounded-full max-lg:w-8 max-lg:px-0 max-sm:w-7">
+      <Button variant="outline" data-testid="attention-ack-here" data-count={items.length} aria-label={label} title={label} onClick={ack} className="max-lg:w-8 max-lg:px-0 max-sm:w-7">
         <CheckIcon aria-hidden />
         <span className="max-lg:hidden">対応済みにする</span>
       </Button>
       {failed && (
-        <p role="alert" data-part="attention-ack-here-error" className="bg-card text-destructive absolute top-full right-2 z-20 mt-1 rounded-lg border px-3 py-2 text-xs shadow-sm">
+        <p role="alert" data-part="attention-ack-here-error" className="bg-card text-destructive absolute top-full right-2 z-20 mt-1 rounded-xl border px-3 py-2 text-xs shadow-sm">
           保存できませんでした。もう一度押してください。
         </p>
       )}

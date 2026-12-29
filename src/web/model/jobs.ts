@@ -60,6 +60,20 @@ export function childJobs(job: Job): Job[] {
   return job.steps.flatMap((step) => (step.kind === "job" ? [step.job] : []));
 }
 
+export function runningFirst<T>(items: readonly T[], statusOf: (item: T) => JobStatus): T[] {
+  return [...items.filter((item) => statusOf(item) === "running"), ...items.filter((item) => statusOf(item) !== "running")];
+}
+
+// 文や操作は時系列の記録なので動かさず、仕事の行が占める位置の中だけで並べ替える。
+export function runningJobStepsFirst(steps: readonly Step[]): Step[] {
+  const jobSteps = runningFirst(
+    steps.filter((step) => step.kind === "job"),
+    (step) => step.job.status,
+  );
+  let next = 0;
+  return steps.map((step) => (step.kind === "job" ? jobSteps[next++]! : step));
+}
+
 export type ToolResult = Pick<Extract<StreamEvent, { kind: "tool_result" }>, "output" | "isError" | "omitted">;
 
 export function settleTool<T extends Step | JobPart>(steps: T[], id: string, { output, isError, omitted }: ToolResult): T[] {

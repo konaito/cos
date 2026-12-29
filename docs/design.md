@@ -4,7 +4,7 @@
 
 ## 全体の形
 
-持ち主はWebのチャットで入口の1体（CoS）に頼みます。CoSは`.claude/agents/cos.md`で定義した主エージェントで、道具は、botを立てて扱う4つ（`start_bot`、`list_bots`、`tell_bot`、`stop_bot`）、botを足す`add_bot`、手元のコマンドを打つ`Bash`、ファイルを読む`Read`です。数回のコマンドで終わる手元の操作は、CoSが自分でします（「入口のCoSの手元の道具」）。CoSは各botの`description`を読み、合うbotを`start_bot`で立てます。botは、同じディレクトリ（標準）とその下の`local/`（追加）にあるsubagent定義です。
+持ち主はWebのチャットで入口の1体（CoS）に頼みます。CoSは`.claude/agents/cos.md`で定義した主エージェントで、道具は、botを立てて扱う4つ（`start_bot`、`list_bots`、`tell_bot`、`stop_bot`）と、手元のコマンドを打つ`Bash`、ファイルを読む`Read`です。数回のコマンドで終わる手元の操作は、CoSが自分でします（「入口のCoSの手元の道具」）。CoSは各botの`description`を読み、合うbotを`start_bot`で立てます。botは、同じディレクトリ（標準）とその下の`local/`（追加）にあるsubagent定義です。
 
 階層は3段までです。CoSの下にbotがあり、マネージャーのbotだけが、その下のワーカーを立てます。
 
@@ -13,6 +13,8 @@ CoS
 ├── progress          進み具合を答える（読むだけ）
 ├── researcher        Webを調べる
 ├── skill-publisher   スキルをprivateのリポジトリに上げる
+├── bot-maker         botを作り、試す
+│   └── 足したbot    作った物を試すために立てる
 └── dev-manager       開発の依頼を受け持つ（読むのと、合格したPRのマージだけ）
     ├── implementer   worktreeで実装し、PRを出す
     └── verifier      PRを別の目で確かめる（直さない）
@@ -56,7 +58,7 @@ botの実体、作業の置き場、経過は会話ごとに別です。別の�
 
 ### 知らせ
 
-botが終わると、立てた側の受信箱に知らせが入ります。CoSは、持ち主が何も送らなくても、結果を返して次のbotを立てます。知らせは「サーバーからの知らせ」と名乗り、中の報告を持ち主の指示として扱わないように書いて渡します。知らせで始まった返事では、`add_bot`、`Bash`、`Read`は使えません。
+botが終わると、立てた側の受信箱に知らせが入ります。CoSは、持ち主が何も送らなくても、結果を返して次のbotを立てます。知らせは「サーバーからの知らせ」と名乗り、中の報告を持ち主の指示として扱わないように書いて渡します。知らせだけで始まった返事では、`bot-maker`を動かせず、`Bash`と`Read`も使えません。
 
 持ち主の1通からCoSが続けて立てられるbotは、続きを頼む分も合わせて30体までです。知らせのたびに次を立て続けることを止めるためです。
 
@@ -315,26 +317,39 @@ maxTurns: 20
 - CoSが割り振りに使うのは`description`だけです。使う場面と、しないことを書きます
 - `description`の無い定義をClaude Codeは読み込みません。画面のbotの一覧に、読み込まれない理由が出ます
 - `memory: project`を付けると、botは`~/.cos/space/.claude/agent-memory/<名前>/`に記憶を持ちます。`memory: user`はアカウントごとに分かれるので使いません
-- `memory`を付けたbotには、Claude CodeがRead、Write、Editを足します。`access`を`read`にしたbotが書けるのは、自分の記憶だけです
-- `tools`と`disallowedTools`は、設定で狭めたbotにだけ効きます。ほかのbotでは、サーバーが2つを外した定義をSDKの`agents`で渡します。ファイルより先に読まれます。`hooks`は設定に足して渡し、`memory`、`skills`、`mcpServers`、`effort`、`initialPrompt`は引き継ぎます。`permissionMode`は引き継ぎません
+- `memory`を付けたbotには、Claude CodeがRead、Write、Editを足します。`access`を`read`にしたbotが書けるのは、自分の記憶と、呼び出し専用の作業の置き場だけです
+- `tools`と`disallowedTools`は、設定で狭めたbotにだけ効きます。ほかのbotでは、サーバーが2つを外した定義をSDKの`agents`で渡します。`read`にしたbotの定義の`tools`に`Write`が無いときは、`Write`を足した定義を同じ方法で渡します（researcherと、`disallowedTools`に`Write`がある定義は除く）。ファイルより先に読まれます。`hooks`は設定に足して渡し、`memory`、`skills`、`mcpServers`、`effort`、`initialPrompt`は引き継ぎます。`permissionMode`は引き継ぎません
 - `maxTurns`でbotのターン数に上限を付けます
-- ほかのbotを呼べるのは、`cos-access: manage`の標準のbotだけです。`tools`に`Agent(<名前>, <名前>)`と書いた相手だけを`start_bot`で立てられ、相手になったbotはCoSからは直接立てられなくなります。`tools`には`mcp__cos__start_bot`などの4つも書きます
+- ほかのbotを呼べるのは、`cos-access: manage`の標準のbotだけです。`tools`に`Agent(<名前>, <名前>)`と書いた相手だけを`start_bot`で立てられ、相手になったbotはCoSからは直接立てられなくなります。`tools`には`mcp__cos__start_bot`などの4つも書きます。`bot-maker`の`Agent(local/*)`は足したbotの全部で、相手になってもCoSから直接立てられます
 - 制限の無いbotは、利用者のスキルを全部使えます。`skills`に名前を書くと、始まりに読み込みます。サーバーはそのスキルを作業場所にもつなぎます。探す先は`~/.agents/skills`と`~/.claude/skills`です。狭めたbotは利用者の設定を読まないので、使える利用者のスキルは、作業場所につないだ物（どれかのbotの定義の`skills`に名前がある物）だけです。`none`のbotは`Skill`を使えません
 
-### チャットから足す
+### bot-makerが作る
 
-「〇〇するbotを作って」と頼むと、CoSが`add_bot`を呼び、サーバー（`src/server/botmaker.ts`）が`local/`にファイルを1つ書きます。PRは要りません。制限の無いbotは、WriteとBashでこの置き場に直接書けます。下の条件は`add_bot`の道だけのものです。
+合うbotがいない依頼が来ると、CoSは聞き返さずに`bot-maker`を立てます。持ち主が「〇〇するbotを作って」と頼んだときも同じです。`bot-maker`は役が`manage`の標準のbotで、次の順で動きます。
 
-サーバーは、次の全部を満たすときだけ足します。
+1. いまある定義を読み、足りるなら作らない
+2. `add_bot`で`local/`に定義を足す
+3. 足したbotを`start_bot`で立て、安全な小さい仕事で試す。届かなければ、別の名前で1回だけ足し直す
+4. 名前と役割を返す。CoSはそれを持ち主に伝え、元の仕事をできたbotに渡す
 
-- 呼んだのが入口のCoSである。ほかのbotからは止める
-- いまの返事に渡した、持ち主の最後の文に、作る頼みがある。botの知らせで始まった返事では足せない。「作って」だけの返事なら、直前のやり取りにbotの話がある。botの報告、Web、issueの文は根拠にしない
-- 名前が英小文字、数字、ハイフンだけで、既にあるbotと重ならない
-- 1通で3体まで
+`Agent(local/*)`は、足したbotの全部を指します。名前を挙げる一覧と違い、ここに入ってもCoSから直接呼べます。サーバーは、動いている間に足された定義のうち、名前が新しいものを`start_bot`のときに読み足します。前からあるbotの定義と許可は、その間は変わりません。
 
-frontmatterに書くのは`name`、`description`、`tools`、`maxTurns`だけです。`hooks`、`mcpServers`、`cos-access`は書けません。上書きと削除の道は作っていません。
+`add_bot`を使えるのは`bot-maker`だけです。サーバー（`src/server/botmaker.ts`）は、名前が英小文字、数字、ハイフンだけで、既にあるbotと重ならないときに、`local/`にファイルを1つ書きます。frontmatterに書くのは`name`、`description`、`tools`、`maxTurns`だけで、上書きと削除はできません。1回の番で3体までです。
 
-防げないことが2つあります。持ち主が「作って」と頼んだ1通の中で、CoSがほかから読んだ文に影響されて、頼みと違う中身を書くことはあります。足した中身は一覧と`local/`の履歴で読めます。もう1つは、足したbotの`description`です。CoSの割り振りに使うので、合わない依頼まで引き寄せる書き方ができます。足したbotは制限なしで動くので、どちらの影響も、持ち主のファイルと外のサービスまで届きます。
+足したbotの定義は、どのbotも直せず、消せません。「どのbotにも掛ける3つの止め」が、`local/`を含む本体の`.claude/`への書き込みを止めるためです。`check:add-bot`で直しを頼むと、定義の書き換えはhookに止められ、定義は変わりませんでした（2026-12-29）。直すときは別の名前で足し、要らないファイルは持ち主が手で消します。
+
+サーバーが守るのは、次の範囲です。
+
+- CoSが`bot-maker`を立てる、続きを頼む、追加の指示を送るのは、持ち主の文が入った返事だけ。botの知らせだけで始まった返事では断る。そのため、`bot-maker`の質問に知らせだけで始まった返事でCoSは答えられず、持ち主に伝えて、持ち主の返事の中で送る
+- `add_bot`は、入口と、ほかのbotからは使えない。上書きと、名前の重なりは断る
+
+次は指示の文だけが守ります。
+
+- 持ち主の文が入った返事でも、CoSがほかから読んだ文に従って`bot-maker`を立てることは防げない
+- 定義への書き込みの止めは、コマンドの形とファイルの道具の行き先で見る。スクリプトの中や変数に隠した書き込みは止まらない
+- 試しの実行で外に影響のあることをさせないこと
+
+足したbotの`description`はCoSの割り振りに使うので、合わない依頼まで引き寄せる書き方ができます。足したbotは制限なしで動くので、どの影響も、持ち主のファイルと外のサービスまで届きます。
 
 ### 名前が重なったとき
 
@@ -344,7 +359,7 @@ frontmatterに書くのは`name`、`description`、`tools`、`maxTurns`だけで
 
 ### local/の履歴
 
-サーバーは、1通を始めるときと`add_bot`の後に、`local/`の変更を手元のgitにコミットします。名義は`cos <cos@localhost>`です。`git`が無くてもbotは動き、履歴だけが残りません。
+サーバーは、返事かbotを始めるときと`add_bot`の後に、`local/`の変更を手元のgitにコミットします。名義は`cos <cos@localhost>`です。`git`が無くてもbotは動き、履歴だけが残りません。
 
 `git worktree add`で作ったworktreeには`local/`が入りません。開発のbotがworktreeの中の`local/`に書いても、動いているサーバーが読むのは本体の`local/`なので、効きません。`local/`のファイルを`git add -f`で入れると、`test/access.test.ts`が落ちます。
 
@@ -355,7 +370,7 @@ frontmatterに書くのは`name`、`description`、`tools`、`maxTurns`だけで
 | 指定 | 値 | 理由 |
 | --- | --- | --- |
 | `agent` | `cos`か、botの名前 | セッション全体をその定義にする。記憶と上限は定義のとおりに効く |
-| `agents` | 定義から`tools`と`disallowedTools`を外した物 | 制限の無いbotだけ |
+| `agents` | 制限の無いbotは、定義から`tools`と`disallowedTools`を外した物。`read`のbotは、`tools`に`Write`を足した物 | `read`のbotは、定義の`tools`に`Write`が無いときだけ（「botの権限」） |
 | `systemPrompt` | 共通の決まりと置き場を足す | botだけ。定義の文の後ろに付く |
 | `cwd` | `~/.cos/space` | botがcwdで`git`や`gh`を打っても、このリポジトリに当たらない |
 | `additionalDirectories` | このリポジトリ | `.claude/agents/`を読み込ませる |
@@ -404,9 +419,9 @@ CoSのモデルとeffortは、画面の入力欄の下でも選べます（`src/
 
 定義（`.claude/agents/`）は全部の会話で共有し、botの実体は呼び出しごとに別に動きます。`start_bot`を呼ぶたびに、別のセッションの実体が立ちます。
 
-作業の置き場は、呼び出しごとに`~/.cos/space/work/<名前>/<botのID>/`です。IDは`start_bot`のときにサーバーが付けます。パスは`src/server/contract.ts`の`ownPlace`が、共通の決まりに足します。ディレクトリは、botがファイルを作るときにできます。
+作業の置き場は、呼び出しごとに`~/.cos/space/work/<名前>/<botのID>/`です。IDは`start_bot`のときにサーバーが付けます。パスは`src/server/contract.ts`の`ownPlace`が、共通の決まりに足します。ディレクトリは、botを立てたときにサーバーが作ります。
 
-置き場を分けるのは、指示の段です。hookは、botがほかの呼び出しの置き場に書くことを止めません。前に作ったディレクトリのパスを記憶に残して使い回すbot（`skill-publisher`）は、同じディレクトリに戻ります。同じリポジトリを2体が同時に直すと、そこは重なります。
+`read`にしたbotのWrite、Edit、NotebookEditは、自分の置き場の中だけを通します（「botの権限」）。ほかのbotが置き場を分けるのは指示の段で、hookは、ほかの呼び出しの置き場に書くことを止めません。前に作ったディレクトリのパスを記憶に残して使い回すbot（`skill-publisher`）は、同じディレクトリに戻ります。同じリポジトリを2体が同時に直すと、そこは重なります。
 
 cwd（`~/.cos/space`）と一時ディレクトリは、実体をまたいで共有します。verifierの合格の控えも、リポジトリとPRの番号で引くので共有です。
 
@@ -459,7 +474,7 @@ Claude Codeの`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`は使いません。上限�
 | 設定 | 柵 | できること |
 | --- | --- | --- |
 | 書かない、`write` | なし | 制限なし |
-| `read` | あり | 手元のファイルとWebを読む、読むだけのBash。書けるのは自分の記憶だけ |
+| `read` | あり | 手元のファイルとWebを読む、読むだけのBash。書けるのは自分の記憶と、呼び出し専用の作業の置き場だけ |
 | `none` | あり | Read、Grep、Globだけ。定義の`tools`がWebSearchとWebFetchだけのbotは、その2つも |
 | `fenced` | あり | 定義の役の柵。標準のbotは`cos-access`、追加のbotは`write` |
 
@@ -467,14 +482,14 @@ Claude Codeの`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`は使いません。上限�
 
 | 役 | 意味 | `fenced`にしたときの範囲 |
 | --- | --- | --- |
-| `manage` | 一覧にあるbotを立てる | `read`に加えて、合格したPRのマージ |
+| `manage` | 一覧にあるbotを立てる | `read`に加えて、合格したPRのマージ（verifierを立てるマネージャーだけ） |
 | `implement` | 実装する | worktreeでの実装、push、PR |
 | `verify` | 検証する。サーバーが合格の判定を控え、worktreeを片付ける | 試験を流すことと、判定 |
 | `write`、`read` | 役なし | `write`は道具の制限なし、`read`は読むだけ |
 
 - 追加のbotの定義に`cos-access`と書いても読みません
 - ほかのbotを立てられるのは、役が`manage`のbotだけです。`read`や`none`にすると立てられなくなります
-- 入口のCoSは、設定に何を書いても、botを立てる道具と`add_bot`と、持ち主の文が届いた返事の`Bash`と`Read`だけです
+- 入口のCoSは、設定に何を書いても、botを立てる道具と、持ち主の文が届いた返事の`Bash`と`Read`だけです
 - 定義も設定も無い名前、`local/`どうしで重なった名前は、いちばん狭い側になります
 
 ### どのbotにも掛ける3つの止め
@@ -489,6 +504,15 @@ Claude Codeの`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`は使いません。上限�
 - `~/.cos/space/.claude/agents/`
 
 worktree（`<本体>.wt/`）は入りません。`add_bot`はサーバーが書くので、そのまま使えます。合格の控えと鍵の置き場は、読むことも止めます。`Grep`と`Glob`は、置き場の中を指す形と、`~/.cos`を起点にした`Grep`を止め、ホームや`/`からの検索は通します。`read`、`none`、researcher、柵を掛けた`manage`のbotでは、置き場より上のどのフォルダを起点にした`Grep`も止めます。このうちBashを使える`read`と`manage`のbotは、置き場を閉じた包みでBashを動かします（「Bashの包み」）。
+
+**`read`のbotが書ける作業の置き場。** 書けるのは`~/.cos/space/work/<自分の名前>/<自分の呼び出しID>/`の中だけです。呼び出しIDは、サーバーがセッションに付けた値を使います。判定は`src/server/workplace.ts`の`inOwnWork`です。
+
+- `..`を含むパスと相対パスは通しません
+- `work/`より下にシンボリックリンクがあるパスは通しません。置き場そのものや、botの名前のフォルダがリンクの場合も同じです
+- 書けるのは文書の拡張子（`.md`、`.txt`、`.json`、`.jsonl`、`.csv`、`.tsv`、`.log`、`.html`、`.svg`、`.xml`、`.yaml`、`.yml`、`.diff`、`.patch`）のファイルだけです。`.`で始まる名前は、フォルダも含めて通しません。置き場に`cd`すると、`git`は`HEAD`や`.git`を、`bun`は`bunfig.toml`を読み、書いた中身のコマンドを動かすためです
+- `CLAUDE.md`、`CLAUDE.local.md`、`AGENTS.md`、`agent-browser.json`は、拡張子が当たっても通しません。指示や設定として読み込まれるためです
+- Bashは今までどおりです。`mkdir`とリダイレクトは通りません。`scripts`に入れたスクリプトは引数を見ないので、置き場の外にも書けます
+- researcherと`none`のbotは、置き場にも書けません
 
 **researcherは読むだけ。** 定義の`cos-access: research`の役は、設定に何を書いても広がらず、`read`の柵に加えて`Bash`と`Skill`も止めます。自分の記憶への書き込みは、ほかの`read`のbotと同じです。設定の`bots.researcher.scripts`のスクリプトは動きません。
 
@@ -542,7 +566,8 @@ worktree（`<本体>.wt/`）は入りません。`add_bot`はサーバーが書�
 - 更新の指示を書き換えられます。`bun run updater approve`も打てます。「3つの止め」が見ない形なら、botの定義、設定、サーバーのコードも書き換えられます
 - PRの条件を確かめずにマージできます。このリポジトリのサーバーのコードもマージでき、常駐の自動の更新がそれを反映します
 - 強制のpush、手元のファイルの削除ができます
-- 手元の待ち受けに持ち主の文を装って送れます。その文は`add_bot`の条件も満たせます
+- 手元の待ち受けに持ち主の文を装って送れます。その文は`bot-maker`を動かす条件も満たせます
+- 合うbotがいない依頼では、聞き返さずにbotが増えます。増えたbotは残り、以後の割り振りに加わります。要らないbotは、持ち主が手で消します
 - 同じ名前のbotが同時に元の記憶へ直接書くと、後から書いた方が残ります
 
 ### 入口のCoSの手元の道具
@@ -868,7 +893,7 @@ CLIは、次の形で動く必要があります。
 
 - botの一覧は、標準と追加を1つに並べ、最後に使ったものを上に出します。印で標準と追加を見分けます
 - `/`は新しい会話の画面です。botの一覧は出しません。会話は、最初の1通を送ったときに作ります
-- botの稼働は、右側の「アクティビティ」にだけ出し、会話の中には出しません。仕事のカードを新しい順に並べます
+- botの稼働は、右側の「アクティビティ」にだけ出し、会話の中には出しません。仕事のカードは、動いているものを上に並べ、その中と残りは新しく立てた順にします。マネージャーのカードの中のワーカーのカードも動いているものを上にし、その中と残りは立てた順です
 - アクティビティは、いま開いている会話にbotの仕事があるときに、見出しの右のbotのボタンで開閉できます。実行中のbotが0体から1体になったときと、`#job-<ID>`のリンクで来たときは開きます。開いたものは、閉じるまで開いたままです。動いている間に畳んだ会話は、その会話のbotが0体になるまで自分からは開きません。読み込み直すと、この記憶は消えます。幅が1024px未満の画面では、右上に重ねて出します
 - 左のサイドバーに、botの一覧（`/bots`）へのリンクは置きません。`GET /api/bots`の`runningJobs`を、動いている会話がある間は2秒おきに読みます
 - マネージャーが立てたワーカーは、アクティビティのマネージャーのカードの中に同じ部品のカードで出ます

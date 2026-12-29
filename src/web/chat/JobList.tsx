@@ -1,8 +1,8 @@
 import { useEffect } from "react";
-import { hasJob, type Job } from "../model/jobs.ts";
+import { hasJob, runningFirst, type Job } from "../model/jobs.ts";
 import { FocusedJobContext, JobCard } from "./JobCard.tsx";
 
-// 右のバーに並べる仕事のカード。新しい仕事を上にする。
+// 右のバーに並べる仕事のカード。動いているものを上にし、その中と残りは新しい仕事を上にする。
 export function JobList({ jobs, focusedJobId: jobId }: { jobs: Job[]; focusedJobId?: string }) {
   const present = jobId !== undefined && jobs.some((job) => hasJob(job, jobId));
   useEffect(() => {
@@ -14,7 +14,7 @@ export function JobList({ jobs, focusedJobId: jobId }: { jobs: Job[]; focusedJob
   return (
     <FocusedJobContext value={jobId}>
       <div data-part="job-list" className="flex flex-col gap-2 p-2">
-        {jobs.toReversed().map((job) => (
+        {runningFirst(jobs.toReversed(), (job) => job.status).map((job) => (
           <JobCard key={job.jobId} job={job} />
         ))}
       </div>

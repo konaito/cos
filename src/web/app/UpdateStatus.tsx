@@ -28,8 +28,8 @@ const PROBLEM = {
 const TONE = {
   quiet: { icon: InfoIcon, chip: "border-border text-muted-foreground" },
   done: { icon: CircleArrowUpIcon, chip: "border-border text-muted-foreground" },
-  warning: { icon: TriangleAlertIcon, chip: "border-amber-500/60 bg-amber-500/15 font-medium text-amber-800 dark:text-amber-300" },
-  error: { icon: TriangleAlertIcon, chip: "border-destructive bg-destructive/10 font-medium text-destructive" },
+  warning: { icon: TriangleAlertIcon, chip: "border-warning bg-warning-muted font-medium [&>svg]:text-warning" },
+  error: { icon: TriangleAlertIcon, chip: "border-destructive bg-destructive-muted font-medium [&>svg]:text-destructive" },
 } as const;
 
 type Item = { key: string; tone: keyof typeof TONE; label: string; detail: ReactNode };
@@ -51,7 +51,7 @@ function itemsOf(update: UpdateState | undefined, connection: ConnectionProblem 
       tone: "warning",
       label,
       detail: (
-        <Notice tone="warning" title={title} className="dark:text-amber-300">
+        <Notice tone="warning" title={title}>
           {reason && <p className="break-words">{reason}</p>}
           {command && (
             <>
@@ -112,7 +112,7 @@ export function UpdateStatus({
         <Popover.Trigger
           title={top.label}
           className={cn(
-            "flex h-6 min-w-0 cursor-pointer items-center gap-1 rounded-full border px-2 text-xs whitespace-nowrap",
+            "flex h-6 min-w-0 cursor-pointer items-center gap-1 rounded-md border px-2 text-xs whitespace-nowrap",
             place === "header" && "max-sm:w-6 max-sm:justify-center max-sm:px-0",
             chip,
           )}

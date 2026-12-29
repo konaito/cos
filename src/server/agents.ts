@@ -121,8 +121,21 @@ export function parseAgentFile(raw: string, file: string): AgentFile {
 
 // 定義の tools と disallowedTools を外した形。SDK の agents で渡した定義は、同じ名前のファイルより優先される。
 // 定義の hooks は AgentDefinition に無いので、settings に足して渡す。絞り込みが無い定義は、ファイルのまま使う。
-export function unrestricted(agent: AgentFile): { definition: AgentDefinition; hooks?: Settings["hooks"] } | undefined {
-  if (agent.tools === undefined && agent.disallowedTools === undefined) return undefined;
+type Redefined = { definition: AgentDefinition; hooks?: Settings["hooks"] };
+
+export function unrestricted(agent: AgentFile): Redefined | undefined {
+  return agent.tools === undefined && agent.disallowedTools === undefined ? undefined : withoutLimits(agent);
+}
+
+// 定義の tools に道具を1つ足した形。tools が無い定義は全部の道具を持つので、差し替えない。disallowedTools にある道具は足さない。
+export function withTool(agent: AgentFile, tool: string): Redefined | undefined {
+  const { tools, disallowedTools } = agent;
+  if (tools === undefined || tools.includes(tool) || disallowedTools?.includes(tool)) return undefined;
+  const { definition, hooks } = withoutLimits(agent);
+  return { definition: { ...definition, tools: [...tools, tool], ...(disallowedTools && { disallowedTools }) }, hooks };
+}
+
+function withoutLimits(agent: AgentFile): Redefined {
   const meta = YAML.parse(FRONTMATTER.exec(agent.raw)![1]!) as Record<string, unknown>;
   const definition: AgentDefinition = {
     description: agent.description,
