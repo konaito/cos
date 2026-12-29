@@ -11,15 +11,17 @@ export type System = {
   peers: (clientPort: number, serverPort: number) => Promise<number[]>;
   table: () => Promise<Map<number, Process>>;
   executable: (pid: number) => Promise<string | undefined>;
+  files: (pid: number) => Promise<string[]>;
 };
 
 export type CallerCheck = (clientPort: number | undefined) => Promise<string | undefined>;
 
 // 利用者が書ける ~/Applications は入れない。偽のアプリを置くだけで通るため。
-const BROWSERS = [
-  /^\/System\/.+\/com\.apple\.WebKit\.Networking$/,
-  /^\/Applications\/(Google Chrome( Beta| Canary| Dev)?|Chromium|Microsoft Edge( Beta| Dev| Canary)?|Brave Browser( Beta| Nightly)?|Arc|Dia|Vivaldi|Opera|Firefox( Developer Edition| Nightly)?|Zen( Browser)?)\.app\/Contents\//,
-];
+const BROWSERS = [/^\/Applications\/(Google Chrome( Beta| Canary| Dev)?|Chromium|Microsoft Edge( Beta| Dev| Canary)?|Brave Browser( Beta| Nightly)?|Arc|Dia|Vivaldi|Opera|Firefox( Developer Edition| Nightly)?|Zen( Browser)?)\.app\/Contents\//];
+// WebKit の通信のプロセスは、どのアプリの分も同じ実行ファイルになる。開いているデータの置き場で、Safari か CoS のアプリの分かを見る。
+// これを見ないと、数行のスクリプトで出した WKWebView が通る。
+const WEBKIT = /^\/System\/.+\/com\.apple\.WebKit\.Networking$/;
+const WEBKIT_OWNERS = /\/Library\/(Containers\/com\.apple\.Safari[^/]*|(WebKit|Caches|HTTPStorages)\/(com\.apple\.Safari(\.WebApp\.[^/]+)?|local\.cos\.mac))(\/|$)/;
 const AUTOMATED = /\s--(headless|remote-debugging-port|remote-debugging-pipe|remote-debugging-address|enable-automation|marionette)\b/;
 
 async function output(command: string[]): Promise<string> {
@@ -46,6 +48,9 @@ export const macos: System = {
       if (match) rows.set(Number(match[1]), { parent: Number(match[2]), command: match[3]! });
     }
     return rows;
+  },
+  async files(pid) {
+    return (await output(["/usr/sbin/lsof", "-a", "-p", String(pid), "-Fn"])).split("\n").flatMap((line) => (line.startsWith("n/") ? [line.slice(1)] : []));
   },
   async executable(pid) {
     // ps の名前は書き換えられるので、実際に読み込んでいる実行ファイルを聞く。
@@ -85,8 +90,9 @@ export function callerCheck(serverPort: number, extra?: string, system: System =
       }
       const executable = await system.executable(pid);
       if (executable === undefined) return "呼び出し元のプログラムが分からない";
-      if (extra !== undefined && executable.startsWith(extra)) continue;
-      if (!BROWSERS.some((pattern) => pattern.test(executable))) return "ブラウザか CoS のアプリで開いた画面からだけ動かせる";
+      if (extra !== undefined && extra.split(":").some((prefix) => prefix !== "" && executable.startsWith(prefix))) continue;
+      const webkit = WEBKIT.test(executable) && (await system.files(pid)).some((file) => WEBKIT_OWNERS.test(file));
+      if (!webkit && !BROWSERS.some((pattern) => pattern.test(executable))) return "Safari、Chrome などのブラウザか、CoS のアプリで開いた画面からだけ動かせる";
       if (chain.some(({ command }) => AUTOMATED.test(command))) return "自動操作中のブラウザからは動かせない";
     }
     return undefined;

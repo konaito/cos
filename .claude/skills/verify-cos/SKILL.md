@@ -86,7 +86,7 @@ bun .claude/skills/verify-cos/scripts/cos-verify.ts doctor
 ## Drive
 
 ```sh
-caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|delegation|limits|bots|running|pipeline|records|open|scroll|site|attention|sending>
+caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|commands|delegation|limits|bots|running|pipeline|records|open|scroll|site|attention|sending>
 ```
 
 `scroll`は、広い画面の`scroll-wide`と狭い画面の`scroll-narrow`をまとめた名前。片方だけも渡せる。機能を渡さない`drive`は、使い方を出して終わる。
@@ -143,6 +143,7 @@ caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|de
 | `道具` | 道具を6回使う。途中で送った文は、道具の区切りで読まれる |
 | `ゆっくり` | 道具を使わずに長い文を少しずつ書く。途中で送った文は、返事が終わるまで待ちに残る |
 | `長文` | 画面の高さを超える長い返事を少しずつ書く |
+| `コマンド例` | シェルのコードブロックを並べて返す。動かせる物と、ボタンが出ない物がある |
 | `題の確かめ` | 返事の後の題を作る呼び出しに「偽の題」を返す。この語が無い会話には`NONE`を返し、題は変わらない |
 | 上のどれも含まない | 短い文を少しずつ書いて終わる |
 

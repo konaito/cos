@@ -57,16 +57,20 @@ describe("どのブロックを動かせるか", () => {
 
 describe("呼び出し元の確かめ", () => {
   const chrome = "/Applications/Google Chrome.app/Contents/Frameworks/x/Google Chrome Helper";
-  const system = (executable: string, command = executable, parent = 1): System => ({
+  const system = (executable: string, command = executable, parent = 1, files: string[] = []): System => ({
     peers: async () => [200],
     table: async () => new Map([[200, { parent: 100, command: "helper" }], [100, { parent, command }]]),
     executable: async () => executable,
+    files: async () => files,
   });
   const check = (made: System, extra?: string) => callerCheck(4517, extra, made, 999)(50_000);
 
   test("ブラウザと CoS のアプリの接続だけを通す", async () => {
     expect(await check(system(chrome))).toBeUndefined();
-    expect(await check(system("/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.WebKit.Networking"))).toBeUndefined();
+    const webkit = "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.WebKit.Networking";
+    const owned = (path: string) => check(system(webkit, webkit, 1, [`/example/Library/${path}`]));
+    for (const path of ["WebKit/local.cos.mac/x", "Caches/com.apple.Safari/x", "Containers/com.apple.Safari/Data/x"]) expect(await owned(path)).toBeUndefined();
+    for (const path of ["WebKit/com.apple.osascript/x", "WebKit/swift-frontend/x", "WebKit/local.cos.macx/x", "Caches/com.example.app/x"]) expect(await owned(path)).toBeDefined();
     for (const other of ["/usr/bin/curl", "/opt/homebrew/bin/bun", "/Volumes/disk/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/tmp/Applications/Google Chrome.app/Contents/x"]) {
       expect(await check(system(other))).toContain("ブラウザ");
     }
