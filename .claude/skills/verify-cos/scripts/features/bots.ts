@@ -50,7 +50,7 @@ async function driveBotOrderUpdate(run: Run): Promise<void> {
   browser.screenshot("08-list-updated");
 }
 
-type Row = { name: string; loadable: string; entrance: string; jobs: string; memory: string; reason: number; origin: string; access: string; missing: string | null; clash: string | null; notice: string };
+type Row = { name: string; loadable: string; entrance: string; jobs: string; memory: string; reason: number; origin: string; access: string; clash: string | null };
 
 async function driveSidebar(run: Run): Promise<void> {
   const { browser } = run;
@@ -107,7 +107,7 @@ async function showList(run: Run): Promise<BotSummary[]> {
   await sleep(400);
   const bots = await api<BotSummary[]>(state, "/api/bots");
   const rows = browser.eval<Row[]>(
-    `[...document.querySelectorAll("[data-bot-name]")].map((e) => ({ name: e.dataset.botName, loadable: e.dataset.loadable, entrance: e.dataset.entrance, jobs: e.dataset.jobCount, memory: e.dataset.memoryFileCount, reason: e.querySelector('[data-part="skip-reason"]')?.textContent.length ?? 0, origin: e.dataset.origin, access: e.dataset.access, missing: e.dataset.missingAccess ?? null, clash: e.dataset.clash ?? null, notice: e.querySelector('[data-part="missing-access"]')?.textContent ?? "" }))`,
+    `[...document.querySelectorAll("[data-bot-name]")].map((e) => ({ name: e.dataset.botName, loadable: e.dataset.loadable, entrance: e.dataset.entrance, jobs: e.dataset.jobCount, memory: e.dataset.memoryFileCount, reason: e.querySelector('[data-part="skip-reason"]')?.textContent.length ?? 0, origin: e.dataset.origin, access: e.dataset.access, clash: e.dataset.clash ?? null }))`,
   );
   run.same(
     "一覧の行が API と同じで、最近使った順に並ぶ",
@@ -119,11 +119,11 @@ async function showList(run: Run): Promise<BotSummary[]> {
   run.check("読み込まれない定義に理由が出る", skipped.length > 0 && skipped.every((row) => row.reason > 0), JSON.stringify(skipped));
   run.same(
     "標準と追加の印と権限が API と同じ",
-    rows.map((row) => [row.name, row.origin, row.access, row.missing]),
-    expectedOrder(bots).map((bot) => [bot.name, bot.origin, bot.access, bot.missingAccess ?? null]),
+    rows.map((row) => [row.name, row.origin, row.access]),
+    expectedOrder(bots).map((bot) => [bot.name, bot.origin, bot.access]),
   );
   const extra = rows.find((row) => row.origin === "local");
-  run.check("許していない追加の bot に、要る権限が出る", extra?.access === "none" && extra.missing === "write" && extra.notice.includes(`bots.${extra.name}.access`), JSON.stringify(extra));
+  run.check("設定を書いていない追加の bot は、書き込みまでできる", extra?.access === "write", JSON.stringify(extra));
   browser.screenshot("01-list");
 
   return bots;

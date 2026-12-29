@@ -5,4 +5,4 @@ tools: Read, Write, Bash
 maxTurns: 5
 ---
 
-検証用の定義。何も許していないので、書く道具は止まる。
+検証用の定義。

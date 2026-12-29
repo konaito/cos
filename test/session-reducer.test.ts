@@ -162,6 +162,9 @@ describe("system の知らせ", () => {
     expect(outcome?.detail).toContain("cos");
   });
 
+  test("利用者の MCP サーバーが認証待ちや失敗でも、止めない", () => {
+    expect(feed({ ...init, mcp_servers: [{ name: "cos", status: "connected" }, { name: "mine", status: "needs-auth" }, { name: "other", status: "failed" }] }).stopped).toBe(false);
+  });
   test("接続中（pending）では止めない", () => {
     expect(feed({ ...init, mcp_servers: [{ name: "cos", status: "pending" }] }).stopped).toBe(false);
   });

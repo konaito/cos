@@ -240,7 +240,8 @@ export class MessageReducer {
       return STOP;
     }
     // CoS の道具（bot を立てる物）が使えないまま動くと、頼めたように見える返事になる。
-    const broken = (message.mcp_servers ?? []).filter((server) => server.status === "failed" || server.status === "needs-auth" || server.status === "disabled");
+    // 利用者の MCP サーバーは、認証待ちや停止があっても、普通の Claude Code と同じにそのまま動かす。
+    const broken = (message.mcp_servers ?? []).filter((server) => server.name === "cos" && (server.status === "failed" || server.status === "needs-auth" || server.status === "disabled"));
     if (broken.length === 0) return NOTHING;
     this.fail("error", `道具の接続（MCP）に失敗したので止めた: ${broken.map((server) => `${server.name}（${server.status}）`).join("、")}`);
     return STOP;

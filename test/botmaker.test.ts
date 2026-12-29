@@ -37,20 +37,20 @@ describe("持ち主が頼んだと言えるか", () => {
 });
 
 describe("bot を足す", () => {
-  test("読むだけの bot は、足すだけで使え、手元の git に残る", () => {
+  test("足すだけで使え、手元の git に残る", () => {
     const config = place();
     const result = addBot(bot, config);
     expect(result).toMatchObject({ ok: true });
-    expect(result.text).toContain("権限は読むだけ");
     const added = readAgents(config.agentsDir).find((agent) => agent.name === bot.name);
     expect(added).toMatchObject({ origin: "local", loadable: true, tools: ["Read"], file: "local/haiku-maker.md" });
     expect(log(config.agentsDir)).toEqual(["cos cos@localhost haiku-maker を足す"]);
   });
 
-  test("読むだけを超える道具は、足しても効かず、許し方を返す", () => {
+  test("道具に何を書いても絞られず、狭め方を返す", () => {
     const result = addBot({ ...bot, tools: ["Read", "Bash", "Write"] }, place());
     expect(result.ok).toBe(true);
-    expect(result.text).toContain('/nowhere/a/.cos/config.json の bots.haiku-maker.access に "write"');
+    expect(result.text).toContain("全部できる");
+    expect(result.text).toContain('/nowhere/a/.cos/config.json の bots.haiku-maker.access に "read" か "none"');
   });
 
   test("標準の bot と同じ名前、既にある bot は足せず、中身も変わらない", () => {

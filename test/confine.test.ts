@@ -8,7 +8,7 @@ import { loadConfig, type Config } from "../src/server/config.ts";
 import { CHECK, confinement } from "../src/server/confine.ts";
 import { denyAgentsDirWrites } from "../src/server/guard.ts";
 import { prepareSpace } from "../src/server/space.ts";
-import { ROOT, type HookOutput } from "./support.ts";
+import { FENCED, ROOT, type HookOutput } from "./support.ts";
 
 // hook の判定だけでなく、Claude Code と同じ形で Bash を走らせ、本当に届くかを見る。
 const top = realpathSync(mkdtempSync(join(tmpdir(), "cos-confine-test-")));
@@ -27,7 +27,8 @@ const put = (path: string, text: string) => {
 };
 const SECRET = "protected-text\n";
 const closed = [join(space, "CLAUDE.md"), join(space, ".claude", "settings.json"), join(home, "config.json"), join(home, "conversations", "c.json"), join(home, "approvals", "key"), join(home, "update", "control.json"), join(main, "server.ts")];
-for (const path of closed) put(path, path.endsWith("config.json") ? `{"github":{"owner":"${SECRET.trim()}"}}` : SECRET);
+// 包みは、設定で柵を掛けた bot にだけ使う。
+for (const path of closed) put(path, path.endsWith("config.json") ? JSON.stringify({ github: { owner: SECRET.trim() }, bots: FENCED }) : SECRET);
 put(join(tree, "CLAUDE.md"), "project-text\n");
 put(join(tree, ".claude", "skills", "verify-x", "run.ts"), 'console.log("ran-script")\n');
 git("init", "-q", tree);
