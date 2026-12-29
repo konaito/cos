@@ -169,6 +169,22 @@ final class CoS: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         }
     }
 
+    // MARK: 設定
+
+    // 画面の中で移る。読み込み直すと、送り終わっていない文が失われる。
+    @objc private func openSettings() {
+        window.makeKeyAndOrderFront(nil)
+        let target = home.appendingPathComponent("settings")
+        guard failure.isHidden, let url = webView.url, isHome(url) else {
+            webView.load(URLRequest(url: target))
+            return
+        }
+        let move = "document.getElementById('root') ? (location.pathname === '/settings' || (history.pushState(null, '', '/settings'), dispatchEvent(new PopStateEvent('popstate'))), true) : false"
+        webView.evaluateJavaScript(move) { moved, _ in
+            if moved as? Bool != true { self.webView.load(URLRequest(url: target)) }
+        }
+    }
+
     // MARK: 拡大縮小
 
     private func setZoom(_ zoom: Double) {
@@ -211,6 +227,8 @@ final class CoS: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         fullScreen.keyEquivalentModifierMask = [.command, .control]
         fullScreen.target = window
         add(CoS.name, [
+            own("設定…", #selector(openSettings), ","),
+            .separator(),
             item("\(CoS.name)を隠す", #selector(NSApplication.hide(_:)), "h"),
             .separator(),
             item("\(CoS.name)を終了", #selector(NSApplication.terminate(_:)), "q"),
