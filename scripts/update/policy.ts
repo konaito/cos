@@ -1,20 +1,25 @@
-// 持ち主の操作なしで反映してよい差分の決まり。ここに無いパス、src/server/ の外の新しいファイル、判断できない形は、持ち主を待つ。
+// 持ち主の操作なしで反映してよい差分の決まり。ここに無いパス、ADDABLE の外の新しいファイル、判断できない形は、持ち主を待つ。
 // 判定するのは、反映する前に入っている版のこのファイル。
 
 // bot の柵のコードも、持ち主の確認なしで入れ替わる。防げなくなることは docs/design.md の「自動の更新と柵」。
 // 名前を ASCII に絞るのは、Mac が別の文字を同じ名前と見て、待つファイルを上書きできるため。
 const SERVER = /^src\/server\/([\w-]+\/)*[\w-]+\.ts$/;
-// 更新役が src/server/ から読み込むファイル。増えたら test/update-policy.test.ts が落ちる。
+const SHARED = /^src\/shared\/([\w-]+\/)*[\w-]+\.ts$/;
+// 新しいファイルを足せる場所と名前。拡張子は AUTO で見る。
+const ADDABLE = [SERVER, SHARED, /^(test|src\/web)\/([\w.-]+\/)*[\w.-]+$/];
+// 足すと、bun とビルドが読む設定か、package.json の依存より先に読み込む部品になる名前。
+const RESOLVES = /(^|\/)(node_modules\/|package\.json$|[jt]sconfig[^/]*\.json$)/i;
+// 更新役が src/server/ と src/shared/ から読み込むファイル。増えたら test/update-policy.test.ts が落ちる。
 const UPDATER_READS = ["src/server/updatefiles.ts"];
 const AUTO = [
   SERVER,
+  SHARED,
   /^README\.md$/,
   /^LICENSE$/,
   /^config\.example\.json$/,
   /^docs\/.+\.(md|png|jpe?g|webp|gif|svg)$/,
   /^src\/web\/.+\.(tsx?|css|html|md|svg|png|jpe?g|webp|ico|woff2)$/,
   /^src\/site\/.+\.ts$/,
-  /^src\/shared\/views\.ts$/,
   /^test\/.+\.(tsx?|jsonl?|md)$/,
 ];
 
@@ -93,20 +98,20 @@ function onlyRegistryPackages(before: Entries | undefined, after: Entries | unde
 const loaders = (css: string | undefined) => (css ?? "").match(/@(plugin|config)\b[^;{]*/g)?.join("\n") ?? "";
 
 function allowed({ status, path, oldMode, newMode }: Change, read: Read): boolean {
-  // 普通のファイルの中身の変更と削除、src/server/ への追加だけ。ほかの追加、実行権やリンクへの変更は待つ。
+  // 普通のファイルの中身の変更と削除、ADDABLE への追加だけ。ほかの追加、実行権やリンクへの変更は待つ。
   const changed = status === "M" && oldMode === "100644" && newMode === "100644";
   const deleted = status === "D" && oldMode === "100644";
-  const added = status === "A" && newMode === "100644" && SERVER.test(path);
+  const added = status === "A" && newMode === "100644" && ADDABLE.some((pattern) => pattern.test(path)) && !RESOLVES.test(path);
   if (!changed && !deleted && !added) return false;
   // Mac は、大文字と小文字だけが違う名前を同じファイルと見る。
-  if (UPDATER_READS.includes(path.toLowerCase())) return false;
+  if (UPDATER_READS.some((read) => read.toLowerCase() === path.toLowerCase())) return false;
   if (path === "package.json" || path === "bun.lock") {
     const [before, after] = [readStrict(read("old", path)), readStrict(read("new", path))];
     return status === "M" && (path === "bun.lock" ? onlyRegistryPackages(before, after) : onlyDependencies(before, after));
   }
   if (STEERS.test(path) || !AUTO.some((pattern) => pattern.test(path))) return false;
-  if (path.endsWith(".css") && status === "M") {
-    const [before, after] = [read("old", path), read("new", path)];
+  if (path.endsWith(".css") && !deleted) {
+    const [before, after] = [added ? "" : read("old", path), read("new", path)];
     return before !== undefined && after !== undefined && loaders(before) === loaders(after);
   }
   return true;
