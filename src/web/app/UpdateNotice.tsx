@@ -6,9 +6,9 @@ import { Notice } from "../components/Notice.tsx";
 const APPLIED_SHOWN_MS = 24 * 3_600_000;
 
 const TITLE = {
-  needs_owner: "新しい版は、確認して許すまで反映しません。",
-  failed: "新しい版の確かめが通らないので、反映していません。",
-  rolled_back: "新しい版が起動できず、戻しました。",
+  needs_owner: "新しいバージョンは、確認して許すまで反映しません。",
+  failed: "新しいバージョンの確かめが通らないので、反映していません。",
+  rolled_back: "新しいバージョンが起動できず、戻しました。",
   skipped: "自動の更新を見送っています。",
 } as const;
 
@@ -20,7 +20,7 @@ export function WaitingNotice({ update, place, className }: { update: UpdateStat
   return (
     <p className={`text-xs leading-tight text-muted-foreground ${className ?? ""}`} data-part="update-waiting" data-place={place}>
       {/* 幅が足りないときは、文の切れ目で折り返す */}
-      <span className="inline-block">新しい版があります。</span>
+      <span className="inline-block">新しいバージョンがあります。</span>
       <span className="inline-block">手が空いたら更新します。</span>
     </p>
   );
