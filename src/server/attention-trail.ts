@@ -1,0 +1,72 @@
+import { existsSync } from "node:fs";
+import type { Add, Found } from "./attention-log.ts";
+import type { Watched } from "./attention-store.ts";
+import { linkedWorktrees, madeBetween, pathOf, reposUnder, type Linked } from "./worktrees.ts";
+
+export type Place = { conversationId: string; conversationTitle: string };
+export type Sighting = Found & Place;
+type WorktreeSighting = Sighting & { working: boolean };
+
+// 同じ PR と worktree は、最後に触れた会話に1件だけ出す。
+export function keepLatest<T extends Found>(map: Map<string, T>, entry: T): void {
+  const known = map.get(entry.value);
+  if (!known || known.at < entry.at) map.set(entry.value, entry);
+}
+
+// 会話のコマンドから worktree の場所を決め、控え（tracked）に書き足して、消えた後も追う。
+export class WorktreeTrail {
+  readonly #tracked: Record<string, Watched>;
+  readonly #repos: string[];
+  readonly #linked: Linked[];
+  readonly #resolvedAdds: Set<string>;
+  readonly #sightings = new Map<string, WorktreeSighting>();
+
+  constructor(tracked: Record<string, Watched>, roots: string[]) {
+    this.#tracked = tracked;
+    this.#repos = reposUnder(roots);
+    this.#linked = linkedWorktrees(this.#repos);
+    this.#resolvedAdds = new Set(Object.values(tracked).flatMap(({ adds = [] }) => adds));
+  }
+
+  follow(add: Add, place: Place): void {
+    const made = madeBetween(this.#linked, add.from, add.to);
+    const command = `${place.conversationId}:${add.from}`;
+    for (const { path, repo, branch } of made) {
+      const watched = this.#watch(path, place, add, { repo, branch });
+      const { adds = [] } = watched;
+      if (!adds.includes(command)) watched.adds = [...adds, command];
+    }
+    for (const target of add.targets) {
+      const path = pathOf(target.path, this.#repos);
+      // 文字列から場所が決まらなくても、リポジトリの側で見つかっていれば、そちらを追う。
+      if (path === undefined && (made.length > 0 || this.#resolvedAdds.has(command))) continue;
+      this.#watch(path ?? target.path, place, add, { branch: target.branch });
+    }
+  }
+
+  // 片付いたと確かめた後に、作り直されていない場所は除く。
+  sightings(conversations: readonly { id: string; title: string }[]): WorktreeSighting[] {
+    // 一度見つけた worktree は、消えた後も追う。
+    for (const [path, { conversationId, at }] of Object.entries(this.#tracked)) {
+      const conversation = conversations.find(({ id }) => id === conversationId);
+      if (conversation && !this.#sightings.has(path)) this.#sightings.set(path, { value: path, at, conversationId, conversationTitle: conversation.title, working: false });
+    }
+    return [...this.#sightings.values()].filter(({ value: path, at }) => {
+      const closed = this.#tracked[path]?.closed;
+      return closed === undefined || at > closed || existsSync(path);
+    });
+  }
+
+  #watch(path: string, place: Place, { from: at, working }: Add, seed: { repo?: string; branch?: string }): Watched {
+    const { conversationId } = place;
+    const known = (this.#tracked[path] ??= { conversationId, at, tips: {} });
+    if (known.at <= at) Object.assign(known, { conversationId, at });
+    known.repo ??= seed.repo;
+    if (seed.branch && (!known.closed || at > known.closed)) known.tips[seed.branch] ??= "";
+    // 一度でも「作業の途中でない」と分かった場所は、後から別の bot が指しても隠さない。
+    const settled = this.#sightings.get(path)?.working === false;
+    keepLatest(this.#sightings, { value: path, at, ...place, working });
+    if (settled || !working) this.#sightings.get(path)!.working = false;
+    return known;
+  }
+}
