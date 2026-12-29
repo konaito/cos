@@ -7,26 +7,20 @@ import { BotDetailPage } from "../bots/BotDetailPage.tsx";
 import { BotsPage } from "../bots/BotsPage.tsx";
 import { ChatView } from "../chat/ChatView.tsx";
 import { LimitBanner } from "../chat/LimitBanner.tsx";
-import { Notice } from "../components/Notice.tsx";
-import { api, connectionProblem, type ConnectionProblem } from "../lib/api.ts";
+import { api, connectionProblem } from "../lib/api.ts";
 import { conversationIdOf, Link, parseRoute, paths, useLocation, type Route } from "../lib/router.tsx";
 import { CONVERSATIONS_KEY, parseConversations, useRemembered } from "../lib/remembered.ts";
 import { useResource, useSteady } from "../lib/useResource.ts";
 import { AppSidebar } from "./AppSidebar.tsx";
 import { AttentionButton } from "./Attention.tsx";
 import { BotBar, BotBarToggle } from "./BotBar.tsx";
-import { UpdateNotice, WaitingNotice } from "./UpdateNotice.tsx";
+import { UpdateStatus } from "./UpdateStatus.tsx";
 import { useBotBar } from "./useBotBar.ts";
 
 const BOTS_IDLE_MS = 20_000;
 const BOTS_RUNNING_MS = 2000;
 const ATTENTION_MS = 5000;
 const PROBLEM_GRACE_MS = 5000;
-
-const PROBLEM_TEXT: Record<ConnectionProblem, string> = {
-  unreachable: "サーバーにつながりません。Macのスリープか、サーバーの停止が考えられます。戻ると自動でつなぎ直します。",
-  session_expired: "ログインの期限が切れました。ページを読み込み直してください。",
-};
 
 function titleOf(route: Route, conversations: ConversationSummary[] | undefined): string {
   switch (route.name) {
@@ -77,29 +71,21 @@ export function App() {
 
   return (
     <TooltipProvider>
-      {/* --header-extra は、下の header がお知らせで高くなる分。右上に重ねるアクティビティが、その分だけ下がる */}
-      <SidebarProvider className="relative h-dvh max-md:has-[header_[data-part=update-waiting]]:[--header-extra:1rem]" data-route={route.name}>
-        <AppSidebar route={route} conversations={conversations} bots={bots.data} attention={attention.data?.items} update={state.data?.update} />
+      <SidebarProvider className="relative h-dvh" data-route={route.name}>
+        <AppSidebar route={route} conversations={conversations} bots={bots.data} attention={attention.data?.items} update={state.data?.update} connection={shownProblem} />
         <SidebarInset className="min-w-0 overflow-hidden">
-          {/* 狭い幅では、お知らせがあるときだけ下に1行足す */}
-          <header className="relative flex h-12 shrink-0 items-center gap-2 border-b px-4 max-md:has-data-[part=update-waiting]:h-16 max-md:has-data-[part=update-waiting]:pb-4 max-sm:gap-1.5 max-sm:px-2">
+          <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4 max-sm:gap-1.5 max-sm:px-2">
             <SidebarTrigger aria-label="サイドバーの開閉" />
             <Separator orientation="vertical" className="mr-2 h-4 self-center! max-sm:hidden" />
             <p className="min-w-0 text-sm max-sm:line-clamp-2 max-sm:text-xs max-sm:break-all sm:truncate" data-part="page-title">
               {title}
             </p>
-            <WaitingNotice update={state.data?.update} place="header" className="min-w-0 max-md:absolute max-md:inset-x-4 max-md:bottom-1 max-sm:inset-x-2" />
+            <UpdateStatus update={state.data?.update} connection={shownProblem} place="header" className="shrink-0" />
             <div className="ms-auto flex shrink-0 items-center gap-2 max-sm:gap-1">
               <AttentionButton attention={attention} limit={state.data?.limit} />
               <BotBarToggle bar={botBar} />
             </div>
           </header>
-          {shownProblem && (
-            <div className="px-4 pt-3">
-              <Notice tone="error" role="alert" data-part="connection-problem" data-problem={shownProblem} title={PROBLEM_TEXT[shownProblem]} />
-            </div>
-          )}
-          <UpdateNotice update={state.data?.update} />
           <div className="min-h-0 flex-1">
             {route.name === "home" || route.name === "conversation" ? (
               <ChatView
