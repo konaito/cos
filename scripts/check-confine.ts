@@ -25,7 +25,7 @@ const git = (...args: string[]) => {
   return result.stdout.toString().trim();
 };
 
-const exitCode = await withTestServer({ label: "confine", env: { COS_BASH_GUARD: "" } }, async (server) => {
+const exitCode = await withTestServer({ label: "confine", env: { COS_BASH_GUARD: "" }, settings: { bots: { runner: { access: "fenced" } } } }, async (server) => {
   server.define("runner", RUNNER);
   const space = join(server.home, "space");
   const repo = join(server.home, "projects", "repo");

@@ -115,7 +115,7 @@ export function App() {
               <div className="h-full overflow-y-auto">
                 <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-6 py-8">
                   <LimitBanner serverLimit={state.data?.limit} />
-                  {route.name === "bots" && <BotsPage bots={bots} agentsDir={state.data?.agentsDir} settingsFile={state.data?.settingsFile} />}
+                  {route.name === "bots" && <BotsPage bots={bots} agentsDir={state.data?.agentsDir} />}
                   {route.name === "bot" && <BotDetailPage key={route.botName} name={route.botName} />}
                   {route.name === "unknown" && (
                     <div className="flex flex-col gap-2" data-page="unknown">

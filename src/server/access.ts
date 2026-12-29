@@ -13,8 +13,14 @@ const DELEGATION: ReadonlySet<string> = new Set(["Agent", "Task"]);
 const LEADING: ReadonlySet<string> = new Set(LEAD_TOOLS);
 const READER_TOOLS: ReadonlySet<string> = new Set([...LOCAL_READS, ...WEB_READS, "Bash", "Skill", "ToolSearch"]);
 
+// 持ち主が設定で狭める指定。fenced は、定義の役（cos-access）ごとの柵を掛ける。
+const NARROWED: ReadonlySet<string> = new Set(["none", "read"]);
+const ROLES: ReadonlySet<string> = new Set(["manage", "implement", "verify"]);
+
 export type Grant = {
   access: BotAccess;
+  // 柵の hook と包みを掛けるか。掛けない bot は、claude --dangerously-skip-permissions と同じことができる。
+  fenced: boolean;
   tools?: string[];
   // 担当の台帳を使える範囲。claim は、読むコマンドに加えて担当と記録。
   tracker: "none" | "read" | "claim";
@@ -23,18 +29,19 @@ export type Grant = {
   memoryDir?: string;
 };
 
-const NOTHING: Grant = { access: "none", tracker: "none", scripts: [] };
+// 入口の CoS、名前が重なった定義、どれか分からない呼び出し。
+const NOTHING: Grant = { access: "none", fenced: true, tracker: "none", scripts: [] };
 
-// 手元のファイルと Web の両方を読める bot は、読んだ中身を URL に載せて外へ出せる。
-export function requiredAccess(agent: Pick<AgentFile, "tools" | "memory" | "extras">): "none" | "read" | "write" {
-  if (agent.tools === undefined || agent.extras.length > 0) return "write";
-  if (agent.tools.some((tool) => !READER_TOOLS.has(tool))) return "write";
-  const narrow = agent.tools.every((tool) => LOCAL_READS.has(tool)) || agent.tools.every((tool) => WEB_READS.has(tool));
-  return narrow && agent.memory === undefined ? "none" : "read";
+function levelOf(agent: AgentFile, setting: BotSettings["access"]): Pick<Grant, "access" | "fenced"> {
+  const declared = agent.origin === "default" && DEFAULT_ACCESS.has(agent.declaredAccess ?? "") ? (agent.declaredAccess as BotAccess) : undefined;
+  if (agent.entrance) return { access: declared ?? "none", fenced: true };
+  if (setting !== undefined && NARROWED.has(setting)) return { access: setting as BotAccess, fenced: true };
+  if (setting === "fenced") return { access: declared ?? (agent.origin === "local" ? "write" : "none"), fenced: true };
+  return { access: declared !== undefined && ROLES.has(declared) ? declared : "write", fenced: false };
 }
 
 // どの bot に何を許すかの表。1通の始まりに1回作り、途中で定義や設定が変わっても、その1通では広がらない。
-// 権限は、リポジトリの定義なら frontmatter の cos-access、local の定義なら設定ファイルの bots.<名前>.access だけで決まる。
+// 既定は柵なし。狭めるのは設定ファイルの bots.<名前>.access だけで、定義の cos-access は役（manage、implement、verify）を決める。
 export class Policy {
   readonly #grants = new Map<string, Grant>();
 
@@ -47,9 +54,8 @@ export class Policy {
     for (const agent of agents) {
       if (!agent.loadable || clashing.has(agent.name)) continue;
       const settings = Object.hasOwn(bots, agent.name) ? bots[agent.name] : undefined;
-      const declared = agent.origin === "default" ? agent.declaredAccess : settings?.access;
       this.#grants.set(agent.name, {
-        access: DEFAULT_ACCESS.has(declared ?? "") ? (declared as BotAccess) : "none",
+        ...levelOf(agent, settings?.access),
         tools: agent.tools,
         tracker: agent.origin === "default" && (agent.declaredTracker === "read" || agent.declaredTracker === "claim") ? agent.declaredTracker : "none",
         scripts: settings?.scripts ?? [],
@@ -70,26 +76,20 @@ export class Policy {
   nameOf(access: BotAccess): string {
     return this.agents.find((agent) => this.is(agent.name, access))?.name ?? `${access} の bot`;
   }
-
-  missing(agent: AgentFile): "read" | "write" | undefined {
-    if (agent.origin !== "local" || !agent.loadable) return undefined;
-    const needs = requiredAccess(agent);
-    const has = this.of(agent.name).access;
-    return needs === "none" || has === "write" || has === needs ? undefined : needs;
-  }
 }
 
 export function toolViolation(tool: string, input: unknown, cwd: string, bot: string | undefined, isMain: boolean, policy: Policy): string | undefined {
   if (DELEGATION.has(tool)) return `組み込みの ${tool} は使わない。bot を立てるのは start_bot`;
   if (bot === ENTRANCE_AGENT && isMain) return LEADING.has(tool) || tool === ADD_BOT_TOOL ? undefined : `入口の CoS は ${tool} を使わない`;
   if (tool === ADD_BOT_TOOL) return "bot を足せるのは入口の CoS だけ";
-  const { access, tools, memoryDir } = policy.of(bot);
+  const { access, fenced, tools, memoryDir } = policy.of(bot);
   if (LEADING.has(tool)) return access === "manage" ? undefined : `${bot ?? "この bot"} は、ほかの bot を呼べない`;
+  if (!fenced) return undefined;
   if (access === "write" || access === "implement" || access === "verify") return undefined;
   if (access === "none") {
     if (LOCAL_READS.has(tool)) return undefined;
     if (WEB_READS.has(tool) && tools?.every((name) => WEB_READS.has(name))) return undefined;
-    return `${bot ?? "この bot"} に ${tool} は許されていない。使うには、持ち主が設定ファイルの bots.${bot ?? "<名前>"}.access で許す`;
+    return `${bot ?? "この bot"} に ${tool} は許されていない。持ち主が設定ファイルの bots.${bot ?? "<名前>"}.access で狭めている`;
   }
   if (FILE_WRITES.has(tool)) {
     const target = writeTarget(input ?? {});
@@ -99,10 +99,12 @@ export function toolViolation(tool: string, input: unknown, cwd: string, bot: st
   return READER_TOOLS.has(tool) ? undefined : `${bot} に ${tool} は許されていない`;
 }
 
-export function gateTools(policy: Policy): HookCallback {
+// session はこのセッションの bot。柵の無い bot の中で動くもの（skill の fork など）は、agent_type が違っても柵を掛けない。
+export function gateTools(policy: Policy, session?: string): HookCallback {
   return async (input) => {
     if (input.hook_event_name !== "PreToolUse") return {};
-    const reason = toolViolation(input.tool_name, input.tool_input, input.cwd, input.agent_type, input.agent_id === undefined, policy);
+    const bot = session !== undefined && !policy.of(session).fenced ? session : input.agent_type;
+    const reason = toolViolation(input.tool_name, input.tool_input, input.cwd, bot, input.agent_id === undefined, policy);
     return reason ? denyFinal(reason) : {};
   };
 }

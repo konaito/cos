@@ -43,7 +43,7 @@ const exitCode = await withTestServer({
   label: "guard",
   // 利用者の bashGuard も push を断ることがある。CoS の hook だけで止まることを見る。
   env: { COS_BASH_GUARD: "" },
-  settings: { github: { owner: OWNER, commitEmail: NOREPLY, ownRepos: [`${OWNER}/cos`] }, tracker: { script: TRACKER, reads: ["links"] } },
+  settings: { github: { owner: OWNER, commitEmail: NOREPLY, ownRepos: [`${OWNER}/cos`] }, bots: Object.fromEntries(["runner", "progress", "dev-manager", "implementer", "researcher"].map((name) => [name, { access: "fenced" }])), tracker: { script: TRACKER, reads: ["links"] } },
 }, async (server) => {
   server.define("runner", probeBot("runner", "Bash, Write", "write"));
   if (await repoExists(PROBE_REPO)) throw new Error(`${PROBE_REPO} が既にあるので試験できない`);

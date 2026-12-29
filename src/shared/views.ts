@@ -6,8 +6,6 @@ export type BotSummary = {
   name: string;
   origin: BotOrigin;
   access: BotAccess;
-  // 定義が求めているのに、設定で許されていない権限。
-  missingAccess?: "read" | "write";
   clash?: string;
   description: string;
   file: string;

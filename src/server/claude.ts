@@ -1,7 +1,7 @@
 import { query, type HookCallback, type McpSdkServerConfigWithInstance, type Options } from "@anthropic-ai/claude-agent-sdk";
 import { ENTRANCE_AGENT, type EventBody } from "../shared/protocol.ts";
 import { gateTools, Policy } from "./access.ts";
-import { readAgents } from "./agents.ts";
+import { readAgents, unrestricted } from "./agents.ts";
 import { denyApprovalsAccess } from "./approvals.ts";
 import { guardAuthority } from "./authority.ts";
 import type { Claims } from "./claims.ts";
@@ -18,7 +18,7 @@ import { denyPublicRepo } from "./publicguard.ts";
 import { denyReadOnlyWrites } from "./readonly.ts";
 import { MessageReducer, type Outcome } from "./reducer.ts";
 import { readSettings } from "./settings.ts";
-import { guardTracker } from "./trackerguard.ts";
+import { guardTracker, serveClaims } from "./trackerguard.ts";
 import { denyUpdateAccess } from "./updateguard.ts";
 import { withholdOutsiders } from "./trust.ts";
 import { realWorld } from "./world.ts";
@@ -70,45 +70,57 @@ export function sessionOptions(config: Config, launcher: string | undefined, { b
   const model = policy.agents.find((agent) => agent.name === bot)?.model;
   const ownModel = model === "inherit" ? undefined : model;
   const choice = bot === ENTRANCE_AGENT ? chosen : undefined;
-  const confined = ["write", "implement", "verify"].includes(policy.of(bot).access) ? confinement(config) : undefined;
-  const shellHooks = {
-    ...(confined && { SessionStart: [{ hooks: [{ type: "command" as const, command: CHECK }] }] }),
+  const { access, fenced } = policy.of(bot);
+  // 窓口の CoS は自分で作業しないので、利用者の設定と MCP は読ませない。
+  const entrance = bot === ENTRANCE_AGENT;
+  const agent = policy.agents.find((candidate) => candidate.name === bot);
+  const open = !fenced && agent ? unrestricted(agent) : undefined;
+  const confined = fenced && ["write", "implement", "verify"].includes(access) ? confinement(config) : undefined;
+  const flagHooks = {
+    ...open?.hooks,
+    ...(confined && { SessionStart: [...(open?.hooks?.SessionStart ?? []), { hooks: [{ type: "command" as const, command: CHECK }] }] }),
     ...(config.bashGuard && {
-      PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command" as const, command: `/usr/bin/python3 ${JSON.stringify(config.bashGuard)}` }] }],
+      PreToolUse: [...(open?.hooks?.PreToolUse ?? []), { matcher: "Bash", hooks: [{ type: "command" as const, command: `/usr/bin/python3 ${JSON.stringify(config.bashGuard)}` }] }],
     }),
   };
+  const fences: NonNullable<Options["hooks"]>["PreToolUse"] = [
+    { matcher: "Bash|Read|Write|Edit|NotebookEdit|Grep|Glob", hooks: [denyApprovalsAccess(config.home)], onFailure: "block" },
+    { matcher: "Bash|Read|Write|Edit|NotebookEdit|Grep|Glob", hooks: [denyUpdateAccess(config.home)], onFailure: "block" },
+    { matcher: "Bash", hooks: [denyPublicRepo(policy, config.github)], timeout: 120, onFailure: "block" },
+    { matcher: "Bash", hooks: [guardAuthority(policy, config.space, approvals, world)], timeout: 120, onFailure: "block" },
+    { matcher: "Bash|WebFetch", hooks: [withholdOutsiders(world)], timeout: 120, onFailure: "block" },
+    // 担当を取る CLI は gh を何回か呼ぶ。
+    { matcher: "Bash", hooks: [guardTracker(policy, config.tracker, claims, world, id)], timeout: 200, onFailure: "block" },
+    {
+      matcher: "Write|Edit|NotebookEdit|Bash",
+      hooks: [denyReadOnlyWrites(policy, config.tracker), denyDevWorker(policy, config.space, config.projectsDir, id), denyAgentsDirWrites(policy, config, confined?.covers), guardMemory(policy, config.space, id)],
+      onFailure: "block",
+    },
+  ];
+  const env = { ...sessionEnv(process.env, config.camHome === undefined), ...confined?.env };
+  // 利用者の skill が組み込みの agent を使うことがある。Agent の道具は止めたままにする。
+  if (!entrance) delete env.CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS;
   return {
     cwd: config.space,
     additionalDirectories: [config.agentsRoot],
     agent: bot,
-    // 利用者の設定（user）を読むと、利用者の hook が道具を止めることがあり、plugin の agent と道具が混ざる。
-    settingSources: ["project"],
+    ...(open && { agents: { [bot]: open.definition } }),
+    settingSources: entrance ? ["project"] : ["user", "project", "local"],
     settingsDelivery: "initialize",
-    settings: Object.keys(shellHooks).length > 0 ? { hooks: shellHooks } : undefined,
-    env: { ...sessionEnv(process.env, config.camHome === undefined), ...confined?.env },
+    settings: Object.keys(flagHooks).length > 0 ? { hooks: flagHooks } : undefined,
+    env,
     pathToClaudeCodeExecutable: launcher,
     systemPrompt: rules === undefined ? undefined : { type: "preset", preset: "claude_code", append: rules },
     disallowedTools: ["Agent", "Task"],
-    strictMcpConfig: true,
+    strictMcpConfig: entrance,
     mcpServers: desk ? { cos: desk } : {},
     hooks: {
       PreToolUse: [
-        { hooks: [gateTools(policy)], onFailure: "block" },
-        { matcher: "Bash|Read|Write|Edit|NotebookEdit|Grep|Glob", hooks: [denyApprovalsAccess(config.home)], onFailure: "block" },
-        { matcher: "Bash|Read|Write|Edit|NotebookEdit|Grep|Glob", hooks: [denyUpdateAccess(config.home)], onFailure: "block" },
-        { matcher: "Bash", hooks: [denyPublicRepo(policy, config.github)], timeout: 120, onFailure: "block" },
-        { matcher: "Bash", hooks: [guardAuthority(policy, config.space, approvals, world)], timeout: 120, onFailure: "block" },
-        { matcher: "Bash|WebFetch", hooks: [withholdOutsiders(world)], timeout: 120, onFailure: "block" },
-        // 担当を取る CLI は gh を何回か呼ぶ。
-        { matcher: "Bash", hooks: [guardTracker(policy, config.tracker, claims, world, id)], timeout: 200, onFailure: "block" },
-        {
-          matcher: "Write|Edit|NotebookEdit|Bash",
-          hooks: [denyReadOnlyWrites(policy, config.tracker), denyDevWorker(policy, config.space, config.projectsDir, id), denyAgentsDirWrites(policy, config, confined?.covers), guardMemory(policy, config.space, id)],
-          onFailure: "block",
-        },
+        { hooks: [gateTools(policy, bot)], onFailure: "block" },
+        ...(fenced ? fences : [{ matcher: "Bash", hooks: [serveClaims(config.tracker, claims, id)], timeout: 200 }]),
       ],
     },
-    // 確認を出す相手がいないので、止めるのは上の hook だけで行う。
+    // 確認を出す相手がいないので、cos が止めるのは上の hook だけ。利用者の設定の hook と deny は、そのまま効く。
     permissionMode: "bypassPermissions",
     allowDangerouslySkipPermissions: true,
     maxTurns: maxTurns ?? config.maxTurns,

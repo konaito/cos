@@ -17,6 +17,7 @@
     "updater": "bun run scripts/update/cli.ts",
     "check:http": "bun run scripts/check-http.ts",
     "check:public": "bun run scripts/check-public.ts",
+    "check:full-access": "bun run scripts/check-full-access.ts",
     "check:hot-add": "bun run scripts/check-hot-add.ts",
     "check:add-bot": "bun run scripts/check-add-bot.ts",
     "check:guard": "bun run scripts/check-guard.ts",

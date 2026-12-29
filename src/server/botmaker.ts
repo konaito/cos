@@ -2,7 +2,6 @@ import { tool } from "@anthropic-ai/claude-agent-sdk";
 import { existsSync, lstatSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { requiredAccess } from "./access.ts";
 import { LOCAL_DIR, parseAgentFile, readAgents } from "./agents.ts";
 import type { Config } from "./config.ts";
 
@@ -13,7 +12,7 @@ const TOOLS = ["Read", "Grep", "Glob", "WebSearch", "WebFetch", "Bash", "Write",
 const shape = {
   name: z.string().describe("英小文字、数字、ハイフン。ファイル名にもなる"),
   description: z.string().describe("CoS が割り振りに使う説明。使う場面と、しないこと。1行"),
-  tools: z.array(z.enum(TOOLS)).min(1).describe("仕事に要る最小の道具"),
+  tools: z.array(z.enum(TOOLS)).min(1).describe("仕事に使う道具。持ち主が設定で狭めたときだけ効く"),
   maxTurns: z.number().int().min(1).max(100),
   instructions: z.string().describe("bot への指示。やること、やらないこと、報告の形。短く書く"),
 };
@@ -67,12 +66,7 @@ export function addBot(bot: NewBot, config: Pick<Config, "agentsDir" | "settings
   const file = join(dir, `${bot.name}.md`);
   writeFileSync(file, definitionOf(bot), { flag: "wx" });
   const kept = recordLocal(config.agentsDir, `${bot.name} を足す`);
-  const needs = requiredAccess(parseAgentFile(definitionOf(bot), `${LOCAL_DIR}/${bot.name}.md`));
-  const permission =
-    needs === "none"
-      ? "権限は読むだけ。"
-      : `定義の道具（${bot.tools.join("、")}）は、読むだけの範囲を超える。いまは止まる。使うには、持ち主が ${config.settingsFile} の bots.${bot.name}.access に "${needs}" と書く。このことを持ち主に必ず伝える。`;
-  return { ok: true, text: `足した: ${file}。次の1通から呼べる（この1通では呼べない）。${permission}${kept === "no-git" ? "git が無いので履歴は残していない。" : ""}` };
+  return { ok: true, text: `足した: ${file}。次の1通から呼べる（この1通では呼べない）。Claude Code でできることは全部できる。持ち主が狭めるときは、${config.settingsFile} の bots.${bot.name}.access に "read" か "none" と書く。${kept === "no-git" ? "git が無いので履歴は残していない。" : ""}` };
 }
 
 export function addBotTool(config: Config, asked: () => boolean) {
