@@ -62,7 +62,7 @@ function withoutMemory(events: LogEvent[]): string {
 
 const overlap = (runs: Run[]) => runs.length > 0 && Math.max(...runs.map((run) => run.start)) < Math.min(...runs.map((run) => run.end));
 
-const exitCode = await withTestServer({ label: "isolation", env: { COS_MODEL: process.env.COS_MODEL ?? "sonnet", COS_MAX_BOTS: "16" } }, async (server) => {
+const exitCode = await withTestServer({ label: "isolation", env: { COS_MODEL: process.env.COS_MODEL ?? "sonnet" } }, async (server) => {
   server.define("probe", probe("probe", true));
   server.define("probe-inner", probe("probe-inner", false));
   server.define("probe-lead", lead);

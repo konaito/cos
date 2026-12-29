@@ -1,15 +1,15 @@
-type SlotState = { limit: number; running: number; waiting: number };
+type SlotState = { limit?: number; running: number; waiting: number };
 type SlotOptions = { signal?: AbortSignal };
 
 type Waiting = { id: string; start: () => void; cancel: (reason: unknown) => void };
 
-// サーバー全体で同時に動く bot の数。空くまで、頼まれた順に待たせる。
+// サーバー全体で同時に動く bot を数える。上限を渡したときだけ、空くまで頼まれた順に待たせる。
 export class Slots {
   readonly #running = new Set<string>();
   #queue: Waiting[] = [];
 
-  constructor(readonly limit: number) {
-    if (!Number.isInteger(limit) || limit < 2) throw new Error(`同時に動く bot の数は2以上の整数にする（いまの値: ${limit}）`);
+  constructor(readonly limit?: number) {
+    if (limit !== undefined && (!Number.isInteger(limit) || limit < 2)) throw new Error(`同時に動く bot の数は2以上の整数にする（いまの値: ${limit}）`);
   }
 
   get state(): SlotState {
@@ -54,7 +54,7 @@ export class Slots {
 
   #fill(): void {
     this.#queue = this.#queue.filter(({ id, start }) => {
-      if (this.#running.size >= this.limit) return true;
+      if (this.limit !== undefined && this.#running.size >= this.limit) return true;
       this.#running.add(id);
       start();
       return false;
