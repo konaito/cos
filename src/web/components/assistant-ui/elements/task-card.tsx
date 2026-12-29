@@ -158,7 +158,7 @@ export function TaskCard({
             <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
               <TaskStateIcon state={state} />
               <span className="sr-only">{STATE_LABEL[state]}</span>
-              <span className="border-border bg-background text-foreground max-w-full truncate rounded-sm border px-1.5 font-medium">{eyebrow}</span>
+              <span className="border-border bg-background text-foreground min-w-0 max-w-full break-words rounded-sm border px-1.5 font-medium">{eyebrow}</span>
               {meta !== undefined && <span className="text-foreground shrink-0 font-medium">{meta}</span>}
               {elapsed !== undefined && <span className={cn(mono, "shrink-0 tabular-nums")}>{elapsed}</span>}
             </span>

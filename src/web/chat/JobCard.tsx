@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { TaskCard, type TaskCardState } from "@/components/assistant-ui/elements/task-card";
+import { cn } from "@/lib/utils";
 import { firstLine, formatDuration, formatEstimate, STATUS_LABEL } from "../lib/format.ts";
 import { Link, paths } from "../lib/router.tsx";
 import { useNow } from "../lib/useResource.ts";
@@ -137,7 +138,7 @@ export function JobCard({ job }: { job: Job }) {
     <NestedJobContext value={true}>
       <TaskCard
         id={`job-${job.jobId}`}
-        className="data-focused:border-ring max-w-none shrink-0 scroll-mt-2"
+        className={cn("data-focused:border-ring max-w-none shrink-0 scroll-mt-2", nested && "data-focused:border-2")}
         data-focused={focused ? "true" : undefined}
         data-job-id={job.jobId}
         data-bot-id={job.botId}
