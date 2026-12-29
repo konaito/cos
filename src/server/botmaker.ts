@@ -7,6 +7,8 @@ import type { Config } from "./config.ts";
 
 const MAX_PER_RUN = 3;
 const NAME = /^[a-z][a-z0-9-]{1,40}$/;
+// どの bot の指示にも要る見出し。役割の無い定義は足さない。
+export const ROLE_HEADINGS = ["役割", "やること", "やらないこと", "止まる条件"] as const;
 const TOOLS = ["Read", "Grep", "Glob", "WebSearch", "WebFetch", "Bash", "Write", "Edit"] as const;
 
 const shape = {
@@ -14,7 +16,7 @@ const shape = {
   description: z.string().describe("CoS が割り振りに使う説明。使う場面と、しないこと。1行"),
   tools: z.array(z.enum(TOOLS)).min(1).describe("仕事に使う道具。定義に書くが、bot が使える道具は絞らない"),
   maxTurns: z.number().int().min(1).max(100),
-  instructions: z.string().describe("bot への指示。やること、やらないこと、報告の形。短く書く"),
+  instructions: z.string().describe(`bot への指示。${ROLE_HEADINGS.map((heading) => `## ${heading}`).join("、")} の見出しを1つずつ置き、それぞれの下に中身を書く。要るなら進め方と報告の形を足す。短く書く`),
 };
 export type NewBot = z.infer<z.ZodObject<typeof shape>>;
 
@@ -23,10 +25,17 @@ export function definitionOf(bot: NewBot): string {
   return `---\n${lines.join("\n")}\n---\n\n${bot.instructions.trim()}\n`;
 }
 
+export function missingHeadings(instructions: string): string[] {
+  const sections = instructions.split(/^## /m).slice(1).map((section) => section.split("\n"));
+  return ROLE_HEADINGS.filter((heading) => !sections.some(([title, ...body]) => title?.trim() === heading && body.join("").trim() !== ""));
+}
+
 function newBotViolation(bot: NewBot, agentsDir: string): string | undefined {
   if (!NAME.test(bot.name)) return "名前は英小文字で始め、英小文字、数字、ハイフンだけにする";
   if (/[\r\n]/.test(bot.description) || bot.description.trim() === "" || bot.description.length > 500) return "説明は1行、500字まで";
   if (bot.instructions.trim() === "" || bot.instructions.length > 8000) return "指示は8000字まで";
+  const missing = missingHeadings(bot.instructions);
+  if (missing.length > 0) return `指示に、中身のある見出しが足りない: ${missing.map((heading) => `## ${heading}`).join("、")}`;
   const same = readAgents(agentsDir).find((agent) => agent.name.toLowerCase() === bot.name || agent.file.replace(/^.*\//, "").toLowerCase() === `${bot.name}.md`);
   if (same) return `${bot.name} は既にある（${same.file}）。この道では、上書きも削除もできない。直すのは、標準の bot なら CoS 自身のリポジトリの PR、足した bot の定義は、動いている CoS が使う定義なので、どの bot も書き換えない`;
   const parsed = parseAgentFile(definitionOf(bot), `${LOCAL_DIR}/${bot.name}.md`);

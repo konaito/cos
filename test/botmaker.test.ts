@@ -4,13 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { toolViolation } from "../src/server/access.ts";
 import { parseAgentFile, readAgents } from "../src/server/agents.ts";
-import { addBot, definitionOf, type NewBot, recordLocal } from "../src/server/botmaker.ts";
+import { addBot, definitionOf, missingHeadings, type NewBot, recordLocal } from "../src/server/botmaker.ts";
 import { loadConfig } from "../src/server/config.ts";
 import { commandViolation, fileViolation, keptPlaces } from "../src/server/settingsguard.ts";
 import { ADD_BOT_TOOL } from "../src/shared/protocol.ts";
 import { policy, ROOT } from "./support.ts";
 
-const bot: NewBot = { name: "haiku-maker", description: "俳句を作る。長い文は書かない", tools: ["Read"], maxTurns: 5, instructions: "俳句を1つ返す。" };
+const bot: NewBot = { name: "haiku-maker", description: "俳句を作る。長い文は書かない", tools: ["Read"], maxTurns: 5, instructions: "## 役割\n俳句の係\n## やること\n俳句を1つ返す。\n## やらないこと\n長い文を書かない\n## 止まる条件\n題が無ければ返す" };
 
 function place() {
   const agentsDir = join(mkdtempSync(join(tmpdir(), "cos-local-")), "agents");
@@ -45,6 +45,22 @@ describe("bot を足す", () => {
     expect(addBot({ ...bot, instructions: "別の指示" }, config)).toMatchObject({ ok: false });
     expect(readFileSync(join(config.agentsDir, "local", "haiku-maker.md"), "utf8")).toBe(before);
     expect(existsSync(join(config.agentsDir, "local", "researcher.md"))).toBe(false);
+  });
+
+  test.each(["役割", "やること", "やらないこと", "止まる条件"])("指示に見出し「%s」が無いか、中身が無ければ足さない", (heading) => {
+    const config = place();
+    for (const instructions of [bot.instructions.replace(`## ${heading}\n`, ""), bot.instructions.replace(new RegExp(`(## ${heading}\n)[^\n]*`), "$1")]) {
+      const result = addBot({ ...bot, instructions }, config);
+      expect(result.ok).toBe(false);
+      expect(result.text).toContain(`## ${heading}`);
+    }
+    expect(existsSync(join(config.agentsDir, "local"))).toBe(false);
+  });
+
+  test("標準の bot の定義には、どれも役割の見出しがそろっている", () => {
+    const standard = readAgents(join(ROOT, ".claude", "agents")).filter((agent) => agent.origin === "default");
+    expect(standard.length).toBeGreaterThan(0);
+    expect(standard.flatMap((agent) => missingHeadings(agent.raw).map((heading) => `${agent.name}: ${heading}`))).toEqual([]);
   });
 
   test.each(["../x", "a/b", "X", "a", "-a", "a:b", "cos.md"])("置き場の外や、読めない名前は断る: %s", (name) => expect(addBot({ ...bot, name }, place()).ok).toBe(false));
