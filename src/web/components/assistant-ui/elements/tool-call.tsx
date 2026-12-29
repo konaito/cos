@@ -92,10 +92,10 @@ export function ToolCall({
             <XIcon
               role="img"
               aria-label="失敗"
-              className="size-3.5 text-destructive"
+              className="size-3.5 text-icon-failed"
             />
           ) : (
-            <CheckIcon className="size-3.5 text-success" />
+            <CheckIcon className="size-3.5 text-icon-success" />
           )}
         </span>
       </div>

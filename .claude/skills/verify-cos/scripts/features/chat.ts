@@ -141,10 +141,10 @@ export async function driveChat(run: Run): Promise<void> {
 }
 
 const BOT_NAMES_ID = "c-seed-bot-names";
-type BotNames = { marked: string[]; shown: string[]; overflow: number; color: string; textColor: string };
-const BOT_NAMES = probe<BotNames>(`(() => { const names = [...document.querySelectorAll('[data-part="bot-name"]')]; const shown = [...document.querySelectorAll('[data-part="bot-role"][data-open]')].filter((e) => { const box = e.getBoundingClientRect(); return box.width > 0 && box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight; }).map((e) => e.textContent); return { marked: names.map((e) => e.dataset.bot), shown, overflow: document.documentElement.scrollWidth - innerWidth, color: names[0] ? getComputedStyle(names[0]).color : "", textColor: names[0] ? getComputedStyle(names[0].parentElement).color : "" }; })()`);
+type BotNames = { marked: string[]; shown: string[]; overflow: number; underline: string };
+const BOT_NAMES = probe<BotNames>(`(() => { const names = [...document.querySelectorAll('[data-part="bot-name"]')]; const shown = [...document.querySelectorAll('[data-part="bot-role"][data-open]')].filter((e) => { const box = e.getBoundingClientRect(); return box.width > 0 && box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight; }).map((e) => e.textContent); return { marked: names.map((e) => e.dataset.bot), shown, overflow: document.documentElement.scrollWidth - innerWidth, underline: names[0] ? getComputedStyle(names[0]).textDecorationStyle : "" }; })()`);
 
-// 返事の中の bot の名前に色が付き、ホバー、キーボード、タップで役割が出る。
+// 返事の中の bot の名前に点線の下線が付き、ホバー、キーボード、タップで役割が出る。
 async function driveBotNames(run: Run): Promise<void> {
   const { browser, state } = run;
   const at = new Date().toISOString();
@@ -162,7 +162,7 @@ async function driveBotNames(run: Run): Promise<void> {
   await run.openConversation(BOT_NAMES_ID);
   const marked = await browser.until("bot の名前", BOT_NAMES, (value) => value.marked.length === 2);
   run.same("返事の中の bot の名前にだけ付き、後から足した bot にも付く", marked!.marked, ["reverser", "note-writer"]);
-  run.check("名前の色が周りの文と違う", marked!.color !== marked!.textColor, JSON.stringify(marked));
+  run.check("名前に点線の下線がある", marked!.underline === "dotted", JSON.stringify(marked));
 
   const reverser = '[data-part="bot-name"][data-bot="reverser"]';
   const role = "渡された文字列を逆順にして返す。";
@@ -188,7 +188,7 @@ async function driveBotNames(run: Run): Promise<void> {
   // ホバーの無い画面のタップは、click だけが届く。
   browser.eval(`(document.querySelector('${reverser}').click(), true)`);
   const narrow = await shows("タップで役割", [role]);
-  run.check("狭い画面とダークテーマで、押すと役割が画面の中に出る", narrow!.overflow === 0 && narrow!.color !== narrow!.textColor, JSON.stringify(narrow));
+  run.check("狭い画面とダークテーマで、押すと役割が画面の中に出る", narrow!.overflow === 0 && narrow!.underline === "dotted", JSON.stringify(narrow));
   await sleep(600);
   browser.screenshot("14-bot-role-narrow-dark");
   browser.click('[data-part="page-title"]');
