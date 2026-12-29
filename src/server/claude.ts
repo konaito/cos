@@ -6,7 +6,7 @@ import { denyApprovalsAccess } from "./approvals.ts";
 import { guardAuthority } from "./authority.ts";
 import type { Claims } from "./claims.ts";
 import type { Config, Effort } from "./config.ts";
-import { CHECK, confinement } from "./confine.ts";
+import { CHECK, confinement, keyConfinement } from "./confine.ts";
 import { denyDevWorker } from "./devguard.ts";
 import { sessionEnv } from "./env.ts";
 import { floorOf } from "./floor.ts";
@@ -69,6 +69,9 @@ export function currentPolicy(config: Config): Policy {
   return new Policy(readAgents(config.agentsDir), readSettings(config.settingsFile).bots, config.space);
 }
 
+const requireKeyWall = (active: () => boolean): HookCallback => async (input) =>
+  input.hook_event_name !== "PreToolUse" || active() ? {} : denyFinal("署名の鍵の置き場を閉じる包みが効いていると確かめられないので、Bash は動かさない");
+
 export function sessionOptions(config: Config, launcher: string | undefined, { bot, id, policy, claims, desk, rules, maxTurns, chosen, byOwner }: Who): Options {
   const world = realWorld(config);
   const { approvals, permits } = floorOf(config);
@@ -81,9 +84,12 @@ export function sessionOptions(config: Config, launcher: string | undefined, { b
   const open = !fenced && agent ? unrestricted(agent) : undefined;
   // 入口の CoS は access が none でも Bash を持つので、包みの条件に残す。
   const confined = entrance || (fenced && ["write", "implement", "verify"].includes(access)) ? confinement(config) : undefined;
+  const narrowed = !entrance && fenced && ["none", "read", "manage"].includes(access);
+  const readsByBash = narrowed && access !== "none";
+  const keyWall = readsByBash ? keyConfinement(config) : undefined;
   const flagHooks = {
     ...open?.hooks,
-    ...(confined && { SessionStart: [...(open?.hooks?.SessionStart ?? []), { hooks: [{ type: "command" as const, command: CHECK }] }] }),
+    ...((confined || keyWall) && { SessionStart: [...(open?.hooks?.SessionStart ?? []), { hooks: [{ type: "command" as const, command: CHECK }] }] }),
     ...(config.bashGuard && {
       PreToolUse: [...(open?.hooks?.PreToolUse ?? []), { matcher: "Bash", hooks: [{ type: "command" as const, command: `/usr/bin/python3 ${JSON.stringify(config.bashGuard)}` }] }],
     }),
@@ -100,6 +106,7 @@ export function sessionOptions(config: Config, launcher: string | undefined, { b
       hooks: [denyReadOnlyWrites(policy, config.tracker), denyDevWorker(policy, config.space, config.projectsDir, id), denyAgentsDirWrites(policy, config, confined?.covers), guardMemory(policy, config.space, id)],
       onFailure: "block",
     },
+    ...(readsByBash ? [{ matcher: "Bash", hooks: [requireKeyWall(() => keyWall?.active() === true)], onFailure: "block" as const }] : []),
   ];
   // 柵を掛けた bot の public の作成は denyPublicRepo が断るので、許可を待たせない。入口の CoS の分は、画面の許可で通す。
   const refused = (command: string) => !entrance && fenced && publicRepoViolation(command) !== undefined;
@@ -112,11 +119,11 @@ export function sessionOptions(config: Config, launcher: string | undefined, { b
       : release(input, toolUseId, options);
   // 柵の無い bot にも掛ける3つの止め。researcher の読むだけは access.ts の門が見る。
   const stops: NonNullable<Options["hooks"]>["PreToolUse"] = [
-    { matcher: "Bash|Read|Write|Edit|NotebookEdit|Grep|Glob", hooks: [denyApprovalsAccess(config.home)], onFailure: "block" },
+    { matcher: "Bash|Read|Write|Edit|NotebookEdit|Grep|Glob", hooks: [denyApprovalsAccess(config.home, { fromAbove: narrowed })], onFailure: "block" },
     { matcher: "Bash|Write|Edit|NotebookEdit", hooks: [guardSettings(config)], onFailure: "block" },
     { matcher: "Bash|mcp__.*", hooks: [releaseByOwner], timeout: PERMIT_WAIT_MS / 1000 + 30, onFailure: "block" },
   ];
-  const env = { ...sessionEnv(process.env, config.camHome === undefined), ...confined?.env };
+  const env = { ...sessionEnv(process.env, config.camHome === undefined), ...confined?.env, ...keyWall?.env };
   // 利用者の skill が組み込みの agent を使うことがある。Agent の道具は止めたままにする。
   if (!fenced) delete env.CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS;
   return {
@@ -213,6 +220,9 @@ export async function runTurn(config: Config, request: TurnRequest, { ask = quer
       if (over) return;
       const { events, stop } = reducer.handle(message);
       if (message.type === "assistant") replied = true;
+      if ((message.type === "system" && message.subtype === "api_retry") || (message.type === "assistant" && message.error)) {
+        if (reducer.apiError) console.warn(`${request.id ?? request.bot}: ${reducer.apiError}`);
+      }
       if (!announced && reducer.sessionId) {
         announced = true;
         request.onSession?.({ sessionId: reducer.sessionId, model: reducer.model, agents: reducer.agents });

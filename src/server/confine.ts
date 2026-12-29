@@ -95,11 +95,24 @@ export function confinable(command: string): boolean {
   return looseCommands(command).every(([name = "", ...args]) => !OUTSIDE.has(programOf(name)) || (programOf(name) === "agent-browser" && args.at(-1) === "close"));
 }
 
+type Wrapping = { env: Record<string, string>; active: () => boolean };
+
 // covers は、その文を包んで動かすと言えるか。
 export type Confinement = { env: Record<string, string>; covers: (command: string) => boolean };
 
+export function keyProfile({ home }: Places): string {
+  const dir = realOrSelf(resolve(approvalsDir(home)));
+  return [
+    "(version 1)",
+    "(allow default)",
+    `(allow process-exec (with no-sandbox) (literal "/bin/ps"))`,
+    `(deny file-read-data file-write* file-link file-clone ${under(dir)})`,
+    `(deny file-write-unlink ${ancestors(dir).map((path) => `(literal ${quoted(path)})`).join(" ")})`,
+  ].join("\n");
+}
+
 // Bash を sandbox-exec に通す。始まりの hook が包みを通ったと分かるまでは、効いていると扱わない。
-export function confinement(places: Places, shell = process.env.SHELL ?? ""): Confinement | undefined {
+function wrapping(places: Places, shell: string, names: string, profile: (places: Places) => string): Wrapping | undefined {
   if (process.platform !== "darwin" || !existsSync(SANDBOX) || !existsSync(confineScript(places.home))) return undefined;
   const mark = join(tmpdir(), `cos-confine-${crypto.randomUUID()}`);
   let seen = false;
@@ -108,15 +121,24 @@ export function confinement(places: Places, shell = process.env.SHELL ?? ""): Co
       CLAUDE_CODE_SHELL_PREFIX: confineScript(places.home),
       CLAUDE_CODE_SHELL: /\/(zsh|bash)$/.test(shell) ? shell : "/bin/zsh",
       COS_CONFINE_MARK: mark,
-      COS_CONFINE_NAMES: NAMES,
-      COS_CONFINE_PROFILE: confineProfile(places),
+      COS_CONFINE_NAMES: names,
+      COS_CONFINE_PROFILE: profile(places),
     },
-    covers: (command) => {
+    active: () => {
       if (!seen && existsSync(mark)) {
         seen = true;
         rmSync(mark, { force: true });
       }
-      return seen && confinable(command);
+      return seen;
     },
   };
+}
+
+export function confinement(places: Places, shell = process.env.SHELL ?? ""): Confinement | undefined {
+  const wrap = wrapping(places, shell, NAMES, confineProfile);
+  return wrap && { env: wrap.env, covers: (command) => wrap.active() && confinable(command) };
+}
+
+export function keyConfinement(places: Places, shell = process.env.SHELL ?? "") {
+  return wrapping(places, shell, "^", keyProfile);
 }

@@ -51,8 +51,8 @@ export const isKept = (dir: string, target: string, cwd: string) => under(dir, r
 const WILD = /[*?[{]/;
 
 // Grep と Glob が dir の中を指すか。Grep は中身を出すので、dir のすぐ上（COS_HOME）を起点にした形も含める。
-// それより上のフォルダは、ふだんの検索なので通す。
-export function searchReaches(dir: string, tool: "Grep" | "Glob", input: { path?: unknown; pattern?: unknown }, cwd: string): boolean {
+// それより上のフォルダは、ふだんの検索なので通す。fromAbove なら、それより上を起点にした Grep も含める。
+export function searchReaches(dir: string, tool: "Grep" | "Glob", input: { path?: unknown; pattern?: unknown }, cwd: string, fromAbove = false): boolean {
   let base = resolve(cwd, expandHome(String(input.path ?? "")));
   if (tool === "Glob") {
     // Glob は pattern の側でも場所を指せる。ワイルドカードより前までを起点にする。
@@ -62,8 +62,9 @@ export function searchReaches(dir: string, tool: "Grep" | "Glob", input: { path?
     if (fixed.length > 0) base = resolve(base, fixed.join("/") || "/");
   }
   if (under(dir, base)) return true;
+  if (tool !== "Grep") return false;
   const home = dirname(dir);
-  return tool === "Grep" && under(home, base) && under(base, home);
+  return fromAbove ? under(base, dir) : under(home, base) && under(base, home);
 }
 
 const PATH_END = /[\s"'`/;|&()<>]/;

@@ -6,6 +6,7 @@ import WebKit
 final class CoS: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate {
     static let shared = CoS()
     static let fallbackHome = URL(string: "http://127.0.0.1:4517")!
+    static let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "CoS"
 
     var home = [
         UserDefaults.standard.string(forKey: "url"),
@@ -57,7 +58,7 @@ final class CoS: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
             failure.centerYAnchor.constraint(equalTo: content.centerYAnchor),
         ])
 
-        window.title = "CoS"
+        window.title = CoS.name
         window.contentView = content
         window.contentMinSize = NSSize(width: 360, height: 400)
         window.isReleasedWhenClosed = false
@@ -206,10 +207,13 @@ final class CoS: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
             hidden.allowsKeyEquivalentWhenHidden = true
             return hidden
         }
-        add("CoS", [
-            item("CoSを隠す", #selector(NSApplication.hide(_:)), "h"),
+        let fullScreen = item("フルスクリーンにする", #selector(NSWindow.toggleFullScreen(_:)), "f")
+        fullScreen.keyEquivalentModifierMask = [.command, .control]
+        fullScreen.target = window
+        add(CoS.name, [
+            item("\(CoS.name)を隠す", #selector(NSApplication.hide(_:)), "h"),
             .separator(),
-            item("CoSを終了", #selector(NSApplication.terminate(_:)), "q"),
+            item("\(CoS.name)を終了", #selector(NSApplication.terminate(_:)), "q"),
         ])
         add("編集", [
             item("取り消す", Selector(("undo:")), "z"),
@@ -228,6 +232,8 @@ final class CoS: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         ] + unshiftedZoomIn + [
             own("縮小", #selector(zoomOut), "-"),
             own("実際のサイズ", #selector(resetZoom), "0"),
+            .separator(),
+            fullScreen,
         ])
         add("ウインドウ", [
             item("しまう", #selector(NSWindow.performMiniaturize(_:)), "m"),
