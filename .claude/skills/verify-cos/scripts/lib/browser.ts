@@ -15,10 +15,11 @@ export const probe = <T>(expression: string) => expression as Probe<T>;
 
 const SIZE = probe<[number, number]>("[innerWidth, innerHeight]");
 
+// 1つの機能が Browser を何個か作ることがあるので、合わせて数える。
+export const browserUse = { calls: 0, ms: 0 };
+
 export class Browser {
   networkErrors = 0;
-  calls = 0;
-  callMs = 0;
 
   constructor(
     private readonly state: State,
@@ -29,8 +30,8 @@ export class Browser {
     for (let attempt = 1; ; attempt++) {
       const began = performance.now();
       const result = sh(["agent-browser", "--session", this.state.session, ...args], { timeoutMs: 60_000 });
-      this.calls++;
-      this.callMs += performance.now() - began;
+      browserUse.calls++;
+      browserUse.ms += performance.now() - began;
       if (result.code === 0) return result.stdout;
       const message = result.stderr || result.stdout;
       if (message.includes("ERR_NETWORK_CHANGED")) this.networkErrors++;

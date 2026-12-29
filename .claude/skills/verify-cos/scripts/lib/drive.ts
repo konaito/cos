@@ -10,6 +10,7 @@ import { driveRunning } from "../features/running.ts";
 import { driveScroll } from "../features/scroll.ts";
 import { driveSending } from "../features/sending.ts";
 import { driveSite } from "../features/site.ts";
+import { browserUse } from "./browser.ts";
 import { NetworkWatch } from "./network.ts";
 import { PAGE_DIAGNOSTICS } from "./page.ts";
 import { readState, type State } from "./place.ts";
@@ -60,6 +61,7 @@ async function driveOnce(run: Run): Promise<void> {
 
 async function driveFeature(state: State, feature: string, retried: Retried[], took: Took[]): Promise<Check[]> {
   const began = performance.now();
+  const used = { ...browserUse };
   const time: Took = { feature, seconds: 0, browserCalls: 0, browserSeconds: 0 };
   took.push(time);
   for (let attempt = 1; ; attempt++) {
@@ -68,8 +70,8 @@ async function driveFeature(state: State, feature: string, retried: Retried[], t
     await driveOnce(run);
     const interfaceChanges = watch.stop();
     time.seconds = seconds(performance.now() - began);
-    time.browserCalls += run.browser.calls;
-    time.browserSeconds = seconds(time.browserSeconds * 1000 + run.browser.callMs);
+    time.browserCalls = browserUse.calls - used.calls;
+    time.browserSeconds = seconds(browserUse.ms - used.ms);
     const failedSteps = run.checks.filter((check) => !check.ok).map((check) => check.step);
     const networkMoved = interfaceChanges > 0 || run.browser.networkErrors > 0;
     if (failedSteps.length === 0 || !networkMoved || attempt >= FEATURE_ATTEMPTS) {

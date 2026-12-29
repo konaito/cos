@@ -15,7 +15,7 @@ const RESULT_FILE = join(JOB_DIR, "result.json");
 
 const LANES = Number(process.env.COS_VERIFY_LANES ?? "4");
 // 同じ Mac で流れている全部の worktree を合わせた、同時に動く機能の数。
-const SLOTS = 8;
+const SLOTS = 6;
 const SLOT_DIR = join(dirname(RUN_DIR), "slots");
 // Bash の1回の上限は10分。
 const WAIT_MS = 9 * 60_000;
