@@ -1,4 +1,4 @@
-// サーバーが画面に返す形。型だけを置く。サーバーもサイトも、実行時には読み込まない（test/boundary.test.ts）。
+// サーバーが画面に返す形。型だけを置く。サーバーは、実行時には読み込まない（test/boundary.test.ts）。
 // サーバーに届く形、ログのイベント、権限の型は protocol.ts に置く。値を足さず、ここからの import は import type だけにする。
 import type { BotAccess, BotOrigin, Effort, LimitInfo, MemoryFile, MemoryScope, ModelChoice, RunningJob, RunStatus } from "./protocol.ts";
 
@@ -6,8 +6,6 @@ export type BotSummary = {
   name: string;
   origin: BotOrigin;
   access: BotAccess;
-  // 定義が求めているのに、設定で許されていない権限。
-  missingAccess?: "read" | "write";
   clash?: string;
   description: string;
   file: string;

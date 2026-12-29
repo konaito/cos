@@ -5,7 +5,7 @@ import type { Resource } from "../lib/useResource.ts";
 import { BotOverview, chip, Tags } from "./BotOverview.tsx";
 import { PageState } from "./PageState.tsx";
 
-function BotRow({ bot, settingsFile }: { bot: BotSummary; settingsFile?: string }) {
+function BotRow({ bot }: { bot: BotSummary }) {
   return (
     <li
       className="flex flex-col gap-2 py-5"
@@ -14,7 +14,6 @@ function BotRow({ bot, settingsFile }: { bot: BotSummary; settingsFile?: string 
       data-entrance={String(bot.entrance)}
       data-origin={bot.origin}
       data-access={bot.access}
-      data-missing-access={bot.missingAccess}
       data-clash={bot.clash ? "true" : undefined}
       data-loaded-last-run={bot.loadedLastRun === undefined ? undefined : String(bot.loadedLastRun)}
       data-job-count={bot.jobCount}
@@ -26,12 +25,12 @@ function BotRow({ bot, settingsFile }: { bot: BotSummary; settingsFile?: string 
         </Link>
         <Tags bot={bot} />
       </h2>
-      <BotOverview bot={bot} settingsFile={settingsFile} />
+      <BotOverview bot={bot} />
     </li>
   );
 }
 
-export function BotsPage({ bots, agentsDir, settingsFile }: { bots: Resource<BotSummary[]>; agentsDir: string | undefined; settingsFile: string | undefined }) {
+export function BotsPage({ bots, agentsDir }: { bots: Resource<BotSummary[]>; agentsDir: string | undefined }) {
   return (
     <div className="flex flex-col gap-4" data-page="bots">
       <header className="flex flex-col gap-1">
@@ -43,7 +42,7 @@ export function BotsPage({ bots, agentsDir, settingsFile }: { bots: Resource<Bot
       {bots.data ? (
         <ul className="divide-y border-t">
           {bots.data.map((bot) => (
-            <BotRow key={bot.file} bot={bot} settingsFile={settingsFile} />
+            <BotRow key={bot.file} bot={bot} />
           ))}
         </ul>
       ) : (

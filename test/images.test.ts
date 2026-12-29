@@ -13,7 +13,6 @@ import { keptOf } from "../src/server/kept.ts";
 import { Ledger } from "../src/server/ledger.ts";
 import { contentOf, letter } from "../src/server/mail.ts";
 import { replaySession } from "../src/server/replay.ts";
-import { relay } from "../src/site/lib/relay.ts";
 import { MAX_IMAGE_BYTES, messagesPath, type LogEvent, type PersistedBody } from "../src/shared/protocol.ts";
 import { Book, SESSION } from "./transcript-fixture.ts";
 
@@ -142,16 +141,15 @@ describe("Claude Code の記録から作り直す", () => {
 });
 
 describe("HTTP", () => {
-  test("サイトの中継を通して、画像を読める。形の違う送信は断る", async () => {
+  test("画像を読める。形の違う送信は断る", async () => {
     const config = configAt(tmp());
     const handle = createFetch(new App(config), join(config.home, "web"));
     const host = `127.0.0.1:${config.port}`;
-    const send = (async (target: URL, sent: RequestInit) => {
-      const headers = new Headers(sent.headers);
+    const through = (path: string, init: RequestInit = {}) => {
+      const headers = new Headers(init.headers);
       headers.set("host", host);
-      return handle(new Request(`http://${host}${target.pathname}`, { ...sent, headers }));
-    }) as unknown as typeof fetch;
-    const through = (path: string, init: RequestInit = {}) => relay(new Request(`https://cos.example.com${path}`, init), { apiOrigin: "https://cos-api.example.com", clientId: "a", clientSecret: "b" }, send);
+      return handle(new Request(`http://${host}${path}`, { ...init, headers }));
+    };
 
     const { names } = keepUploads(config.home, [upload]) as { names: string[] };
     const read = await through(`/api/images/${names[0]}`);

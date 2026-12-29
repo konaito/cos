@@ -18,7 +18,7 @@ bun $V run bots chat
 
 `run`には、変えた所に当たる機能だけを渡す。機能の一覧と手順は[features/README.md](features/README.md)にある。
 
-全部を流す`all`は、PRを検証する人が、1つのPRにつき1回まで流す。変更が画面全体に及ぶときや、当たる機能を絞れないときに使う。実装した人は流さない。CoSの実装のbotが`all`を渡すと、サーバーのhookが止める。
+全部を流す`all`は、PRを検証する人が、1つのPRにつき1回まで流す。変更が画面全体に及ぶときや、当たる機能を絞れないときに使う。実装した人は流さない。CoSの実装のbotも`all`は渡さない。
 
 ## Run
 
@@ -51,14 +51,13 @@ caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts launch
 
 `launch`は次の順に進む。
 
-1. `bun run build`で画面を`dist/web`に、`bun run build:site`でサイトのWorkerを`dist/ssr`と`dist/client`に出す
+1. `bun run build`で画面を`dist/web`に出す
 2. 一時ディレクトリ`/tmp/cos-verify/<checkoutのパスのハッシュ>/`を作り直す
 3. `home/`に検証用の会話9本とbotの記憶を作る。`test/fixtures/sdk-*.jsonl`を本物の`MessageReducer`に通して作るので、イベントの形はサーバーが保存するものと同じになる
 4. 本体のcheckoutに`artifacts/ui-fixture-home`があれば、その会話と記憶も写す。無くても進む
 5. `cam/bin/fake`に偽のclaudeの起動コマンドを置く。会話の記録は一時ディレクトリの`claude/projects/`に書き、サーバーもそこを読む
 6. `agents-root/.claude/agents/`に、リポジトリの標準のbotの定義（`local/`は除く）と検証用の定義10個を写す
 7. 空いているポートを選び、`COS_HOME`、`COS_SPACE`、`COS_AGENTS_ROOT`、`CAM_HOME`、`COS_PROFILE=fake`を一時ディレクトリに向けてサーバーを起動する
-8. もう1つ空いているポートで`scripts/site-fixture.ts`を起動する。ビルドしたサイトのWorkerをworkerdで動かし、前に偽のCloudflare Access、後ろに偽のトンネルを置く
 
 使える状態の判定は、`GET /api/state`の`space`が一時ディレクトリを指すことで行う。URL、pid、証拠の置き場は標準出力と`state.json`に出る。
 
@@ -77,7 +76,6 @@ bun .claude/skills/verify-cos/scripts/cos-verify.ts doctor
 - `/api/state`の作業場所とbotの定義の置き場が、一時ディレクトリの中である
 - claudeの起動コマンドが一時ディレクトリの偽物で、サーバーの環境（`ps eww`で読む`CAM_HOME`と`COS_PROFILE`）がそれを指している
 - 配っている`index.html`が、このcheckoutの`dist/web/index.html`と同じである
-- サイトのWorkerを通して`/api/state`に届き、JWTの無い要求は401になる
 - 検証用の会話が入っている
 - `agent-browser`が使える
 
@@ -86,7 +84,7 @@ bun .claude/skills/verify-cos/scripts/cos-verify.ts doctor
 ## Drive
 
 ```sh
-caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|delegation|limits|bots|running|pipeline|records|open|scroll|site|attention|sending>
+caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|delegation|limits|bots|running|pipeline|records|open|scroll|connection|attention|sending>
 ```
 
 `scroll`は、広い画面の`scroll-wide`と狭い画面の`scroll-narrow`をまとめた名前。片方だけも渡せる。機能を渡さない`drive`は、使い方を出して終わる。
@@ -156,7 +154,7 @@ botが終わると、サーバーが知らせを渡し、CoSはまとめの返�
 
 - `<機能>-<番号>-<名前>.png` 操作の途中と終わりの画面
 - `report.json` 判定の一覧。機能、手順、通ったか、画面の値と期待した値を持つ。`took`に機能ごとの所要時間が残る
-- `server.log`、`site.log`、`fake-claude.log` `cleanup`のときに一時ディレクトリから写す
+- `server.log`、`fake-claude.log` `cleanup`のときに一時ディレクトリから写す
 
 `run`では、画面とログは`<機能>/`の下に機能ごとに分かれ、全部をまとめた`report.json`と`run.log`が上に置かれる。
 
@@ -167,7 +165,7 @@ botが終わると、サーバーが知らせを渡し、CoSはまとめの返�
 - 画面の外の結果。送信と停止は、保存された記録とAPIの返事でも確かめる
 - 通信の宛先。各機能の最後に、ページが読み込んだURLがすべて検証のサーバーであることを確かめる
 
-偽物に差し替えているのはclaudeの起動コマンドと、`site`で使うCloudflare Accessとトンネルだけである。サーバー、記録の保存、SSE、画面、サイトのWorkerは本物を通る。本物のAccessとトンネルは`bun run check:public`で確かめる。
+偽物に差し替えているのはclaudeの起動コマンドだけである。サーバー、記録の保存、SSE、画面は本物を通る。
 
 ## Cleanup
 
@@ -175,7 +173,7 @@ botが終わると、サーバーが知らせを渡し、CoSはまとめの返�
 bun .claude/skills/verify-cos/scripts/cos-verify.ts cleanup
 ```
 
-`launch`が記録した2つのpid（サーバーとサイト）のコマンドを確かめてから、そのpidだけを止める。ブラウザのセッションを閉じ、一時ディレクトリを消す。プロセス名やポートで止めることはしない。証拠の置き場は消さず、残ったファイルの数を出す。
+`launch`が記録したサーバーのpidのコマンドを確かめてから、そのpidだけを止める。ブラウザのセッションを閉じ、一時ディレクトリを消す。プロセス名やポートで止めることはしない。証拠の置き場は消さず、残ったファイルの数を出す。
 
 `drive`が外れたときも`cleanup`を流す。`run`は外れても自分で片付ける。`run`が途中で止まったときの`cleanup`は、流れている台本と、機能ごとのサーバーを全部止める。
 
@@ -195,9 +193,8 @@ bun .claude/skills/verify-cos/scripts/cos-verify.ts cleanup
 | `scripts/lib/server.ts`、`scripts/lib/place.ts` | サーバーの起動と立て直し、APIと記録の読み取り、一時ディレクトリの場所と`state.json` |
 | `scripts/lib/images.ts`、`scripts/lib/network.ts`、`scripts/lib/process.ts` | 画像の会話を開く操作、インターフェースの変化の見張り、プロセスの起動と停止 |
 | `scripts/seed.ts` | 検証用の会話と記憶を作る。`scripts/lib/launch.ts`が呼ぶ |
-| `scripts/site-fixture.ts` | サイトのWorkerをworkerdで動かし、偽のAccessと偽のトンネルではさむ。`scripts/lib/launch.ts`が呼ぶ |
 | `scripts/heavy.ts` | 道具の出力が大半を占める、約1.2MBの作り物の会話 |
-| `scripts/slow-route.ts` | 帯域と遅延を絞り、返事を止める、遅らせる、落とす口。公開の経路の代わりに使う |
+| `scripts/slow-route.ts` | 帯域と遅延を絞り、返事を止める、遅らせる、落とす口。遅い経路の代わりに使う |
 | `scripts/measure-open.ts` | 会話を開く時間と受け取る量を、変更の前と後のcheckoutで交互に測る。使い方はファイルの先頭にある |
 | `scripts/fake-claude.ts` | 偽のclaude。CoSもbotも1体ごとに別のプロセスで立ち、`--agent`で役を決める。サーバーのMCPの道具とhookを、本物と同じ`control_request`で呼ぶ。会話の記録を本物と同じ形で書き、`-p`ではターミナルでの1通として答える |
 | `seed/agents/*.md` | 検証用のbotの定義。`no-description.md`は読み込まれない定義の見本 |

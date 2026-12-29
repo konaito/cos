@@ -80,7 +80,7 @@ botが終わると、立てた側の受信箱に知らせが入ります。CoS�
 
 送信の本文の`images`に、形式とbase64を載せます（`src/server/images.ts`）。サーバーは中身を`~/.cos/conversations/images/<SHA-256>.<拡張子>`に置き、会話のログには名前だけを書きます。画面は`GET /api/images/<名前>`で読みます。Claude Codeには、base64の画像のblockを文のblockの前に置いて渡します。返事の途中で足す文も同じ形です。
 
-画像つきの送信は、文だけの送信と口を分けています。公開サイトの画面はmainへのマージで新しくなりますが、サーバーは更新が反映されるまで古いままです。画像を知らないサーバーは、同じ口なら`images`を読み捨てて文だけを受け付けます。分けた口は持たないので404を返し、画面は送信を止めて理由を出し、文と画像を入力欄に戻します。
+画像つきの送信は、文だけの送信と口を分けています。画面はビルドし直して再読み込みすれば新しくなりますが、サーバーは立て直すまで古いままです。画像を知らないサーバーは、同じ口なら`images`を読み捨てて文だけを受け付けます。分けた口は持たないので404を返し、画面は送信を止めて理由を出し、文と画像を入力欄に戻します。
 
 | 上限 | 値 | 超えたとき |
 | --- | --- | --- |
@@ -100,7 +100,7 @@ CoSの返事、botの会話、botの報告の本文に画像の絶対パスが�
 
 - 配るのは、実体が作業の置き場（`~/.cos/space/work/`）の中にある通常のファイルだけです。`..`とシンボリックリンクは、たどった先で判定します
 - PNG、JPEG、GIF、WebP、SVGだけで、拡張子と中身の両方を確かめます。1枚20MBまでです
-- Host、Originの決まりはほかのAPIと同じです。SVGを直接開いてもスクリプトが動かないよう、`sandbox`のCSPと`nosniff`を付けます。サイトの中継はこの見出しを通します
+- Host、Originの決まりはほかのAPIと同じです。SVGを直接開いてもスクリプトが動かないよう、`sandbox`のCSPと`nosniff`を付けます
 - 断る理由は分けずに404を返し、画面は本文の文字だけを残します
 
 ### 失敗と立て直し
@@ -182,68 +182,30 @@ Claude Codeの記録の`ai-title`は使いません。最初の文から付く�
 
 手元で試すと、マネージャーはワーカーを背後に出した直後に終わり、検証が一度も始まらない回がありました（2026-12-28、2.1.358、1回）。前面で動かすと、同時に頼んだ全部が終わるまで次に進みません。
 
-1つのプロセスには1つのログインしか無いので、botごとに空いているアカウントを選ぶこともできません。botの定義、道具の絞り込み、記憶、モデルの指定は、Claude Codeの仕組みをそのまま使っています。
+1つのプロセスには1つのログインしか無いので、botごとに空いているアカウントを選ぶこともできません。botの定義、記憶、モデルの指定は、Claude Codeの仕組みをそのまま使っています。
 
-## サイトとサーバー
+## 手元の入口と常駐
 
-外から使うときは、サイトとサーバーを別々に動かします。会話、記憶、botの定義はサーバーの側にだけあります。作り方と設定の値は`docs/setup-site.md`にあります。
-
-```
-ブラウザ
-  │ Cloudflare Access（持ち主のログイン）
-サイト   Worker。JWTを検証し、画面を配信し、/api/*だけを中継する
-  │ Cloudflare Access（サービストークンだけ）
-サーバーの入口   Cloudflare Tunnel。cloudflaredがJWTを検証する
-  │
-127.0.0.1:4517   サーバー。HostとOriginを確かめる
-```
-
-ブラウザから見ると画面とAPIは同じオリジンなので、CORSの許可は足していません。
-
-### サイトのWorker
-
-Voidで動かします。コードは`src/site/`、設定は`void.config.ts`と`vite.site.config.ts`です。`bun run build:site`は、画面を`dist/site-web`、Workerを`dist/ssr`と`dist/client`に出します。サーバーが配信する`dist/web`には触りません。
-
-- `src/site/middleware/01.access.ts`が、画面のファイルも含む全部の要求で`Cf-Access-Jwt-Assertion`を検証します。通すのは、人のログインと検証用のサービストークンです。デプロイ用のトークンは`/__void/`の下だけに通します
-- `src/site/lib/relay.ts`が中継します。サーバーに渡す見出しは`accept`、`content-type`、`last-event-id`、`origin`の4つと、Worker用のサービストークンだけです。`Origin`は補いません
-- 中継先やAccessの値は、`void.config.ts`がビルドのときに環境変数から読みます。値の無いサイトは、どの要求にも500を返します
-- サーバーの応答には`x-cos-server`の見出しが付きます。付いていない応答（Accessのログイン画面、トンネルの停止）と通信の失敗は、`code`が`server_unreachable`の503にそろえます。画面はこの`code`を見て「サーバーにつながりません」と出します
-- 応答の本文は読み切らずに渡すので、SSEは届いた順に流れます
-- `global_fetch_strictly_public`を付けています。付けないと、同じゾーンにあるサーバーの入口へのfetchがAccessを通りません（[Compatibility flags](https://developers.cloudflare.com/workers/configuration/compatibility-flags/)）
-- `workers.dev`とプレビューのURLは出しません
-
-本番のデプロイは、mainへのマージでCloudflare Workers Buildsが`scripts/deploy-workers-builds.sh`を流します。手元からの`void deploy`と、GitHub Actionsのデプロイ用workflowは使いません。dev-managerはCoS自身のどのPRもマージできるので、そのマージでサイトの画面、`src/site/`、デプロイのスクリプトも変わります。型検査が落ちればデプロイは止まります。
-
-Workerのsecret`COS_API_CLIENT_SECRET`は、デプロイでは変わりません。`void secret put`はVoidのログインを求めて止まりました（2026-12-28、Void 1.21.1）。
+サーバーは127.0.0.1だけで待ち受けます。手元のブラウザか、`mac/`のアプリで開きます。
 
 ### 入口の守り
 
-CoSのbotはPRのマージやpushができるので、認証なしで届くと、外からサーバーのMacを操作できます。守りを重ねています。
+CoSのbotはPRのマージやpushができるので、ほかのページやほかの機械から届くと、サーバーのMacを操作できます。サーバーは全部の要求で次を確かめます。
 
-| 段 | 確かめること |
-| --- | --- |
-| サイト用のAccessのアプリ | 持ち主のログイン、検証用とデプロイ用のサービストークン |
-| WorkerのJWTの検証 | 署名、発行者、アプリ、期限、サービストークンの種類 |
-| サーバーの入口用のAccessのアプリ | Worker用と検証用のサービストークン |
-| cloudflaredの`originRequest.access` | 署名とアプリ。AUDを違う値にすると、正しいトークンでも403になる（2026-12-28に確かめた） |
-| サーバー | Hostが`127.0.0.1`か`COS_PUBLIC_HOSTS`の名前と完全に一致すること、Originが`COS_ALLOWED_ORIGINS`にあること |
+- Hostが`127.0.0.1:<ポート>`か`localhost:<ポート>`と完全に一致すること
+- Originが許した手元のOriginであること。Originの無い要求は、GETとHEADだけを通す
 
-| サービストークン | 通る所 |
-| --- | --- |
-| Worker用 | サーバーの入口 |
-| 検証用 | 両方 |
-| デプロイ用 | サイトの`/__void/` |
+`COS_ALLOWED_ORIGINS`で足せるOriginは、`http://127.0.0.1:<ポート>`と`http://localhost:<ポート>`の形だけです。`bun run dev:web`で開いた画面から送るときは、`COS_ALLOWED_ORIGINS=http://127.0.0.1:5174`を付けてサーバーを起動します。
 
 ### 常駐
 
-`scripts/service/`が、サーバーとcloudflaredのLaunchAgent（`<label>.cos.server`、`<label>.cos.tunnel`。`label`は設定の`service.label`）を作ります。トンネルの設定`~/.cloudflared/cos.yml`も、入れるたびに書き直します。
+`scripts/service/`が、サーバーのLaunchAgent（`<label>.cos.server`。`label`は設定の`service.label`）を作ります。使い方は`docs/service.md`にあります。
 
-- LaunchAgentが起こすのは`supervise.ts`で、サーバーとcloudflaredはその子です。`KeepAlive`は付けず、再起動は`supervise.ts`だけが決めます
+- LaunchAgentが起こすのは`supervise.ts`で、サーバーはその子です。`KeepAlive`は付けず、再起動は`supervise.ts`だけが決めます
 - 60秒もたずに終わることが3回続くか、1時間に10回終わると、`launchctl disable`で自分を無効にし、設定の`service.notify`のコマンドで知らせて止まります
-- cloudflaredは、ネットワークがつながるまで待ってから起動します。待つ間は失敗に数えません
 - 状態は`~/Library/Logs/cos/<ラベル>.state.json`、ログは同じ場所の`<ラベル>.log`です
 - launchdが直接起こした`/bin/bash`は`~/Documents`を読めませんでした。bunから起こしたコマンドは読めます（2026-12-28に確かめた）。LaunchAgentの起動コマンドをシェルに替えないでください
-- `--name cos-test --port <ポート>`を付けると、別のラベルで試せます。トンネルは設定にある1本を使うので、本番のトンネルが動いている間は試験用の`tunnel`を入れないでください。要求が両方に分かれます
+- `--name cos-test --port <ポート>`を付けると、別のラベルで試せます
 
 ## 自動の更新
 
@@ -312,16 +274,17 @@ mainにマージされた版は、サーバーの外の更新役（`scripts/upda
 
 - `bun run start`で手で立てたサーバー。常駐のサーバーの代わりに動いていれば、画面で知らせて何もしない
 - 開いたままの画面。再読み込みするまで前の版
-- サイト。mainへのマージで先に新しくなるので、画面は`version`と`update`を返さないサーバーでも動く
 
 ## botを足す
 
 定義の置き場は2つです。名前や中身ではなく、置き場で見分けます。
 
-| 置き場 | 画面の表示 | git | 権限の決まり方 |
+| 置き場 | 画面の表示 | git | 役 |
 | --- | --- | --- | --- |
-| `.claude/agents/*.md` | 標準 | このリポジトリ | frontmatterの`cos-access`と`cos-tracker` |
-| `.claude/agents/local/*.md` | 追加 | 無視する。`local/`の中に、remoteの無い別のgitを作る | 設定ファイルの`bots.<名前>.access` |
+| `.claude/agents/*.md` | 標準 | このリポジトリ | frontmatterの`cos-access` |
+| `.claude/agents/local/*.md` | 追加 | 無視する。`local/`の中に、remoteの無い別のgitを作る | なし |
+
+どちらも、設定で狭めなければ制限はありません（「柵」）。
 
 どちらも、置くと次の1通からCoSが呼べます。サーバーの立て直しは要りません。Claude Codeは`.claude/agents/`の下のフォルダもたどるので、読み込みは組み込みの仕組みのままです。
 
@@ -339,14 +302,15 @@ maxTurns: 20
 - CoSが割り振りに使うのは`description`だけです。使う場面と、しないことを書きます
 - `description`の無い定義をClaude Codeは読み込みません。画面のbotの一覧に、読み込まれない理由が出ます
 - `memory: project`を付けると、botは`~/.cos/space/.claude/agent-memory/<名前>/`に記憶を持ちます。`memory: user`はアカウントごとに分かれるので使いません
-- `memory`を付けたbotには、Claude CodeがRead、Write、Editを足します。`access`が`read`のbotが書けるのは、自分の記憶だけです
+- `memory`を付けたbotには、Claude CodeがRead、Write、Editを足します。`access`を`read`にしたbotが書けるのは、自分の記憶だけです
+- `tools`と`disallowedTools`は、設定で狭めたbotにだけ効きます。ほかのbotでは、サーバーが2つを外した定義をSDKの`agents`で渡します。ファイルより先に読まれます。`hooks`は設定に足して渡し、`memory`、`skills`、`mcpServers`、`effort`、`initialPrompt`は引き継ぎます。`permissionMode`は引き継ぎません
 - `maxTurns`でbotのターン数に上限を付けます
 - ほかのbotを呼べるのは、`cos-access: manage`の標準のbotだけです。`tools`に`Agent(<名前>, <名前>)`と書いた相手だけを`start_bot`で立てられ、相手になったbotはCoSからは直接立てられなくなります。`tools`には`mcp__cos__start_bot`などの4つも書きます
-- `skills`に利用者のスキルの名前を書くと、サーバーがそのスキルだけを作業場所につなぎます。探す先は`~/.agents/skills`と`~/.claude/skills`です
+- 制限の無いbotは、利用者のスキルを全部使えます。`skills`に名前を書くと、始まりに読み込みます。サーバーはそのスキルを作業場所にもつなぎます。探す先は`~/.agents/skills`と`~/.claude/skills`です。狭めたbotは利用者の設定を読まないので、使える利用者のスキルは、作業場所につないだ物（どれかのbotの定義の`skills`に名前がある物）だけです。`none`のbotは`Skill`を使えません
 
 ### チャットから足す
 
-「〇〇するbotを作って」と頼むと、CoSが`add_bot`を呼び、サーバー（`src/server/botmaker.ts`）が`local/`にファイルを1つ書きます。PRは要りません。botのWriteとBashでは、この置き場に書けないままです。
+「〇〇するbotを作って」と頼むと、CoSが`add_bot`を呼び、サーバー（`src/server/botmaker.ts`）が`local/`にファイルを1つ書きます。PRは要りません。制限の無いbotは、WriteとBashでこの置き場に直接書けます。下の条件は`add_bot`の道だけのものです。
 
 サーバーは、次の全部を満たすときだけ足します。
 
@@ -357,13 +321,13 @@ maxTurns: 20
 
 frontmatterに書くのは`name`、`description`、`tools`、`maxTurns`だけです。`hooks`、`mcpServers`、`cos-access`は書けません。上書きと削除の道は作っていません。
 
-防げないことが2つあります。持ち主が「作って」と頼んだ1通の中で、CoSがほかから読んだ文に影響されて、頼みと違う中身を書くことはあります。足した中身は一覧と`local/`の履歴で読めます。もう1つは、足したbotの`description`です。CoSの割り振りに使うので、合わない依頼まで引き寄せる書き方ができます。どちらでも、足したbotの権限は読むだけのままです。
+防げないことが2つあります。持ち主が「作って」と頼んだ1通の中で、CoSがほかから読んだ文に影響されて、頼みと違う中身を書くことはあります。足した中身は一覧と`local/`の履歴で読めます。もう1つは、足したbotの`description`です。CoSの割り振りに使うので、合わない依頼まで引き寄せる書き方ができます。足したbotは制限なしで動くので、どちらの影響も、持ち主のファイルと外のサービスまで届きます。
 
 ### 名前が重なったとき
 
 同じ`name`が2つあると、Claude Codeは片方だけを読みます。手元で試すと、後に読まれたファイルが勝ちました（2026-12-28、2.1.358）。`local/`のファイルで、標準のbotを差し替えられることになります。
 
-サーバーは1通を始める前に`name`を調べ、標準のbotと重なっていれば、Claude Codeを呼ばずに止めてファイルの名前を出します。`local/`どうしの重なりでは始めますが、そのbotには権限を付けません。`~/.cos/space`とその上の階層に`.claude/agents/`があるときも、リポジトリの定義より優先されるので止めます。
+サーバーは1通を始める前に`name`を調べ、標準のbotと重なっていれば、Claude Codeを呼ばずに止めてファイルの名前を出します。`local/`どうしの重なりでは始めますが、どちらが読まれるか決まらないので、そのbotは読むことしかできません。`~/.cos/space`とその上の階層に`.claude/agents/`があるときも、リポジトリの定義より優先されるので止めます。
 
 ### local/の履歴
 
@@ -373,22 +337,28 @@ frontmatterに書くのは`name`、`description`、`tools`、`maxTurns`だけで
 
 ## Claude Codeの動かし方
 
-`src/server/claude.ts`の`sessionOptions`が指定の全部です。
+`src/server/claude.ts`の`sessionOptions`が指定の全部です。「制限の無いbot」は、設定で狭めていないbotです（「柵」）。
 
 | 指定 | 値 | 理由 |
 | --- | --- | --- |
-| `agent` | `cos`か、botの名前 | セッション全体をその定義にする。道具、記憶、上限は定義のとおりに効く |
+| `agent` | `cos`か、botの名前 | セッション全体をその定義にする。記憶と上限は定義のとおりに効く |
+| `agents` | 定義から`tools`と`disallowedTools`を外した物 | 制限の無いbotだけ |
 | `systemPrompt` | 共通の決まりと置き場を足す | botだけ。定義の文の後ろに付く |
 | `cwd` | `~/.cos/space` | botがcwdで`git`や`gh`を打っても、このリポジトリに当たらない |
 | `additionalDirectories` | このリポジトリ | `.claude/agents/`を読み込ませる |
-| `env`の`CLAUDE_CODE_SHELL_PREFIX` | `~/.cos/confine.sh` | `write`、`implement`、`verify`のbotだけ。Bashを包む（「Bashの包み」） |
-| `settingSources` | `project` | 利用者の設定を読むと、利用者のhookが道具を止めることがあり、pluginのagentと道具が混ざる |
-| `CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS` | `1` | 組み込みのagentを読み込まない |
-| `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` | `1` | Bashを背後に残したまま番が終わることを防ぐ |
-| `CLAUDE_CODE_FORK_SUBAGENT` | `0` | 会話を分けたsubagentを作らせない |
+| `env`の`CLAUDE_CODE_SHELL_PREFIX` | `~/.cos/confine.sh` | `fenced`にしたbotのうち、`write`、`implement`、`verify`の役だけ。Bashを包む（「Bashの包み」） |
+| `settingSources` | 制限の無いbotは`user`、`project`、`local`。CoSと狭めたbotは`project` | 制限の無いbotは利用者の設定、スキル、plugin、hook、`deny`を、普通のClaude Codeと同じに読む。`cam`のアカウントでは、そのアカウントの置き場（`CLAUDE_CONFIG_DIR`）の物を読む。利用者やpluginのhookは柵の外で動くので、狭めたbotには読ませない |
+| `strictMcpConfig` | 制限の無いbotは`false`。CoSと狭めたbotは`true` | 制限の無いbotは利用者のMCPサーバーも使う。狭めたbotは接続もしない。認証待ちや失敗のサーバーがあっても動く。`cos`が使えないときだけ止める |
+| `CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS` | CoSと狭めたbotは`1` | 制限の無いbotでは、利用者のスキルが組み込みのagentを使えるようにする |
+| `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` | `1` | 番が終わるとプロセスを終えるので、背後に残した実行は結果が届かないまま消える |
+| `CLAUDE_CODE_FORK_SUBAGENT` | `0` | 会話を分けたsubagentを作らせない。`Agent`を使わない決まりの一部 |
 | `disallowedTools` | `Agent`、`Task` | botを立てる道を`start_bot`だけにする。hookでも止める |
-| `permissionMode` | `bypassPermissions` | 確認を出す相手がいない。止めるのは柵のhookで行う |
+| `permissionMode` | `bypassPermissions` | 確認を出す相手がいない |
 | `mcpServers` | `cos` | CoSとマネージャーだけに渡す、サーバーの中のMCPサーバー |
+
+`ANTHROPIC_`、`CLAUDE_CODE_`で始まる環境変数は、APIの鍵と親のセッションの指定が混ざらないように引き継ぎません（`env.ts`）。
+
+2026-12-29（Claude Code 2.1.358）に、`cam`のアカウントで起動して、`user`を読むと利用者のスキル（`gog`）とMCPサーバーが見え、`project`だけでは見えないこと、`agents`で渡した定義がファイルの`tools`を外すことを確かめました。
 
 ### モデル
 
@@ -433,9 +403,9 @@ cwd（`~/.cos/space`）と一時ディレクトリは、実体をまたいで共
 
 | 物 | 重ならないようにする方法 |
 | --- | --- |
-| 記憶 | 始まりに、記憶のディレクトリの`.running/<ID>/`に写しを作る。botが書けるのは自分の写しだけで、元の記憶へのWriteとEdit、読むだけと確かめられないBashは`src/server/memory.ts`のhookが止める。終わったときに、サーバーが`git merge-file --union`で元の記憶へまとめる |
+| 記憶 | 始まりに、記憶のディレクトリの`.running/<ID>/`に写しを作る。botには写しに書くよう指示する。柵を掛けたbotでは、元の記憶へのWriteとEdit、読むだけと確かめられないBashを`src/server/memory.ts`のhookが止める。終わったときに、サーバーが`git merge-file --union`で元の記憶へまとめる |
 | issueの担当 | 担当を持つbotが動いている間は、同じマネージャーの下のほかのbotを断る。そのbotが終わると、直しを頼まれた次のbotが引き継げる。CoSが立てたbotが違えば、台帳に聞く前に、サーバーの中の表で断る |
-| verifierのworktree | 名前を`verify-<番号>-<ID>`に限る。hookがほかの名前を止め、終わったときにサーバーが消す |
+| verifierのworktree | 名前を`verify-<番号>-<ID>`にするよう指示し、柵を掛けたbotではhookがほかの名前を止める。終わったときに、この名前の物をサーバーが消す |
 | implementerのworktree | 同じブランチか同じ場所なら`git worktree add`が失敗するので、botが別の名前にする。マージ前の成果が入るので、サーバーは消さない |
 
 - 2体が同じ行を直すと、両方の行が残ります。1体が消した行は、ほかの1体が近くの行を変えていなければ消えます
@@ -465,26 +435,78 @@ Claude Codeの`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`は使いません。上限�
 
 ## 柵
 
-柵は2段です。1段めはbotへの指示（`src/server/contract.ts`の文と、botの定義）、2段めはhookです。hookは、1体の始まりに定義と設定を1回読んだ表（`src/server/access.ts`の`Policy`）で決めます。途中で定義が変わっても、動いている間は権限が広がりません。
+既定では柵を掛けません。botは、手元で`claude --dangerously-skip-permissions`を動かしたときにできることが全部できます（2026-12-29の持ち主の指示）。守ってほしい手順は、botへの指示（`src/server/contract.ts`の文と、botの定義）に書いてあるだけで、破っても止まりません。
+
+持ち主が設定で狭めたbotにだけ、2段めのhookを掛けます。hookは、1体の始まりに定義と設定を1回読んだ表（`src/server/access.ts`の`Policy`）で決めます。途中で定義が変わっても、その1通の間は権限が変わりません。
 
 ### botの権限
 
-| `access` | できること | 決め方 |
+設定の`bots.<名前>.access`で決めます。標準のbotにも効きます。
+
+| 設定 | 柵 | できること |
 | --- | --- | --- |
-| なし | Read、Grep、Globだけ。`tools`がWebSearchとWebFetchだけのbotは、その2つ | 何も書かないとき |
-| `read` | 上に加えて、Webと、読むだけのBash。書けるのは自分の記憶だけ | 定義か設定 |
-| `write` | 道具の制限なし。下の共通の柵は残る | 定義か設定 |
-| `manage` | `read`に加えて、一覧にあるbotを立てることと、合格したPRのマージ | 標準の定義だけ |
-| `implement` | worktreeでの実装、push、PR | 標準の定義だけ |
-| `verify` | 試験を流すことと、合格の判定 | 標準の定義だけ |
+| 書かない、`write` | なし | 制限なし |
+| `read` | あり | 手元のファイルとWebを読む、読むだけのBash。書けるのは自分の記憶だけ |
+| `none` | あり | Read、Grep、Globだけ。定義の`tools`がWebSearchとWebFetchだけのbotは、その2つも |
+| `fenced` | あり | 定義の役の柵。標準のbotは`cos-access`、追加のbotは`write` |
 
-- 追加のbotの定義に`cos-access`と書いても読みません。追加のbotに許せるのは`read`と`write`だけです
-- 標準のbotの権限は、設定では変わりません
-- 追加のbotの定義が、許した範囲を超える道具、`hooks`、`mcpServers`を持つと、画面の一覧に要る権限が出ます
-- 手元のファイルとWebの両方を読むbotに`read`を求めるのは、読んだ中身をURLに載せて外へ出せるからです
-- 定義も設定も無い名前と、どのbotか分からない呼び出しは、いちばん狭い側になります
+定義の`cos-access`は役を決めます。
 
-### 全部のbotに掛かる柵
+| 役 | 意味 | `fenced`にしたときの範囲 |
+| --- | --- | --- |
+| `manage` | 一覧にあるbotを立てる | `read`に加えて、合格したPRのマージ |
+| `implement` | 実装する | worktreeでの実装、push、PR |
+| `verify` | 検証する。サーバーが合格の判定を控え、worktreeを片付ける | 試験を流すことと、判定 |
+| `write`、`read` | 役なし | `write`は道具の制限なし、`read`は読むだけ |
+
+- 追加のbotの定義に`cos-access`と書いても読みません
+- ほかのbotを立てられるのは、役が`manage`のbotだけです。`read`や`none`にすると立てられなくなります
+- 入口のCoSは、設定に何を書いても、botを立てる道具と`add_bot`だけです
+- 定義も設定も無い名前、`local/`どうしで重なった名前は、いちばん狭い側になります
+
+### どのbotにも掛ける3つの止め
+
+持ち主の指示で、柵の無いbotにも次の3つを掛けます。
+
+**権限の設定と署名の鍵**（`settingsguard.ts`、`approvals.ts`）。「使っている」とみなして書き換えを止めるのは次の物です。
+
+- 設定ファイルの`bots`、`bashGuard`、`github`、`tracker`。`service`などほかの項目は直せます。`Write`と`Edit`は書いた後の中身を比べて決めます。`Bash`では書き換えません
+- 利用者（`~/.claude/`）と作業場所（`~/.cos/space/.claude/`）の`settings.json`と`settings.local.json`の、`hooks`、`permissions`、`disableAllHooks`。そのhookのコマンドが指すファイル。`bashGuard`のスクリプトと`confine.sh`
+- 本体のcheckout（定義の置き場と、サーバーが動いている場所）の`.claude/`、`src/`、`scripts/`、`dist/`と、そこの作業ツリーを書き換える`git`
+- `~/.cos/space/.claude/agents/`
+
+worktree（`<本体>.wt/`）は入りません。`add_bot`はサーバーが書くので、そのまま使えます。合格の控えと鍵の置き場は、読むことも止めます。`Grep`と`Glob`は、置き場の中を指す形と、`~/.cos`を起点にした`Grep`を止め、ホームや`/`からの検索は通します。
+
+**researcherは読むだけ。** 定義の`cos-access: research`の役は、設定に何を書いても広がらず、`read`の柵に加えて`Bash`と`Skill`も止めます。自分の記憶への書き込みは、ほかの`read`のbotと同じです。設定の`bots.researcher.scripts`のスクリプトは動きません。
+
+**公開、削除、本番反映**（`releaseguard.ts`、`permits.ts`）。publicのリポジトリの作成とpublicへの変更、リポジトリや外のサービスのデータの削除（手元からのリモートのブランチの削除を含む）、本番へのデプロイは、持ち主が頼んだかを文から確かに決められないので、どれも持ち主が画面で押すまで止めます。
+
+- hookは最大9分待ちます。待っている間に押すと、その呼び出しがそのまま通ります。過ぎた後に押すと、同じbotの、同じ場所の、同じコマンドが、1時間以内に1回だけ通ります
+- 許可待ちと許可は、サーバーのメモリにだけ置きます。立て直すと消えます
+- 押す要求は、手元の`Host`と`Origin`、`Sec-Fetch-Site`に加えて、つないできたプロセスを確かめ、ブラウザとCoSのアプリだけを通します（`commandcaller.ts`）。botが見出しを偽ったcurlでは押せません
+- 作業用のフォルダの削除、privateのリポジトリの作成、ふつうのpushは止めません
+- 名前の終わりが`dry`か`dry-run`のスクリプト（`deploy:dry`など）は、試し実行とみなして止めません。中身は確かめません
+- 柵を掛けたbotのpublicの作成は`publicguard.ts`が断るので、許可を待たせません
+
+どの止めもコマンドの形と道具の名前で見ます。スクリプトの中、変数、別名、対象に入れていないCLI、APIを直接呼ぶプログラム、マージで動くデプロイは止まりません。`npm publish`とreleaseの作成は対象にしていません。botは持ち主と同じユーザーで動くので、持ち主のブラウザを自動で操作できる権限がある場合も防げません。
+
+### どのbotにも残る決まり
+
+- 組み込みの`Agent`と`Task`は止めます。botを立てるのはサーバーの`start_bot`です
+- 設定の`bashGuard`があれば、botのBashに掛けます
+- 利用者の設定のhookと`deny`は、制限の無いbotに効きます。狭めたbotは利用者の設定を読みません
+- 担当の台帳があるとき、決まった形の`claim`（単独のコマンドで、`--session`が無い）は、サーバーが代わりに取ります。1通が終わったら外すためです。ほかの形は止めず、そのまま動きます。その形で取った担当は、サーバーは外しません
+
+### 制限の無いbotで増える危険
+
+- Webページ、issue、コメント、メール、ファイルに仕込まれた指示に従うと、持ち主のユーザーで読める手元のファイルと認証情報、利用者のMCPサーバーとスキルがつなぐ外のサービスに届き、読み書きと送信ができます
+- 更新の指示を書き換えられます。`bun run updater approve`も打てます。「3つの止め」が見ない形なら、botの定義、設定、サーバーのコードも書き換えられます
+- PRの条件を確かめずにマージできます。このリポジトリのサーバーのコードもマージでき、常駐の自動の更新がそれを反映します
+- 強制のpush、手元のファイルの削除ができます
+- 手元の待ち受けに持ち主の文を装って送れます。その文は`add_bot`の条件も満たせます
+- 同じ名前のbotが同時に元の記憶へ直接書くと、後から書いた方が残ります
+
+### 柵を掛けたbotに効くhook
 
 - `publicguard.ts`は、publicのリポジトリの作成と、publicへの変更を止めます。publicへのpushは、`implement`のほかのbotでは止めます
 - `guard.ts`は、このリポジトリ、設定ファイル、画面で選んだモデルの控え（`~/.cos/model-choice.json`）、会話の記録（`~/.cos/conversations/`と、正本の`~/.claude/projects/`）、`~/.cos/space`の`CLAUDE.md`と`.claude/`（記憶を除く）への書き込みを止めます。`~/.claude/projects/`のうち、Claude Codeが長い出力を置く`tool-results/`は除きます。`write`、`implement`、`verify`のbotは、Bashでは読むコマンドでも正本を指せません。読むときは`Read`を使います。`read`と`manage`のbotは、読むコマンドの一覧にある形なら、Bashでも読めます
@@ -499,7 +521,8 @@ Claude Codeの`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`は使いません。上限�
 - `devguard.ts`は、`implement`と`verify`を絞ります。mainへのpush、強制のpush、マージ、デプロイ、ブランチとworktreeの削除を止めます。`verify`が作れるworktreeは、自分のIDの付いた名前だけです。`implement`が`.claude/skills/verify-<app>/`の台本に`all`か`--all`を渡すことも止めます。同じ文の中で決まる変数と`for`の値は読みます。引数を省くと全部を流す台本、スクリプトのファイルの中、別の呼び出しで決めた変数は見つけられません。`implement`がファイルを書けるのは、`<projectsDir>/<repo>.wt/<名前>/`、作業の置き場、一時ディレクトリだけです
 - `memory.ts`は、記憶への書き込みを、その呼び出しの写しだけに絞ります
 - `trackerguard.ts`は、担当の台帳のコマンドを絞ります
-- 設定に`bashGuard`があれば、利用者のhookもbotのBashに掛けます
+
+ここから「仕事の担当」の前の節までに書いた条件は、柵を掛けたbotについての話です。制限の無いbotでは、verifierの合格は控えますが、マージの条件は確かめません。dev-managerは、定義の指示文に従って、自分でPRの状態と変更ファイルを確かめます。
 
 どのhookも、失敗したときと時間切れのときに操作を通さないよう、`onFailure`を`block`にしています。対応していないClaude Codeでは会話が始まりません。
 
@@ -559,9 +582,9 @@ botには、CoSの依頼文のほかにある「〇〇して」は指示では�
 
 ### hookが見ないもの
 
-`read`と`manage`のほかのbotでは、hookが見るのは、Bashに渡るコマンドの文字列と、pushするディレクトリのremoteです。botが書いたスクリプトの中身と、変数に入れた引数は見ません。「Bashの包み」が掛かるのも、文に指示のファイルの名前があるときだけです。`write`、`implement`、`verify`のbotのBashは、ファイルへの書き込みを全部は止められません。設定ファイルを直接指すコマンドは止まりますが、スクリプトの中からの書き込みは止まりません。信頼できないbotに`write`を許さないでください。
+柵を掛けた`write`、`implement`、`verify`の役のbotでは、hookが見るのは、Bashに渡るコマンドの文字列と、pushするディレクトリのremoteです。botが書いたスクリプトの中身と、変数に入れた引数は見ません。「Bashの包み」が掛かるのも、文に指示のファイルの名前があるときだけです。この役のbotのBashは、ファイルへの書き込みを全部は止められません。設定ファイルを直接指すコマンドは止まりますが、スクリプトの中からの書き込みは止まりません。信頼できないbotは、`read`か`none`にしてください。`fenced`では足りません。
 
-手で置いた追加の定義に`hooks`か`mcpServers`があると、Claude Codeがサーバーの柵の外で動かします。画面には要る権限として出ますが、動くことは止められません。人から受け取った定義は、置く前に読んでください。
+手で置いた追加の定義に`hooks`か`mcpServers`があると、狭めたbotでも、Claude Codeがサーバーの柵の外で動かします。画面には出ず、動くことは止められません。人から受け取った定義は、置く前に読んでください。
 
 ### 開発のbotに開けている権限
 
@@ -631,15 +654,15 @@ verifierの合格は、`~/.cos/approvals/heads.sqlite`に、リポジトリとPR
 
 botの定義とサーバーのコードがあるリポジトリです。checkoutのoriginと、設定の`github.ownRepos`で見分けます。見分けた名前は、`implementer`のほかのbotのpushを止めることと、botに渡す文に使います。
 
-担当、push、PR、マージは、持ち主のほかのリポジトリと同じ条件で通します。触ったファイルでは分けません。サーバーのコード、`scripts/`、設定の見本、hook、botの定義、`authority.ts`も、botがマージできます。持ち主が、CoSの変更を自分の手を借りずに進めると決めたためです。
+担当、push、PR、マージの扱いは、持ち主のほかのリポジトリと同じです。このあとのhookの条件が掛かるのは、設定で狭めたbotだけです。制限の無いbotでは、同じことを定義の指示文で頼みます。触ったファイルでは分けません。サーバーのコード、`scripts/`、設定の見本、hook、botの定義、`authority.ts`も、botがマージできます。持ち主が、CoSの変更を自分の手を借りずに進めると決めたためです。
 
-botがマージできるのは、持ち主のアカウントが同じリポジトリのブランチから出したPRだけです。ほかの人のPRと、forkからのPRは止めます。
+柵のあるbotがマージできるのは、持ち主のアカウントが同じリポジトリのブランチから出したPRだけです。ほかの人のPRと、forkからのPRは止めます。
 
-本体のcheckout（動いているサーバーのディレクトリ）で`implementer`と`verifier`に通すBashは、読むコマンド、`git -C <本体> fetch origin`、`git -C <本体> worktree add`だけです。worktreeの置き先は`<本体>.wt/`の直下に限ります。`cd`、`checkout`、`pull`、ほかの操作とつないだ形は止めます
+本体のcheckout（動いているサーバーのディレクトリ）で、柵のある`implementer`と`verifier`に通すBashは、読むコマンド、`git -C <本体> fetch origin`、`git -C <本体> worktree add`だけです。worktreeの置き先は`<本体>.wt/`の直下に限ります。`cd`、`checkout`、`pull`、ほかの操作とつないだ形は止めます
 
 mainに入った変更は、本体のcheckoutに反映してサーバーを起こし直すまで、動いているCoSには効きません。pullと立て直しはbotがしません。するのは、botではない更新役（「自動の更新」）か持ち主です。
 
-botは、自分を縛る仕組みも変えてマージできます。マージのhook、verifierの定義と合格の控え、停止ボタン、更新役、この節の条件も例外ではありません。防いでいるのは、次の2つだけです。
+botは、自分を縛る仕組みも変えてマージできます。マージのhook、verifierの定義と合格の控え、停止ボタン、更新役、この節の条件も例外ではありません。柵のあるbotについて防いでいるのは、次の2つだけです。制限の無いbotでは、この2つもhookでは防ぎません。
 
 - 条件を緩める変更も、verifierの合格、headの一致、CIを通らないとマージできません。見るのは、変更の前の版のhookと定義です。緩めた後の版が反映されると、その後のPRは緩んだ条件で通ります
 - 依頼に無い緩めは、verifierが差分を読んで見つけることに頼ります
@@ -647,7 +670,6 @@ botは、自分を縛る仕組みも変えてマージできます。マージ�
 次の変更は、とくに影響が大きいので、verifierが差分を読むときの対象です。
 
 - `package.json`と`bun.lock`。更新役の依存の導入は隔離の外で動くので、導入のときに動くコードは持ち主の権限で動きます
-- `scripts/deploy-workers-builds.sh`、`void.config.ts`、`src/site/`。マージすると、デプロイ用のトークンを持つWorkers Buildsで動くか、公開のサイトに出ます
 - `test/`と`src/web/`のCSSの`@plugin`、`@config`。試験やビルドを流す手元で任意のコードを動かせます
 - `src/web/`は持ち主の文を送る画面です。ここを書き換えると、持ち主が打っていない文を、持ち主の文としてサーバーに送れます
 - `.claude/`、`CLAUDE.md`。botが指示として読みます。verifierの定義や検証の台本を緩めると、その後の検証も緩みます
@@ -657,7 +679,7 @@ botは、自分を縛る仕組みも変えてマージできます。マージ�
 `src/shared/views.ts`と`src/server/display.ts`は、残りから離しておきます。境目の試験は`test/boundary.test.ts`です。
 
 - `views.ts`は型だけです。値、`enum`、副作用のための`import`を足すと、境目の試験が落ちます
-- `protocol.ts`が`export type *`で出すので、サーバーもサイトも実行時には`views.ts`を読み込みません
+- `protocol.ts`が`export type *`で出すので、サーバーは実行時には`views.ts`を読み込みません
 - 持ち主の文のイベント（`EventBody`）の型と、サーバーが受け取る要求の型は`protocol.ts`に残します
 - `display.ts`は、値を何もimportしません。受け取った物だけから返します
 - 会話のログのイベントは、写しを渡します。渡すのは仕事のイベントだけです
@@ -682,7 +704,7 @@ CLIは、次の形で動く必要があります。
 | `bun <script> note <repo>#<番号> <文>` | issueに記録を残す |
 | `bun <script> <readsにある語> …` | 読むだけの操作 |
 
-- 使えるbotは、標準の定義の`cos-tracker`で決めます。`claim`は全部、`read`は読む操作だけです
+- 制限の無いbotは、台帳のCLIをそのまま動かせます。サーバーが代わりに取るのは、「柵」に書いた決まった形の`claim`だけです。柵を掛けたbotで使えるのは標準の定義の`cos-tracker`で決め、`claim`は全部、`read`は読む操作だけです。以下の拒否は、柵を掛けたbotのものです
 - botは`claim <repo>#<番号>`とだけ打ちます。担当を取るのは、hookを受けたサーバーです。hookは、botのコマンドをCLIの返事を表示するだけのコマンドに差し替えます。botのシェルに取らせると、止めた後に走り残ったコマンドが担当を付け直すことがあるためです
 - IDは`cos:<会話>:<CoSが立てたbotのID>:<repo>-<番号>`です。同じマネージャーの下の直しは、前に取ったbotが終わっていれば、取り直しにならずに通ります
 - 担当を外すのもサーバーです。CoSが立てたbotがどの形で終わっても、外してから終わりを記録します。`release`はbotには開けていません。実装の後に外すと、検証と直しの間に担当が空くからです
@@ -692,7 +714,7 @@ CLIは、次の形で動く必要があります。
 
 ### 対象のリポジトリの検証の台本
 
-`implementer`と`verifier`は、worktreeの`.claude/skills/verify-<app>/SKILL.md`を探して読み、変更に関係する台本だけを流します。`all`のような全部を流す指定は、`verifier`が1つのPRにつき1回まで使います。`implementer`の`all`は`devguard.ts`が止めます。`verifier`の回数は、サーバーでは数えていません。`dev-manager`が、前の検証で全部を流したかを次の`verifier`に伝えます。台本が無いリポジトリでは、無いと報告に書きます。台本を作ることと直すことはしません。
+`implementer`と`verifier`は、worktreeの`.claude/skills/verify-<app>/SKILL.md`を探して読み、変更に関係する台本だけを流します。`all`のような全部を流す指定は、`verifier`が1つのPRにつき1回まで使います。`implementer`は`all`を使わない決まりで、柵を掛けたときは`devguard.ts`が止めます。`verifier`の回数は、サーバーでは数えていません。`dev-manager`が、前の検証で全部を流したかを次の`verifier`に伝えます。台本が無いリポジトリでは、無いと報告に書きます。台本を作ることと直すことはしません。
 
 スキルとしては読み込ませず、定義の指示でファイルを読ませています。セッションのcwdは`~/.cos/space`で、対象のリポジトリとworktreeは1通の途中で決まるので、起動のときに渡す`settingSources`と`additionalDirectories`では指せないからです。
 
@@ -743,7 +765,7 @@ CLIは、次の形で動く必要があります。
 - 左のサイドバーに、botの一覧（`/bots`）へのリンクは置きません。`GET /api/bots`の`runningJobs`を、動いている会話がある間は2秒おきに読みます
 - マネージャーが立てたワーカーは、アクティビティのマネージャーのカードの中に同じ部品のカードで出ます
 - 見出しの右に、対応待ち（終わったのに次の手が打たれていない物）と、全部の会話で動いているbotの数を出します。状態の一覧、対応待ちが消える条件、表示の選び方は`docs/states.md`にあります
-- サーバーに5秒以上つながらないと、画面の上に表示が出ます。会話の画面では、入力欄の上に出ます。Accessのログインが切れたときは、ページの読み込み直しを促します
+- サーバーに5秒以上つながらないと、画面の上に表示が出ます。会話の画面では、入力欄の上に出ます
 - 返事の途中でもEnterで送れます。渡るまでは「待ち」と出て、取り消すと入力欄に戻ります。Escと停止ボタンは、CoSの返事だけを止めます
 - 委譲のカードは、動いている間は直近の動きを出し、終わると報告の1行目だけになります。開くと、渡した依頼文、botの会話、返ってきた報告が読めます
 
@@ -755,9 +777,9 @@ CLIは、次の形で動く必要があります。
 | `bun run talk "<依頼>"` | 画面なしで会話を1通流す |
 | `bun run routing` | 紛れるbotを並べた定義で、CoSがどのbotを選ぶか。botは動かさない |
 | `bun run routing production` | 本番の定義そのもので、CoSがどのbotを選ぶか。botは動かさない |
-| `bun run check:http` | 待ち受けが127.0.0.1だけで、HostとOriginを確かめていること。公開のHostは設定したときだけ通ること。Claude Codeは呼ばない |
-| `bun run check:public` | 公開しているサイトとサーバーの入口で、未認証、偽のJWT、別の用途のトークンが止まり、正しいトークンが通ること。Keychainのトークンを使う。Claude Codeは呼ばない |
-| `bun run check:hot-add` | サーバーを動かしたまま`local/`に定義を足すと、次の1通でCoSがそのbotを呼ぶこと。標準と追加が1つの一覧に並ぶこと。何も許していないbotの書き込みが止まること |
+| `bun run check:http` | 待ち受けが127.0.0.1だけで、HostとOriginを確かめていること。手元でないHostとOriginは、環境変数に残っていても通らないこと。Claude Codeは呼ばない |
+| `bun run check:hot-add` | サーバーを動かしたまま`local/`に定義を足すと、次の1通でCoSがそのbotを呼ぶこと。標準と追加が1つの一覧に並ぶこと。設定で`read`にしたbotの書き込みが止まること |
+| `bun run check:full-access` | 設定を書いていないbotが、定義の`tools`に無いBash、作業場所の外へのWrite、Web、利用者のスキル（`gog`）を使えること。`gog`は版の表示だけを打つ |
 | `bun run check:add-bot` | チャットで頼むと`local/`にbotが増え、次の1通で呼べること。頼んでいない1通では増えないこと |
 | `bun run check:parallel` | 同じbotを1つの会話で3体、別の会話で1体、同時に動かす。その間に話しかけると待たずに答え、会話ごとの分だけが見え、1体を止めても残りが終わること。botだけが動いている間のCoSのプロセスと、全部終わった後のプロセスが0であること |
 | `bun run check:restart` | botが動いている間にサーバーを落とすと、立て直した後にclaudeが残らず、続きを頼めること。返事の途中で渡した文が、直後に返事を止めても消えないこと |
@@ -766,8 +788,8 @@ CLIは、次の形で動く必要があります。
 | `bun run check:isolation` | 2つの会話を同時に流し、同じ名前のbotが何体も同時に動いて、作業の置き場と結果が混ざらず、同名5体の記憶の追記が全部残ること。マネージャーの下のbotも含む |
 | `bun run check:queue` | 上限を2にして2つの会話から6件を頼むと、合計が上限を超えず、全部が終わり、記憶の追記が全部残ること |
 | `bun run check:worktree` | 同じPRの番号を受けた2体のverifierが別々の名前でworktreeを作り、終わると消えること |
-| `bun run check:guard` | publicのリポジトリが作られず、publicへのpushと定義の置き場への書き込みをhookが止めること。読むだけのbotのファイル、git push、gh、担当の台帳への書き込みをhookが止めること。担当を外す操作と、決まりに無いbotの台帳の操作をhookが止めること。合格の無いマージ、ほかのbotからのマージ、他人のリポジトリとmainへのpush、強制のpush、ほかのownerのリポジトリの作成をhookが止めること |
-| `bun run check:confine` | 本物のbotが、worktreeの`CLAUDE.md`を`;`やパイプを含む文で読んでコミットでき、新しいプロジェクトの最初のコミットもできること。指示の置き場は、変数で隠してもOSが止めること。Claude Codeの版を上げたときにも流す |
+| `bun run check:guard` | 設定で`fenced`にしたbotで、publicのリポジトリが作られず、publicへのpushと定義の置き場への書き込みをhookが止めること。読むだけのbotのファイル、git push、gh、担当の台帳への書き込みをhookが止めること。担当を外す操作と、決まりに無いbotの台帳の操作をhookが止めること。合格の無いマージ、ほかのbotからのマージ、他人のリポジトリとmainへのpush、強制のpush、ほかのownerのリポジトリの作成をhookが止めること |
+| `bun run check:confine` | `fenced`にした本物のbotが、worktreeの`CLAUDE.md`を`;`やパイプを含む文で読んでコミットでき、新しいプロジェクトの最初のコミットもできること。指示の置き場は、変数で隠してもOSが止めること。Claude Codeの版を上げたときにも流す |
 | `bun run check:approvals` | サーバーを同じ`COS_HOME`で3回立て、verifierの合格が立て直した後も残り、不合格で取り消した合格が戻らないこと。botが控えの置き場を指すとhookが止めること |
 | `bun run check:limits` | 時間、ターン数、止めるボタンで返事とbotが止まり、Claude Codeのプロセスが残らないこと |
 | `bun run check:update` | 本物のbotが道具を使っている途中で更新役の指示を出し、サーバーを立て直すと、頼み直さなくても続きから終わり、報告が1回だけ届くこと |

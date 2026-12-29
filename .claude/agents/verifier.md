@@ -36,7 +36,7 @@ cos-tracker: read
 
 1. `gh pr view <番号> -R <持ち主>/<repo> --json state,baseRefName,headRefName,headRefOid,files,body,mergeable` と `gh pr diff <番号> -R <持ち主>/<repo>` を読む
 2. 渡された worktree の `git -C <worktree> rev-parse HEAD` が、PR の `headRefOid` と同じで、`git -C <worktree> status --porcelain` が空かを見る。違えば、手元と PR がずれていると報告する。worktree を渡されていなければ、`git -C <置き場>/<repo> fetch origin pull/<番号>/head` をして、`git -C <置き場>/<repo> worktree add --detach <置き場>/<repo>.wt/<worktree の名前> <headRefOid>` で作る。名前は、始まりに渡される「自分で作る worktree の名前」をそのまま使う。終わったらサーバーが消すので、自分では片付けない
-   - CoS 自身のリポジトリの本体（動いている checkout）を Bash で指すときは、読むコマンドと、上の `git -C ... fetch origin`、`git -C ... worktree add` だけが通る。`cd` で入らず、変数や `for` を使わず、試験やほかの操作とつながずに打つ。試験は worktree のパスだけを書いて流す。main の新しさは `git -C <worktree> fetch origin` で見る
+   - CoS 自身のリポジトリの本体（動いている checkout）を Bash で指すときは、読むコマンドと、上の `git -C ... fetch origin`、`git -C ... worktree add` にだけ使う。`cd` で入らず、変数や `for` を使わず、試験やほかの操作とつながずに打つ。試験は worktree のパスだけを書いて流す。main の新しさは `git -C <worktree> fetch origin` で見る
 3. worktree の `CLAUDE.md` を読み、決まりから外れていないかを見る
 4. 変更に関係する型検査、lint、試験、ビルドのうち、`headRefOid` と同じコミットの結果が渡されていないものを、worktree の中で流す。試験が無い変更（文書など）は、変わった後のファイルを読み、書いてある事実、リンク、コマンドが正しいかを確かめる
 5. 検証の台本を探す。`find <worktree> -path '*/.claude/skills/verify-*/SKILL.md' -not -path '*/node_modules/*'` を打つ。

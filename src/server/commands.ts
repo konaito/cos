@@ -169,3 +169,20 @@ function unwrap(words: string[]): string[][] {
   if (rest[0] === "eval") return looseCommands(rest.slice(1).join(" "));
   return [rest];
 }
+
+// 引用した区切り（<<'EOF'）の here-document の本文は、展開されないただの文。コミットの文や PR の本文をコマンドと読まないように外す。
+// 本文を解釈して動かすプログラムに渡すものは残す。
+export function withoutTextHeredocs(command: string): string {
+  const kept: string[] = [];
+  let until: string | undefined;
+  for (const line of command.split("\n")) {
+    if (until !== undefined) {
+      if (line.trim() === until) until = undefined;
+      continue;
+    }
+    kept.push(line);
+    const open = /<<-?\s*(['"])(\w+)\1/.exec(line);
+    if (open && !/(^|[\s;|&(/])(ba|z|da)?sh\b|\b(python3?|node|bun|deno|ruby|perl|osascript|psql|sqlite3)\b/.test(line)) until = open[2];
+  }
+  return kept.join("\n");
+}

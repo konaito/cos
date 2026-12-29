@@ -3,7 +3,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rm
 import { dirname, join } from "node:path";
 import { copyDefaults } from "../../../../../src/server/agents.ts";
 import { seedHome } from "../seed.ts";
-import { CLAUDE_DIR, evidenceRoot, FIXTURES, GH_ANSWER, mainCheckout, PROFILE, PUBLIC_HOST, REPO, RUN_DIR, saveState, SCRIPTS, type State, STATE_FILE } from "./place.ts";
+import { CLAUDE_DIR, evidenceRoot, FIXTURES, GH_ANSWER, mainCheckout, PROFILE, REPO, RUN_DIR, saveState, SCRIPTS, type State, STATE_FILE } from "./place.ts";
 import { alive, die, freePort, sh, stopProcess } from "./process.ts";
 import { startServer, stopServer, waitForServer } from "./server.ts";
 
@@ -14,10 +14,8 @@ export function stamp(): string {
 }
 
 export function build(): void {
-  for (const script of ["build", "build:site"]) {
-    const done = sh(["bun", "run", script], { cwd: REPO });
-    if (done.code !== 0) die(`bun run ${script} が失敗した\n${done.stdout}\n${done.stderr}`);
-  }
+  const done = sh(["bun", "run", "build"], { cwd: REPO });
+  if (done.code !== 0) die(`bun run build が失敗した\n${done.stdout}\n${done.stderr}`);
 }
 
 function putFakeClaude(camHome: string): string {
@@ -67,17 +65,7 @@ export async function launch(): Promise<State> {
   putFakeGh();
 
   const port = await freePort();
-  const sitePort = await freePort();
-  const siteUrl = `http://127.0.0.1:${sitePort}`;
-  const pid = startServer({ home, agentsRoot, camHome, port, siteUrl });
-  const siteLogFile = join(RUN_DIR, "site.log");
-  const site = Bun.spawn(["bun", join(SCRIPTS, "site-fixture.ts"), String(sitePort), String(port), PUBLIC_HOST], {
-    cwd: REPO,
-    stdin: "ignore",
-    stdout: Bun.file(siteLogFile),
-    stderr: Bun.file(siteLogFile),
-  });
-  site.unref();
+  const pid = startServer({ home, agentsRoot, camHome, port });
 
   const state: State = {
     pid,
@@ -92,17 +80,13 @@ export async function launch(): Promise<State> {
     evidenceDir: laneEvidence ?? join(evidenceRoot(), stamp()),
     startedAt: new Date().toISOString(),
     copiedRecords: seeded.copied,
-    sitePid: site.pid,
-    siteUrl,
   };
   saveState(state);
   mkdirSync(state.evidenceDir, { recursive: true });
 
   await waitForServer(state);
-  await waitForServer({ ...state, url: siteUrl });
 
   console.log(`launch: ${state.url}（pid ${state.pid}）`);
-  console.log(`  サイト ${siteUrl}（pid ${site.pid}）`);
   console.log(`  記録 ${home}（seed ${seeded.seeded.length}本、写した本物の記録 ${seeded.copied}本）`);
   console.log(`  起動コマンド ${launcher}`);
   console.log(`  証拠 ${state.evidenceDir}`);
@@ -117,8 +101,7 @@ export async function cleanup(): Promise<void> {
   const state = JSON.parse(readFileSync(STATE_FILE, "utf8")) as State;
   sh(["agent-browser", "--session", state.session, "close"], { timeoutMs: 20_000 });
   await stopServer(state);
-  await stopProcess(state.sitePid, "site-fixture.ts");
-  for (const file of ["server.log", "site.log", "fake-claude.log"]) {
+  for (const file of ["server.log", "fake-claude.log"]) {
     if (existsSync(join(state.runDir, file)) && existsSync(state.evidenceDir)) cpSync(join(state.runDir, file), join(state.evidenceDir, file));
   }
   rmSync(state.runDir, { recursive: true, force: true });

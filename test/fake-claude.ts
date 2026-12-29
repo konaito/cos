@@ -95,7 +95,7 @@ async function reply(text: string): Promise<string> {
   note("prompts", JSON.stringify({ agent: AGENT, session: SESSION, text }));
   if (AGENT !== "cos") return work();
   if (text === "頼む") {
-    await use("mcp__cos__start_bot", {}, () => startBot({ bot: "researcher", title: "調べ", prompt: "調べて" }));
+    await use("mcp__cos__start_bot", {}, () => startBot({ bot: "progress", title: "調べ", prompt: "調べて" }));
     return "任せた";
   }
   return `答え: ${text}`;
