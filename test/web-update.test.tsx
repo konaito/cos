@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SidebarProvider } from "../src/web/components/ui/sidebar.tsx";
-import { UpdateStatus } from "../src/web/app/UpdateStatus.tsx";
+import { UpdateDetail, UpdateStatus } from "../src/web/app/UpdateStatus.tsx";
 
 type Props = Parameters<typeof UpdateStatus>[0];
 // サイドバーが開いていれば CoS の横、閉じていれば上の header。両方を置いて、出た物を見る。
@@ -33,7 +33,6 @@ test("どの状態も、短い名前を1か所にだけ出す", () => {
     [{ holding: false, phase: "rolled_back" }, undefined, "rolled_back", "更新を戻した"],
     [{ holding: false, phase: "skipped" }, undefined, "skipped", "更新を見送り"],
     [undefined, "unreachable", "unreachable", "接続できません"],
-    [undefined, "session_expired", "session_expired", "ログイン切れ"],
   ] as const;
   for (const [update, connection, status, label] of cases) {
     for (const [open, place] of [[true, "sidebar"], [false, "header"]] as const) {
@@ -50,4 +49,41 @@ test("接続の切れは読み上げに全文を出し、更新の状態より�
   expect(all(html, "status")).toEqual(["unreachable"]);
   expect(html).toContain('role="alert"');
   expect(html).toContain("サーバーにつながりません。");
+});
+
+// 中身は押すまで描かないので、中身の部品を直接描いて、全文を確かめる。
+const detail = (update: Props["update"], connection?: Props["connection"]) =>
+  renderToStaticMarkup(<UpdateDetail update={update} connection={connection} />).replace(/<[^>]*>/g, "");
+
+test("開いた中身に、状態ごとの全文を出す", () => {
+  expect(detail({ holding: false, phase: "waiting" })).toBe("新しい版があります。手が空いたら更新します。");
+  expect(detail({ holding: true, phase: "waiting" })).toBe(
+    "更新のため、新しい依頼の開始を後に回しています。送った文は残り、更新の後に自動で始まります。",
+  );
+  expect(detail(undefined, "unreachable")).toBe(
+    "サーバーにつながりません。Macのスリープか、サーバーの停止が考えられます。戻ると自動でつなぎ直し、会話の続きを読み込みます。",
+  );
+  const at = new Date();
+  const when = at.toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  expect(detail({ holding: false, phase: "current", applied: { version: "abcdef0123", at: at.toISOString() } })).toBe(`abcdef0 に更新しました（${when}）。`);
+});
+
+test("反映していない状態は、全文、理由、打つコマンドを出す", () => {
+  const titles = {
+    needs_owner: "新しい版は、確認して許すまで反映しません。",
+    failed: "新しい版の確かめが通らないので、反映していません。",
+    rolled_back: "新しい版が起動できず、戻しました。",
+    skipped: "自動の更新を見送っています。",
+  } as const;
+  for (const [phase, title] of Object.entries(titles) as [keyof typeof titles, string][]) {
+    expect(detail({ holding: false, phase, reason: "理由の文", command: "bun run updater approve abc" })).toBe(
+      `${title}理由の文反映するときは、サーバーのMacのターミナルで次を打ちます。bun run updater approve abc`,
+    );
+    expect(detail({ holding: false, phase })).toBe(title);
+  }
+});
+
+test("状態が重なったら、中身に全部を出す", () => {
+  const text = detail({ holding: true, phase: "needs_owner", reason: "理由の文" }, "unreachable");
+  for (const part of ["サーバーにつながりません。", "確認して許すまで反映しません。", "理由の文", "後に回しています"]) expect(text).toContain(part);
 });

@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Separator } from "@/components/ui/separator";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -50,8 +50,9 @@ export function App() {
   const pending = attention.data?.items.length ?? 0;
   const botBar = useBotBar(conversationId, hash, conversations.data, bots.data);
   const problem = useSteady(connectionProblem(conversations.reason), PROBLEM_GRACE_MS);
-  // 会話の画面では、ChatView が会話の接続の切れを出す
-  const shownProblem = problem === "unreachable" && route.name === "conversation" ? undefined : problem;
+  // 会話の接続の切れは、ChatView が知らせる。一覧の読み込みの失敗と合わせて、1か所にだけ出す。
+  const [conversationLost, setConversationLost] = useState(false);
+  const connection = conversationLost ? "unreachable" : problem;
 
   const refreshConversations = conversations.refresh;
   const refreshState = state.refresh;
@@ -72,7 +73,7 @@ export function App() {
   return (
     <TooltipProvider>
       <SidebarProvider className="relative h-dvh" data-route={route.name}>
-        <AppSidebar route={route} conversations={conversations} bots={bots.data} attention={attention.data?.items} update={state.data?.update} connection={shownProblem} />
+        <AppSidebar route={route} conversations={conversations} bots={bots.data} attention={attention.data?.items} update={state.data?.update} connection={connection} />
         <SidebarInset className="min-w-0 overflow-hidden">
           <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4 max-sm:gap-1.5 max-sm:px-2">
             <SidebarTrigger aria-label="サイドバーの開閉" />
@@ -80,7 +81,7 @@ export function App() {
             <p className="min-w-0 text-sm max-sm:line-clamp-2 max-sm:text-xs max-sm:break-all sm:truncate" data-part="page-title">
               {title}
             </p>
-            <UpdateStatus update={state.data?.update} connection={shownProblem} place="header" className="shrink-0" />
+            <UpdateStatus update={state.data?.update} connection={connection} place="header" className="shrink-0" />
             <div className="ms-auto flex shrink-0 items-center gap-2 max-sm:gap-1">
               <AttentionButton attention={attention} limit={state.data?.limit} />
               <BotBarToggle bar={botBar} />
@@ -94,6 +95,7 @@ export function App() {
                 serverLimit={state.data?.limit}
                 bots={bots.data}
                 onActivity={onActivity}
+                onConnectionLost={setConversationLost}
                 botBar={{ host: botBar.host, report: botBar.report }}
                 unread={attention.data?.items.find((item) => item.kind === "review" && item.conversationId === conversationId)}
                 onRead={refreshAttention}

@@ -80,7 +80,7 @@ botが終わると、立てた側の受信箱に知らせが入ります。CoS�
 
 送信の本文の`images`に、形式とbase64を載せます（`src/server/images.ts`）。サーバーは中身を`~/.cos/conversations/images/<SHA-256>.<拡張子>`に置き、会話のログには名前だけを書きます。画面は`GET /api/images/<名前>`で読みます。Claude Codeには、base64の画像のblockを文のblockの前に置いて渡します。返事の途中で足す文も同じ形です。
 
-画像つきの送信は、文だけの送信と口を分けています。公開サイトの画面はmainへのマージで新しくなりますが、サーバーは更新が反映されるまで古いままです。画像を知らないサーバーは、同じ口なら`images`を読み捨てて文だけを受け付けます。分けた口は持たないので404を返し、画面は送信を止めて理由を出し、文と画像を入力欄に戻します。
+画像つきの送信は、文だけの送信と口を分けています。画面はビルドし直して再読み込みすれば新しくなりますが、サーバーは立て直すまで古いままです。画像を知らないサーバーは、同じ口なら`images`を読み捨てて文だけを受け付けます。分けた口は持たないので404を返し、画面は送信を止めて理由を出し、文と画像を入力欄に戻します。
 
 | 上限 | 値 | 超えたとき |
 | --- | --- | --- |
@@ -100,7 +100,7 @@ CoSの返事、botの会話、botの報告の本文に画像の絶対パスが�
 
 - 配るのは、実体が作業の置き場（`~/.cos/space/work/`）の中にある通常のファイルだけです。`..`とシンボリックリンクは、たどった先で判定します
 - PNG、JPEG、GIF、WebP、SVGだけで、拡張子と中身の両方を確かめます。1枚20MBまでです
-- Host、Originの決まりはほかのAPIと同じです。SVGを直接開いてもスクリプトが動かないよう、`sandbox`のCSPと`nosniff`を付けます。サイトの中継はこの見出しを通します
+- Host、Originの決まりはほかのAPIと同じです。SVGを直接開いてもスクリプトが動かないよう、`sandbox`のCSPと`nosniff`を付けます
 - 断る理由は分けずに404を返し、画面は本文の文字だけを残します
 
 ### 失敗と立て直し
@@ -184,66 +184,28 @@ Claude Codeの記録の`ai-title`は使いません。最初の文から付く�
 
 1つのプロセスには1つのログインしか無いので、botごとに空いているアカウントを選ぶこともできません。botの定義、道具の絞り込み、記憶、モデルの指定は、Claude Codeの仕組みをそのまま使っています。
 
-## サイトとサーバー
+## 手元の入口と常駐
 
-外から使うときは、サイトとサーバーを別々に動かします。会話、記憶、botの定義はサーバーの側にだけあります。作り方と設定の値は`docs/setup-site.md`にあります。
-
-```
-ブラウザ
-  │ Cloudflare Access（持ち主のログイン）
-サイト   Worker。JWTを検証し、画面を配信し、/api/*だけを中継する
-  │ Cloudflare Access（サービストークンだけ）
-サーバーの入口   Cloudflare Tunnel。cloudflaredがJWTを検証する
-  │
-127.0.0.1:4517   サーバー。HostとOriginを確かめる
-```
-
-ブラウザから見ると画面とAPIは同じオリジンなので、CORSの許可は足していません。
-
-### サイトのWorker
-
-Voidで動かします。コードは`src/site/`、設定は`void.config.ts`と`vite.site.config.ts`です。`bun run build:site`は、画面を`dist/site-web`、Workerを`dist/ssr`と`dist/client`に出します。サーバーが配信する`dist/web`には触りません。
-
-- `src/site/middleware/01.access.ts`が、画面のファイルも含む全部の要求で`Cf-Access-Jwt-Assertion`を検証します。通すのは、人のログインと検証用のサービストークンです。デプロイ用のトークンは`/__void/`の下だけに通します
-- `src/site/lib/relay.ts`が中継します。サーバーに渡す見出しは`accept`、`content-type`、`last-event-id`、`origin`の4つと、Worker用のサービストークンだけです。`Origin`は補いません
-- 中継先やAccessの値は、`void.config.ts`がビルドのときに環境変数から読みます。値の無いサイトは、どの要求にも500を返します
-- サーバーの応答には`x-cos-server`の見出しが付きます。付いていない応答（Accessのログイン画面、トンネルの停止）と通信の失敗は、`code`が`server_unreachable`の503にそろえます。画面はこの`code`を見て「サーバーにつながりません」と出します
-- 応答の本文は読み切らずに渡すので、SSEは届いた順に流れます
-- `global_fetch_strictly_public`を付けています。付けないと、同じゾーンにあるサーバーの入口へのfetchがAccessを通りません（[Compatibility flags](https://developers.cloudflare.com/workers/configuration/compatibility-flags/)）
-- `workers.dev`とプレビューのURLは出しません
-
-本番のデプロイは、mainへのマージでCloudflare Workers Buildsが`scripts/deploy-workers-builds.sh`を流します。手元からの`void deploy`と、GitHub Actionsのデプロイ用workflowは使いません。dev-managerはCoS自身のどのPRもマージできるので、そのマージでサイトの画面、`src/site/`、デプロイのスクリプトも変わります。型検査が落ちればデプロイは止まります。
-
-Workerのsecret`COS_API_CLIENT_SECRET`は、デプロイでは変わりません。`void secret put`はVoidのログインを求めて止まりました（2026-12-28、Void 1.21.1）。
+サーバーは127.0.0.1だけで待ち受けます。手元のブラウザか、`mac/`のアプリで開きます。
 
 ### 入口の守り
 
-CoSのbotはPRのマージやpushができるので、認証なしで届くと、外からサーバーのMacを操作できます。守りを重ねています。
+CoSのbotはPRのマージやpushができるので、ほかのページやほかの機械から届くと、サーバーのMacを操作できます。サーバーは全部の要求で次を確かめます。
 
-| 段 | 確かめること |
-| --- | --- |
-| サイト用のAccessのアプリ | 持ち主のログイン、検証用とデプロイ用のサービストークン |
-| WorkerのJWTの検証 | 署名、発行者、アプリ、期限、サービストークンの種類 |
-| サーバーの入口用のAccessのアプリ | Worker用と検証用のサービストークン |
-| cloudflaredの`originRequest.access` | 署名とアプリ。AUDを違う値にすると、正しいトークンでも403になる（2026-12-28に確かめた） |
-| サーバー | Hostが`127.0.0.1`か`COS_PUBLIC_HOSTS`の名前と完全に一致すること、Originが`COS_ALLOWED_ORIGINS`にあること |
+- Hostが`127.0.0.1:<ポート>`か`localhost:<ポート>`と完全に一致すること
+- Originが許した手元のOriginであること。Originの無い要求は、GETとHEADだけを通す
 
-| サービストークン | 通る所 |
-| --- | --- |
-| Worker用 | サーバーの入口 |
-| 検証用 | 両方 |
-| デプロイ用 | サイトの`/__void/` |
+`COS_ALLOWED_ORIGINS`で足せるOriginは、`http://127.0.0.1:<ポート>`と`http://localhost:<ポート>`の形だけです。`bun run dev:web`で開いた画面から送るときは、`COS_ALLOWED_ORIGINS=http://127.0.0.1:5174`を付けてサーバーを起動します。
 
 ### 常駐
 
-`scripts/service/`が、サーバーとcloudflaredのLaunchAgent（`<label>.cos.server`、`<label>.cos.tunnel`。`label`は設定の`service.label`）を作ります。トンネルの設定`~/.cloudflared/cos.yml`も、入れるたびに書き直します。
+`scripts/service/`が、サーバーのLaunchAgent（`<label>.cos.server`。`label`は設定の`service.label`）を作ります。使い方は`docs/service.md`にあります。
 
-- LaunchAgentが起こすのは`supervise.ts`で、サーバーとcloudflaredはその子です。`KeepAlive`は付けず、再起動は`supervise.ts`だけが決めます
+- LaunchAgentが起こすのは`supervise.ts`で、サーバーはその子です。`KeepAlive`は付けず、再起動は`supervise.ts`だけが決めます
 - 60秒もたずに終わることが3回続くか、1時間に10回終わると、`launchctl disable`で自分を無効にし、設定の`service.notify`のコマンドで知らせて止まります
-- cloudflaredは、ネットワークがつながるまで待ってから起動します。待つ間は失敗に数えません
 - 状態は`~/Library/Logs/cos/<ラベル>.state.json`、ログは同じ場所の`<ラベル>.log`です
 - launchdが直接起こした`/bin/bash`は`~/Documents`を読めませんでした。bunから起こしたコマンドは読めます（2026-12-28に確かめた）。LaunchAgentの起動コマンドをシェルに替えないでください
-- `--name cos-test --port <ポート>`を付けると、別のラベルで試せます。トンネルは設定にある1本を使うので、本番のトンネルが動いている間は試験用の`tunnel`を入れないでください。要求が両方に分かれます
+- `--name cos-test --port <ポート>`を付けると、別のラベルで試せます
 
 ## 自動の更新
 
@@ -312,7 +274,6 @@ mainにマージされた版は、サーバーの外の更新役（`scripts/upda
 
 - `bun run start`で手で立てたサーバー。常駐のサーバーの代わりに動いていれば、画面で知らせて何もしない
 - 開いたままの画面。再読み込みするまで前の版
-- サイト。mainへのマージで先に新しくなるので、画面は`version`と`update`を返さないサーバーでも動く
 
 ## botを足す
 
@@ -647,7 +608,6 @@ botは、自分を縛る仕組みも変えてマージできます。マージ�
 次の変更は、とくに影響が大きいので、verifierが差分を読むときの対象です。
 
 - `package.json`と`bun.lock`。更新役の依存の導入は隔離の外で動くので、導入のときに動くコードは持ち主の権限で動きます
-- `scripts/deploy-workers-builds.sh`、`void.config.ts`、`src/site/`。マージすると、デプロイ用のトークンを持つWorkers Buildsで動くか、公開のサイトに出ます
 - `test/`と`src/web/`のCSSの`@plugin`、`@config`。試験やビルドを流す手元で任意のコードを動かせます
 - `src/web/`は持ち主の文を送る画面です。ここを書き換えると、持ち主が打っていない文を、持ち主の文としてサーバーに送れます
 - `.claude/`、`CLAUDE.md`。botが指示として読みます。verifierの定義や検証の台本を緩めると、その後の検証も緩みます
@@ -657,7 +617,7 @@ botは、自分を縛る仕組みも変えてマージできます。マージ�
 `src/shared/views.ts`と`src/server/display.ts`は、残りから離しておきます。境目の試験は`test/boundary.test.ts`です。
 
 - `views.ts`は型だけです。値、`enum`、副作用のための`import`を足すと、境目の試験が落ちます
-- `protocol.ts`が`export type *`で出すので、サーバーもサイトも実行時には`views.ts`を読み込みません
+- `protocol.ts`が`export type *`で出すので、サーバーは実行時には`views.ts`を読み込みません
 - 持ち主の文のイベント（`EventBody`）の型と、サーバーが受け取る要求の型は`protocol.ts`に残します
 - `display.ts`は、値を何もimportしません。受け取った物だけから返します
 - 会話のログのイベントは、写しを渡します。渡すのは仕事のイベントだけです
@@ -743,7 +703,7 @@ CLIは、次の形で動く必要があります。
 - 左のサイドバーに、botの一覧（`/bots`）へのリンクは置きません。`GET /api/bots`の`runningJobs`を、動いている会話がある間は2秒おきに読みます
 - マネージャーが立てたワーカーは、アクティビティのマネージャーのカードの中に同じ部品のカードで出ます
 - 見出しの右に、対応待ち（終わったのに次の手が打たれていない物）と、全部の会話で動いているbotの数を出します。状態の一覧、対応待ちが消える条件、表示の選び方は`docs/states.md`にあります
-- サーバーに5秒以上つながらないと、画面の上に表示が出ます。会話の画面では、入力欄の上に出ます。Accessのログインが切れたときは、ページの読み込み直しを促します
+- サーバーに5秒以上つながらないと、画面の上に表示が出ます。会話の画面では、入力欄の上に出ます
 - 返事の途中でもEnterで送れます。渡るまでは「待ち」と出て、取り消すと入力欄に戻ります。Escと停止ボタンは、CoSの返事だけを止めます
 - 委譲のカードは、動いている間は直近の動きを出し、終わると報告の1行目だけになります。開くと、渡した依頼文、botの会話、返ってきた報告が読めます
 
@@ -755,8 +715,7 @@ CLIは、次の形で動く必要があります。
 | `bun run talk "<依頼>"` | 画面なしで会話を1通流す |
 | `bun run routing` | 紛れるbotを並べた定義で、CoSがどのbotを選ぶか。botは動かさない |
 | `bun run routing production` | 本番の定義そのもので、CoSがどのbotを選ぶか。botは動かさない |
-| `bun run check:http` | 待ち受けが127.0.0.1だけで、HostとOriginを確かめていること。公開のHostは設定したときだけ通ること。Claude Codeは呼ばない |
-| `bun run check:public` | 公開しているサイトとサーバーの入口で、未認証、偽のJWT、別の用途のトークンが止まり、正しいトークンが通ること。Keychainのトークンを使う。Claude Codeは呼ばない |
+| `bun run check:http` | 待ち受けが127.0.0.1だけで、HostとOriginを確かめていること。手元でないHostとOriginは、環境変数に残っていても通らないこと。Claude Codeは呼ばない |
 | `bun run check:hot-add` | サーバーを動かしたまま`local/`に定義を足すと、次の1通でCoSがそのbotを呼ぶこと。標準と追加が1つの一覧に並ぶこと。何も許していないbotの書き込みが止まること |
 | `bun run check:add-bot` | チャットで頼むと`local/`にbotが増え、次の1通で呼べること。頼んでいない1通では増えないこと |
 | `bun run check:parallel` | 同じbotを1つの会話で3体、別の会話で1体、同時に動かす。その間に話しかけると待たずに答え、会話ごとの分だけが見え、1体を止めても残りが終わること。botだけが動いている間のCoSのプロセスと、全部終わった後のプロセスが0であること |

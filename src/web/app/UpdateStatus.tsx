@@ -11,8 +11,10 @@ import type { ConnectionProblem } from "../lib/api.ts";
 const APPLIED_SHOWN_MS = 24 * 3_600_000;
 
 const CONNECTION = {
-  unreachable: { label: "接続できません", text: "サーバーにつながりません。Macのスリープか、サーバーの停止が考えられます。戻ると自動でつなぎ直します。" },
-  session_expired: { label: "ログイン切れ", text: "ログインの期限が切れました。ページを読み込み直してください。" },
+  unreachable: {
+    label: "接続できません",
+    text: "サーバーにつながりません。Macのスリープか、サーバーの停止が考えられます。戻ると自動でつなぎ直し、会話の続きを読み込みます。",
+  },
 } as const;
 
 const PROBLEM = {
@@ -71,6 +73,15 @@ function itemsOf(update: UpdateState | undefined, connection: ConnectionProblem 
   return items;
 }
 
+// 押して開く中身。急ぐ順に、全部の文を並べる。
+export function UpdateDetail({ update, connection }: { update: UpdateState | undefined; connection?: ConnectionProblem }) {
+  return itemsOf(update, connection).map((item) => (
+    <div key={item.key} data-item={item.key}>
+      {item.detail}
+    </div>
+  ));
+}
+
 // 更新と接続の状態。出る場所は1つで、「CoS」のあるサイドバーが見えていれば "sidebar"、閉じていれば画面の上の "header"。
 // 会話の部分の高さを変えないよう、どちらでも見出しの行に収まる大きさにし、長い文は重ねて開く。
 export function UpdateStatus({
@@ -109,11 +120,7 @@ export function UpdateStatus({
               aria-label={top.label}
               className="bg-popover text-popover-foreground flex max-h-(--available-height) w-80 max-w-[calc(100vw-1rem)] flex-col gap-2 overflow-y-auto rounded-lg border p-3 text-sm break-words shadow-lg"
             >
-              {items.map((item) => (
-                <div key={item.key} data-item={item.key}>
-                  {item.detail}
-                </div>
-              ))}
+              <UpdateDetail update={update} connection={connection} />
             </Popover.Popup>
           </Popover.Positioner>
         </Popover.Portal>

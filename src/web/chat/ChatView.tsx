@@ -36,6 +36,8 @@ type ChatViewProps = {
   // 返事の中の名前に役割を出すための、bot の一覧。
   bots: BotSummary[] | undefined;
   onActivity: () => void;
+  // この会話の接続が切れているか。見出しの横に出すので、会話の中には出さない。
+  onConnectionLost: (lost: boolean) => void;
   // bot の稼働を出す右のバー。
   botBar: { host: HTMLElement | null; report: (conversationId: string | undefined) => void };
   // この会話の未読。末尾が画面に出たら消して、onRead を呼ぶ。
@@ -43,7 +45,7 @@ type ChatViewProps = {
   onRead: () => void;
 };
 
-export function ChatView({ id, serverLimit, bots, onActivity, botBar, unread, onRead }: ChatViewProps) {
+export function ChatView({ id, serverLimit, bots, onActivity, onConnectionLost, botBar, unread, onRead }: ChatViewProps) {
   const snapshot = useConversation(id);
   const botRoles = useBotRoles(bots);
   const { hash } = useLocation();
@@ -78,6 +80,12 @@ export function ChatView({ id, serverLimit, bots, onActivity, botBar, unread, on
   useEffect(() => {
     if (status !== "idle") onActivity();
   }, [status, runningJobs, onActivity]);
+
+  const lost = snapshot.connection === "lost";
+  useEffect(() => {
+    onConnectionLost(lost);
+    return () => onConnectionLost(false);
+  }, [lost, onConnectionLost]);
 
   const jobs = useMemo(() => rootJobs(timeline), [timeline]);
   const hasJobs = jobs.length > 0;
@@ -126,10 +134,7 @@ export function ChatView({ id, serverLimit, bots, onActivity, botBar, unread, on
                 }
                 composerHeader={
                   <div className="flex flex-col gap-2 empty:hidden">
-                    {snapshot.loaded && snapshot.connection !== "lost" && <WaitingNote waiting={snapshot.waiting} filled />}
-                    {snapshot.connection === "lost" && (
-                      <Notice tone="error" role="alert" data-part="connection-lost" title="サーバーにつながりません。接続が戻ると続きを読み込みます。" />
-                    )}
+                    {snapshot.loaded && !lost && <WaitingNote waiting={snapshot.waiting} filled />}
                     <LimitBanner serverLimit={serverLimit} run={run} />
                     <SessionNotice link={link} onStartNew={startNew} onReload={reload} />
                     {problem && !blocked && <Notice tone="error" role="alert" data-part="send-error" title={problem} />}

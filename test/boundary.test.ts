@@ -91,8 +91,8 @@ describe("画面に返す型（views.ts）", () => {
     expect(runtimeCodeOf(`${await read("src/shared/views.ts")}\n${added}\n`)).not.toBe("");
   });
 
-  test("サーバーもサイトも、実行時には読み込まない", async () => {
-    const paths = sources("src/server", "src/shared", "src/site", "scripts");
+  test("サーバーは、実行時には読み込まない", async () => {
+    const paths = sources("src/server", "src/shared", "scripts");
     expect(paths).toContain("src/shared/protocol.ts");
     for (const path of paths) expect([path, (await loadedBy(path)).filter((from) => from.endsWith("/views.ts"))]).toEqual([path, []]);
   });
