@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { CONFINED } from "../scripts/update/confine.ts";
 import { AGY_AGENT, AGY_SETTINGS, agyRoom, agyUsage } from "../src/server/agy.ts";
 import { currentPolicy, sessionOptions } from "../src/server/claude.ts";
 import { loadConfig } from "../src/server/config.ts";
@@ -67,7 +68,8 @@ describe.skipIf(process.platform !== "darwin")("agy を名指しされた読む�
     }
   });
 
-  test("文章は展開されずに、そのまま agy に届く", async () => {
+  // 更新役の隔離の中では、sandbox-exec をもう一度使えない。
+  test.skipIf(process.env[CONFINED] !== undefined)("文章は展開されずに、そのまま agy に届く", async () => {
     const command = run(`--print-timeout 9m -p ${single(TEXT)}`);
     expect(await denial(command)).toBeUndefined();
     expect(existsSync(BIN)).toBe(true);

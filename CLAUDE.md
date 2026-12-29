@@ -14,6 +14,10 @@ Claude CodeベースのChief of Staffです。Webのチャットで入口の1体
 - 特定の人のアカウント名、メールアドレス、手元の絶対パス、Cloudflareの識別子、privateのリポジトリの名前。値は`~/.cos/config.json`に置き、ここには見本だけを置きます
 - 会話や試験の生の記録。`test/fixtures/`に足すときは、ID、日時、パス、署名を作り物に置き換えます
 
+## 試験を流すとき
+
+- 更新役は`bun test`を隔離の中で流し、落ちると反映が止まります。試験を足すか直したら、`bun test`に加えて`bun scripts/test-confined.ts`でも流してください。引数は`bun test`に渡ります
+
 ## 柵を変えるとき
 
 - 設定に何も書いていないbotは、`claude --dangerously-skip-permissions`でできることが全部できます。柵を掛けるのは、入口のCoSと、持ち主が設定の`bots.<名前>.access`で`none`、`read`、`fenced`にしたbotです
