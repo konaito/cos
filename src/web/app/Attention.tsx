@@ -9,13 +9,13 @@ import type { Resource } from "../lib/useResource.ts";
 import { AttentionPanel } from "./AttentionPanel.tsx";
 import { summarizeAttention } from "./attentionSummary.ts";
 
-// 見出しには、対応待ちの数と、全部の会話で動いている bot の数を出す。対応待ちは、どの幅でも種類ごとに決まった枠を持ち、
-// この24時間に増えた分がある種類には点を打つ。中身は開いて見る。
+// 見出しには、対応待ちの数と、全部の会話で動いている bot の数を出す。対応待ちは、どの幅でも種類ごとに決まった枠を持つ。
+// 中身は開いて見る。
 export function AttentionButton({ attention, limit }: { attention: Resource<AttentionState>; limit: ServerState["limit"] }) {
   const [open, setOpen] = useState(false);
   const { refresh } = attention;
   const summary = summarizeAttention(attention);
-  const { loaded, unsure, items, counts, fresh, running, label } = summary;
+  const { loaded, unsure, items, counts, running, label } = summary;
   const top = items[0]?.kind;
   const bots = running?.bots ?? 0;
 
@@ -39,10 +39,7 @@ export function AttentionButton({ attention, limit }: { attention: Resource<Atte
         {!top && <InboxIcon aria-hidden className="text-muted-foreground" />}
         {counts.map(([kind, count]) => (
           <span key={kind} aria-hidden data-attention-count={kind} className="flex items-center gap-0.5 tabular-nums sm:gap-1">
-            <span className="relative">
-              <AttentionMark kind={kind} className="size-4" />
-              {fresh.some((item) => item.kind === kind) && <span data-part="attention-new" className="bg-foreground border-background absolute -top-1 -right-1 size-2 rounded-full border" />}
-            </span>
+            <AttentionMark kind={kind} className="size-4" />
             {count}
           </span>
         ))}
