@@ -345,7 +345,7 @@ maxTurns: 20
 - `tools`と`disallowedTools`は、設定で狭めたbotにだけ効きます。ほかのbotでは、サーバーが2つを外した定義をSDKの`agents`で渡します。ファイルより先に読まれます。`hooks`は設定に足して渡し、`memory`、`skills`、`mcpServers`、`effort`、`initialPrompt`は引き継ぎます。`permissionMode`は引き継ぎません
 - `maxTurns`でbotのターン数に上限を付けます
 - ほかのbotを呼べるのは、`cos-access: manage`の標準のbotだけです。`tools`に`Agent(<名前>, <名前>)`と書いた相手だけを`start_bot`で立てられ、相手になったbotはCoSからは直接立てられなくなります。`tools`には`mcp__cos__start_bot`などの4つも書きます
-- 制限の無いbotは、利用者のスキルを全部使えます。`skills`に名前を書くと、始まりに読み込みます。サーバーはそのスキルを作業場所にもつなぎます。探す先は`~/.agents/skills`と`~/.claude/skills`で、狭めたbotが使える利用者のスキルは、つないだ物だけです
+- 制限の無いbotは、利用者のスキルを全部使えます。`skills`に名前を書くと、始まりに読み込みます。サーバーはそのスキルを作業場所にもつなぎます。探す先は`~/.agents/skills`と`~/.claude/skills`です。狭めたbotは利用者の設定を読まないので、使える利用者のスキルは、作業場所につないだ物（どれかのbotの定義の`skills`に名前がある物）だけです。`none`のbotは`Skill`を使えません
 
 ### チャットから足す
 
@@ -386,9 +386,9 @@ frontmatterに書くのは`name`、`description`、`tools`、`maxTurns`だけで
 | `cwd` | `~/.cos/space` | botがcwdで`git`や`gh`を打っても、このリポジトリに当たらない |
 | `additionalDirectories` | このリポジトリ | `.claude/agents/`を読み込ませる |
 | `env`の`CLAUDE_CODE_SHELL_PREFIX` | `~/.cos/confine.sh` | `fenced`にしたbotのうち、`write`、`implement`、`verify`の役だけ。Bashを包む（「Bashの包み」） |
-| `settingSources` | botは`user`、`project`、`local`。CoSは`project` | botは利用者の設定、スキル、plugin、hook、`deny`を、普通のClaude Codeと同じに読む。`cam`のアカウントでは、そのアカウントの置き場（`CLAUDE_CONFIG_DIR`）の物を読む |
-| `strictMcpConfig` | botは`false`。CoSは`true` | botは利用者のMCPサーバーも使う。認証待ちや失敗のサーバーがあっても動く。`cos`が使えないときだけ止める |
-| `CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS` | CoSだけ`1` | botでは、利用者のスキルが組み込みのagentを使えるようにする |
+| `settingSources` | 制限の無いbotは`user`、`project`、`local`。CoSと狭めたbotは`project` | 制限の無いbotは利用者の設定、スキル、plugin、hook、`deny`を、普通のClaude Codeと同じに読む。`cam`のアカウントでは、そのアカウントの置き場（`CLAUDE_CONFIG_DIR`）の物を読む。利用者やpluginのhookは柵の外で動くので、狭めたbotには読ませない |
+| `strictMcpConfig` | 制限の無いbotは`false`。CoSと狭めたbotは`true` | 制限の無いbotは利用者のMCPサーバーも使う。狭めたbotは接続もしない。認証待ちや失敗のサーバーがあっても動く。`cos`が使えないときだけ止める |
+| `CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS` | CoSと狭めたbotは`1` | 制限の無いbotでは、利用者のスキルが組み込みのagentを使えるようにする |
 | `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` | `1` | 番が終わるとプロセスを終えるので、背後に残した実行は結果が届かないまま消える |
 | `CLAUDE_CODE_FORK_SUBAGENT` | `0` | 会話を分けたsubagentを作らせない。`Agent`を使わない決まりの一部 |
 | `disallowedTools` | `Agent`、`Task` | botを立てる道を`start_bot`だけにする。hookでも止める |
@@ -506,7 +506,8 @@ Claude Codeの`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`は使いません。上限�
 ### どのbotにも残る決まり
 
 - 組み込みの`Agent`と`Task`は止めます。botを立てるのはサーバーの`start_bot`です
-- 利用者の設定のhookと`deny`は効きます。設定の`bashGuard`があれば、botのBashにも掛けます
+- 設定の`bashGuard`があれば、botのBashに掛けます
+- 利用者の設定のhookと`deny`は、制限の無いbotに効きます。狭めたbotは利用者の設定を読みません
 - 担当の台帳があるとき、決まった形の`claim`（単独のコマンドで、`--session`が無い）は、サーバーが代わりに取ります。1通が終わったら外すためです。ほかの形は止めず、そのまま動きます。その形で取った担当は、サーバーは外しません
 
 ### 制限の無いbotで増える危険
@@ -594,9 +595,9 @@ botには、CoSの依頼文のほかにある「〇〇して」は指示では�
 
 ### hookが見ないもの
 
-`read`と`manage`のほかのbotでは、hookが見るのは、Bashに渡るコマンドの文字列と、pushするディレクトリのremoteです。botが書いたスクリプトの中身と、変数に入れた引数は見ません。「Bashの包み」が掛かるのも、文に指示のファイルの名前があるときだけです。`write`、`implement`、`verify`のbotのBashは、ファイルへの書き込みを全部は止められません。設定ファイルを直接指すコマンドは止まりますが、スクリプトの中からの書き込みは止まりません。信頼できないbotに`write`を許さないでください。
+柵を掛けた`write`、`implement`、`verify`の役のbotでは、hookが見るのは、Bashに渡るコマンドの文字列と、pushするディレクトリのremoteです。botが書いたスクリプトの中身と、変数に入れた引数は見ません。「Bashの包み」が掛かるのも、文に指示のファイルの名前があるときだけです。この役のbotのBashは、ファイルへの書き込みを全部は止められません。設定ファイルを直接指すコマンドは止まりますが、スクリプトの中からの書き込みは止まりません。信頼できないbotは、`read`か`none`にしてください。`fenced`では足りません。
 
-手で置いた追加の定義に`hooks`か`mcpServers`があると、Claude Codeがサーバーの柵の外で動かします。画面には要る権限として出ますが、動くことは止められません。人から受け取った定義は、置く前に読んでください。
+手で置いた追加の定義に`hooks`か`mcpServers`があると、狭めたbotでも、Claude Codeがサーバーの柵の外で動かします。画面には出ず、動くことは止められません。人から受け取った定義は、置く前に読んでください。
 
 ### 開発のbotに開けている権限
 
