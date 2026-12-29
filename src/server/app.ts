@@ -1,5 +1,6 @@
 import type { BotDetail, BotSummary, JobSummary, LimitInfo, ServerState, UpdateState } from "../shared/protocol.ts";
 import type { Policy } from "./access.ts";
+import { callerCheck, testClients, type CallerCheck } from "./commandcaller.ts";
 import { clashes, memoryDirOf, readMemory, type AgentFile } from "./agents.ts";
 import { Attention } from "./attention.ts";
 import { currentPolicy } from "./claude.ts";
@@ -21,9 +22,12 @@ export class App {
   private limit?: LimitInfo & { profile: string };
   private loadedLastRun?: Set<string>;
   version?: string;
+  // コマンドを動かす要求の、呼び出し元の確かめ。
+  readonly commandCaller: CallerCheck;
 
-  constructor(config: Config = loadConfig()) {
+  constructor(config: Config = loadConfig(), commandCaller?: CallerCheck) {
     this.config = config;
+    this.commandCaller = commandCaller ?? callerCheck(config.port, testClients(config.home));
     this.models = new ModelChoices(config);
     this.conversations = new ConversationManager(config, this.logs, {
       models: this.models,
@@ -96,7 +100,6 @@ export class App {
       name: agent.name,
       origin: agent.origin,
       access: policy.of(agent.name).access,
-      missingAccess: policy.missing(agent),
       clash: clash && agent.loadable ? `同じ name の定義が重なっています（${clash.files.join("、")}）。${clash.replacesDefault ? "片方の name を変えるか消すまで、依頼を始めません" : "どちらが読まれるか決まらないので、権限は付きません"}` : undefined,
       description: agent.description,
       file: agent.file,

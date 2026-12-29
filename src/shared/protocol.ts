@@ -1,6 +1,10 @@
 
 export type RunStatus = "done" | "error" | "usage_limit" | "timeout" | "max_turns" | "aborted";
 
+// 持ち主の1回の許可を待っている操作。
+export type Permit = { id: string; bot: string; kind: string; command: string; cwd: string; askedAt: string };
+export type PermitDecision = { allow: boolean };
+
 export type LimitInfo = {
   limitType?: string;
   resetsAt?: number;

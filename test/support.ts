@@ -13,12 +13,14 @@ export const github: Github = { owner: "alice", commitEmail: NOREPLY, trusted: [
 export const tracker: Tracker = { script: join(homedir(), "tracker", "scripts", "tracker.ts"), aliases: ["old.ts"], reads: ["links", "find"] };
 
 export const defaults = readAgents(join(ROOT, ".claude", "agents")).filter((agent) => agent.origin === "default");
-export const policy = new Policy(defaults, {}, SPACE);
 
 export const define = (name: string, fields = "", file = `${name}.md`): AgentFile => parseAgentFile(`---\nname: ${name}\ndescription: x\n${fields}\n---\n`, file);
 export const local = (name: string, fields = "") => define(name, fields, `local/${name}.md`);
 export const policyOf = (agents: AgentFile[], bots: Record<string, Partial<BotSettings>> = {}) =>
   new Policy(agents, Object.fromEntries(Object.entries(bots).map(([name, bot]) => [name, { scripts: [], ...bot }])), SPACE);
+// 柵の試験は、持ち主が設定で柵を掛けた bot を相手にする。
+export const FENCED = Object.fromEntries(defaults.map((agent) => [agent.name, { access: "fenced" as const }]));
+export const policy = policyOf(defaults, FENCED);
 
 export const signal = { signal: new AbortController().signal };
 export type HookOutput = { hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string; updatedInput?: { command: string; timeout?: number } } };

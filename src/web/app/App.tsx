@@ -11,9 +11,11 @@ import { api, connectionProblem } from "../lib/api.ts";
 import { conversationIdOf, Link, parseRoute, paths, useLocation, type Route } from "../lib/router.tsx";
 import { CONVERSATIONS_KEY, parseConversations, useRemembered } from "../lib/remembered.ts";
 import { useResource, useSteady } from "../lib/useResource.ts";
+import { AckHere } from "./AckHere.tsx";
 import { AppSidebar } from "./AppSidebar.tsx";
 import { AttentionButton } from "./Attention.tsx";
 import { BotBar, BotBarToggle } from "./BotBar.tsx";
+import { PermitNotice } from "./PermitNotice.tsx";
 import { UpdateStatus } from "./UpdateStatus.tsx";
 import { useBotBar } from "./useBotBar.ts";
 
@@ -75,7 +77,7 @@ export function App() {
       <SidebarProvider className="relative h-dvh" data-route={route.name}>
         <AppSidebar route={route} conversations={conversations} bots={bots.data} attention={attention.data?.items} update={state.data?.update} connection={connection} />
         <SidebarInset className="min-w-0 overflow-hidden">
-          <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4 max-sm:gap-1.5 max-sm:px-2">
+          <header className="relative flex h-12 shrink-0 items-center gap-2 border-b px-4 max-sm:gap-1.5 max-sm:px-2">
             <SidebarTrigger aria-label="サイドバーの開閉" />
             <Separator orientation="vertical" className="mr-2 h-4 self-center! max-sm:hidden" />
             <p className="min-w-0 text-sm max-sm:line-clamp-2 max-sm:text-xs max-sm:break-all sm:truncate" data-part="page-title">
@@ -83,10 +85,12 @@ export function App() {
             </p>
             <UpdateStatus update={state.data?.update} connection={connection} place="header" className="shrink-0" />
             <div className="ms-auto flex shrink-0 items-center gap-2 max-sm:gap-1">
+              <AckHere attention={attention} conversationId={conversationId} />
               <AttentionButton attention={attention} limit={state.data?.limit} />
               <BotBarToggle bar={botBar} />
             </div>
           </header>
+          <PermitNotice />
           <div className="min-h-0 flex-1">
             {route.name === "home" || route.name === "conversation" ? (
               <ChatView
@@ -104,7 +108,7 @@ export function App() {
               <div className="h-full overflow-y-auto">
                 <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-6 py-8">
                   <LimitBanner serverLimit={state.data?.limit} />
-                  {route.name === "bots" && <BotsPage bots={bots} agentsDir={state.data?.agentsDir} settingsFile={state.data?.settingsFile} />}
+                  {route.name === "bots" && <BotsPage bots={bots} agentsDir={state.data?.agentsDir} />}
                   {route.name === "bot" && <BotDetailPage key={route.botName} name={route.botName} />}
                   {route.name === "unknown" && (
                     <div className="flex flex-col gap-2" data-page="unknown">

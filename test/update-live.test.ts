@@ -96,8 +96,8 @@ test(
     const { id } = await w.post<ConversationSummary>("/api/conversations", {});
     await w.post(`/api/conversations/${id}/messages`, { text: "頼む", messageId: "m-1" });
     const prompts = () => w.lines("prompts").map((line) => JSON.parse(line) as { agent: string; session: string; text: string });
-    const session = () => prompts().find(({ agent }) => agent === "researcher")!.session;
-    await until("bot の3歩", 15_000, () => prompts().some(({ agent }) => agent === "researcher") && w.lines(`${session()}.steps`).length >= 3);
+    const session = () => prompts().find(({ agent }) => agent === "progress")!.session;
+    await until("bot の3歩", 15_000, () => prompts().some(({ agent }) => agent === "progress") && w.lines(`${session()}.steps`).length >= 3);
 
     writeFileSync(join(w.origin, "README.md"), "two\n");
     const next = commit(w.origin);
@@ -121,7 +121,7 @@ test(
     writeFileSync(join(w.fake, "finish"), "");
     await until("報告が会話に届く", 15_000, async () => (await w.events(id)).some((event) => event.kind === "text" && event.jobId === undefined && event.text.includes("終わり ")));
 
-    const workers = prompts().filter(({ agent }) => agent === "researcher");
+    const workers = prompts().filter(({ agent }) => agent === "progress");
     expect(new Set(workers.map((prompt) => prompt.session)).size).toBe(1);
     expect(workers).toHaveLength(2);
     expect(new Set(w.lines(`${session()}.steps`)).size).toBe(2);

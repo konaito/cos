@@ -8,7 +8,7 @@
 - `bots-list` 定義のファイルごとに1行出る。名前、説明、道具、記憶の種類、仕事の数、記憶のファイル数が付く
 - `bots-welcome` 新しい会話の画面の入力欄の下に、botの一覧は無い
 - `bots-order` 一覧のbotは、最後に使ったものが上に並ぶ。一度も使っていないbotと読み込めない定義は下に名前順で並ぶ。入口は一覧の一番上に出る
-- `bots-origin` 標準のbotと追加のbotが1つの一覧に並び、印で見分けられる。許していない道具のある追加のbotには、要る権限が出る
+- `bots-origin` 標準のbotと追加のbotが1つの一覧に並び、印で見分けられる。設定を書いていない追加のbotは、書き込みまでできる
 - `bots-clash` 標準のbotと名前が重なると、一覧に理由が出て、依頼は始まらない
 - `bots-entrance` 入口のbot（cos）に印が付く
 - `bots-skipped` 読み込まれない定義は、理由つきで出る
@@ -36,7 +36,7 @@ Preconditions:
 - **低い画面。** 画面を1440x480にしても、同じである
 - **一覧へ。** 画面を1440x900に戻し、`/bots`を直接開く
 - **一覧。** `[data-bot-name]`が出るのを待つ。`[data-bot-name]`の行の`data-loadable`、`data-entrance`、`data-job-count`、`data-memory-file-count`が、`GET /api/bots`と同じになる。行は、入口、最後に使った順、使っていないbotと読み込めない定義の名前順で並ぶ
-- **標準と追加。** 行の`data-origin`、`data-access`、`data-missing-access`がAPIと同じになる。`note-writer`は`data-origin="local"`で、`[data-part="missing-access"]`に設定の書き方が出る
+- **標準と追加。** 行の`data-origin`、`data-access`がAPIと同じになる。`note-writer`は`data-origin="local"`で、`data-access="write"`になる
 - **入口。** `data-entrance="true"`の行は`cos`の1つだけである
 - **読み込まれない定義。** `data-loadable="false"`の行があり、どれも`[data-part="skip-reason"]`に理由を持つ
 - **詳細。** 仕事と記憶の両方があるbotの名前を押す。`[data-part="definition"]`の文が`GET /api/bots/<名前>`の`definition`と同じになる。`[data-memory-file]`の並びと、`[data-part="jobs"] [data-job-id]`の並びもAPIと同じになる
