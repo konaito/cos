@@ -2,8 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { denyAgentsDirWrites, isInside, onlyPreparesWorktree, mentionsPath, publicPushViolation, publicRepoViolation, type Visibility } from "../src/server/guard.ts";
+import { denyAgentsDirWrites, onlyPreparesWorktree } from "../src/server/guard.ts";
+import { isInside, mentionsPath } from "../src/server/paths.ts";
+import { publicPushViolation, publicRepoViolation } from "../src/server/publicguard.ts";
 import { projectsDir } from "../src/server/transcript.ts";
+import type { Visibility } from "../src/server/world.ts";
 import { policy } from "./support.ts";
 
 describe("public のリポジトリを作らせない", () => {

@@ -2,23 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import {
-  Approvals,
-  checkOf,
-  guardAuthority,
-  mergeableInOwnRepo,
-  type ChangedFile,
-  type Outgoing,
-  type PrFacts,
-  realWorld,
-  type RepoFacts,
-  type Seed,
-  type World,
-} from "../src/server/authority.ts";
+import { Approvals } from "../src/server/approvals.ts";
+import { guardAuthority, mergeableInOwnRepo } from "../src/server/authority.ts";
 import type { Github } from "../src/server/config.ts";
 import { denyDevWorker } from "../src/server/devguard.ts";
-import { denyPublicRepo } from "../src/server/guard.ts";
+import { denyPublicRepo } from "../src/server/publicguard.ts";
 import { denyReadOnlyWrites } from "../src/server/readonly.ts";
+import { checkOf, realWorld, type ChangedFile, type Outgoing, type PrFacts, type RepoFacts, type Seed, type World } from "../src/server/world.ts";
 import { github, NOREPLY, policy } from "./support.ts";
 
 const BUILDER = "implementer";
@@ -238,7 +228,7 @@ describe("定義とコードの repo のマージ", () => {
   });
 
   test.each([
-    ...["access", "agents", "app", "approvals", "authority", "botmaker", "botruns", "claims", "claude", "config", "contract", "conversations", "crew", "delegation", "desk", "devguard", "env", "floor", "guard", "http", "index", "ledger", "memory", "processes", "profile", "readonly", "reducer", "settings", "space", "trackerguard", "transcript", "trust", "workplace"].map((name) => `src/server/${name}.ts`),
+    ...["access", "agents", "app", "approvals", "authority", "botmaker", "botruns", "claims", "claude", "commands", "config", "contract", "conversations", "creates", "crew", "delegation", "desk", "devguard", "env", "floor", "ghargs", "guard", "hooks", "http", "index", "leaks", "ledger", "memory", "owners", "paths", "posts", "processes", "profile", "publicguard", "pushes", "readonly", "reducer", "settings", "space", "trackerguard", "transcript", "trust", "workplace", "world"].map((name) => `src/server/${name}.ts`),
     ...["display", "events", "images", "kept", "links", "models", "notice", "records", "replay", "slots"].map((name) => `src/server/${name}.ts`),
     "src/shared/protocol.ts", "test/boundary.test.ts", "src/server/sub/links.ts", "src/server/sub/display.ts", "src/server/links.tsx", "src/server/views.ts", "src/shared/sub/views.ts", "src/shared/views.tsx", "test/views.test.ts", "test/display.test.ts", "test/images.test.ts", "test/links.test.ts", "test/models.test.ts", "test/records.test.ts", "test/replay.test.ts", "test/slots.test.ts", "test/support.ts", "test/transcript-fixture.ts",
   ])("サーバー側でも止める: %s", async (path) => {
@@ -271,7 +261,7 @@ describe("定義とコードの repo のマージ", () => {
         if (from.startsWith(".")) await follow(join(dirname(path), from));
       }
     };
-    for (const name of ["access", "approvals", "authority", "devguard", "guard", "memory", "readonly", "trackerguard", "trust"]) await follow(`src/server/${name}.ts`);
+    for (const name of ["access", "approvals", "authority", "commands", "creates", "devguard", "ghargs", "guard", "hooks", "leaks", "memory", "owners", "paths", "posts", "publicguard", "pushes", "readonly", "trackerguard", "trust", "world"]) await follow(`src/server/${name}.ts`);
     expect(reached).toContain("src/shared/protocol.ts");
     expect([...reached].filter(mergeableInOwnRepo)).toEqual([]);
   });

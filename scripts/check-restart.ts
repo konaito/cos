@@ -1,8 +1,8 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { LogEvent } from "../src/shared/protocol.ts";
-import { claudePids, type TestServer, withTestServer } from "./lib/server.ts";
+import { claudePids, type TestServer, textsOf, withTestServer } from "./lib/server.ts";
 
 // bot が動いている間にサーバーを落とし、claude が残らないことと、立て直して続きを頼めることを見る。
 // 返事の途中で渡した文が、直後に返事を止めても消えないことも見る。
@@ -31,14 +31,14 @@ const alive = (pids: number[]) => pids.filter((pid) => {
     return false;
   }
 });
-const replies = (events: LogEvent[]) => events.flatMap((event) => (event.kind === "text" && event.jobId === undefined ? [event.text] : [])).join("\n");
+const replies = (events: LogEvent[]) => textsOf(events).join("\n");
 
 async function killed(name: "SIGTERM" | "SIGKILL"): Promise<boolean> {
   const home = join(mkdtempSync(join(tmpdir(), "cos-restart-home-")), "home");
-  const withHome = <T>(run: (server: TestServer) => Promise<T>) => withTestServer(`restart-${name}`, async (server) => {
-    writeFileSync(join(server.agentsDir, "napper.md"), nap);
+  const withHome = <T>(run: (server: TestServer) => Promise<T>) => withTestServer({ label: `restart-${name}`, env: { COS_HOME: home } }, async (server) => {
+    server.define("napper", nap);
     return run(server);
-  }, { COS_HOME: home });
+  });
   const { id, pids } = await withHome(async (server) => {
     const { id } = await server.newConversation();
     await server.post(id, "napper に、60秒待って合言葉 KIWI を返すよう頼んで");
@@ -63,8 +63,8 @@ async function killed(name: "SIGTERM" | "SIGKILL"): Promise<boolean> {
 }
 
 async function stopAfterMidway(): Promise<boolean> {
-  return withTestServer("restart-midway", async (server) => {
-    writeFileSync(join(server.agentsDir, "napper.md"), nap);
+  return withTestServer({ label: "restart-midway" }, async (server) => {
+    server.define("napper", nap);
     const { id } = await server.newConversation();
     await server.post(id, "napper を1体立てて、5秒待って MOMO を返すよう頼んで。その後に list_bots を1回ずつ、続けて8回呼んで、毎回の状態を1行ずつ書いて");
     await until("CoS の最初の道具", async () => (await server.log(id)).some((event) => event.kind === "job_started"));

@@ -1,0 +1,118 @@
+import type { HookCallback } from "@anthropic-ai/claude-agent-sdk";
+import type { Policy } from "./access.ts";
+import { looseCommands } from "./commands.ts";
+import type { Github } from "./config.ts";
+import { commandOf, denyFinal } from "./hooks.ts";
+import { candidateDirs } from "./paths.ts";
+import { run, type Visibility } from "./world.ts";
+
+const REPO_CREATE_ENDPOINT = /(^|[\s"'/])(user\/repos|orgs\/[^\s/"']+\/repos)(?=$|[\s"'?])/;
+const PUBLIC_FIELD = /visibility["']?\s*[=:]\s*["']?(public|internal)|private["']?\s*[=:]\s*["']?false/i;
+
+function statements(command: string): string[] {
+  return command
+    .split(/&&|\|\||\n/)
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+}
+
+export function publicRepoViolation(command: string): string | undefined {
+  for (const part of statements(command)) {
+    if (/\bgh\s+repo\s+create\b/.test(part)) {
+      if (/--(public|internal)\b/.test(part)) return "gh repo create に --public か --internal が付いている";
+      if (!/--private\b/.test(part)) return "gh repo create に --private が無い";
+    }
+    if (/\bgh\s+repo\s+edit\b/.test(part)) {
+      const visibility = /--visibility[=\s]+["']?(\w+)/.exec(part);
+      if (visibility && visibility[1] !== "private") return `gh repo edit が公開範囲を ${visibility[1]} に変えようとしている`;
+    }
+    if (/\bgh\s+gist\s+create\b/.test(part) && /(--public\b|\s-p\b)/.test(part)) {
+      return "gh gist create に --public が付いている";
+    }
+    const callsApi = /\bgh\s+api\b/.test(part) || /api\.github\.com/.test(part);
+    if (callsApi) {
+      if (PUBLIC_FIELD.test(part)) return "GitHub の API で公開範囲を public にしようとしている";
+      if (REPO_CREATE_ENDPOINT.test(part) && !/private["']?\s*[=:]\s*["']?true/i.test(part)) {
+        const reads = /\bgh\s+api\b/.test(part) && !/(-X|--method)\s+(POST|PUT|PATCH)\b/i.test(part) && !/\s(-f|-F|--field|--raw-field|--input)\b/.test(part);
+        if (!reads) return "GitHub の API でリポジトリを作ろうとしているが private=true が無い";
+      }
+    }
+  }
+  return undefined;
+}
+
+const GITHUB_REPO = /github\.com[:/]([\w.-]+)\/([\w.-]+?)(?:\.git)?(?=$|[\s"'/])/g;
+
+function pushesIn(command: string): string[] {
+  return statements(command).filter((part) => /\bgit\b[^|;]*\bpush\b/.test(part) || /\bgh\s+repo\s+sync\b/.test(part));
+}
+
+type VisibilityLookup = (repo: string) => Promise<Visibility>;
+type RemoteLookup = (dir: string) => Promise<string>;
+
+const ghVisibility: VisibilityLookup = async (repo) => {
+  const { out, err, code } = await run(["gh", "repo", "view", repo, "--json", "visibility", "--jq", ".visibility"]);
+  if (code === 0) return out.trim() as Visibility;
+  if (/Could not resolve to a Repository/i.test(err)) return "MISSING";
+  throw new Error(`gh repo view ${repo} が失敗した: ${err.trim().slice(0, 200)}`);
+};
+
+const gitRemotes: RemoteLookup = async (dir) => {
+  const { out, code } = await run(["git", "-C", dir, "remote", "-v"]);
+  return code === 0 ? out : "";
+};
+
+export async function publicPushViolation(
+  command: string,
+  cwd: string,
+  visibility: VisibilityLookup = ghVisibility,
+  remotes: RemoteLookup = gitRemotes,
+  ownRepos: string[] = [],
+): Promise<string | undefined> {
+  const pushes = pushesIn(command);
+  if (pushes.length === 0) return undefined;
+
+  const sources = [...pushes];
+  for (const dir of candidateDirs(command, cwd)) sources.push(await remotes(dir));
+
+  const repos = new Set<string>();
+  for (const source of sources) {
+    for (const match of source.matchAll(GITHUB_REPO)) repos.add(`${match[1]}/${match[2]}`);
+  }
+  for (const repo of repos) {
+    if (ownRepos.includes(repo.toLowerCase())) return `push 先の ${repo} は bot の定義とサーバーのコードがあるリポジトリ`;
+    let found: Visibility;
+    try {
+      found = await visibility(repo);
+    } catch (error) {
+      return `push 先の ${repo} の公開範囲を確かめられなかった（${String(error)}）`;
+    }
+    if (found === "PUBLIC" || found === "INTERNAL") return `push 先の ${repo} が ${found} のリポジトリ`;
+  }
+  return undefined;
+}
+
+// push を通さずに、API でファイルやブランチを書き換える形。
+function apiWrites(command: string, ownRepos: string[]): string | undefined {
+  const calls = looseCommands(command).filter(([name = "", ...args]) => (/(^|\/)gh$/.test(name) && args.includes("api")) || /(^|\/)curl$/.test(name));
+  for (const call of calls) {
+    const text = call.join(" ").toLowerCase();
+    const repo = ownRepos.find((own) => text.includes(`repos/${own}/`));
+    if (repo && /\s(-x|--method|-f|-F|--field|--raw-field|--input|-d|--data\S*|-t)(\s|=)/i.test(text) && !/(-x|--method)[ =]?get\b/.test(text)) return `${repo} は bot の定義とサーバーのコードがあるリポジトリ。API で書き換えない`;
+  }
+  return undefined;
+}
+
+export function denyPublicRepo(policy: Policy, { ownRepos }: Github): HookCallback {
+  return async (input) => {
+    if (input.hook_event_name !== "PreToolUse" || input.tool_name !== "Bash") return {};
+    const command = commandOf(input.tool_input);
+    // 実装する bot の push は、宛先と中身を authority.ts の hook が見る。
+    const reason =
+      publicRepoViolation(command) ??
+      apiWrites(command, ownRepos) ??
+      (policy.is(input.agent_type, "implement") ? undefined : await publicPushViolation(command, input.cwd, ghVisibility, gitRemotes, ownRepos));
+    if (!reason) return {};
+    return denyFinal(`${reason}。bot が作ってよいのは private のリポジトリだけで、public のリポジトリへ push してよいのは実装の bot だけ`);
+  };
+}

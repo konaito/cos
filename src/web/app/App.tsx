@@ -3,18 +3,20 @@ import { Separator } from "@/components/ui/separator";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { ConversationSummary } from "../../shared/protocol.ts";
-import { BotDetailPage, BotsPage } from "../bots/BotsPage.tsx";
+import { BotDetailPage } from "../bots/BotDetailPage.tsx";
+import { BotsPage } from "../bots/BotsPage.tsx";
 import { ChatView } from "../chat/ChatView.tsx";
 import { LimitBanner } from "../chat/LimitBanner.tsx";
 import { Notice } from "../components/Notice.tsx";
 import { api, connectionProblem, type ConnectionProblem } from "../lib/api.ts";
-import { Link, parseRoute, paths, useLocation, type Route } from "../lib/router.tsx";
+import { conversationIdOf, Link, parseRoute, paths, useLocation, type Route } from "../lib/router.tsx";
 import { CONVERSATIONS_KEY, parseConversations, useRemembered } from "../lib/remembered.ts";
 import { useResource, useSteady } from "../lib/useResource.ts";
 import { AppSidebar } from "./AppSidebar.tsx";
 import { AttentionButton } from "./Attention.tsx";
-import { BotBar, BotBarToggle, useBotBar } from "./BotBar.tsx";
+import { BotBar, BotBarToggle } from "./BotBar.tsx";
 import { UpdateNotice } from "./UpdateNotice.tsx";
+import { useBotBar } from "./useBotBar.ts";
 
 const BOTS_IDLE_MS = 20_000;
 const BOTS_RUNNING_MS = 2000;
@@ -44,6 +46,7 @@ function titleOf(route: Route, conversations: ConversationSummary[] | undefined)
 export function App() {
   const { pathname, hash } = useLocation();
   const route = parseRoute(pathname);
+  const conversationId = conversationIdOf(route);
   const conversations = useRemembered(CONVERSATIONS_KEY, useResource(api.conversations, 4000), parseConversations);
   const anyRunning = conversations.data?.some((conversation) => conversation.running) ?? false;
   const state = useResource(api.state, 15_000);
@@ -51,7 +54,7 @@ export function App() {
   const attention = useResource(api.attention, ATTENTION_MS, true);
   const title = titleOf(route, conversations.data);
   const pending = attention.data?.items.length ?? 0;
-  const botBar = useBotBar(route.name === "conversation" ? route.id : undefined, hash, conversations.data, bots.data);
+  const botBar = useBotBar(conversationId, hash, conversations.data, bots.data);
   const problem = useSteady(connectionProblem(conversations.reason), PROBLEM_GRACE_MS);
   // 会話の画面では、ChatView が会話の接続の切れを出す
   const shownProblem = problem === "unreachable" && route.name === "conversation" ? undefined : problem;
@@ -98,7 +101,7 @@ export function App() {
             {route.name === "home" || route.name === "conversation" ? (
               <ChatView
                 key={route.name === "conversation" ? route.id : "new"}
-                id={route.name === "conversation" ? route.id : undefined}
+                id={conversationId}
                 serverLimit={state.data?.limit}
                 onActivity={onActivity}
                 botBar={{ host: botBar.host, report: botBar.report }}

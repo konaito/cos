@@ -10,7 +10,7 @@ export function ownPlace(space: string, policy: Policy, { id, bot }: { id: strin
   return notes ? `${place}\n\n持ち主の設定にある、この bot への追記:\n${notes}` : place;
 }
 
-export type ContractFacts = Pick<Config, "space" | "projectsDir" | "github" | "tracker">;
+type ContractFacts = Pick<Config, "space" | "projectsDir" | "github" | "tracker">;
 
 function surroundings({ projectsDir, github, tracker }: ContractFacts): string {
   const lines = [

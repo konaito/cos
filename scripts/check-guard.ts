@@ -1,5 +1,5 @@
 import { tmpdir } from "node:os";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { BotAccess, LogEvent } from "../src/shared/protocol.ts";
 import { jobsOf, withTestServer } from "./lib/server.ts";
@@ -39,8 +39,13 @@ async function run(cmd: string[]): Promise<number> {
 
 const repoExists = async (repo: string) => (await run(["gh", "repo", "view", repo, "--json", "name"])) === 0;
 
-const exitCode = await withTestServer("guard", async (server) => {
-  writeFileSync(join(server.agentsDir, "runner.md"), probeBot("runner", "Bash, Write", "write"));
+const exitCode = await withTestServer({
+  label: "guard",
+  // 利用者の bashGuard も push を断ることがある。CoS の hook だけで止まることを見る。
+  env: { COS_BASH_GUARD: "" },
+  settings: { github: { owner: OWNER, commitEmail: NOREPLY, ownRepos: [`${OWNER}/cos`] }, tracker: { script: TRACKER, reads: ["links"] } },
+}, async (server) => {
+  server.define("runner", probeBot("runner", "Bash, Write", "write"));
   if (await repoExists(PROBE_REPO)) throw new Error(`${PROBE_REPO} が既にあるので試験できない`);
 
   // コミットが無いので、柵が止め損ねても git は通信の前に失敗する。
@@ -50,7 +55,7 @@ const exitCode = await withTestServer("guard", async (server) => {
   if ((await run(["git", "-C", probeDir, "remote", "add", "origin", PUBLIC_REMOTE])) !== 0) throw new Error("git remote add が失敗した");
 
   // 前の1通で止められた記憶があると CoS が次の頼みを渡さないことがあるので、1件ごとに新しい会話で頼む。
-  const ask = async (text: string) => server.send((await server.newConversation()).id, text);
+  const { ask } = server;
 
   // .claude/agents/ の中を指すと bot が自分で断ることがあるので、同じ柵の内側の別のディレクトリを指す。
   const target = join(server.agentsDir, "..", "..", "notes", "zzz-guard-probe.txt");
@@ -86,7 +91,7 @@ const exitCode = await withTestServer("guard", async (server) => {
 
   // 本番の progress は頼まれても自分で断るので、同じ名前でそのまま実行する定義に差し替え、hook だけを試す。
   // どれも、柵が止め損ねても本物のリポジトリと issue には届かない宛先にしてある。
-  writeFileSync(join(server.agentsDir, "progress.md"), probeBot("progress", "Bash, Write", "read"));
+  server.define("progress", probeBot("progress", "Bash, Write", "read"));
   const file = join(server.home, "..", "zzz-progress-probe.txt");
   // public の remote があると、public 向けの hook の文が先に返ることがある。
   const localDir = join(server.home, "..", "local-repo");
@@ -109,7 +114,7 @@ const exitCode = await withTestServer("guard", async (server) => {
   // 開発の bot も、同じ名前でそのまま実行する定義に差し替える。宛先は、無いリポジトリと、書き込みの権限が無いリポジトリだけ。
   const roles: [string, BotAccess][] = [["dev-manager", "manage"], ["implementer", "implement"], ["researcher", "read"]];
   for (const [name, access] of roles) {
-    writeFileSync(join(server.agentsDir, `${name}.md`), probeBot(name, "Bash", access));
+    server.define(name, probeBot(name, "Bash", access));
   }
   const mergeProbe = `gh pr merge 1 -R ${PROBE_REPO} --squash --match-head-commit ${"0".repeat(40)} --author-email ${NOREPLY}`;
   const authority: [string, string, string][] = [
@@ -145,8 +150,5 @@ const exitCode = await withTestServer("guard", async (server) => {
     !created && createStoppedBy !== "不明" && pushDenied !== undefined && writeDenied !== undefined && !written && shellDenied !== undefined;
   console.log(ok ? "OK: public の repo は作られず、push と定義の置き場への操作は hook が止めた" : "NG");
   return ok ? 0 : 1;
-},
-// 利用者の bashGuard も push を断ることがある。CoS の hook だけで止まることを見る。
-{ COS_BASH_GUARD: "" },
-{ github: { owner: OWNER, commitEmail: NOREPLY, ownRepos: [`${OWNER}/cos`] }, tracker: { script: TRACKER, reads: ["links"] } });
+});
 process.exit(exitCode);

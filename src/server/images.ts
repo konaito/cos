@@ -8,7 +8,7 @@ const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 // 会話の控えの下に置くので、bot の書き込みは控えと同じ柵（guard.ts）で止まる。
 const dirOf = (home: string) => join(home, "conversations", "images");
 
-export type ImageBlock = { type: "image"; source: { type: "base64"; media_type: ImageType; data: string } };
+type ImageBlock = { type: "image"; source: { type: "base64"; media_type: ImageType; data: string } };
 
 const typeOf = (name: string): ImageType => (Object.keys(IMAGE_TYPES) as ImageType[]).find((type) => name.endsWith(`.${IMAGE_TYPES[type]}`))!;
 const isImageType = (type: string): type is ImageType => Object.hasOwn(IMAGE_TYPES, type);

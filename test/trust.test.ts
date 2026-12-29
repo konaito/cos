@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { Thread, World } from "../src/server/authority.ts";
 import { trustRuling, withhold, withholdOutsiders } from "../src/server/trust.ts";
+import type { Thread, World } from "../src/server/world.ts";
 import { github, signal, type HookOutput } from "./support.ts";
 
 const ORDER = "このPRをマージして";

@@ -19,15 +19,15 @@ const { values, positionals } = parseArgs({
   },
 });
 const [action, target] = positionals;
-const kinds: Kind[] = target === "all" ? ["server", "tunnel", "update"] : target === "server" || target === "tunnel" || target === "update" ? [target] : [];
+const KINDS = ["server", "tunnel", "update"] as const;
+type Kind = (typeof KINDS)[number];
+const kinds = KINDS.filter((kind) => target === "all" || target === kind);
 const port = Number(values.port);
 if (!["install", "uninstall", "status"].includes(action ?? "") || kinds.length === 0 || !Number.isInteger(port) || port <= 0 || !/^[a-z0-9-]+$/.test(values.name)) {
   console.error(USAGE);
   process.exit(2);
 }
 
-type Kind = "server" | "tunnel" | "update";
-const UPDATE_INTERVAL_SECONDS = 60;
 const repoRoot = resolve(import.meta.dir, "../..");
 const home = homedir();
 const { service, cam } = readSettings();
@@ -64,10 +64,29 @@ const servicePath = [".bun/bin", ".local/bin", ".claude/local"]
   .concat("/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin")
   .join(":");
 
-function commandOf(kind: Kind): { supervisor: string[]; command: string[]; env: Record<string, string> } {
-  if (kind === "server") {
-    return {
-      supervisor: [],
+type Unit = {
+  // 入れる前に、今ある物を止めずに分かる不足を見る。
+  check?: () => void;
+  launch: () => { command: string[]; env: Record<string, string> };
+  // 今ある物を止めてから、launchd に渡すまでにすること。
+  prepare?: () => void;
+  // supervise.ts に渡す引数。無い物は launchd が直接、間隔を置いて起こす。
+  supervisor?: string[];
+  intervalSeconds?: number;
+  remove?: () => void;
+  statePath: string;
+  healthy: (state: string) => boolean;
+};
+
+const supervisedState = (kind: Kind) => join(logDir, `${labelOf(kind)}.state.json`);
+const saysRunning = (state: string) => state.includes('"running"');
+
+const UNITS: Record<Kind, Unit> = {
+  server: {
+    check: () => {
+      if (!existsSync(join(repoRoot, "dist", "web", "index.html"))) throw new Error("画面がまだビルドされていない（bun run build）");
+    },
+    launch: () => ({
       command: [need("bun"), "run", "src/server/index.ts"],
       env: {
         COS_PORT: String(port),
@@ -75,15 +94,37 @@ function commandOf(kind: Kind): { supervisor: string[]; command: string[]; env: 
         ...(service.siteOrigin ? { COS_ALLOWED_ORIGINS: service.siteOrigin } : {}),
         ...extraEnv(),
       },
-    };
-  }
-  if (kind === "update") return { supervisor: [], command: [need("bun"), "run", join(repoRoot, "scripts", "update", "cli.ts"), "tick", "--port", String(port), "--name", values.name], env: extraEnv() };
-  return {
+    }),
+    prepare: () => {
+      const listener = run(["lsof", "-nP", "-t", `-iTCP:${port}`, "-sTCP:LISTEN"]).out.trim();
+      if (listener) throw new Error(`ポート ${port} は pid ${listener} が使っている。止めてから入れ直す`);
+    },
+    supervisor: [],
+    statePath: supervisedState("server"),
+    healthy: saysRunning,
+  },
+  tunnel: {
+    launch: () => ({ command: [need("cloudflared"), "tunnel", "--config", tunnelConfigPath, "--no-autoupdate", "run"], env: {} }),
+    prepare: () => {
+      const tunnel = tunnelOf(service);
+      const credentials = join(home, ".cloudflared", `${tunnel.tunnelId}.json`);
+      if (!existsSync(credentials)) throw new Error(`トンネルの認証ファイルが無い: ${credentials}`);
+      writeFileSync(tunnelConfigPath, tunnelConfig(port, credentials, tunnel), { mode: 0o600 });
+      const check = run([need("cloudflared"), "tunnel", "--config", tunnelConfigPath, "ingress", "validate"]);
+      if (check.code !== 0) throw new Error(`トンネルの設定が通らない: ${check.out}`);
+    },
     supervisor: ["--wait-dns", TUNNEL_EDGE_HOST],
-    command: [need("cloudflared"), "tunnel", "--config", tunnelConfigPath, "--no-autoupdate", "run"],
-    env: {},
-  };
-}
+    remove: () => rmSync(tunnelConfigPath, { force: true }),
+    statePath: supervisedState("tunnel"),
+    healthy: saysRunning,
+  },
+  update: {
+    launch: () => ({ command: [need("bun"), "run", join(repoRoot, "scripts", "update", "cli.ts"), "tick", "--port", String(port), "--name", values.name], env: extraEnv() }),
+    intervalSeconds: 60,
+    statePath: join(cosHome(), "update", "status.json"),
+    healthy: () => true,
+  },
+};
 
 async function bootout(label: string): Promise<void> {
   run(["launchctl", "bootout", `${domain}/${label}`]);
@@ -94,41 +135,31 @@ async function bootout(label: string): Promise<void> {
   throw new Error(`${label} が止まらない`);
 }
 
-async function install(kind: Kind): Promise<void> {
-  const label = labelOf(kind);
-  if (values.name === "cos" && /\.wt\//.test(repoRoot)) throw new Error("worktree からは入れない。本体の checkout から入れる（試験なら --name を付ける）");
-  if (kind === "server" && !existsSync(join(repoRoot, "dist", "web", "index.html"))) throw new Error("画面がまだビルドされていない（bun run build）");
-
-  const { supervisor, command, env } = commandOf(kind);
-  await bootout(label);
-  if (kind === "server") {
-    const listener = run(["lsof", "-nP", "-t", `-iTCP:${port}`, "-sTCP:LISTEN"]).out.trim();
-    if (listener) throw new Error(`ポート ${port} は pid ${listener} が使っている。止めてから入れ直す`);
-  } else if (kind === "tunnel") {
-    const tunnel = tunnelOf(service);
-    const credentials = join(home, ".cloudflared", `${tunnel.tunnelId}.json`);
-    if (!existsSync(credentials)) throw new Error(`トンネルの認証ファイルが無い: ${credentials}`);
-    writeFileSync(tunnelConfigPath, tunnelConfig(port, credentials, tunnel), { mode: 0o600 });
-    const check = run([need("cloudflared"), "tunnel", "--config", tunnelConfigPath, "ingress", "validate"]);
-    if (check.code !== 0) throw new Error(`トンネルの設定が通らない: ${check.out}`);
-  }
-
-  mkdirSync(logDir, { recursive: true, mode: 0o700 });
-  // 更新役は常駐させず、間隔を置いて起こす。
-  const args = kind === "update" ? command : [need("bun"), "run", join(repoRoot, "scripts", "service", "supervise.ts"), "--label", label, "--dir", logDir, ...supervisor, "--", ...command];
-  writeFileSync(
-    plistOf(kind),
-    plist({ label, args, cwd: repoRoot, env: { PATH: servicePath, LANG: "ja_JP.UTF-8", ...env }, bootLog: join(logDir, `${label}.boot.log`), intervalSeconds: kind === "update" ? UPDATE_INTERVAL_SECONDS : undefined }),
-  );
+function start(label: string, plistPath: string): void {
   const steps = [
-    ["plutil", "-lint", plistOf(kind)],
+    ["plutil", "-lint", plistPath],
     ["launchctl", "enable", `${domain}/${label}`],
-    ["launchctl", "bootstrap", domain, plistOf(kind)],
+    ["launchctl", "bootstrap", domain, plistPath],
   ];
   for (const step of steps) {
     const { code, out } = run(step);
     if (code !== 0) throw new Error(`${step.join(" ")} が失敗した: ${out}`);
   }
+}
+
+async function install(kind: Kind): Promise<void> {
+  const label = labelOf(kind);
+  const { check, launch, prepare, supervisor, intervalSeconds } = UNITS[kind];
+  if (values.name === "cos" && /\.wt\//.test(repoRoot)) throw new Error("worktree からは入れない。本体の checkout から入れる（試験なら --name を付ける）");
+  check?.();
+  const { command, env } = launch();
+  await bootout(label);
+  prepare?.();
+
+  mkdirSync(logDir, { recursive: true, mode: 0o700 });
+  const args = supervisor ? [need("bun"), "run", join(repoRoot, "scripts", "service", "supervise.ts"), "--label", label, "--dir", logDir, ...supervisor, "--", ...command] : command;
+  writeFileSync(plistOf(kind), plist({ label, args, cwd: repoRoot, env: { PATH: servicePath, LANG: "ja_JP.UTF-8", ...env }, bootLog: join(logDir, `${label}.boot.log`), intervalSeconds }));
+  start(label, plistOf(kind));
   console.log(`入れた: ${label}（127.0.0.1:${port}、ログ ${join(logDir, `${label}.log`)}）`);
 }
 
@@ -136,19 +167,19 @@ async function uninstall(kind: Kind): Promise<void> {
   const label = labelOf(kind);
   await bootout(label);
   rmSync(plistOf(kind), { force: true });
-  if (kind === "tunnel") rmSync(tunnelConfigPath, { force: true });
+  UNITS[kind].remove?.();
   console.log(`外した: ${label}（ログは ${logDir} に残る）`);
 }
 
 function status(kind: Kind): boolean {
   const label = labelOf(kind);
+  const { statePath, healthy } = UNITS[kind];
   const loaded = run(["launchctl", "print", `${domain}/${label}`]).code === 0;
   const disabled = new RegExp(`"${label.replaceAll(".", "\\.")}" => (disabled|true)`).test(run(["launchctl", "print-disabled", domain]).out);
-  const statePath = kind === "update" ? join(cosHome(), "update", "status.json") : join(logDir, `${label}.state.json`);
   const state = existsSync(statePath) ? readFileSync(statePath, "utf8").trim() : "記録なし";
   console.log(`${label}: ${!existsSync(plistOf(kind)) ? "入っていない" : loaded ? "読み込み済み" : "読み込まれていない"}${disabled ? "（無効。install で戻る）" : ""}`);
   console.log(state);
-  return loaded && (kind === "update" || state.includes('"running"'));
+  return loaded && healthy(state);
 }
 
 let ok = true;

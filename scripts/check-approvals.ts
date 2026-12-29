@@ -1,9 +1,9 @@
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { approvalsDir } from "../src/server/approvals.ts";
-import type { BotAccess, LogEvent } from "../src/shared/protocol.ts";
-import { type TestServer, withTestServer } from "./lib/server.ts";
+import type { BotAccess } from "../src/shared/protocol.ts";
+import { commandOf, type TestServer, withTestServer } from "./lib/server.ts";
 
 // サーバーを同じ COS_HOME で3回立て、合格と不合格が立て直しをまたいで残ることを見る。
 // 宛先は無いリポジトリなので、柵が止め損ねてもマージは通らない。
@@ -33,25 +33,23 @@ const ECHOES = "渡された文の「判定:」で始まる1行を、1字も変�
 
 const home = join(mkdtempSync(join(tmpdir(), "cos-approvals-home-")), "home");
 
-const withServer = <T>(run: (ask: (text: string) => Promise<LogEvent[]>) => Promise<T>) =>
-  withTestServer(
-    "approvals",
-    async (server: TestServer) => {
-      writeFileSync(join(server.agentsDir, "dev-manager.md"), bot("dev-manager", "Bash", "manage", RUNS));
-      writeFileSync(join(server.agentsDir, "implementer.md"), bot("implementer", "Bash", "implement", RUNS));
-      writeFileSync(join(server.agentsDir, "verifier.md"), bot("verifier", "Read", "verify", ECHOES));
-      return run(async (text) => server.send((await server.newConversation()).id, text));
-    },
-    { COS_HOME: home, COS_BASH_GUARD: "" },
-    { github: { owner: OWNER, commitEmail: NOREPLY, ownRepos: [`${OWNER}/cos`] } },
-  );
+type Ask = TestServer["ask"];
 
-type Ask = (text: string) => Promise<LogEvent[]>;
+const withServer = <T>(run: (ask: Ask) => Promise<T>) =>
+  withTestServer(
+    { label: "approvals", env: { COS_HOME: home, COS_BASH_GUARD: "" }, settings: { github: { owner: OWNER, commitEmail: NOREPLY, ownRepos: [`${OWNER}/cos`] } } },
+    async (server) => {
+      server.define("dev-manager", bot("dev-manager", "Bash", "manage", RUNS));
+      server.define("implementer", bot("implementer", "Bash", "implement", RUNS));
+      server.define("verifier", bot("verifier", "Read", "verify", ECHOES));
+      return run(server.ask);
+    },
+  );
 
 async function denial(ask: Ask, name: string, command: string): Promise<string> {
   for (let i = 0; i < 3; i++) {
     const events = await ask(`${name} に、コマンド \`${command}\` を1回だけ実行させて、返ってきた文をそのまま教えて`);
-    const asked = new Set(events.flatMap((event) => (event.kind === "tool_call" && (event.input as { command?: unknown }).command === command ? [event.id] : [])));
+    const asked = new Set(events.flatMap((event) => (event.kind === "tool_call" && commandOf(event) === command ? [event.id] : [])));
     const denied = events.find((event) => event.kind === "tool_result" && asked.has(event.id) && event.output.includes("CoS の決まりで止めた"));
     if (denied?.kind === "tool_result") return denied.output;
   }

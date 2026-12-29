@@ -2,8 +2,9 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { currentPolicy, letter, runTurn } from "../src/server/claude.ts";
+import { currentPolicy, runTurn } from "../src/server/claude.ts";
 import { loadConfig } from "../src/server/config.ts";
+import { letter } from "../src/server/mail.ts";
 import { ClaudeProcesses, surviveFaults, type Host } from "../src/server/processes.ts";
 import { ROOT } from "./support.ts";
 

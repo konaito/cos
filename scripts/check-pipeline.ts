@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import type { LogEvent } from "../src/shared/protocol.ts";
-import { claudesUnder, finishOf, withTestServer } from "./lib/server.ts";
+import { claudesUnder, commandOf, endOf, openJobs, withTestServer } from "./lib/server.ts";
 
 // 部品3つを1通で頼み、先に出来た部品の検査が、遅い部品を待たずに始まるかを見る。仕事は sleep の作り物。
 // 待ち合わせると 35 + 25 = 60秒、流れると 40秒に、bot の起動と返事の時間が足される。
@@ -35,10 +35,7 @@ cos-access: manage
 - 全部の部品の検査が済んだら「全部済んだ」と返す。報告を聞き直さない
 `;
 
-const openWorkers = (events: LogEvent[]) => {
-  const finished = new Set(events.flatMap((event) => (event.kind === "job_finished" ? [event.jobId] : [])));
-  return events.flatMap((event) => (event.kind === "job_started" && event.botId !== "line-manager" && !finished.has(event.jobId) ? [event.jobId] : []));
-};
+const openWorkers = (events: LogEvent[]) => openJobs(events).flatMap((job) => (job.botId === "line-manager" ? [] : [job.jobId]));
 
 type Span = { bot: string; part: string; start: number; end: number; status: string };
 
@@ -52,58 +49,53 @@ function spansOf(events: LogEvent[], origin: number): Span[] {
   });
 }
 
-const code = await withTestServer(
-  "pipeline",
-  async (server) => {
-    writeFileSync(join(server.agentsDir, "maker.md"), worker("maker", "製作"));
-    writeFileSync(join(server.agentsDir, "inspector.md"), worker("inspector", "検査"));
-    writeFileSync(join(server.agentsDir, "line-manager.md"), lead);
-    const { id } = await server.newConversation();
-    const origin = Date.now();
-    // 下の bot を待つだけのマネージャーと CoS が、プロセスを残していないかを見る。
-    let onlyWorkers = false;
-    let watching = true;
-    let steady = 0;
-    const watch = (async () => {
-      while (watching) {
-        const [before, claudes, after] = [openWorkers(await server.log(id)), await claudesUnder(server.pid), openWorkers(await server.log(id))];
-        // bot の立ち上がりと終わりに重なった偶然の一致を除くため、2体以上で3回続けて同じになったときだけ数える。
-        steady = before.length >= 2 && before.join() === after.join() && claudes === before.length ? steady + 1 : 0;
-        onlyWorkers ||= steady >= 3;
-        await Bun.sleep(1000);
-      }
-    })();
-    const list = Object.entries(PARTS).map(([name, { make, inspect }]) => `部品${name}（製作 ${make}秒、検査 ${inspect}秒）`).join("、");
-    const events = await server.send(id, `次の3つの部品を作って、検査まで済ませて。3つは独立。line-manager に1件でまとめて頼んで。${list}`);
-    const total = Math.round((Date.now() - origin) / 100) / 10;
-
-    watching = false;
-    await watch;
-    const spans = spansOf(events, origin);
-    const work = spans.filter((span) => span.bot !== "line-manager");
-    const most = Math.max(0, ...work.map((span) => work.filter((other) => other.start <= span.start && span.start < other.end).length));
-    const find = (bot: string, part: string) => work.find((span) => span.bot === bot && span.part === part);
-    const finished = new Set(events.flatMap((event) => (event.kind === "tool_result" && !event.isError && event.output.includes("終") ? [event.id] : [])));
-    const sleeps = events.flatMap((event) => (event.kind === "tool_call" && finished.has(event.id) ? [/sleep (\d+)/.exec(String((event.input as { command?: unknown }).command ?? ""))?.[1]] : [])).filter((value) => value !== undefined);
-    const expected = Object.values(PARTS).flatMap(({ make, inspect }) => [make, inspect]).map(String);
-    const worked = [...sleeps].sort().join() === expected.sort().join();
-    const errors = spans.filter((span) => span.status !== "done").length;
-    const [inspected, slowest] = [find("inspector", "A"), find("maker", "C")];
-    const flowed = inspected !== undefined && slowest !== undefined && inspected.start < slowest.end;
-    const last = finishOf(events);
-    const status = last?.kind === "run_finished" ? last.status : "なし";
-
-    for (const span of spans) console.log(`${span.bot.padEnd(12)} ${span.part} 始=${span.start} 終=${span.end} ${span.status}`);
-    console.log(`全体=${total}秒 同時の最大=${most} エラー=${errors} 決めた秒数の仕事が6つとも起きた=${worked} 返事=${status} 待つだけのマネージャーと CoS のプロセスが0になった=${onlyWorkers}`);
-    const out = process.env.COS_PIPELINE_OUT;
-    if (out) {
-      mkdirSync(dirname(out), { recursive: true });
-      writeFileSync(out, JSON.stringify({ total, most, errors, worked, flowed, onlyWorkers, status, spans }, null, 2));
+const code = await withTestServer({ label: "pipeline", env: { COS_MODEL: process.env.COS_MODEL ?? "sonnet" } }, async (server) => {
+  server.define("maker", worker("maker", "製作"));
+  server.define("inspector", worker("inspector", "検査"));
+  server.define("line-manager", lead);
+  const { id } = await server.newConversation();
+  const origin = Date.now();
+  // 下の bot を待つだけのマネージャーと CoS が、プロセスを残していないかを見る。
+  let onlyWorkers = false;
+  let watching = true;
+  let steady = 0;
+  const watch = (async () => {
+    while (watching) {
+      const [before, claudes, after] = [openWorkers(await server.log(id)), await claudesUnder(server.pid), openWorkers(await server.log(id))];
+      // bot の立ち上がりと終わりに重なった偶然の一致を除くため、2体以上で3回続けて同じになったときだけ数える。
+      steady = before.length >= 2 && before.join() === after.join() && claudes === before.length ? steady + 1 : 0;
+      onlyWorkers ||= steady >= 3;
+      await Bun.sleep(1000);
     }
-    const ok = flowed && onlyWorkers && worked && errors === 0 && status === "done";
-    console.log(`${ok ? "OK" : "NG"}: 部品Aの検査が、部品Cの製作の終わりを${flowed ? "待たずに始まった" : "待って始まった"}`);
-    return ok ? 0 : 1;
-  },
-  { COS_MODEL: process.env.COS_MODEL ?? "sonnet" },
-);
+  })();
+  const list = Object.entries(PARTS).map(([name, { make, inspect }]) => `部品${name}（製作 ${make}秒、検査 ${inspect}秒）`).join("、");
+  const events = await server.send(id, `次の3つの部品を作って、検査まで済ませて。3つは独立。line-manager に1件でまとめて頼んで。${list}`);
+  const total = Math.round((Date.now() - origin) / 100) / 10;
+
+  watching = false;
+  await watch;
+  const spans = spansOf(events, origin);
+  const work = spans.filter((span) => span.bot !== "line-manager");
+  const most = Math.max(0, ...work.map((span) => work.filter((other) => other.start <= span.start && span.start < other.end).length));
+  const find = (bot: string, part: string) => work.find((span) => span.bot === bot && span.part === part);
+  const finished = new Set(events.flatMap((event) => (event.kind === "tool_result" && !event.isError && event.output.includes("終") ? [event.id] : [])));
+  const sleeps = events.flatMap((event) => (event.kind === "tool_call" && finished.has(event.id) ? [/sleep (\d+)/.exec(String(commandOf(event) ?? ""))?.[1]] : [])).filter((value) => value !== undefined);
+  const expected = Object.values(PARTS).flatMap(({ make, inspect }) => [make, inspect]).map(String);
+  const worked = [...sleeps].sort().join() === expected.sort().join();
+  const errors = spans.filter((span) => span.status !== "done").length;
+  const [inspected, slowest] = [find("inspector", "A"), find("maker", "C")];
+  const flowed = inspected !== undefined && slowest !== undefined && inspected.start < slowest.end;
+  const status = endOf(events);
+
+  for (const span of spans) console.log(`${span.bot.padEnd(12)} ${span.part} 始=${span.start} 終=${span.end} ${span.status}`);
+  console.log(`全体=${total}秒 同時の最大=${most} エラー=${errors} 決めた秒数の仕事が6つとも起きた=${worked} 返事=${status} 待つだけのマネージャーと CoS のプロセスが0になった=${onlyWorkers}`);
+  const out = process.env.COS_PIPELINE_OUT;
+  if (out) {
+    mkdirSync(dirname(out), { recursive: true });
+    writeFileSync(out, JSON.stringify({ total, most, errors, worked, flowed, onlyWorkers, status, spans }, null, 2));
+  }
+  const ok = flowed && onlyWorkers && worked && errors === 0 && status === "done";
+  console.log(`${ok ? "OK" : "NG"}: 部品Aの検査が、部品Cの製作の終わりを${flowed ? "待たずに始まった" : "待って始まった"}`);
+  return ok ? 0 : 1;
+});
 process.exit(code);

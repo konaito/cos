@@ -45,7 +45,7 @@ export function CopyResumeCommand({ link, target }: { link: SessionLink | undefi
   );
 }
 
-export type SessionNoticeProps = { link: SessionLink | undefined; onStartNew: () => void; onReload: () => void };
+type SessionNoticeProps = { link: SessionLink | undefined; onStartNew: () => void; onReload: () => void };
 
 export function SessionNotice({ link, onStartNew, onReload }: SessionNoticeProps) {
   if (link?.state !== "missing" && link?.state !== "unreadable") return null;

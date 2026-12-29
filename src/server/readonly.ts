@@ -1,103 +1,9 @@
 import type { HookCallback } from "@anthropic-ai/claude-agent-sdk";
-import { homedir } from "node:os";
 import type { Policy } from "./access.ts";
+import { parseSimpleCommands } from "./commands.ts";
+import { singleGh } from "./ghargs.ts";
+import { commandOf, deny } from "./hooks.ts";
 import type { Tracker } from "./settings.ts";
-
-const REDIRECTS = [/^2>&1(?=$|[\s;|&])/, /^[12]?>\s?\/dev\/null(?=$|[\s;|&])/];
-const OPERATORS = ["&&", "||", ";", "|", "\n"];
-
-export type Parsed = { segments: string[][] } | { unreadable: string };
-
-// シェルの文のうち、引用符と && || ; | と /dev/null への出力だけを読む。読めない形は通さない側に倒す。
-export function parseSimpleCommands(command: string): Parsed {
-  const segments: string[][] = [];
-  let words: string[] = [];
-  let word: string | undefined;
-  const endWord = () => {
-    if (word !== undefined) words.push(word);
-    word = undefined;
-  };
-  const endSegment = () => {
-    endWord();
-    if (words.length > 0) segments.push(words);
-    words = [];
-  };
-
-  for (let i = 0; i < command.length; ) {
-    const char = command[i]!;
-    const rest = command.slice(i);
-    if (char === "'") {
-      const end = command.indexOf("'", i + 1);
-      if (end < 0) return { unreadable: "閉じていない引用符" };
-      word = (word ?? "") + command.slice(i + 1, end);
-      i = end + 1;
-      continue;
-    }
-    if (char === '"') {
-      word ??= "";
-      i++;
-      while (i < command.length && command[i] !== '"') {
-        if (command[i] === "`" || command[i] === "$") {
-          const home = /^\$(HOME\b|\{HOME\})/.exec(command.slice(i));
-          if (!home) return { unreadable: "コマンド置換か変数の展開" };
-          word += homedir();
-          i += home[0].length;
-          continue;
-        }
-        if (command[i] === "\\" && /["\\$`]/.test(command[i + 1] ?? "")) i++;
-        word += command[i] ?? "";
-        i++;
-      }
-      if (i >= command.length) return { unreadable: "閉じていない引用符" };
-      i++;
-      continue;
-    }
-    if (word === undefined) {
-      const redirect = REDIRECTS.map((pattern) => pattern.exec(rest)).find((match) => match !== null);
-      if (redirect) {
-        i += redirect[0].length;
-        continue;
-      }
-    }
-    const operator = OPERATORS.find((candidate) => rest.startsWith(candidate));
-    if (operator) {
-      endSegment();
-      i += operator.length;
-      continue;
-    }
-    if (char === " " || char === "\t") {
-      endWord();
-      i++;
-      continue;
-    }
-    if (char === "$") {
-      const home = /^\$(HOME\b|\{HOME\})/.exec(rest);
-      if (!home) return { unreadable: "コマンド置換か変数の展開" };
-      word = (word ?? "") + homedir();
-      i += home[0].length;
-      continue;
-    }
-    if (char === "~" && word === undefined && /^~(?=$|[\s/;|&])/.test(rest)) {
-      word = homedir();
-      i++;
-      continue;
-    }
-    if (char === "#" && word === undefined) return { unreadable: "コメント" };
-    if ("`<>&(){}\\\r".includes(char)) return { unreadable: `「${char === "\r" ? "CR" : char}」を使う形` };
-    word = (word ?? "") + char;
-    i++;
-  }
-  endSegment();
-  return { segments };
-}
-
-// 1つだけの gh のコマンドなら、動詞の後の引数を返す。読めない形と、ほかのコマンドが付いた形は undefined。
-export function singleGh(command: string, group: string, verb: string): string[] | undefined {
-  const parsed = parseSimpleCommands(command);
-  if ("unreadable" in parsed || parsed.segments.length !== 1) return undefined;
-  const [name, first, second, ...args] = parsed.segments[0]!;
-  return name === "gh" && first === group && second === verb ? args : undefined;
-}
 
 type Check = (args: string[]) => string | undefined;
 
@@ -193,7 +99,7 @@ export function checkGh(args: string[]): string | undefined {
 }
 
 // 読むコマンドのほかに、設定で許したスクリプトと、担当の台帳の読むコマンド。
-export type Extras = { tracker?: Tracker; scripts?: string[] };
+type Extras = { tracker?: Tracker; scripts?: string[] };
 
 const RUNNERS: ReadonlySet<string> = new Set(["bun", "node", "python3", "bash", "sh"]);
 
@@ -252,17 +158,11 @@ export function denyReadOnlyWrites(policy: Policy, tracker?: Tracker): HookCallb
     const bot = input.agent_type;
     const { access, scripts, tracker: reach } = policy.of(bot);
     if (access !== "read" && access !== "manage") return {};
-    const command = String((input.tool_input as { command?: unknown }).command ?? "");
+    const command = commandOf(input.tool_input);
     // マージの条件は authority.ts の hook が見る。
     if (access === "manage" && singleGh(command, "pr", "merge")) return {};
     const reason = writeViolation(command, { tracker: reach === "none" ? undefined : tracker, scripts });
     if (!reason) return {};
-    return {
-      hookSpecificOutput: {
-        hookEventName: "PreToolUse",
-        permissionDecision: "deny",
-        permissionDecisionReason: `CoS の決まりで止めた: ${reason}。${bot} は読むだけの bot。読むコマンドは、変数・リダイレクト・コマンド置換を使わない短い形で打つ。書き込みは別の書き方で回避せず、できなかったこととして報告する`,
-      },
-    };
+    return deny(`${reason}。${bot} は読むだけの bot。読むコマンドは、変数・リダイレクト・コマンド置換を使わない短い形で打つ。書き込みは別の書き方で回避せず、できなかったこととして報告する`);
   };
 }

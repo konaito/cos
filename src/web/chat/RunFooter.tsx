@@ -1,7 +1,8 @@
 import { ShimmerLabel } from "@/components/assistant-ui/elements/surfaces";
 import { Notice, type NoticeTone } from "../components/Notice.tsx";
 import { formatDuration } from "../lib/format.ts";
-import { jobsOf, type RunItem } from "../model/timeline.ts";
+import { jobsOf } from "../model/queries.ts";
+import type { RunItem } from "../model/timeline.ts";
 
 type EndStatus = Exclude<RunItem["status"], "running" | "done">;
 

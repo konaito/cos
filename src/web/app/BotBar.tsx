@@ -1,46 +1,10 @@
 import { BotMessageSquareIcon } from "lucide-react";
-import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import type { BotSummary, ConversationSummary } from "../../shared/protocol.ts";
-import { countRunning, stillCollapsed, withId, withoutId } from "../lib/running.ts";
+import type { BotBarState } from "./useBotBar.ts";
 
 const BAR_ID = "bot-bar";
 const accent = "text-violet-600 dark:text-violet-400";
-
-// いま開いている会話に bot の仕事があれば、右のバー（アクティビティ）を開ける。動き始めるか #job- で指されると開き、閉じるまで開いたままにする。
-// 動いている間に畳んだかどうかは、その会話で 0 体になるまで覚える。
-export function useBotBar(conversationId: string | undefined, hash: string, conversations: ConversationSummary[] | undefined, bots: BotSummary[] | undefined) {
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
-  const [kept, setKept] = useState<ReadonlySet<string>>(() => new Set());
-  // 会話の画面が、仕事のある会話の ID を知らせる。
-  const [withJobs, report] = useState<string>();
-  const [host, setHost] = useState<HTMLElement | null>(null);
-  useEffect(() => setCollapsed((current) => stillCollapsed(current, conversations, bots)), [conversations, bots]);
-
-  const count = countRunning(conversationId, conversations, bots);
-  const available = conversationId !== undefined && (count > 0 || withJobs === conversationId);
-  const opensItself = count > 0 && !collapsed.has(conversationId!);
-  const open = available && (opensItself || kept.has(conversationId));
-
-  useEffect(() => {
-    if (opensItself) setKept((current) => withId(current, conversationId!));
-  }, [opensItself, conversationId]);
-  useEffect(() => {
-    if (conversationId === undefined || !hash.startsWith("#job-")) return;
-    setKept((current) => withId(current, conversationId));
-    setCollapsed((current) => withoutId(current, conversationId));
-  }, [conversationId, hash]);
-
-  const toggle = () => {
-    const id = conversationId!;
-    setKept((current) => (open ? withoutId(current, id) : withId(current, id)));
-    setCollapsed((current) => (open && count > 0 ? withId(current, id) : withoutId(current, id)));
-  };
-  return { count, available, open, toggle, host, setHost, report };
-}
-
-type BotBarState = ReturnType<typeof useBotBar>;
 
 export function BotBarToggle({ bar }: { bar: BotBarState }) {
   if (!bar.available) return null;
