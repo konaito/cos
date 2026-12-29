@@ -1,8 +1,9 @@
 "use client";
 
-import type { ComponentProps, ReactNode } from "react";
+import { useId, type ComponentProps, type ReactNode } from "react";
 import { CheckIcon, ChevronRightIcon, XIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ScrollLine, type ScrollLineProps } from "../../ScrollLine";
 import {
   CollapsibleRoot as Collapsible,
   CollapsibleContent,
@@ -21,6 +22,8 @@ export interface ToolCallProps
   label: string;
   activeLabel: string;
   query: string;
+  queryMore?: boolean;
+  onQueryWant?: ScrollLineProps["onWant"];
   request: string;
   result: string;
   notice?: ReactNode;
@@ -35,6 +38,8 @@ export function ToolCall({
   label,
   activeLabel,
   query,
+  queryMore,
+  onQueryWant,
   request,
   result,
   notice,
@@ -45,6 +50,7 @@ export function ToolCall({
   className,
   ...props
 }: ToolCallProps) {
+  const queryId = useId();
   return (
     <Collapsible
       data-slot="tool-call"
@@ -53,28 +59,34 @@ export function ToolCall({
       className={cn("w-full", className)}
       {...props}
     >
-      <CollapsibleTrigger className="group/trigger text-muted-foreground hover:text-foreground/90 flex w-full items-center gap-2 rounded-md py-1 text-[13.5px] transition-colors outline-none">
-        <ChevronRightIcon className="size-3.5 shrink-0 opacity-60 transition-transform duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] group-data-open/trigger:rotate-90 group-data-panel-open/trigger:rotate-90 motion-reduce:transition-none" />
-        <SwapLabel
-          active={running ? 0 : 1}
-          className="shrink-0 text-start whitespace-nowrap"
+      {/* 箱は横に動かせるので、開くボタンの外に置く。行のほかの所を押しても、前と同じく開閉する。 */}
+      <div
+        data-slot="tool-call-row"
+        onClick={(event) => {
+          if ((event.target as Element).closest("button") || window.getSelection()?.toString()) return;
+          onOpenChange(!open);
+        }}
+        className="text-muted-foreground hover:text-foreground/90 flex w-full cursor-pointer items-center gap-2 py-1 text-[13.5px] transition-colors"
+      >
+        <CollapsibleTrigger
+          aria-describedby={queryId}
+          className="group/trigger focus-visible:ring-ring/50 flex shrink-0 items-center gap-2 rounded-md outline-none focus-visible:ring-1"
         >
-          <ShimmerLabel
-            active={running}
-            className="relative inline-block leading-none"
+          <ChevronRightIcon className="size-3.5 shrink-0 opacity-60 transition-transform duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] group-data-open/trigger:rotate-90 group-data-panel-open/trigger:rotate-90 motion-reduce:transition-none" />
+          <SwapLabel
+            active={running ? 0 : 1}
+            className="shrink-0 text-start whitespace-nowrap"
           >
-            {activeLabel}
-          </ShimmerLabel>
-          <>{label}</>
-        </SwapLabel>
-        <span
-          className={cn(
-            mono,
-            "bg-foreground/[0.06] text-foreground/70 min-w-0 truncate rounded-md px-1.5 py-0.5",
-          )}
-        >
-          {query}
-        </span>
+            <ShimmerLabel
+              active={running}
+              className="relative inline-block leading-none"
+            >
+              {activeLabel}
+            </ShimmerLabel>
+            <>{label}</>
+          </SwapLabel>
+        </CollapsibleTrigger>
+        <ScrollLine id={queryId} text={query} more={queryMore} onWant={onQueryWant} />
         <span className="ms-auto flex w-4 shrink-0 items-center justify-end">
           {running ? null : failed ? (
             <XIcon
@@ -86,7 +98,7 @@ export function ToolCall({
             <CheckIcon className="size-3.5 text-emerald-500" />
           )}
         </span>
-      </CollapsibleTrigger>
+      </div>
       <CollapsibleContent className={cn(collapsePanel, "outline-none")}>
         <div className={cn(field, "mt-2 overflow-hidden rounded-2xl text-xs")}>
           {notice}

@@ -4,6 +4,7 @@ import { sleep } from "../lib/process.ts";
 import { Run } from "../lib/run.ts";
 import { api, jobStatuses, readLog } from "../lib/server.ts";
 import { probe } from "../lib/browser.ts";
+import { driveCommandLine } from "./command-line.ts";
 
 async function showRecorded(run: Run): Promise<void> {
   const { browser, state } = run;
@@ -189,6 +190,7 @@ export async function driveDelegation(run: Run): Promise<void> {
   await runManager(run);
   await followJobLink(run);
   await showRefusedAndFailed(run);
+  await driveCommandLine(run);
   await driveNested(run);
   run.noErrors();
   run.offline();

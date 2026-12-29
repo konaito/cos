@@ -88,6 +88,7 @@ caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|de
 | アクティビティ（右のバー） | `[data-part="bot-bar"]`。閉じている間は`hidden`。中身は稼働のカードだけで、実行中は`[data-job-status="running"]` |
 | 動いているbotの数の丸 | `[data-part="running-ring"][data-running-count]`。会話の一覧の行の中に出る。0は、CoSだけが動いていることを表す |
 | 開いたカードの中 | `[data-part="prompt"]`、`[data-part="transcript"]`、`[data-part="reply"]`、`[data-tool-id]` |
+| コマンドやパスの1行の箱 | `[data-part="scroll-line"]` |
 | 終わり方の表示 | `[data-part="run-notice"][data-status]`、途中で切れた記録は`data-interrupted="true"` |
 | サーバーとの切断 | 会話の外は`[data-part="connection-problem"][data-problem]`、会話の中は`[data-part="connection-lost"]`と会話の根の`data-connection` |
 | 会話が届くのを待つ表示 | `[data-part="waiting"][data-filled]`。`data-filled="true"`は、前の中身を出したまま続きを待っている |
@@ -112,6 +113,7 @@ caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|de
 | `出荷して <置き場>` で始まる | botが`<置き場>/demo.wt/fix`のworktreeを作り、PRを出した形の記録を残す |
 | `上限` | 利用上限で終わる。戻る時刻は送信の37分後になる |
 | `大勢` | `char-counter`を12体、少しずつ立てる。全部終わるまで約45秒かかる |
+| `長いコマンド` | `char-counter`が、改行を含む長いコマンドと短いコマンド2つを、8秒ずつかけて打つ |
 | `伝えて` | 最初に立てたbotへ、追加の指示を送る |
 | `道具` | 道具を6回使う。途中で送った文は、道具の区切りで読まれる |
 | `ゆっくり` | 道具を使わずに長い文を少しずつ書く。途中で送った文は、返事が終わるまで待ちに残る |

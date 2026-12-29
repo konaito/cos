@@ -1,8 +1,9 @@
 import { FileTextIcon, GlobeIcon, SearchIcon, TerminalIcon, WrenchIcon, type LucideIcon } from "lucide-react";
-import { mono, ShimmerLabel } from "@/components/assistant-ui/elements/surfaces";
-import { cn } from "@/lib/utils";
-import { firstLine, summarizeInput, toolLabel } from "../lib/format.ts";
-import type { Job, JobStep, Step } from "../model/jobs.ts";
+import { ShimmerLabel } from "@/components/assistant-ui/elements/surfaces";
+import { ScrollLine } from "../components/ScrollLine.tsx";
+import { firstLine, toolLabel } from "../lib/format.ts";
+import type { Job, JobStep, Step, ToolStep } from "../model/jobs.ts";
+import { useToolLine } from "./useToolLine.ts";
 
 const TOOL_ICON: Record<string, LucideIcon> = {
   WebSearch: SearchIcon,
@@ -22,16 +23,19 @@ type OwnStep = Exclude<Step, JobStep>;
 function LiveStep({ step, active }: { step: OwnStep; active: boolean }) {
   if (step.kind === "text") return <p className="line-clamp-4 break-words">{firstLine(step.text, 160)}</p>;
   if (step.kind === "message") return <p className="line-clamp-4 break-words">追加の指示 {firstLine(step.text, 160)}</p>;
+  return <LiveTool step={step} active={active} />;
+}
+
+function LiveTool({ step, active }: { step: ToolStep; active: boolean }) {
   const Icon = TOOL_ICON[step.name] ?? WrenchIcon;
+  const { line } = useToolLine(step, false);
   return (
-    <div className="flex items-start gap-2">
-      <Icon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+    <div className="flex items-center gap-2">
+      <Icon aria-hidden className="size-3.5 shrink-0" />
       <ShimmerLabel active={active} className="shrink-0">
         {toolLabel(step.name)}
       </ShimmerLabel>
-      <span className={cn(mono, "bg-foreground/[0.06] text-foreground/70 line-clamp-4 min-w-0 rounded-md px-1.5 py-0.5 break-all")}>
-        {summarizeInput(step.input)}
-      </span>
+      <ScrollLine {...line} />
     </div>
   );
 }

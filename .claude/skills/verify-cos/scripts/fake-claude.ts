@@ -201,6 +201,8 @@ const PLAIN = "どういたしまして。また何かあれば言って。\n\n-
 const SLOW = "ゆっくり書いている。".repeat(60);
 const LONG = Array.from({ length: 30 }, (_, i) => `段落${i + 1}。長い返事の確かめに使う文を、画面の高さを超えるまで続けて書いている。`).join("\n\n");
 const CROWD = 12;
+// 改行を含み、省いて受け取る長さ（120字）も箱の幅も超えるコマンド。
+const LONG_COMMAND = `echo ${"abcdefghij ".repeat(16)}\n  && echo ${"klmnopqrst ".repeat(8)}\n  && echo ここがコマンドの終わり`;
 const SHORT_TOOLS = 3;
 const LONG_TOOLS = 25;
 
@@ -216,6 +218,10 @@ async function replyAsCos(letters: Letter[]): Promise<void> {
   if (text.includes("上限")) {
     await replay("sdk-usage-limit.jsonl", resetsLater);
     return;
+  }
+  if (text.includes("長いコマンド")) {
+    await startBot("char-counter", "長いコマンド", "長いコマンドを打つ");
+    return finish("char-counter に任せた。");
   }
   if (text.includes("三段")) {
     await startBot("deep-director", "三段の依頼", "長い三段の仕事を、下のマネージャーに渡す");
@@ -304,6 +310,10 @@ async function replyAsBot(letters: Letter[]): Promise<void> {
     await startBot("count-worker", "文字数", "「こんにちは世界」の文字数を数える");
     await startBot("reverse-worker", "逆順", "abcdef を逆順にする");
     return finish("ワーカーに分けた。");
+  }
+  if (text.includes("長いコマンドを打つ")) {
+    for (const command of [LONG_COMMAND, "printf 1", "printf 2"]) await bash(command, 8000);
+    return finish("打ち終わった。");
   }
   if (text.includes("失敗する")) {
     await bash("printf 失敗", 1000);
