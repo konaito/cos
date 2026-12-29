@@ -105,7 +105,7 @@ caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|co
 | Claude Codeの記録の状態 | 会話の根の`data-session-state`。使えないときは`[data-part="session-notice"][data-session-state][data-session-id]`と、`[data-testid="start-new"]`か`[data-testid="reload-session"]` |
 | 送信、取り消し、停止の失敗 | `[data-part="send-error"]` |
 | 委譲のカード | `[data-job-id][data-bot-id][data-job-status][data-step-count]` |
-| 稼働のカードの置き場 | 右のバーの中の`[data-part="job-list"]`。新しい仕事が上。会話の中（`[data-conversation-id]`の下）には無い。閉じたバーの中身は`hidden`のまま残る |
+| 稼働のカードの置き場 | 右のバーの中の`[data-part="job-list"]`。動いている仕事が上で、その中と残りは新しい仕事が上。会話の中（`[data-conversation-id]`の下）には無い。閉じたバーの中身は`hidden`のまま残る |
 | 閉じたカードの中 | 動いている間は`[data-part="live"]` |
 | アクティビティの開閉 | `[data-testid="toggle-bot-bar"][aria-expanded][data-running-count]`。開いている会話にbotの仕事があるときにある。動いていなければ数は0 |
 | アクティビティ（右のバー） | `[data-part="bot-bar"]`。閉じている間は`hidden`。中身は稼働のカードだけで、実行中は`[data-job-status="running"]` |
