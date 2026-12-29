@@ -1,10 +1,12 @@
 import type { AckRequest } from "../shared/attention.ts";
 import type { CancelMessageResponse, ModelChoice, PermitDecision, RunCommandRequest, RunCommandResponse, SendMessageRequest, SendMessageResponse, StopRequest, StopResponse } from "../shared/protocol.ts";
 import { SEARCH_QUERY_LIMIT, type SearchRequest } from "../shared/search.ts";
+import { SETTINGS_PATH } from "../shared/settings.ts";
 import type { App } from "./app.ts";
 import { toolDetail } from "./brief.ts";
 import { floorOf } from "./floor.ts";
 import { imageFile } from "./images.ts";
+import { saveSettings, settingsView, SettingsRefused } from "./settingsscreen.ts";
 import { sse } from "./sse.ts";
 import { workImage } from "./workimage.ts";
 import { workRoot } from "./workplace.ts";
@@ -40,10 +42,12 @@ export function answerApi(call: Call): Response | Promise<Response> {
   return call.path[0] === "conversations" ? writeConversation(call) : write(call);
 }
 
-async function read({ app, url, path }: Call): Promise<Response> {
+async function read(call: Call): Promise<Response> {
+  const { app, url, path } = call;
   const [resource, id, action] = path;
   if (!id) {
     if (resource === "state") return json(app.state());
+    if (`/api/${resource}` === SETTINGS_PATH) return readSettingsScreen(call);
     if (resource === "bots") return json(app.bots());
     if (resource === "attention") return json(app.attention.state());
     if (resource === "models") return readModels(app);
@@ -130,8 +134,34 @@ async function refusedPress({ app, request, clientPort }: Call): Promise<string 
   const { port } = app.config;
   const host = request.headers.get("host");
   if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) return "サーバーの Mac で開いた画面からだけ押せる";
-  if (request.headers.get("origin") !== `http://${host}` || request.headers.get("sec-fetch-site") !== "same-origin") return "この画面の操作ではないので受け付けない";
+  // ブラウザは、同じ Origin の GET には Origin を付けない。
+  if ((request.method !== "GET" && request.headers.get("origin") !== `http://${host}`) || request.headers.get("sec-fetch-site") !== "same-origin") return "この画面の操作ではないので受け付けない";
   return app.commandCaller(clientPort);
+}
+
+// 設定には持ち主の事情が入るので、読むのも保存と同じ相手にだけ許す。
+async function readSettingsScreen(call: Call): Promise<Response> {
+  const refused = await refusedPress(call);
+  return refused ? json({ error: refused }, 403) : answerSettings(() => settingsView(call.app.config));
+}
+
+async function writeSettingsScreen(call: Call): Promise<Response> {
+  const refused = await refusedPress(call);
+  if (refused) return json({ error: refused }, 403);
+  const body = await bodyOf<unknown>(call.request);
+  return answerSettings(() => {
+    saveSettings(call.app.config, body);
+    return settingsView(call.app.config);
+  });
+}
+
+function answerSettings(work: () => unknown): Response {
+  try {
+    return json(work());
+  } catch (error) {
+    if (error instanceof SettingsRefused) return json({ error: error.message }, error.status);
+    throw error;
+  }
 }
 
 async function decidePermit(call: Call, id: string): Promise<Response> {
@@ -147,6 +177,7 @@ async function write(call: Call): Promise<Response> {
   const { app, request, path } = call;
   const [resource, id, action] = path;
   if (resource === "permits" && id && !action) return decidePermit(call, id);
+  if (`/api/${resource}` === SETTINGS_PATH && !id) return writeSettingsScreen(call);
   if (resource === "attention" && id === "ack" && !action) {
     const body = await bodyOf<AckRequest>(request);
     if (typeof body?.key !== "string" || typeof body.fingerprint !== "string") return json({ error: "key と fingerprint が要る" }, 400);

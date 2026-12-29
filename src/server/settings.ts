@@ -51,6 +51,8 @@ const schema = z.strictObject({
     .default({}),
 });
 
+export const SETTING_KEYS = Object.keys(schema.shape);
+
 export type Settings = z.output<typeof schema>;
 export type BotSettings = Settings["bots"][string];
 export type Tracker = NonNullable<Settings["tracker"]>;

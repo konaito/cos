@@ -84,7 +84,7 @@ bun .claude/skills/verify-cos/scripts/cos-verify.ts doctor
 ## Drive
 
 ```sh
-caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|commands|delegation|limits|bots|running|pipeline|records|open|scroll|connection|attention|sending|ack|search|shortcuts>
+caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|commands|delegation|limits|bots|running|pipeline|records|open|scroll|connection|attention|sending|ack|search|shortcuts|settings>
 ```
 
 `scroll`は、広い画面の`scroll-wide`と狭い画面の`scroll-narrow`をまとめた名前。片方だけも渡せる。機能を渡さない`drive`は、使い方を出して終わる。
@@ -123,6 +123,7 @@ caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|co
 | 開いている会話を対応済みにする（見出し） | `[data-testid="attention-ack-here"][data-count]`、失敗は`[data-part="attention-ack-here-error"]` |
 | botの一覧の行 | `[data-bot-name][data-loadable][data-entrance][data-job-count][data-memory-file-count]` |
 | botの詳細 | `[data-part="definition"]`、`[data-memory-file]`、`[data-part="jobs"] [data-job-id]` |
+| 設定 | `[data-page="settings"]`、`[data-setting="<キー>"]`、同時に動く数は`[data-setting="maxBots"][data-file][data-running][data-pending]`、botの権限は`[data-permission][data-access][data-fenced]`、保存は`[data-testid="save-settings"]`、結果は`[data-part="settings-saved"]`と`[data-part="settings-error"]` |
 
 偽のclaude（`scripts/fake-claude.ts`）は、送った文に含まれる語で返事を変える。
 
