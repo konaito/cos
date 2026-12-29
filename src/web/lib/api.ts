@@ -11,6 +11,8 @@ import {
   type ConversationSummary,
   type ModelChoice,
   type ModelSettings,
+  type Permit,
+  type PermitDecision,
   type SendMessageRequest,
   type SendMessageResponse,
   type ServerState,
@@ -107,6 +109,8 @@ export const api = {
   models: (signal?: AbortSignal) => get<ModelSettings>("/api/models", signal),
   attention: (signal?: AbortSignal) => get<AttentionState>("/api/attention", signal),
   ack: (body: AckRequest) => postJson<AttentionState>("/api/attention/ack", body),
+  permits: (signal?: AbortSignal) => get<Permit[]>("/api/permits", signal),
+  decidePermit: (id: string, allow: boolean) => postJson<Permit[]>(`/api/permits/${id}`, { allow } satisfies PermitDecision),
   chooseModel: (choice: ModelChoice) => postJson<ModelSettings>("/api/models", choice),
 
   createConversation: () => postJson<ConversationSummary>("/api/conversations", {}),

@@ -20,7 +20,7 @@ describe("bot の権限", () => {
 
   test("設定が無ければ、定義の tools や cos-access に関係なく、何でも使える", () => {
     const rules = policyOf([...defaults, extra]);
-    for (const name of ["extra", "progress", "researcher", "skill-publisher", "implementer", "verifier", "dev-manager"]) {
+    for (const name of ["extra", "progress", "skill-publisher", "implementer", "verifier", "dev-manager"]) {
       expect(rules.of(name).fenced).toBe(false);
       for (const tool of ANY) expect(verdict(tool, name, rules)).toBeUndefined();
     }
@@ -51,11 +51,11 @@ describe("bot の権限", () => {
     }
   });
   test("設定の read は、読むことと自分の記憶への書き込みだけ", () => {
-    const rules = policyOf(defaults, { researcher: { access: "read" } });
-    for (const tool of ["Bash", "WebFetch", "Read"]) expect(verdict(tool, "researcher", rules)).toBeUndefined();
-    expect(verdict("mcp__x__y", "researcher", rules)).toBeString();
-    expect(verdict("Write", "researcher", rules, { file_path: join(SPACE, ".claude/agent-memory/researcher/MEMORY.md") })).toBeUndefined();
-    expect(verdict("Write", "researcher", rules, { file_path: join(SPACE, ".claude/agent-memory/skill-publisher/MEMORY.md") })).toBeString();
+    const rules = policyOf(defaults, { "skill-publisher": { access: "read" } });
+    for (const tool of ["Bash", "WebFetch", "Read"]) expect(verdict(tool, "skill-publisher", rules)).toBeUndefined();
+    expect(verdict("mcp__x__y", "skill-publisher", rules)).toBeString();
+    expect(verdict("Write", "skill-publisher", rules, { file_path: join(SPACE, ".claude/agent-memory/skill-publisher/MEMORY.md") })).toBeUndefined();
+    expect(verdict("Write", "skill-publisher", rules, { file_path: join(SPACE, ".claude/agent-memory/researcher/MEMORY.md") })).toBeString();
   });
   test("設定の write は、何も書かないのと同じ", () => {
     expect(policyOf([extra], { extra: { access: "write" } }).of("extra")).toEqual(policyOf([extra]).of("extra"));

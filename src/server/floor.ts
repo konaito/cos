@@ -3,6 +3,7 @@ import { BotRuns } from "./botruns.ts";
 import type { ClaimBoard } from "./claims.ts";
 import type { Config } from "./config.ts";
 import { Gate } from "./gate.ts";
+import { Permits } from "./permits.ts";
 import { ClaudeProcesses } from "./processes.ts";
 import { Slots } from "./slots.ts";
 
@@ -18,6 +19,8 @@ export type Floor = {
   load: Map<string, number>;
   // 更新のための後回し。
   gate: Gate;
+  // 持ち主の1回の許可を待つ操作。
+  permits: Permits;
 };
 
 const byHome = new Map<string, Floor>();
@@ -33,6 +36,7 @@ export function floorOf(config: Config): Floor {
     processes: new ClaudeProcesses(config.home),
     load: new Map(),
     gate: new Gate(config.home),
+    permits: new Permits(),
   };
   byHome.set(config.home, made);
   return made;

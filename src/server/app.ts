@@ -1,5 +1,6 @@
 import type { BotDetail, BotSummary, JobSummary, LimitInfo, ServerState, UpdateState } from "../shared/protocol.ts";
 import type { Policy } from "./access.ts";
+import { callerCheck, testClients, type CallerCheck } from "./commandcaller.ts";
 import { clashes, memoryDirOf, readMemory, type AgentFile } from "./agents.ts";
 import { Attention } from "./attention.ts";
 import { currentPolicy } from "./claude.ts";
@@ -21,9 +22,12 @@ export class App {
   private limit?: LimitInfo & { profile: string };
   private loadedLastRun?: Set<string>;
   version?: string;
+  // コマンドを動かす要求の、呼び出し元の確かめ。
+  readonly commandCaller: CallerCheck;
 
-  constructor(config: Config = loadConfig()) {
+  constructor(config: Config = loadConfig(), commandCaller?: CallerCheck) {
     this.config = config;
+    this.commandCaller = commandCaller ?? callerCheck(config.port, testClients(config.home));
     this.models = new ModelChoices(config);
     this.conversations = new ConversationManager(config, this.logs, {
       models: this.models,

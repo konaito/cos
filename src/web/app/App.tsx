@@ -15,6 +15,7 @@ import { useResource, useSteady } from "../lib/useResource.ts";
 import { AppSidebar } from "./AppSidebar.tsx";
 import { AttentionButton } from "./Attention.tsx";
 import { BotBar, BotBarToggle } from "./BotBar.tsx";
+import { PermitNotice } from "./PermitNotice.tsx";
 import { UpdateNotice, WaitingNotice } from "./UpdateNotice.tsx";
 import { useBotBar } from "./useBotBar.ts";
 
@@ -100,6 +101,7 @@ export function App() {
             </div>
           )}
           <UpdateNotice update={state.data?.update} />
+          <PermitNotice />
           <div className="min-h-0 flex-1">
             {route.name === "home" || route.name === "conversation" ? (
               <ChatView
