@@ -1,23 +1,24 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { LogEvent } from "../../../../../src/shared/protocol.ts";
-import { ROOT, type Root } from "../lib/page.ts";
+import { INPUT, ROOT } from "../lib/page.ts";
 import { FIXTURES, REPO } from "../lib/place.ts";
 import { sleep } from "../lib/process.ts";
 import { Run } from "../lib/run.ts";
 import { readLog } from "../lib/server.ts";
 import { buildSeeds, writeSeed } from "../seed.ts";
 import { spawnSlowRoute } from "../slow-route.ts";
+import { probe } from "../lib/browser.ts";
 
 // 会話の末尾を追う動き。末尾にいれば残りは 0px、上を読んでいれば位置は動かない。
 const VIEW = `document.querySelector('[data-slot="aui_thread-viewport"]')`;
-const PLACE = `(() => { const v = ${VIEW}; return { top: Math.round(v.scrollTop), gap: Math.round(v.scrollHeight - v.scrollTop - v.clientHeight), height: v.scrollHeight }; })()`;
+const PLACE = probe<Place>(`(() => { const v = ${VIEW}; return { top: Math.round(v.scrollTop), gap: Math.round(v.scrollHeight - v.scrollTop - v.clientHeight), height: v.scrollHeight }; })()`);
 type Place = { top: number; gap: number; height: number };
 // 開いた直後に、既にある発言と道具の行で動きが付いている要素の数。
-const FADING = `[...document.querySelectorAll('[data-slot="aui_message-group"] *, [data-part="live"] > li')].filter((e) => getComputedStyle(e).animationName === "enter").length`;
-const WATCH_PLACE = `(() => { const at = () => ${PLACE}; const first = at(); const seen = (window.__places = { top: [first.top, first.top], gap: [first.gap, first.gap] }); clearInterval(window.__placeTimer); window.__placeTimer = setInterval(() => { const now = at(); seen.top = [Math.min(seen.top[0], now.top), Math.max(seen.top[1], now.top)]; seen.gap = [Math.min(seen.gap[0], now.gap), Math.max(seen.gap[1], now.gap)]; }, 50); return true; })()`;
+const FADING = probe<number>(`[...document.querySelectorAll('[data-slot="aui_message-group"] *, [data-part="live"] > li')].filter((e) => getComputedStyle(e).animationName === "enter").length`);
+const WATCH_PLACE = probe<boolean>(`(() => { const at = () => ${PLACE}; const first = at(); const seen = (window.__places = { top: [first.top, first.top], gap: [first.gap, first.gap] }); clearInterval(window.__placeTimer); window.__placeTimer = setInterval(() => { const now = at(); seen.top = [Math.min(seen.top[0], now.top), Math.max(seen.top[1], now.top)]; seen.gap = [Math.min(seen.gap[0], now.gap), Math.max(seen.gap[1], now.gap)]; }, 50); return true; })()`);
 // ホイールを回す所。狭い画面では右上にアクティビティが重なり、コピーのボタンの上ではスクロールしないことがあるので、下の帯のすぐ上に見えている段落にする。
-const WHEEL_AT = `(() => { const limit = document.querySelector(".aui-thread-viewport-footer").getBoundingClientRect().top - 10; const line = [...${VIEW}.querySelectorAll(".aui-md-p")].map((e) => e.getBoundingClientRect()).filter((box) => box.bottom < limit).at(-1); return { x: Math.round(line.left + 10), y: Math.round(line.top + line.height / 2) }; })()`;
+const WHEEL_AT = probe<{ x: number; y: number }>(`(() => { const limit = document.querySelector(".aui-thread-viewport-footer").getBoundingClientRect().top - 10; const line = [...${VIEW}.querySelectorAll(".aui-md-p")].map((e) => e.getBoundingClientRect()).filter((box) => box.bottom < limit).at(-1); return { x: Math.round(line.left + 10), y: Math.round(line.top + line.height / 2) }; })()`);
 type Seen = { top: [number, number]; gap: [number, number] };
 // 次に開く会話の記録を、先の4割だけ届けて、残りは __release() まで待たせる。
 const HOLD_EVENTS = (count: number) => `(() => { const Real = window.EventSource; const held = []; let open = true; window.__release = () => { open = false; window.EventSource = Real; held.splice(0).forEach((run) => run()); return true; }; window.EventSource = class extends Real { set onmessage(handler) { let seen = 0; super.onmessage = (event) => { if (open && ++seen > ${count}) held.push(() => handler(event)); else handler(event); }; } }; return true; })()`;
@@ -40,21 +41,21 @@ function longSeed(id: string): Parameters<typeof writeSeed>[1] {
 }
 
 async function still(run: Run): Promise<Place> {
-  let last = run.browser.eval<Place>(PLACE);
+  let last = run.browser.eval(PLACE);
   for (let same = 0, i = 0; same < 4 && i < 60; i++) {
     await sleep(250);
-    const now = run.browser.eval<Place>(PLACE);
+    const now = run.browser.eval(PLACE);
     same = JSON.stringify(now) === JSON.stringify(last) ? same + 1 : 0;
     last = now;
   }
   return last;
 }
 
-const USERS = `document.querySelectorAll('[data-role="user"]').length`;
-const PICTURES = `(() => { const all = [...document.querySelectorAll('[data-part="user-images"] img')]; return { all: all.length, shown: all.filter((image) => image.naturalWidth > 0).length }; })()`;
+const USERS = probe<number>(`document.querySelectorAll('[data-role="user"]').length`);
+const PICTURES = probe<Pictures>(`(() => { const all = [...document.querySelectorAll('[data-part="user-images"] img')]; return { all: all.length, shown: all.filter((image) => image.naturalWidth > 0).length }; })()`);
 type Pictures = { all: number; shown: number };
 // 画面のいちばん上に見えている発言の位置を見張る。それより上の中身が伸びて scrollTop が変わっても、この発言が止まっていればよい。
-const WATCH_READING = `(() => { const box = ${VIEW}.getBoundingClientRect(); const line = [...document.querySelectorAll("[data-role]")].find((message) => message.getBoundingClientRect().bottom > box.top + 1); const top = () => Math.round(line.getBoundingClientRect().top); const seen = (window.__reading = [top(), top()]); clearInterval(window.__readingTimer); window.__readingTimer = setInterval(() => { const now = top(); seen[0] = Math.min(seen[0], now); seen[1] = Math.max(seen[1], now); }, 50); return true; })()`;
+const WATCH_READING = probe<boolean>(`(() => { const box = ${VIEW}.getBoundingClientRect(); const line = [...document.querySelectorAll("[data-role]")].find((message) => message.getBoundingClientRect().bottom > box.top + 1); const top = () => Math.round(line.getBoundingClientRect().top); const seen = (window.__reading = [top(), top()]); clearInterval(window.__readingTimer); window.__readingTimer = setInterval(() => { const now = top(); seen[0] = Math.min(seen[0], now); seen[1] = Math.max(seen[1], now); }, 50); return true; })()`);
 
 // 画像は届くまで高さが分からない。届くのを遅らせて、末尾にいる時と上を読んでいる時を確かめる。
 async function driveLatePictures(direct: Run, width: number): Promise<void> {
@@ -73,21 +74,21 @@ async function driveLatePictures(direct: Run, width: number): Promise<void> {
     for (const up of [0, 120, 1500]) {
       await route.reset();
       browser.open("/c/c-seed-plain");
-      await browser.until<Root>("短い会話の読み込み", ROOT, (root) => root?.id === "c-seed-plain" && root.loaded === "true");
+      await browser.until("短い会話の読み込み", ROOT, (root) => root?.id === "c-seed-plain" && root.loaded === "true");
       await route.hold(/^\/api\/images\//, 4000);
-      browser.eval(`(history.pushState(null, "", "/c/${id}"), dispatchEvent(new PopStateEvent("popstate")), true)`);
-      await browser.until<Root>("画像の多い会話の読み込み", ROOT, (root) => root?.id === id && root.loaded === "true");
+      browser.navigate(`/c/${id}`);
+      await browser.until("画像の多い会話の読み込み", ROOT, (root) => root?.id === id && root.loaded === "true");
       await sleep(500);
       if (up > 0) {
-        const at = browser.eval<{ x: number; y: number }>(WHEEL_AT);
+        const at = browser.eval(WHEEL_AT);
         browser.mouse(at.x, at.y, -up);
         await sleep(700);
       }
       browser.eval(WATCH_READING);
-      const early = browser.eval<Pictures>(PICTURES);
-      const before = browser.eval<Place>(PLACE);
+      const early = browser.eval(PICTURES);
+      const before = browser.eval(PLACE);
       run.check(`${width}px 画像より先に会話が出る（${up}px 上）`, early.all > 0 && early.shown === 0, JSON.stringify(early));
-      await browser.until<Pictures>("画像が届く", PICTURES, ({ all, shown }) => all > 0 && shown === all, 20_000);
+      await browser.until("画像が届く", PICTURES, ({ all, shown }) => all > 0 && shown === all, 20_000);
       const after = await still(run);
       run.check(`${width}px 画像で会話が伸びた（${up}px 上）`, after.height > before.height, `${before.height} → ${after.height}`);
       if (up === 0) {
@@ -109,15 +110,13 @@ async function driveLatePictures(direct: Run, width: number): Promise<void> {
 
 export async function driveScroll(run: Run): Promise<void> {
   const { browser, state } = run;
-  const INPUT = '[data-testid="composer-input"]';
   const LINES = Array.from({ length: 12 }, (_, i) => `${i + 1}行目の書きかけ`).join("\n");
-  const go = (path: string) => browser.eval(`(history.pushState(null, "", ${JSON.stringify(path)}), dispatchEvent(new PopStateEvent("popstate")), true)`);
-  const loaded = (id: string) => browser.until<Root>(`会話 ${id} の読み込み`, ROOT, (root) => root?.id === id && root.loaded === "true");
+  const loaded = (id: string) => browser.until(`会話 ${id} の読み込み`, ROOT, (root) => root?.id === id && root.loaded === "true");
   const other = async (id: string, text: string) => {
     const response = await fetch(`${state.url}/api/conversations/${id}/messages`, { method: "POST", headers: { "content-type": "application/json", origin: state.url }, body: JSON.stringify({ messageId: crypto.randomUUID(), text }) });
     if (!response.ok) throw new Error(`別の接続からの送信が失敗した: ${response.status}`);
   };
-  const running = (id: string) => browser.until<Root>("返事が始まる", ROOT, (root) => root?.id === id && root.status === "running");
+  const running = (id: string) => browser.until("返事が始まる", ROOT, (root) => root?.id === id && root.status === "running");
 
   for (const [width, height] of [[1440, 900], [390, 844]] as const) {
     browser.viewport(width, height);
@@ -140,40 +139,37 @@ export async function driveScroll(run: Run): Promise<void> {
     };
 
     await run.openConversation(id);
-    run.same(`${width}px 開いた直後に、薄い状態から出る発言や道具の行が無い`, browser.eval<number>(FADING), 0);
+    run.same(`${width}px 開いた直後に、薄い状態から出る発言や道具の行が無い`, browser.eval(FADING), 0);
     await atEnd("長い会話を開く");
 
-    go("/c/c-seed-plain");
+    browser.navigate("/c/c-seed-plain");
     await loaded("c-seed-plain");
-    go(`/c/${id}`);
+    browser.navigate(`/c/${id}`);
     await loaded(id);
     await atEnd("切り替え");
     browser.open(`/c/${id}`);
     await loaded(id);
     await atEnd("再読み込み");
 
-    go("/c/c-seed-plain");
+    browser.navigate("/c/c-seed-plain");
     await loaded("c-seed-plain");
     // 一度開いた会話は続きだけを受け取るので、まだ開いていない会話を使う。
     browser.eval(HOLD_EVENTS(Math.floor(readLog(state, split).length * 0.4)));
-    go(`/c/${split}`);
-    const early = await browser.until<number>("先の分が出る", USERS, (count) => count > 0);
+    browser.navigate(`/c/${split}`);
+    const early = await browser.until("先の分が出る", USERS, (count) => count > 0);
     run.check(`${width}px 記録の残りはまだ届いていない`, early < 21, `${early}件`);
     await atEnd("記録の先の分だけ届いた");
     browser.eval("window.__release()");
-    await browser.until<number>("残りが出る", USERS, (count) => count === 21);
+    await browser.until("残りが出る", USERS, (count) => count === 21);
     await atEnd("記録の残りが後から届いた");
 
-    go(`/c/${id}`);
+    browser.navigate(`/c/${id}`);
     browser.fill(INPUT, LINES);
     await atEnd("末尾で入力欄を12行に伸ばす");
     browser.open(`/c/${id}`);
     await loaded(id);
     await atEnd("下書き12行の復元");
-    browser.fill(INPUT, "x");
-    browser.focus(INPUT);
-    browser.press("End");
-    browser.press("Backspace");
+    run.clearInput();
     await atEnd("入力欄が縮む");
 
     browser.eval(WATCH_PLACE);
@@ -185,7 +181,7 @@ export async function driveScroll(run: Run): Promise<void> {
 
     // ここから、上を読んでいる時。
     const wheel = (delta: number) => {
-      const at = browser.eval<{ x: number; y: number }>(WHEEL_AT);
+      const at = browser.eval(WHEEL_AT);
       browser.mouse(at.x, at.y, delta);
     };
     const button = () => browser.eval<boolean>(`!document.querySelector(".aui-thread-scroll-to-bottom").disabled`);
@@ -209,10 +205,7 @@ export async function driveScroll(run: Run): Promise<void> {
     browser.eval(WATCH_PLACE);
     browser.fill(INPUT, LINES);
     await still(run);
-    browser.fill(INPUT, "x");
-    browser.focus(INPUT);
-    browser.press("End");
-    browser.press("Backspace");
+    run.clearInput();
     await still(run);
     unmoved("入力欄の高さの変化");
 
@@ -240,12 +233,12 @@ export async function driveScroll(run: Run): Promise<void> {
 
     await other(id, "3体に頼む");
     await running(id);
-    go("/c/c-seed-plain");
+    browser.navigate("/c/c-seed-plain");
     await loaded("c-seed-plain");
-    go(`/c/${id}`);
+    browser.navigate(`/c/${id}`);
     await loaded(id);
     await browser.until<number>("bot の途中の行が出る", `document.querySelectorAll('[data-part="live"] > li').length`, (count) => count > 0);
-    run.same(`${width}px bot が動く会話を開いた直後に、薄い状態から出る行が無い`, browser.eval<number>(FADING), 0);
+    run.same(`${width}px bot が動く会話を開いた直後に、薄い状態から出る行が無い`, browser.eval(FADING), 0);
     await atEnd("bot が動く会話を開く");
     await run.settled(150_000);
     await atEnd("bot が動く会話を開いて待つ");
@@ -253,9 +246,9 @@ export async function driveScroll(run: Run): Promise<void> {
 
     const jobId = readLog(state, id).find((event) => event.kind === "job_started")!;
     const anchor = jobId.kind === "job_started" ? `job-${jobId.jobId}` : "";
-    go("/c/c-seed-plain");
+    browser.navigate("/c/c-seed-plain");
     await loaded("c-seed-plain");
-    go(`/c/${id}#${anchor}`);
+    browser.navigate(`/c/${id}#${anchor}`);
     await loaded(id);
     await sleep(1500);
     const card = browser.eval<{ top: number; from: number; to: number }>(`(() => { const list = document.querySelector('[data-part="bot-bar-scroll"]').getBoundingClientRect(); return { top: Math.round(document.getElementById(${JSON.stringify(anchor)}).getBoundingClientRect().top), from: Math.round(list.top), to: Math.round(list.bottom) }; })()`);

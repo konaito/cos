@@ -8,6 +8,13 @@ import { sh, sleep } from "./process.ts";
 const TRANSIENT_BROWSER_FAILURE = /no response came back|ERR_NETWORK_CHANGED|page_wedged|stopped responding/;
 const BROWSER_ATTEMPTS = 6;
 
+declare const answer: unique symbol;
+// ページの中で動かす式。T は返ってくる値の形。
+export type Probe<T> = string & { readonly [answer]: T };
+export const probe = <T>(expression: string) => expression as Probe<T>;
+
+const SIZE = probe<[number, number]>("[innerWidth, innerHeight]");
+
 export class Browser {
   networkErrors = 0;
 
@@ -34,6 +41,11 @@ export class Browser {
     this.ab(["open", `${this.state.url}${path}`], true);
   }
 
+  // 読み込み直さずに、戻る・進むと同じ popstate で画面の中のまま移る。
+  navigate(path: string): void {
+    this.eval(`(history.pushState(null, "", ${JSON.stringify(path)}), dispatchEvent(new PopStateEvent("popstate")), true)`);
+  }
+
   click(selector: string): void {
     this.ab(["click", selector]);
   }
@@ -58,8 +70,16 @@ export class Browser {
     this.ab(["network", "unroute"], true);
   }
 
+  size(): [number, number] {
+    return this.eval(SIZE);
+  }
+
   viewport(width: number, height: number, scale = 1): void {
     this.ab(["set", "viewport", String(width), String(height), String(scale)]);
+  }
+
+  dark(on: boolean): void {
+    this.eval(`document.documentElement.classList.toggle("dark", ${on})`);
   }
 
   reducedMotion(on: boolean): void {
@@ -84,12 +104,12 @@ export class Browser {
     return lines.filter((line) => line.trim() !== "" && !/ERR_NETWORK_CHANGED|ERR_FAILED|no (page )?errors/i.test(line));
   }
 
-  eval<T>(expression: string): T {
+  eval<T>(expression: Probe<T> | string): T {
     const output = this.ab(["eval", `JSON.stringify(${expression})`], true);
     return JSON.parse(JSON.parse(output) as string) as T;
   }
 
-  async until<T>(what: string, expression: string, accept: (value: T) => boolean, timeoutMs = 15_000): Promise<T> {
+  async until<T>(what: string, expression: Probe<T> | string, accept: (value: T) => boolean, timeoutMs = 15_000): Promise<T> {
     const deadline = Date.now() + timeoutMs;
     let last: T | undefined;
     for (;;) {
@@ -100,14 +120,14 @@ export class Browser {
     }
   }
 
+  async untilTrue(what: string, expression: string, timeoutMs?: number): Promise<boolean> {
+    return this.until<boolean>(what, expression, (value) => value, timeoutMs);
+  }
+
   // 要素だけの撮影は、撮る間にページの幅を1pxにすることがあり、サイドバーが作り直される。
   screenshot(name: string): string {
     const path = join(this.state.evidenceDir, `${this.feature}-${name}.png`);
     this.ab(["screenshot", path], true);
     return path;
-  }
-
-  close(): void {
-    sh(["agent-browser", "--session", this.state.session, "close"], { timeoutMs: 20_000 });
   }
 }

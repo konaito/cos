@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { die, sh } from "./process.ts";
 
@@ -41,4 +41,8 @@ export function mainCheckout(): string {
 export function readState(): State {
   if (!existsSync(STATE_FILE)) die(`起動していない（${STATE_FILE} が無い）。先に launch を流す`);
   return JSON.parse(readFileSync(STATE_FILE, "utf8")) as State;
+}
+
+export function saveState(state: State): void {
+  writeFileSync(STATE_FILE, JSON.stringify(state, null, 2));
 }

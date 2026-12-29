@@ -5,10 +5,11 @@ import { sleep } from "../lib/process.ts";
 import { Run } from "../lib/run.ts";
 import { writeSeed } from "../seed.ts";
 import { spawnSlowRoute } from "../slow-route.ts";
+import { probe } from "../lib/browser.ts";
 
 const LINK = (id: string) => `document.querySelector('[data-conversation-link="${id}"]')`;
 const TOOL = `[data-tool-id="${OWN_TOOL}"]`;
-const TOOL_STATE = `(() => { const tool = document.querySelector('${TOOL}'); return { detail: tool.dataset.toolDetail ?? null, input: tool.textContent.includes("${INPUT_END}"), output: tool.textContent.includes("${OUTPUT_END}"), failed: tool.querySelector('[data-part="tool-detail-failed"]') !== null }; })()`;
+const TOOL_STATE = probe<ToolLook>(`(() => { const tool = document.querySelector('${TOOL}'); return { detail: tool.dataset.toolDetail ?? null, input: tool.textContent.includes("${INPUT_END}"), output: tool.textContent.includes("${OUTPUT_END}"), failed: tool.querySelector('[data-part="tool-detail-failed"]') !== null }; })()`);
 type ToolLook = { detail: string | null; input: boolean; output: boolean; failed: boolean };
 const HEAVY_OPEN_MS = 2500;
 const openAndWatch = (id: string) => `(() => {
@@ -63,22 +64,22 @@ export async function driveOpen(direct: Run): Promise<void> {
 
     await route.fail(/\/tools\//);
     browser.click(`${TOOL} button`);
-    const failed = await browser.until<ToolLook>("全文を読めなかったと出る", TOOL_STATE, (value) => value.failed, 5000).catch(() => undefined);
+    const failed = await browser.until("全文を読めなかったと出る", TOOL_STATE, (value) => value.failed, 5000).catch(() => undefined);
     run.check("道具の全文を読めなかったら、そう出る", failed?.failed === true && !failed.output);
     browser.screenshot("02-detail-failed");
     await route.fail(undefined);
     if (failed) browser.click('[data-testid="retry-tool-detail"]');
-    await browser.until<ToolLook>("全文が出る", TOOL_STATE, (value) => value.input && value.output && !value.failed);
+    await browser.until("全文が出る", TOOL_STATE, (value) => value.input && value.output && !value.failed);
     run.check("道具を開くと、入力も出力も全文が読める", true);
     browser.screenshot("03-detail");
 
     browser.eval<boolean>(`(${LINK("c-seed-plain")}.click(), true)`);
-    await browser.until<boolean>("別の会話", `document.querySelector('[data-conversation-id="c-seed-plain"]') !== null && ${ready}`, (ok) => ok);
+    await browser.untilTrue("別の会話", `document.querySelector('[data-conversation-id="c-seed-plain"]') !== null && ${ready}`);
     await sleep(300);
     await route.reset();
     browser.eval<boolean>(openAndWatch(heavy));
     const back = await opened();
-    await browser.until<boolean>("戻った会話がつながる", ready, (ok) => ok);
+    await browser.untilTrue("戻った会話がつながる", ready);
     await sleep(300);
     run.check("一度開いた会話に戻ると、骨組みを挟まない", !back.skeleton && back.ms! < 200, `${back.ms}ms、骨組み ${back.skeleton}`);
     const more = await route.received(/\/events/);
@@ -94,7 +95,7 @@ export async function driveOpen(direct: Run): Promise<void> {
     const tail = browser.eval<{ gap: number; height: number }>(`({ gap: ${GAP}, height: document.querySelector('[data-slot="aui_thread-viewport"]').scrollHeight })`);
     run.check("分かれて届いても、画面より長い会話の末尾が見える", tail.gap <= 2 && tail.height > 3000, JSON.stringify(tail));
     browser.eval<boolean>(`(${LINK(heavy)}.click(), true)`);
-    await browser.until<boolean>("別の会話", `document.querySelector('[data-conversation-id="${heavy}"]') !== null && ${ready}`, (ok) => ok);
+    await browser.untilTrue("別の会話", `document.querySelector('[data-conversation-id="${heavy}"]') !== null && ${ready}`);
     browser.eval<boolean>(openAndWatch(split));
     await opened();
     await sleep(500);
@@ -104,7 +105,7 @@ export async function driveOpen(direct: Run): Promise<void> {
     await route.reset();
     await route.stall(/\/events/, 1);
     browser.eval<boolean>(openAndWatch(stalled));
-    const noted = await browser.until<boolean>("待っている物が出る", `document.querySelector('[data-part="waiting"]') !== null`, (ok) => ok, 6000).catch(() => false);
+    const noted = await browser.untilTrue("待っている物が出る", `document.querySelector('[data-part="waiting"]') !== null`, 6000).catch(() => false);
     run.check("返事が来ない間、何を待っているかが出る", noted);
     browser.screenshot("05-waiting");
     const recovered = await opened().catch(() => undefined);

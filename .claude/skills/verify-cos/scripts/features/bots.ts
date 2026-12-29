@@ -1,11 +1,12 @@
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { BotDetail, BotSummary } from "../../../../../src/shared/protocol.ts";
-import { type Bar, BAR, type Focused, FOCUSED, ROOT, type Root } from "../lib/page.ts";
+import { BAR, CONVERSATION_LINKS, FOCUSED, ROOT } from "../lib/page.ts";
 import type { State } from "../lib/place.ts";
 import { sleep } from "../lib/process.ts";
 import { Run } from "../lib/run.ts";
 import { api, readLog } from "../lib/server.ts";
+import { probe } from "../lib/browser.ts";
 
 // 画面の並びの期待。画面の並べ替えの関数は読まずに、ここで別に書く。
 function expectedOrder(bots: BotSummary[]): BotSummary[] {
@@ -23,12 +24,12 @@ const callableOrder = async (state: State) =>
   expectedOrder(await api<BotSummary[]>(state, "/api/bots"))
     .filter((bot) => bot.loadable && !bot.entrance)
     .map((bot) => bot.name);
-const LIST_NAMES = `[...document.querySelectorAll('[data-bot-name][data-loadable="true"][data-entrance="false"]')].map((e) => e.dataset.botName)`;
+const LIST_NAMES = probe<string[]>(`[...document.querySelectorAll('[data-bot-name][data-loadable="true"][data-entrance="false"]')].map((e) => e.dataset.botName)`);
 // 画面を読み込み直さずに、使った bot が上へ移ることを見る。
 async function driveBotOrderUpdate(run: Run): Promise<void> {
   const { browser, state } = run;
   browser.open("/");
-  await browser.until<Root>("新しい会話の画面", ROOT, (root) => root?.id === "" && root.loaded === "true");
+  await browser.until("新しい会話の画面", ROOT, (root) => root?.id === "" && root.loaded === "true");
   const before = await callableOrder(state);
   run.same("新しい会話の画面に、bot の一覧も bot へのリンクも無い", browser.eval<number>(`document.querySelectorAll('[data-conversation-id] :is([data-part="welcome-bots"], [data-welcome-bot], a[href^="/bots"])').length`), 0);
   browser.screenshot("07-welcome");
@@ -41,10 +42,10 @@ async function driveBotOrderUpdate(run: Run): Promise<void> {
   const used = ["count-worker", "counter-manager", "reverse-worker"];
   run.same("使った bot の最後の仕事が、送った後の時刻になる", bots.filter((bot) => (bot.lastJobAt ?? "") >= sentAt).map((bot) => bot.name).sort(), used);
   const after = await callableOrder(state);
-  // 読み込み直すと並びの更新を確かめられないので、戻る・進むと同じ popstate で画面の中のまま移る。
-  browser.eval(`(history.pushState(null, "", "/bots"), dispatchEvent(new PopStateEvent("popstate")), true)`);
-  await browser.until<string[]>("一覧の並びの更新", LIST_NAMES, (names) => JSON.stringify(names) === JSON.stringify(after), 25_000);
-  run.same("使った後、一覧の上に使った bot が並ぶ", browser.eval<string[]>(LIST_NAMES).slice(0, used.length).sort(), used);
+  // 読み込み直すと、並びの更新を確かめられない。
+  browser.navigate("/bots");
+  await browser.until("一覧の並びの更新", LIST_NAMES, (names) => JSON.stringify(names) === JSON.stringify(after), 25_000);
+  run.same("使った後、一覧の上に使った bot が並ぶ", browser.eval(LIST_NAMES).slice(0, used.length).sort(), used);
   run.check("並びの変化", true, `前 ${before.join(", ")} / 後 ${after.join(", ")}`);
   browser.screenshot("08-list-updated");
 }
@@ -61,10 +62,10 @@ async function driveSidebar(run: Run): Promise<void> {
     })()`);
   const bare = (seen: ReturnType<typeof look>) => seen.bots === 0 && seen.links === 0 && seen.footers === 0 && seen.gap === 0;
   browser.open("/");
-  await browser.until<number>("会話の一覧", `document.querySelectorAll("[data-conversation-link]").length`, (count) => count > 0);
+  await browser.until("会話の一覧", CONVERSATION_LINKS, (count) => count > 0);
   const tall = look();
   run.check("左のサイドバーに bot の一覧もリンクも無く、会話の一覧が下端まで届く", bare(tall), JSON.stringify(tall));
-  run.same("動いている bot がいないときは、右のバーも開くボタンも出ない", browser.eval<Bar>(BAR), { count: null, expanded: null, open: false, bots: {} });
+  run.same("動いている bot がいないときは、右のバーも開くボタンも出ない", browser.eval(BAR), { count: null, expanded: null, open: false, bots: {} });
   browser.screenshot("04-sidebar");
 
   browser.viewport(1440, 480);
@@ -92,7 +93,7 @@ async function driveClash(run: Run): Promise<void> {
     await run.newConversation();
     await run.send("重なったままの依頼");
     const id = await run.createdId();
-    await browser.until<Root>("重なったままの1通が終わる", ROOT, (root) => root !== null && root.status !== "running" && root.status !== null);
+    await browser.until("重なったままの1通が終わる", ROOT, (root) => root !== null && root.status !== "running" && root.status !== null);
     const last = readLog(state, id).findLast((event) => event.kind === "run_finished");
     run.check("重なっている間は、依頼を始めずにファイルの名前を出す", last?.kind === "run_finished" && last.status === "error" && (last.detail ?? "").includes("local/twin.md"), JSON.stringify(last));
   } finally {
@@ -132,7 +133,7 @@ export async function driveBots(run: Run): Promise<void> {
     return;
   }
   browser.click(`[data-bot-name="${target.name}"] a`);
-  await browser.until<boolean>("bot の詳細", `document.querySelector('[data-part="definition"]') !== null`, (found) => found);
+  await browser.untilTrue("bot の詳細", `document.querySelector('[data-part="definition"]') !== null`);
   const detail = await api<BotDetail>(state, `/api/bots/${encodeURIComponent(target.name)}`);
   const shown = browser.eval<{ definition: string; memory: string[]; jobs: string[] }>(
     `({ definition: document.querySelector('[data-part="definition"]').textContent, memory: [...document.querySelectorAll("[data-memory-file]")].map((e) => e.dataset.memoryFile), jobs: [...document.querySelectorAll('[data-part="jobs"] [data-job-id]')].map((e) => e.dataset.jobId) })`,
@@ -145,8 +146,8 @@ export async function driveBots(run: Run): Promise<void> {
 
   const job = detail.jobs[0]!;
   browser.click(`[data-part="jobs"] [data-job-id="${job.jobId}"] a`);
-  await browser.until<Root>("元の会話", ROOT, (root) => root?.id === job.conversationId && root.loaded === "true");
-  const landed = await browser.until<Focused>("仕事のカードへ移る", FOCUSED(job.jobId), (value) => value.focused && value.visible);
+  await browser.until("元の会話", ROOT, (root) => root?.id === job.conversationId && root.loaded === "true");
+  const landed = await browser.until("仕事のカードへ移る", FOCUSED(job.jobId), (value) => value.focused && value.visible);
   run.same("仕事から元の会話のカードへ飛べる", landed, { focused: true, visible: true, hash: `#job-${job.jobId}` });
   browser.screenshot("03-jump");
   await driveBotOrderUpdate(run);

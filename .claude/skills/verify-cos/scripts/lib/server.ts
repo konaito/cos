@@ -1,7 +1,7 @@
-import { existsSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, openSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { LogEvent, ServerState } from "../../../../../src/shared/protocol.ts";
-import { CLAUDE_DIR, PROFILE, PUBLIC_HOST, REPO, RUN_DIR, type State, STATE_FILE } from "./place.ts";
+import { CLAUDE_DIR, PROFILE, PUBLIC_HOST, REPO, RUN_DIR, saveState, type State } from "./place.ts";
 import { alive, die, environmentOf, listenersOn, sleep, stopProcess } from "./process.ts";
 
 export function usesFakeClaude(state: State): boolean {
@@ -40,7 +40,10 @@ export function readLog(state: State, id: string): LogEvent[] {
     .map((line) => JSON.parse(line) as LogEvent);
 }
 
-function serverEnvironment(state: Pick<State, "home" | "agentsRoot" | "camHome" | "port" | "siteUrl">): Record<string, string> {
+const ENTRY = "src/server/index.ts";
+type ServerPlace = Pick<State, "home" | "agentsRoot" | "camHome" | "port" | "siteUrl">;
+
+function serverEnvironment(state: ServerPlace): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (value !== undefined && !key.startsWith("COS_")) env[key] = value;
@@ -65,9 +68,9 @@ function serverEnvironment(state: Pick<State, "home" | "agentsRoot" | "camHome" 
   };
 }
 
-export function startServer(state: Pick<State, "home" | "agentsRoot" | "camHome" | "port" | "siteUrl">): number {
+export function startServer(state: ServerPlace): number {
   const log = openSync(join(RUN_DIR, "server.log"), "a");
-  const server = Bun.spawn(["bun", "run", "src/server/index.ts"], { cwd: REPO, env: serverEnvironment(state), stdin: "ignore", stdout: log, stderr: log });
+  const server = Bun.spawn(["bun", "run", ENTRY], { cwd: REPO, env: serverEnvironment(state), stdin: "ignore", stdout: log, stderr: log });
   server.unref();
   Bun.spawn(["caffeinate", "-i", "-w", String(server.pid)], { stdin: "ignore", stdout: "ignore", stderr: "ignore" }).unref();
   return server.pid;
@@ -88,10 +91,17 @@ export async function waitForServer(state: State): Promise<void> {
   }
 }
 
-export async function restartServer(state: State, between: () => void): Promise<void> {
-  await stopProcess(state.pid, "src/server/index.ts");
-  between();
+export const stopServer = (state: State) => stopProcess(state.pid, ENTRY);
+
+// 後ろの機能と cleanup も同じ state の pid を読むので、写しではなく渡された物を書き換える。
+export async function startServerAgain(state: State): Promise<void> {
   state.pid = startServer(state);
-  writeFileSync(STATE_FILE, JSON.stringify(state, null, 2));
+  saveState(state);
   await waitForServer(state);
+}
+
+export async function restartServer(state: State, between = () => {}): Promise<void> {
+  await stopServer(state);
+  between();
+  await startServerAgain(state);
 }

@@ -3,9 +3,10 @@ import { join } from "node:path";
 import { writeSeed } from "../seed.ts";
 import { REPO, type State } from "./place.ts";
 import { Run } from "./run.ts";
+import { probe } from "./browser.ts";
 
 const IMAGES_ID = "c-seed-images";
-const LOCAL_IMAGES = `[...document.querySelectorAll('[data-part="local-image"]')].map((e) => ({ name: e.querySelector("figcaption").textContent, state: e.dataset.state, width: e.querySelector("img").naturalWidth }))`;
+const LOCAL_IMAGES = probe<Shown>(`[...document.querySelectorAll('[data-part="local-image"]')].map((e) => ({ name: e.querySelector("figcaption").textContent, state: e.dataset.state, width: e.querySelector("img").naturalWidth }))`);
 type Shown = Array<{ name: string; state: string; width: number }>;
 
 // bot が作業の置き場に作った画像と、そのパスを書いた過去の返事を置いて、開く。
@@ -29,5 +30,5 @@ export async function openImages(run: Run, local: State): Promise<Shown> {
     ],
   });
   await run.openConversation(IMAGES_ID);
-  return run.browser.until<Shown>("画像の読み込み", LOCAL_IMAGES, (value) => value.length === 2 && value.every((image) => image.state === "shown"));
+  return run.browser.until("画像の読み込み", LOCAL_IMAGES, (value) => value.length === 2 && value.every((image) => image.state === "shown"));
 }

@@ -2,14 +2,43 @@ import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rm
 import { dirname, join } from "node:path";
 import { copyDefaults } from "../../../../../src/server/agents.ts";
 import { seedHome } from "../seed.ts";
-import { CLAUDE_DIR, FIXTURES, GH_ANSWER, mainCheckout, PROFILE, PUBLIC_HOST, REPO, RUN_DIR, SCRIPTS, type State, STATE_FILE } from "./place.ts";
+import { CLAUDE_DIR, FIXTURES, GH_ANSWER, mainCheckout, PROFILE, PUBLIC_HOST, REPO, RUN_DIR, saveState, SCRIPTS, type State, STATE_FILE } from "./place.ts";
 import { alive, die, freePort, sh, stopProcess } from "./process.ts";
-import { startServer, waitForServer } from "./server.ts";
+import { startServer, stopServer, waitForServer } from "./server.ts";
 
 function stamp(): string {
   const now = new Date();
   const pad = (value: number) => String(value).padStart(2, "0");
   return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+}
+
+function build(script: string): void {
+  const done = sh(["bun", "run", script], { cwd: REPO });
+  if (done.code !== 0) die(`bun run ${script} が失敗した\n${done.stdout}\n${done.stderr}`);
+}
+
+function putFakeClaude(camHome: string): string {
+  const launcher = join(camHome, "bin", PROFILE);
+  mkdirSync(dirname(launcher), { recursive: true });
+  writeFileSync(launcher, `#!/bin/bash\nexport CLAUDE_CONFIG_DIR=${JSON.stringify(CLAUDE_DIR)}\nexec bun ${JSON.stringify(join(SCRIPTS, "fake-claude.ts"))} "$@"\n`);
+  chmodSync(launcher, 0o755);
+  return launcher;
+}
+
+function putAgents(agentsRoot: string): void {
+  const agentsDir = join(agentsRoot, ".claude", "agents");
+  mkdirSync(agentsDir, { recursive: true });
+  copyDefaults(join(REPO, ".claude", "agents"), agentsDir);
+  cpSync(join(SCRIPTS, "..", "seed", "agents"), agentsDir, { recursive: true });
+}
+
+function putFakeGh(): void {
+  const fakeGh = join(RUN_DIR, "bin", "gh");
+  mkdirSync(dirname(fakeGh), { recursive: true });
+  writeFileSync(GH_ANSWER, "fail");
+  // pr view には PR を1つ、pr list には空の一覧を返す。中身が fail なら失敗する。
+  writeFileSync(fakeGh, `#!/bin/bash\nanswer=$(cat ${JSON.stringify(GH_ANSWER)})\nif [ "$answer" = fail ]; then echo "HTTP 502" >&2; exit 1; fi\nif [ "$2" = list ]; then echo "[]"; else echo "$answer"; fi\n`);
+  chmodSync(fakeGh, 0o755);
 }
 
 export async function launch(): Promise<State> {
@@ -20,33 +49,18 @@ export async function launch(): Promise<State> {
   rmSync(RUN_DIR, { recursive: true, force: true });
   mkdirSync(RUN_DIR, { recursive: true });
 
-  const build = sh(["bun", "run", "build"], { cwd: REPO });
-  if (build.code !== 0) die(`bun run build が失敗した\n${build.stdout}\n${build.stderr}`);
-  const siteBuild = sh(["bun", "run", "build:site"], { cwd: REPO });
-  if (siteBuild.code !== 0) die(`bun run build:site が失敗した\n${siteBuild.stdout}\n${siteBuild.stderr}`);
+  build("build");
+  build("build:site");
 
   const records = process.env.COS_VERIFY_RECORDS ?? join(mainCheckout(), "artifacts", "ui-fixture-home");
   const home = join(RUN_DIR, "home");
   const seeded = seedHome({ home, fixturesDir: FIXTURES, records: existsSync(records) ? records : undefined });
 
   const camHome = join(RUN_DIR, "cam");
-  const launcher = join(camHome, "bin", PROFILE);
-  mkdirSync(dirname(launcher), { recursive: true });
-  writeFileSync(launcher, `#!/bin/bash\nexport CLAUDE_CONFIG_DIR=${JSON.stringify(CLAUDE_DIR)}\nexec bun ${JSON.stringify(join(SCRIPTS, "fake-claude.ts"))} "$@"\n`);
-  chmodSync(launcher, 0o755);
-
+  const launcher = putFakeClaude(camHome);
   const agentsRoot = join(RUN_DIR, "agents-root");
-  const agentsDir = join(agentsRoot, ".claude", "agents");
-  mkdirSync(agentsDir, { recursive: true });
-  copyDefaults(join(REPO, ".claude", "agents"), agentsDir);
-  cpSync(join(SCRIPTS, "..", "seed", "agents"), agentsDir, { recursive: true });
-
-  const fakeGh = join(RUN_DIR, "bin", "gh");
-  mkdirSync(dirname(fakeGh), { recursive: true });
-  writeFileSync(GH_ANSWER, "fail");
-  // pr view には PR を1つ、pr list には空の一覧を返す。中身が fail なら失敗する。
-  writeFileSync(fakeGh, `#!/bin/bash\nanswer=$(cat ${JSON.stringify(GH_ANSWER)})\nif [ "$answer" = fail ]; then echo "HTTP 502" >&2; exit 1; fi\nif [ "$2" = list ]; then echo "[]"; else echo "$answer"; fi\n`);
-  chmodSync(fakeGh, 0o755);
+  putAgents(agentsRoot);
+  putFakeGh();
 
   const port = await freePort();
   const sitePort = await freePort();
@@ -77,7 +91,7 @@ export async function launch(): Promise<State> {
     sitePid: site.pid,
     siteUrl,
   };
-  writeFileSync(STATE_FILE, JSON.stringify(state, null, 2));
+  saveState(state);
   mkdirSync(state.evidenceDir, { recursive: true });
 
   await waitForServer(state);
@@ -98,7 +112,7 @@ export async function cleanup(): Promise<void> {
   }
   const state = JSON.parse(readFileSync(STATE_FILE, "utf8")) as State;
   sh(["agent-browser", "--session", state.session, "close"], { timeoutMs: 20_000 });
-  await stopProcess(state.pid, "src/server/index.ts");
+  await stopServer(state);
   await stopProcess(state.sitePid, "site-fixture.ts");
   for (const file of ["server.log", "site.log", "fake-claude.log"]) {
     if (existsSync(join(state.runDir, file)) && existsSync(state.evidenceDir)) cpSync(join(state.runDir, file), join(state.evidenceDir, file));
