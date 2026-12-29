@@ -31,7 +31,7 @@ export function CopyResumeCommand({ link, target }: { link: SessionLink | undefi
       type="button"
       variant="ghost"
       size="xs"
-      className="text-muted-foreground"
+      className="text-muted-foreground @max-[31rem]:px-0.5"
       title={link.command}
       data-testid="copy-resume"
       data-resume-target={target}
@@ -39,8 +39,8 @@ export function CopyResumeCommand({ link, target }: { link: SessionLink | undefi
       data-copied={isCopied}
       onClick={() => copyToClipboard(link.command)}
     >
-      {isCopied ? <CheckIcon aria-hidden /> : <TerminalIcon aria-hidden />}
-      <span aria-live="polite">{isCopied ? "コピーしました" : "端末で続けるコマンドをコピー"}</span>
+      {isCopied ? <CheckIcon aria-hidden /> : <TerminalIcon aria-hidden className="@max-[31rem]:hidden" />}
+      <span aria-live="polite">{isCopied ? "コピーしました" : "ターミナルで続けるコマンドをコピー"}</span>
     </Button>
   );
 }

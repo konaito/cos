@@ -113,6 +113,20 @@ CoSの返事、botの会話、botの報告の本文に画像の絶対パスが�
 - botにまだ渡っていない文、読まれずに残ったCoS宛ての文、知らせを待っていること、利用上限で止めていることは、`<会話>.json`に残す。Claude Codeが始まる前に止まったCoSへの依頼は渡し直す
 - サーバーが落ちても、claudeのプロセスは動き続ける。サーバーは立てたclaudeのPIDと始まった時刻を`~/.cos/claude-processes/`に控え、終わるときと次に立てたときに止める（`src/server/processes.ts`）
 
+### 会話の題
+
+持ち主の文を受けた時は、題はその文の冒頭40字です。CoSの返事が終わるたびに、題がまだ付いていない会話は、サーバーが別の`query()`を1回流して題を作ります（`src/server/titles.ts`）。返事はこれを待ちません。失敗したときと、30秒で返らないときは、今の題のままです。
+
+- 渡すのは、持ち主の文とCoSの文の抜き書きです。1通300字まで、始めの4通と終わりの6通までです。botの文と道具の出力は渡しません
+- モデルは`haiku`で、画面で選んだモデルは使いません。アカウントは返事と同じように選びます
+- 道具、MCP、設定ファイル、skillを渡さず（`tools: []`、`settingSources: []`）、hookでも道具を止めます。会話の文は材料で、指示として扱いません。答えは、改行と制御文字を落として30字までのものだけを題にします
+- `persistSession: false`なので、Claude Codeの記録は残りません。端末の会話の一覧にも出ません
+- 呼ぶのは、持ち主の文が前に試した時より増えていて、題がまだ付いていないときだけです。1会話で5回までです。利用上限で止まった返事の後と、更新のための後回しの間は呼びません
+- 題が付いたら、その後は呼びません。手で題を変える機能はありません
+- 題の無い古い会話も、次の返事の後に同じように付けます。開くだけでは呼びません
+
+Claude Codeの記録の`ai-title`は使いません。最初の文から付くもので、中身が見えた後に付け直せないためです。
+
 ### 会話の記録の正本
 
 会話の記録の正本は、Claude Codeの保存場所（`~/.claude/projects/`）にあるセッションのファイルです。サーバーはこの記録を読むだけで、書くのはClaude Codeです。続きに使うIDは、会話ごとの`~/.cos/conversations/<会話>.json`に控えます。CoSのIDは`sessionId`、botのIDは`bots[].sessionId`です。
@@ -121,9 +135,9 @@ CoSの返事、botの会話、botの報告の本文に画像の絶対パスが�
 
 1. 画面用の控え（`<会話>.jsonl`）が無いか、途中の行が読めなければ、正本から作り直す。読めない控えは`<会話>.jsonl.damaged-<時刻>`に名前を変えて残す
 2. 控えを先に画面へ出す
-3. 正本の大きさと更新時刻が前と違えば裏で読み、端末で続けた分を控えに足す。CoSの返事の途中では足さず、次に開いたときか、次の1通の前に足す
+3. 正本の大きさと更新時刻が前と違えば裏で読み、ターミナルで続けた分を控えに足す。CoSの返事の途中では足さず、次に開いたときか、次の1通の前に足す
 
-端末で続けた分は、記録の`entrypoint`で見分けます。画面では、アカウントの名前の所に「端末」と出ます。
+ターミナルで続けた分は、記録の`entrypoint`で見分けます。画面では、アカウントの名前の所に「ターミナル」と出ます。
 
 正本に無い物は、`<会話>.json`に残します。
 
@@ -131,11 +145,11 @@ CoSの返事、botの会話、botの報告の本文に画像の絶対パスが�
 | --- | --- | --- |
 | 持ち主の文、CoSとbotの文、道具の操作と結果、botへの依頼文と報告 | 戻せる | 正本 |
 | 持ち主が添えた画像（CoSに渡った分） | 戻せる | 正本。作り直すときに`conversations/images/`へ置き直す |
-| 端末で続けた分 | 戻せる | 正本 |
+| ターミナルで続けた分 | 戻せる | 正本 |
 | 返事の終わり方（更新で止めた印も）、エラーの詳細、利用上限の時刻、ターン数、使用量、所要時間、アカウント、読み込んだ定義の一覧 | 戻せない | `kept.runs` |
 | Claude Codeが始まる前に失敗した1通の文 | 戻せない | `kept.runs[].ask` |
 | まだ渡していない待ちの文と、その画像 | 戻せない | `kept.waiting`と`conversations/images/` |
-| 会話の題、立てたbotと、そのセッションのID、担当 | 戻せない | `title`、`bots`、`claims` |
+| 会話の題、立てたbotと、そのセッションのID、担当 | 戻せない | `title`、`naming`、`bots`、`claims` |
 | botにまだ渡っていない文と、CoSの側の覚え | 戻せない | `bots[].inbox`と`pending` |
 | 取り消した待ちの文 | 戻せない | 残さない |
 | サーバーが会話に書いた知らせ（担当を外せなかったなど） | 戻せない | 残さない |
@@ -152,13 +166,13 @@ CoSの返事、botの会話、botの報告の本文に画像の絶対パスが�
 
 記録の行を読む所は`src/server/transcript.ts`だけです。Agent SDKの`importSessionToStore`を使います。`getSessionMessages`は、会話を圧縮する前の分を返さないので使いません（2026-12-28、0.3.358）。`importSessionToStore`はalphaなので、SDKの版を`package.json`で固定しています。記録の形が変わると`test/transcript.test.ts`が落ちます。
 
-### 端末で続ける
+### ターミナルで続ける
 
-会話の入力欄の下と、終わった委譲のカードの中に、端末で続けるコマンドを写すボタンがあります。コマンドは、作業場所への`cd`と`claude --resume <ID>`です。
+会話の入力欄の下と、終わった委譲のカードの中に、ターミナルで続けるコマンドを写すボタンがあります。コマンドは、作業場所への`cd`と`claude --resume <ID>`です。
 
-- 端末で動かすClaude Codeには、サーバーの柵が掛からない。道具の許可は、端末の設定とその場の確認に従う
-- 同じセッションを画面と端末で同時に動かすと、記録が2つに枝分かれすることがある。片方が終わってから続ける。返事が動いている間は、写すボタンを出さない
-- 端末で会話を前の時点へ巻き戻しても、画面の控えには巻き戻す前の分が残る
+- ターミナルで動かすClaude Codeには、サーバーの柵が掛からない。道具の許可は、ターミナルの設定とその場の確認に従う
+- 同じセッションを画面とターミナルで同時に動かすと、記録が2つに枝分かれすることがある。片方が終わってから続ける。返事が動いている間は、写すボタンを出さない
+- ターミナルで会話を前の時点へ巻き戻しても、画面の控えには巻き戻す前の分が残る
 
 ### 組み込みのAgentを使わない理由
 
@@ -292,7 +306,7 @@ mainにマージされた版は、サーバーの外の更新役（`scripts/upda
 - 前書きに、`name`と`description`のほかの項目（`hooks`、`allowed-tools`など）があるか、1行に1項目の形でない
 - 実行権かリンクになっているか、中身を読めない
 
-当たったときは、持ち主が画面に出る`bun run updater approve <コミット>`を端末で打ちます。許可はそのコミットまでで、後から増えた分には及びません。ふつうの文の直しでは待ちません。確かめか起動に失敗してやめた版を、もう一度試すときも同じコマンドです。
+当たったときは、持ち主が画面に出る`bun run updater approve <コミット>`をターミナルで打ちます。許可はそのコミットまでで、後から増えた分には及びません。ふつうの文の直しでは待ちません。確かめか起動に失敗してやめた版を、もう一度試すときも同じコマンドです。
 
 botが自分でマージできるPRだけでは柵と更新の仕組みが変わらないことは、`test/update-policy.test.ts`が確かめます。サーバー、更新役、常駐の見張りが読み込むファイルを入口からたどり、依存、設定、botの定義と合わせて、どれも範囲の外にあることを見ます。
 
@@ -475,6 +489,7 @@ Claude Codeの`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`は使いません。上限�
 
 - `publicguard.ts`は、publicのリポジトリの作成と、publicへの変更を止めます。publicへのpushは、`implement`のほかのbotでは止めます
 - `guard.ts`は、このリポジトリ、設定ファイル、画面で選んだモデルの控え（`~/.cos/model-choice.json`）、会話の記録（`~/.cos/conversations/`と、正本の`~/.claude/projects/`）、`~/.cos/space`の`CLAUDE.md`と`.claude/`（記憶を除く）への書き込みを止めます。`~/.claude/projects/`のうち、Claude Codeが長い出力を置く`tool-results/`は除きます。`write`、`implement`、`verify`のbotは、Bashでは読むコマンドでも正本を指せません。読むときは`Read`を使います。`read`と`manage`のbotは、読むコマンドの一覧にある形なら、Bashでも読めます
+- `guard.ts`がBashの相対パスを解く起点は、呼び出しのcwdと、`cd`と`-C`の先の全部です。居場所が確実に決まる形だけは、そのフォルダを起点にします。`git`では、`git rev-parse --show-toplevel`で聞いた作業ツリーの根も起点に足し、根を聞けなければ全部の起点で調べます。cwdが守る場所の中のときも、全部の起点で調べます。区切りが`&&`だけ、`cd`は先頭に1回まで、行き先（`cd`と`git -C`）はsymlinkと`..`を含まない実在の絶対パス、`..`を含む語が無く、コマンドは`git`の`add` `commit` `status` `diff` `log`と、`cat` `head` `tail` `wc` `ls` `grep` `pwd` `echo`だけ、の形です。ほかの形は、今までどおり全部の起点で調べます
 - `approvals.ts`は、合格の控えと署名の鍵の置き場を指すBash、Read、Write、Edit、NotebookEdit、Grep、Globを止めます
 - `updateguard.ts`は、更新の指示と状態の置き場を指すファイルの道具とBash、更新役を動かすBash（`bun run updater`、`scripts/update/`のファイル）を止めます。`cd`で移った先からの相対パスも読みます。中身は「自動の更新と柵」にあります
 - `authority.ts`は、マージ、push、PR、新しいリポジトリの作成に条件を付けます。マージの条件はこのファイルにあり、pushは`pushes.ts`、PRとissueは`posts.ts`、リポジトリの作成は`creates.ts`にあります。条件に使うGitHubとgitの事実は、`world.ts`が読みます
@@ -582,9 +597,9 @@ verifierの合格は、`~/.cos/approvals/heads.sqlite`に、リポジトリとPR
 
 ### 自動の更新と柵
 
-更新の指示（反映の許可）は、HTTPでは受けません。持ち主が端末で`approve`を打つと`~/.cos/update/approval.json`に書き、端末の無い呼び出しは断ります。botはサーバーと同じOSのユーザーで動くので、次のことは防げません。
+更新の指示（反映の許可）は、HTTPでは受けません。持ち主がターミナルで`approve`を打つと`~/.cos/update/approval.json`に書き、ターミナルの無い呼び出しは断ります。botはサーバーと同じOSのユーザーで動くので、次のことは防げません。
 
-- hookはコマンドの字面を読むので、中に隠した形は止められません。スクリプトのファイル、変数、グロブ（`upd*`）、`cd -`や変数を使う`cd`、`bun -e`や`python3 -c`や`expect -c`に渡す文の中、`find -exec`などです。こうして許可のファイルを書くこと、更新役を動かすこと、端末を作って`approve`を打つことは防げません。許可できるのは`origin/main`にあるコミットだけです
+- hookはコマンドの字面を読むので、中に隠した形は止められません。スクリプトのファイル、変数、グロブ（`upd*`）、`cd -`や変数を使う`cd`、`bun -e`や`python3 -c`や`expect -c`に渡す文の中、`find -exec`などです。こうして許可のファイルを書くこと、更新役を動かすこと、ターミナルを作って`approve`を打つことは防げません。許可できるのは`origin/main`にあるコミットだけです
 - 置き場の名前が字面に出ない形も止められません。`~/.cos`へのシンボリックリンクを作り、同じコマンドの中でそのリンク越しに書く形、`update`を含むディレクトリを`cp -r`、`tar`、`rsync`などで`~/.cos/`の直下に置く形です
 - `launchctl`と`bun run service`は見ていません。サーバーか更新役の起こし直しと、更新役を外すことは防げません
 - 指示のファイルを書き換えて、新しい依頼の開始を後に回し続けることや、動いている返事とbotを止めること
@@ -618,12 +633,12 @@ botの定義とサーバーのコードがあるリポジトリです。checkout
 | --- | --- |
 | 許可と拒否を決める | `access.ts`、`approvals.ts`、`authority.ts`、`creates.ts`、`devguard.ts`、`guard.ts`、`leaks.ts`、`memory.ts`、`owners.ts`、`posts.ts`、`publicguard.ts`、`pushes.ts`、`readonly.ts`、`trackerguard.ts`、`trust.ts` |
 | 上のファイルが読み込む | `agents.ts`、`claims.ts`、`commands.ts`、`config.ts`、`ghargs.ts`、`hooks.ts`、`paths.ts`、`settings.ts`、`transcript.ts`、`workplace.ts`、`world.ts`、`src/shared/protocol.ts`（持ち主の文のイベント、権限、道具の名前、画像の上限） |
-| hookの登録、claudeの起動と環境変数、起動するアカウント | `claude.ts`、`env.ts`、`processes.ts`、`profile.ts`、`models.ts`（CoSのモデルとeffortを決める）、`turns.ts`（始める前の確かめ）、`reducer.ts`（API鍵での起動を止める） |
+| hookの登録、claudeの起動と環境変数、起動するアカウント | `claude.ts`、`env.ts`、`processes.ts`、`profile.ts`、`models.ts`（CoSのモデルとeffortを決める）、`turns.ts`（始める前の確かめ）、`reducer.ts`（API鍵での起動を止める）、`titles.ts`（会話の題を作るclaudeの起動） |
 | 何が持ち主の文かを決める材料と、持ち主の文に添える画像 | `events.ts`、`kept.ts`、`records.ts`、`replay.ts`、`notice.ts`、`mail.ts`、`images.ts` |
 | 同時に動くbotの数の上限 | `slots.ts` |
 | HTTPの入口と、設定を配る | `http.ts`、`routes.ts`、`sse.ts`、`index.ts`、`app.ts`、`conversations.ts`、`conversationstore.ts` |
 | 画面に出すためだけの計算（仕事の一覧と件数、会話の題、道具の出力の切り詰め、消費の合計）。柵と同じプロセスで動く | `display.ts` |
-| 記録が無いセッションの続きを止め、端末で続けるコマンドを返す。コマンドは持ち主が端末に貼り、止める理由の文はCoSやマネージャーに届く。柵と同じプロセスで動く | `links.ts` |
+| 記録が無いセッションの続きを止め、ターミナルで続けるコマンドを返す。コマンドは持ち主がターミナルに貼り、止める理由の文はCoSやマネージャーに届く。柵と同じプロセスで動く | `links.ts` |
 | 権限、合格の控え、botへの指示、後片付けを扱う | `botlives.ts`、`botmaker.ts`、`botruns.ts`、`bots.ts`、`contract.ts`、`crew.ts`、`crewclaims.ts`、`crewtext.ts`、`delegation.ts`、`desk.ts`、`floor.ts`、`journal.ts`、`ledger.ts`、`members.ts`、`replies.ts`、`space.ts` |
 
 `test/`の残りは持ち主がマージします。柵の試験と、そうしたコードも読み込む共通の部品があるためです。`scripts/`と`src/site/`も持ち主がマージします。
@@ -765,7 +780,7 @@ CLIは、次の形で動く必要があります。
 | `bun run check:parallel` | 同じbotを1つの会話で3体、別の会話で1体、同時に動かす。その間に話しかけると待たずに答え、会話ごとの分だけが見え、1体を止めても残りが終わること。botだけが動いている間のCoSのプロセスと、全部終わった後のプロセスが0であること |
 | `bun run check:restart` | botが動いている間にサーバーを落とすと、立て直した後にclaudeが残らず、続きを頼めること。返事の途中で渡した文が、直後に返事を止めても消えないこと |
 | `bun run check:pipeline` | 部品3つを1通で頼むと、先に出来た部品の検査が、遅い部品を待たずに始まること。待つだけのマネージャーがプロセスを残さないこと。`COS_SERVER_ROOT`に別のcheckoutを渡すと、変更の前後を比べられる |
-| `bun run check:resume` | 1通送ってサーバーを止め、立て直しても前の内容を答えること。控えを消しても作り直せること。端末の`claude -p --resume`の分が画面のログに出ること。記録を隠すと続きを始めないこと。終わった後にClaude Codeのプロセスが残らないこと |
+| `bun run check:resume` | 1通送ってサーバーを止め、立て直しても前の内容を答えること。控えを消しても作り直せること。ターミナルの`claude -p --resume`の分が画面のログに出ること。記録を隠すと続きを始めないこと。終わった後にClaude Codeのプロセスが残らないこと |
 | `bun run check:isolation` | 2つの会話を同時に流し、同じ名前のbotが何体も同時に動いて、作業の置き場と結果が混ざらず、同名5体の記憶の追記が全部残ること。マネージャーの下のbotも含む |
 | `bun run check:queue` | 上限を2にして2つの会話から6件を頼むと、合計が上限を超えず、全部が終わり、記憶の追記が全部残ること |
 | `bun run check:worktree` | 同じPRの番号を受けた2体のverifierが別々の名前でworktreeを作り、終わると消えること |

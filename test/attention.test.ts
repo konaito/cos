@@ -110,8 +110,8 @@ describe("確認待ち", () => {
     expect(await kinds(subject)).toEqual(["review"]);
   });
 
-  test("端末で打った文でも消える", async () => {
-    const world: World = { log: events(ask(), replied(), { kind: "user", text: "端末から" }), running: false };
+  test("ターミナルで打った文でも消える", async () => {
+    const world: World = { log: events(ask(), replied(), { kind: "user", text: "ターミナルから" }), running: false };
     expect(await kinds(setup(world))).toEqual([]);
   });
 

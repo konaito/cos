@@ -7,6 +7,7 @@ import type { linkOf } from "./links.ts";
 import type { Letter } from "./mail.ts";
 import type { BotRecord } from "./members.ts";
 import type { ModelChoices } from "./models.ts";
+import type { MakeTitle } from "./titles.ts";
 
 // サーバーを立て直しても要る、CoS の側の覚え。opening は、返事に渡したが Claude Code がまだ始まっていない文。
 // 読まれずに残った文は、会話の記録（run_finished の carried）にある。
@@ -21,6 +22,8 @@ export type RunListeners = {
   turn?: typeof runTurn;
   link?: typeof linkOf;
   models?: ModelChoices;
+  // 無ければ、題は作らない。
+  title?: MakeTitle;
 };
 
 export type CrewPorts = RunListeners & {
@@ -50,7 +53,7 @@ export class Journal {
     else this.append(event);
   }
 
-  // 端末で続けた分を、会話に足す。
+  // ターミナルで続けた分を、会話に足す。
   adopt(events: TimedEvent[]): void {
     for (const { at, body } of events) this.append(body, at);
   }

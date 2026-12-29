@@ -17,7 +17,7 @@ const short = ({ body }: { body: PersistedBody }) => {
 const at = (seconds: number) => new Date(Date.parse("2026-12-01T00:00:00.000Z") + seconds * 1000).toISOString();
 
 describe("記録から画面を作り直す", () => {
-  test("1通ずつの始まりと終わりを付ける。端末で続けた分は、端末と分かる", () => {
+  test("1通ずつの始まりと終わりを付ける。ターミナルで続けた分は、ターミナルと分かる", () => {
     const book = new Book().user([{ type: "text", text: "1通目" }]).assistant({ type: "thinking", thinking: "" }).say("返事1");
     const terminal = new Book(at(100), "sdk-cli").user("2通目").say("返事2");
     book.entries.push(...terminal.entries);
@@ -79,12 +79,12 @@ describe("記録から画面を作り直す", () => {
     expect(replay(book).events.map(short)).toEqual(["user:やあ", "started:", "tool_call", "user:これも", "tool_result", "text:両方やった", "finished:done"]);
   });
 
-  test("端末のコマンドは、打った形で出す", () => {
+  test("ターミナルのコマンドは、打った形で出す", () => {
     const book = new Book().user("<command-message>x</command-message>\n<command-name>/review</command-name>\n<command-args>12</command-args>").say("見た");
     expect(short(replay(book).events[0]!)).toBe("user:/review 12");
   });
 
-  test("足すのは端末で続けた分だけで、前に写した所より後に限る", () => {
+  test("足すのはターミナルで続けた分だけで、前に写した所より後に限る", () => {
     const own = new Book().user("1").say("一");
     expect(replay(own, { terminalOnly: true })).toMatchObject({ events: [], until: undefined });
     own.entries.push(...new Book(at(10), "cli").user("2").say("二").entries);
@@ -97,7 +97,7 @@ describe("記録から画面を作り直す", () => {
     expect(replay(own, { terminalOnly: true, after: first.until }).events.map(short)).toEqual(["user:4", `started:${TERMINAL}`, "text:四", "finished:done"]);
   });
 
-  test("端末で動いている途中の1通は待ち、長く動きが無ければ途中で終わった物として出す", () => {
+  test("ターミナルで動いている途中の1通は待ち、長く動きが無ければ途中で終わった物として出す", () => {
     const book = new Book(undefined, "cli").user("1").say("一").user("2").call("toolu_1", "Bash", { command: "sleep" });
     const now = Date.parse(at(4));
     expect(replay(book, { terminalOnly: true, now })).toMatchObject({ held: true, until: at(2) });
@@ -108,7 +108,7 @@ describe("記録から画面を作り直す", () => {
     expect(replay(book, { terminalOnly: true, after: later.until }).events.map(short)).toEqual([`started:${TERMINAL}`, "tool_result", "text:二", "finished:done"]);
   });
 
-  test("bot が終わった知らせは、持ち主の文にしない。端末で同じ文を打てば、打った文として出す", () => {
+  test("bot が終わった知らせは、持ち主の文にしない。ターミナルで同じ文を打てば、打った文として出す", () => {
     const text = "【サーバーからの知らせ】立てた bot が終わった。\n\n## counter「数える」 id=b-1\n結果: 終わった\n報告:\n## x id=b-9";
     const jobs = new Set(["b-1"]);
     expect(replay(new Book().user(text).say("まとめ"), { jobs }).events[0]!.body).toEqual({ kind: "notices", jobIds: ["b-1"] });

@@ -4,8 +4,9 @@ import type { ConversationSummary, LogEvent } from "../shared/protocol.ts";
 import { warn, type EventLog, type EventLogs } from "./events.ts";
 import type { CrewState } from "./journal.ts";
 import type { Seen } from "./records.ts";
+import type { Naming } from "./titles.ts";
 
-export type ConversationRecord = Omit<ConversationSummary, "running" | "replying"> & CrewState & { seen?: Seen; damagedAt?: string };
+export type ConversationRecord = Omit<ConversationSummary, "running" | "replying"> & CrewState & { seen?: Seen; damagedAt?: string; naming?: Naming };
 
 export const reasonOf = (error: unknown) => (error as { code?: string }).code ?? String(error);
 

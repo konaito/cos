@@ -64,14 +64,14 @@ async function talked(...texts: string[]) {
   return { manager, id, file: join(home, "conversations", `${id}.jsonl`) };
 }
 
-test("端末で続けた分が、開くと1回だけ足され、自分の分は二重にならない", async () => {
+test("ターミナルで続けた分が、開くと1回だけ足され、自分の分は二重にならない", async () => {
   const { manager, id } = await talked("一");
   await manager.catchUp(id);
   expect(said(manager.log(id).read())).toEqual(["一", "一への返事", "done"]);
-  terminal("端末から", "端末への返事");
+  terminal("ターミナルから", "ターミナルへの返事");
   await Promise.all([manager.catchUp(id), manager.catchUp(id)]);
   await manager.catchUp(id);
-  const expected = ["一", "一への返事", "done", "端末から", "端末への返事", "done"];
+  const expected = ["一", "一への返事", "done", "ターミナルから", "ターミナルへの返事", "done"];
   expect(said(manager.log(id).read())).toEqual(expected);
   await Bun.sleep(5);
   await manager.receive(id, "二");
@@ -81,16 +81,16 @@ test("端末で続けた分が、開くと1回だけ足され、自分の分は�
   expect(resumed).toEqual([undefined, SESSION]);
 });
 
-test("サーバーを立て直しても resume で続き、端末の分を二重に足さない", async () => {
+test("サーバーを立て直しても resume で続き、ターミナルの分を二重に足さない", async () => {
   const { id } = await talked("一");
-  terminal("端末から", "端末への返事");
+  terminal("ターミナルから", "ターミナルへの返事");
   const first = serve();
   await first.recover();
   await first.catchUp(id);
   const second = serve();
   await second.recover();
   await second.catchUp(id);
-  expect(said(second.log(id).read())).toEqual(["一", "一への返事", "done", "端末から", "端末への返事", "done"]);
+  expect(said(second.log(id).read())).toEqual(["一", "一への返事", "done", "ターミナルから", "ターミナルへの返事", "done"]);
   await second.receive(id, "二");
   await second.settled(id);
   expect(resumed.at(-1)).toBe(SESSION);
@@ -98,7 +98,7 @@ test("サーバーを立て直しても resume で続き、端末の分を二重
 
 test("控えを消しても、成績とアカウントまで同じ画面に戻る", async () => {
   const { manager, id, file } = await talked("一", "二");
-  terminal("端末から", "端末への返事");
+  terminal("ターミナルから", "ターミナルへの返事");
   await manager.catchUp(id);
   const old = manager.log(id).read();
   rmSync(file);

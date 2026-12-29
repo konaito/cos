@@ -12,6 +12,7 @@ import { keptOf } from "./kept.ts";
 import { blockedBy, linkOf } from "./links.ts";
 import type { BotRecord } from "./members.ts";
 import { newsFrom, rebuild } from "./records.ts";
+import { materialOf, MAX_TITLE_TRIES } from "./titles.ts";
 
 const NEW_TITLE = "新しい会話";
 const MESSAGE_ID = /^[\w-]{1,64}$/;
@@ -50,6 +51,7 @@ export class ConversationManager {
   readonly #opened = new Map<string, Promise<boolean>>();
   readonly #releasing: Promise<void>[] = [];
   readonly #catching = new Map<string, Promise<void>>();
+  readonly #naming = new Map<string, Promise<void>>();
 
   constructor(
     private readonly config: Config,
@@ -155,7 +157,7 @@ export class ConversationManager {
     return { accepted: true, messageId };
   }
 
-  // 外から届いた文を受ける。端末で続けた分を先に会話へ足し、続きを始められないときは、待ちに入れずに理由を返す。
+  // 外から届いた文を受ける。ターミナルで続けた分を先に会話へ足し、続きを始められないときは、待ちに入れずに理由を返す。
   async receive(id: string, text: string, messageId?: string, images?: ImageUpload[]): Promise<SendMessageResponse> {
     if (!this.#store.read(id)) return { accepted: false, reason: "会話が無い" };
     if (messageId !== undefined && this.#accepted(id, messageId)) return { accepted: true, messageId };
@@ -263,13 +265,13 @@ export class ConversationManager {
     return true;
   }
 
-  // 端末で続けた分を足す。返事の途中では、いまの返事が切れて見えるので足さない。
+  // ターミナルで続けた分を足す。返事の途中では、いまの返事が切れて見えるので足さない。
   catchUp(id: string): Promise<void> {
     const known = this.#catching.get(id);
     if (known) return known;
-    // 端末の分を読めないことを、持ち主の文を受けない理由にしない。
+    // ターミナルの分を読めないことを、持ち主の文を受けない理由にしない。
     const catching = this.#catchUp(id)
-      .catch((error: unknown) => this.#store.warnOnce(id, `端末で続けた分を読めなかった（${reasonOf(error)}）。この会話の画面には出ていないことがある`, error))
+      .catch((error: unknown) => this.#store.warnOnce(id, `ターミナルで続けた分を読めなかった（${reasonOf(error)}）。この会話の画面には出ていないことがある`, error))
       .finally(() => this.#catching.delete(id));
     this.#catching.set(id, catching);
     return catching;
@@ -301,7 +303,11 @@ export class ConversationManager {
     const crew = new Crew(id, this.config, {
       log: this.log(id),
       load: () => this.#store.read(id) ?? {},
-      save: (patch) => this.#store.save({ ...this.#store.read(id)!, ...patch, ...(patch.lastStatus ? { updatedAt: new Date().toISOString() } : {}) }),
+      save: (patch) => {
+        this.#store.save({ ...this.#store.read(id)!, ...patch, ...(patch.lastStatus ? { updatedAt: new Date().toISOString() } : {}) });
+        // 返事が終わるたびに、題が要るかを見る。利用上限で止まった直後は呼ばない。
+        if (patch.lastStatus && patch.lastStatus !== "usage_limit") this.#name(id);
+      },
       ...this.listeners,
     });
     if (this.#crews.size === 0) {
@@ -311,6 +317,33 @@ export class ConversationManager {
     }
     this.#crews.set(id, crew);
     return crew;
+  }
+
+  // 題を作る。返事は待たせず、失敗しても今の題のままにする。
+  #name(id: string): void {
+    const make = this.listeners.title;
+    if (!make || this.#naming.has(id) || floorOf(this.config).gate.holding) return;
+    const naming = (async () => {
+      const before = this.#store.read(id)?.naming;
+      if (before?.done || (before?.tries ?? 0) >= MAX_TITLE_TRIES) return;
+      const { material, asks } = materialOf(this.log(id).read());
+      // 持ち主の文が増えていなければ、中身は変わっていないので呼ばない。
+      if (asks <= (before?.asks ?? 0)) return;
+      const title = await make(material).catch((error: unknown) => {
+        console.error(`会話 ${id} の題を作れなかった: ${String(error)}`);
+        return undefined;
+      });
+      const tries = (before?.tries ?? 0) + 1;
+      this.#store.save({ ...this.#store.read(id)!, ...(title ? { title, naming: { tries, asks, done: true as const } } : { naming: { tries, asks } }) });
+    })()
+      .catch((error: unknown) => console.error(`会話 ${id} の題を残せなかった: ${String(error)}`))
+      .finally(() => this.#naming.delete(id));
+    this.#naming.set(id, naming);
+  }
+
+  // 作っている途中の題を待つ。
+  async named(id: string): Promise<void> {
+    await this.#naming.get(id);
   }
 
   #summary({ id, title, createdAt, updatedAt, lastStatus }: ConversationRecord): ConversationSummary {

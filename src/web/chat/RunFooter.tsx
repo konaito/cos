@@ -1,6 +1,6 @@
 import { ShimmerLabel } from "@/components/assistant-ui/elements/surfaces";
 import { Notice, type NoticeTone } from "../components/Notice.tsx";
-import { formatDuration } from "../lib/format.ts";
+import { formatDuration, profileLabel } from "../lib/format.ts";
 import { jobsOf } from "../model/queries.ts";
 import type { RunItem } from "../model/timeline.ts";
 
@@ -70,7 +70,7 @@ export function RunMeta({ run }: { run: RunItem }) {
     run.durationMs !== undefined ? formatDuration(run.durationMs) : undefined,
     run.turns !== undefined ? `${run.turns}ターン` : undefined,
     run.model,
-    run.profile,
+    profileLabel(run.profile),
   ].filter((fact): fact is string => Boolean(fact));
   if (facts.length === 0) return null;
   return (

@@ -23,7 +23,7 @@ test("まだ動いていない会話は止めない", async () => {
   expect(blockedBy(link)).toBeUndefined();
 });
 
-test("記録があれば、端末で続けるコマンドを返す", async () => {
+test("記録があれば、ターミナルで続けるコマンドを返す", async () => {
   write();
   const link = await linkOf(place.space, SESSION);
   expect(link).toEqual({ state: "present", sessionId: SESSION, command: `cd '${place.space}' && claude --resume ${SESSION}` });

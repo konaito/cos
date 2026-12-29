@@ -133,8 +133,21 @@ export async function driveChat(run: Run): Promise<void> {
   await driveModelPicker(run);
   await driveDrafts(run);
   await driveImages(run);
+  await driveTitle(run);
   run.noErrors();
   run.offline();
+}
+
+// 返事の後に別の呼び出しで作った題が、開いたままの一覧に出て、立て直さなくても API に残る。
+async function driveTitle(run: Run): Promise<void> {
+  const { browser, state } = run;
+  await run.newConversation();
+  await run.send("題の確かめをする");
+  const id = await run.createdId();
+  await run.status("done");
+  await browser.until("一覧の題", probe<string>(`document.querySelector('[data-conversation-link="${id}"]')?.textContent ?? ""`), (text) => text.includes("偽の題"));
+  run.same("返事の後に、一覧の題が変わる", (await api<ConversationSummary>(state, `/api/conversations/${id}`)).title, "偽の題");
+  browser.screenshot("12-title");
 }
 
 const DRAFT_KEYS = probe<string[]>(`Object.keys(localStorage).filter((key) => key.startsWith("cos.draft:")).sort()`);
