@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { plist, tunnelConfig, tunnelOf } from "../scripts/service/files.ts";
+import { dirname, join } from "node:path";
+import { plist } from "../scripts/service/files.ts";
 import { CappedLog } from "../scripts/service/log.ts";
 import { afterExit, EMPTY_HISTORY, HOUR_MS, MAX_EXITS_PER_HOUR, STABLE_MS } from "../scripts/service/policy.ts";
 
@@ -42,13 +42,46 @@ test("ログは上限を超えると1世代だけ残して作り直す", () => {
   rmSync(dir, { recursive: true });
 });
 
-test("トンネルは Access の検証を必須にし、ほかの Host を流さない", () => {
-  const config = tunnelConfig(4517, "/x/cred.json", tunnelOf({ tunnelId: "t-1", apiHost: "cos-api.example.com", accessTeam: "team", apiAccessAud: "aud-1" }));
-  expect(config).toContain("service: http://127.0.0.1:4517\n    originRequest:\n      access:\n        required: true");
-  expect(config).toContain("- hostname: cos-api.example.com");
-  expect(config).toContain("\nprotocol: http2\n");
-  expect(config.trimEnd()).toEndWith("- service: http_status:404");
-  expect(() => tunnelOf({ apiHost: "cos-api.example.com" })).toThrow("tunnelId");
+// 本物の LaunchAgents と launchd に触らないように、写した checkout を、空の HOME と偽のコマンドで動かす。
+test("前の版の設定キーが残っていても、service install all は入る", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "cos-install-"));
+  const repo = join(dir, "repo");
+  const source = join(import.meta.dir, "..");
+  cpSync(join(source, "scripts", "service"), join(repo, "scripts", "service"), { recursive: true });
+  cpSync(join(source, "src", "server", "settings.ts"), join(repo, "src", "server", "settings.ts"));
+  symlinkSync(join(source, "node_modules"), join(repo, "node_modules"));
+  mkdirSync(join(repo, "dist", "web"), { recursive: true });
+  writeFileSync(join(repo, "dist", "web", "index.html"), "");
+
+  const home = join(dir, "home");
+  const agents = join(home, "Library", "LaunchAgents");
+  mkdirSync(agents, { recursive: true });
+  const old = { siteOrigin: "https://cos.example.com", apiHost: "cos-api.example.com", accessTeam: "team", apiAccessAud: "aud", tunnelId: "t-1" };
+  writeFileSync(join(dir, "config.json"), JSON.stringify({ service: old }));
+
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  // launchctl print が失敗すると、止まったと読む。
+  for (const [name, body] of [["launchctl", '[ "$1" != print ]'], ["plutil", "exit 0"], ["lsof", "exit 1"]] as const) {
+    writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`);
+    chmodSync(join(bin, name), 0o755);
+  }
+  const path = `${bin}:${dirname(process.execPath)}:/usr/bin:/bin`;
+  expect(Bun.which("launchctl", { PATH: path })).toBe(join(bin, "launchctl"));
+  const proc = Bun.spawn([process.execPath, "run", join(repo, "scripts", "service", "cli.ts"), "install", "all", "--name", "cos-test", "--port", "4599"], {
+    env: { PATH: path, HOME: home, COS_HOME: join(dir, "cos"), COS_CONFIG: join(dir, "config.json") },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+  expect([await proc.exited, err]).toEqual([0, ""]);
+  expect(out).toContain("local.cos-test.server");
+  expect(out).toContain("local.cos-test.update");
+  const server = readFileSync(join(agents, "local.cos-test.server.plist"), "utf8");
+  expect(server).toContain("<key>COS_PORT</key><string>4599</string>");
+  for (const gone of ["COS_PUBLIC_HOSTS", "COS_ALLOWED_ORIGINS", "example.com"]) expect(server).not.toContain(gone);
+  expect(existsSync(join(home, ".cloudflared"))).toBe(false);
+  rmSync(dir, { recursive: true });
 });
 
 test("LaunchAgent は launchd に起こし直させない", () => {

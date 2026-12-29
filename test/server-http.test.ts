@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { App } from "../src/server/app.ts";
 import { loadConfig } from "../src/server/config.ts";
 import { createFetch } from "../src/server/http.ts";
-import { SERVER_HEADER } from "../src/shared/protocol.ts";
 import { ROOT } from "./support.ts";
 
 let home: string;
@@ -23,12 +22,34 @@ const get = (path: string, headers: Record<string, string> = {}) => {
   return fetch(new Request(`http://${host}${path}`, { headers: { host, ...headers } }));
 };
 
-test("処理が投げても、理由の入った 500 を、CoS の見出しつきで返す", async () => {
+test("処理が投げても、理由の入った 500 を返す", async () => {
   writeFileSync(app.config.settingsFile, "{");
   const response = await get("/api/bots");
   expect(response.status).toBe(500);
-  expect(response.headers.get(SERVER_HEADER)).toBe("1");
   expect(((await response.json()) as { error: string }).error).toContain("config.json");
+});
+
+test("前の版の設定キーと環境変数があっても起動でき、外の Host と Origin は通さない", async () => {
+  const old = { siteOrigin: "https://cos.example.com", apiHost: "cos-api.example.com", accessTeam: "team", apiAccessAud: "aud", tunnelId: "t-1", drainAfterMinutes: 5 };
+  writeFileSync(join(home, "config.json"), JSON.stringify({ service: old }));
+  const env = { COS_PUBLIC_HOSTS: old.apiHost, COS_ALLOWED_ORIGINS: `${old.siteOrigin},http://127.0.0.1.example.com:80,http://127.0.0.1:5174` };
+  const before = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
+  Object.assign(process.env, env);
+  try {
+    app = new App(loadConfig({ home, space: join(home, "space"), settingsFile: join(home, "config.json"), agentsRoot: ROOT }));
+  } finally {
+    for (const [key, value] of Object.entries(before)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+  fetch = createFetch(app, join(home, "web"));
+  const from = async (origin: string) => (await get("/api/state", { origin })).status;
+  expect((await get("/api/state")).status).toBe(200);
+  expect((await get("/api/state", { host: old.apiHost })).status).toBe(403);
+  expect(await from(old.siteOrigin)).toBe(403);
+  expect(await from("http://127.0.0.1.example.com:80")).toBe(403);
+  expect(await from("http://127.0.0.1:5174")).toBe(200);
 });
 
 async function stream(id: string, lastEventId?: string): Promise<string> {

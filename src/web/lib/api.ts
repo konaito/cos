@@ -3,7 +3,6 @@ import {
   eventsPath,
   messagesPath,
   toolPath,
-  UNREACHABLE_CODE,
   type BotDetail,
   type BotSummary,
   type CancelMessageResponse,
@@ -11,6 +10,8 @@ import {
   type ConversationSummary,
   type ModelChoice,
   type ModelSettings,
+  type Permit,
+  type PermitDecision,
   type SendMessageRequest,
   type SendMessageResponse,
   type ServerState,
@@ -26,52 +27,37 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
-    readonly code?: string,
   ) {
     super(message);
   }
 }
 
-class SessionExpiredError extends Error {
-  constructor() {
-    super("ログインの期限が切れました");
-  }
-}
+export type ConnectionProblem = "unreachable";
 
-export type ConnectionProblem = "unreachable" | "session_expired";
-
-// Cloudflare の手前の失敗。サーバーに届いたかは分からない。
-const GATEWAY_STATUS = new Set([502, 504, 522, 524]);
+// 間に立つ中継（dev:web の proxy など）の失敗。サーバーに届いたかは分からない。
+const GATEWAY_STATUS = new Set([502, 504]);
 // 返事の来ない送信を待ち続けると、後の文が送れず、取り消しもできない。
 const SEND_TIMEOUT_MS = 120_000;
 
 export function connectionProblem(reason: unknown): ConnectionProblem | undefined {
-  if (reason instanceof SessionExpiredError) return "session_expired";
   if (reason instanceof TypeError) return "unreachable";
-  if (reason instanceof ApiError && (reason.code === UNREACHABLE_CODE || GATEWAY_STATUS.has(reason.status))) return "unreachable";
+  if (reason instanceof ApiError && GATEWAY_STATUS.has(reason.status)) return "unreachable";
   return undefined;
 }
 
 async function toApiError(response: Response): Promise<ApiError> {
-  const body = (await response.json().catch(() => undefined)) as { error?: string; code?: string } | undefined;
-  return new ApiError(response.status, body?.error ?? `HTTP ${response.status}`, body?.code);
-}
-
-// Cloudflare Access のログインが切れると、API はログイン画面への転送を返す。追うと CORS で落ち、切断と見分けられない。
-async function request(path: string, init: RequestInit): Promise<Response> {
-  const response = await fetch(path, { ...init, redirect: "manual" });
-  if (response.type === "opaqueredirect") throw new SessionExpiredError();
-  return response;
+  const body = (await response.json().catch(() => undefined)) as { error?: string } | undefined;
+  return new ApiError(response.status, body?.error ?? `HTTP ${response.status}`);
 }
 
 async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
-  const response = await request(path, { signal, headers: { accept: "application/json" } });
+  const response = await fetch(path, { signal, headers: { accept: "application/json" } });
   if (!response.ok) throw await toApiError(response);
   return (await response.json()) as T;
 }
 
 async function post(path: string, body: unknown, signal?: AbortSignal): Promise<Response> {
-  return request(path, {
+  return fetch(path, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
@@ -84,7 +70,7 @@ async function unsure<T>(work: Promise<T>): Promise<T> {
   try {
     return await work;
   } catch (reason) {
-    if (reason instanceof SessionExpiredError || reason instanceof TypeError) throw reason;
+    if (reason instanceof TypeError) throw reason;
     throw new TypeError(`サーバーの返事を受け取れなかった（${String(reason)}）`);
   }
 }
@@ -107,6 +93,8 @@ export const api = {
   models: (signal?: AbortSignal) => get<ModelSettings>("/api/models", signal),
   attention: (signal?: AbortSignal) => get<AttentionState>("/api/attention", signal),
   ack: (body: AckRequest) => postJson<AttentionState>("/api/attention/ack", body),
+  permits: (signal?: AbortSignal) => get<Permit[]>("/api/permits", signal),
+  decidePermit: (id: string, allow: boolean) => postJson<Permit[]>(`/api/permits/${id}`, { allow } satisfies PermitDecision),
   chooseModel: (choice: ModelChoice) => postJson<ModelSettings>("/api/models", choice),
 
   createConversation: () => postJson<ConversationSummary>("/api/conversations", {}),
@@ -114,7 +102,7 @@ export const api = {
   // 送った画像を、入力欄に戻せる形で読み直す。
   image: async (src: string): Promise<string> => {
     if (src.startsWith("data:")) return src;
-    const response = await request(src, {});
+    const response = await fetch(src);
     if (!response.ok) throw await toApiError(response);
     return dataUrl(await response.blob());
   },

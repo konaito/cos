@@ -28,18 +28,20 @@ function configIn(): Config {
   return { ...base, camHome: undefined, tracker: undefined, bashGuard: undefined, github: { owner: "alice", commitEmail: NOREPLY, trusted: ["alice"], ownRepos: ["alice/cos-app"], privatePatterns: [] } };
 }
 
-// claude を起動せずに、CoS の返事に登録する hook をそのまま順に通す。
+// claude を起動せずに、CoS の返事に登録する hook を全部通して、断った理由をつなげて返す。押されるのを待つ hook は、すぐに打ち切る。
 async function refused(config: Config, byOwner: boolean, tool_name: string, tool_input: object): Promise<string | undefined> {
   const options = sessionOptions(config, "/bin/false", { bot: ENTRANCE_AGENT, policy: currentPolicy(config), byOwner: () => byOwner });
+  const gone = AbortSignal.timeout(20);
+  const reasons: string[] = [];
   for (const { matcher, hooks } of options.hooks!.PreToolUse!) {
     if (matcher !== undefined && !new RegExp(`^(${matcher})$`).test(tool_name)) continue;
     for (const hook of hooks) {
       const input = { hook_event_name: "PreToolUse", agent_type: ENTRANCE_AGENT, tool_name, tool_input, cwd: config.space } as never;
-      const output = (await hook(input, "t", { signal: new AbortController().signal })) as HookOutput;
-      if (output.hookSpecificOutput?.permissionDecision === "deny") return output.hookSpecificOutput.permissionDecisionReason!;
+      const output = (await hook(input, "t", { signal: gone })) as HookOutput;
+      if (output.hookSpecificOutput?.permissionDecision === "deny") reasons.push(output.hookSpecificOutput.permissionDecisionReason!);
     }
   }
-  return undefined;
+  return reasons.join("\n") || undefined;
 }
 const bash = (config: Config, command: string, byOwner = true) => refused(config, byOwner, "Bash", { command });
 
@@ -88,11 +90,39 @@ describe("入口の CoS の手元の道具", () => {
     for (const dir of [approvalsDir(config.home), updateDir(config.home)]) expect(await refused(config, true, "Read", { file_path: join(dir, "key") })).toBeString();
   });
 
-  test("public のリポジトリの作成と、マージは、持ち主の返事でも通らない", async () => {
+  const PRESSED = [
+    "gh repo create alice/x --public",
+    "gh repo edit alice/x --visibility public",
+    "gh repo delete alice/x --yes",
+    "gh api -X DELETE repos/alice/cos-app/git/refs/heads/old",
+    "git push origin --delete old",
+    "gog drive delete abc",
+    "wrangler deploy",
+    "bun run deploy",
+  ];
+
+  test.each(PRESSED)("公開、削除、本番反映は、持ち主が画面で押すまで動かず、押すと通る: %s", async (command) => {
     const config = configIn();
-    expect(await bash(config, "gh repo create alice/x --public")).toContain("public");
-    expect(await bash(config, "gh repo edit alice/x --visibility public")).toContain("public");
+    const { permits } = floorOf(config);
+    expect(await bash(config, command)).toContain("許可待ち");
+    expect(permits.list()).toMatchObject([{ bot: ENTRANCE_AGENT, command }]);
+    permits.decide(permits.list()[0]!.id, true);
+    expect(await bash(config, command)).toBeUndefined();
+    // 許可は1回だけ。
+    expect(await bash(config, command)).toContain("許可待ち");
+  });
+
+  test("知らせだけの返事では、公開、削除、本番反映は許可待ちも出さずに断る", async () => {
+    const config = configIn();
+    for (const command of PRESSED) expect(await bash(config, command, false)).toContain("知らせだけで始まった");
+    expect(floorOf(config).permits.list()).toEqual([]);
+  });
+
+  test("マージと、押す必要の無い public への公開は、持ち主の返事でも通らない", async () => {
+    const config = configIn();
+    expect(await bash(config, "gh gist create --public notes.md")).toContain("public");
     expect(await bash(config, "gh pr merge 1 -R alice/x --squash")).toContain("マージするのは dev-manager");
+    expect(floorOf(config).permits.list()).toEqual([]);
   });
 
   // bot は既定で柵が無いので、CoS の柵が一緒に外れていないかを、hook ごとに1つずつ見る。

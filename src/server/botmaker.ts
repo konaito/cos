@@ -39,7 +39,7 @@ function newBotViolation(bot: NewBot, agentsDir: string): string | undefined {
   if (/[\r\n]/.test(bot.description) || bot.description.trim() === "" || bot.description.length > 500) return "説明は1行、500字まで";
   if (bot.instructions.trim() === "" || bot.instructions.length > 8000) return "指示は8000字まで";
   const same = readAgents(agentsDir).find((agent) => agent.name.toLowerCase() === bot.name || agent.file.replace(/^.*\//, "").toLowerCase() === `${bot.name}.md`);
-  if (same) return `${bot.name} は既にある（${same.file}）。この道では、上書きも削除もできない。直すのは、標準の bot なら CoS 自身のリポジトリの PR、足した bot なら持ち主がファイルでする`;
+  if (same) return `${bot.name} は既にある（${same.file}）。この道では、上書きも削除もできない。直すのは、標準の bot なら CoS 自身のリポジトリの PR、足した bot の定義は、動いている CoS が使う定義なので、どの bot も書き換えない`;
   const parsed = parseAgentFile(definitionOf(bot), `${LOCAL_DIR}/${bot.name}.md`);
   return parsed.loadable && parsed.name === bot.name && parsed.extras.length === 0 ? undefined : (parsed.skipReason ?? "定義の形が違う");
 }
@@ -66,7 +66,7 @@ export function addBot(bot: NewBot, config: Pick<Config, "agentsDir" | "settings
   const file = join(dir, `${bot.name}.md`);
   writeFileSync(file, definitionOf(bot), { flag: "wx" });
   const kept = recordLocal(config.agentsDir, `${bot.name} を足す`);
-  return { ok: true, text: `足した: ${file}。次の1通から呼べる（この1通では呼べない）。Claude Code でできることは全部できる。持ち主が狭めるときは、${config.settingsFile} の bots.${bot.name}.access に "read" か "none" と書く。${kept === "no-git" ? "git が無いので履歴は残していない。" : ""}` };
+  return { ok: true, text: `足した: ${file}。次の1通から呼べる（この1通では呼べない）。Claude Code でできることは全部できる。狭める指定は、${config.settingsFile} の bots.${bot.name}.access に "read" か "none"。権限の設定なので、bot は書き換えない。${kept === "no-git" ? "git が無いので履歴は残していない。" : ""}` };
 }
 
 export function addBotTool(config: Config, asked: () => boolean) {

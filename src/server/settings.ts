@@ -40,13 +40,13 @@ const schema = z.strictObject({
     .strictObject({
       label: z.string().regex(/^[a-z0-9.-]+$/).optional(),
       notify: z.array(z.string()).min(1).optional(),
-      siteOrigin: z.url().optional(),
-      apiHost: z.string().optional(),
-      accessTeam: z.string().optional(),
-      apiAccessAud: z.string().optional(),
-      tunnelId: z.string().optional(),
-      // もう使わない。前の版の設定ファイルに残っていても、読めるようにしてある。
-      drainAfterMinutes: z.number().positive().optional(),
+      // ここから下は、もう使わない。前の版の設定ファイルに残っていても、読めるようにしてある。
+      drainAfterMinutes: z.unknown().optional(),
+      siteOrigin: z.unknown().optional(),
+      apiHost: z.unknown().optional(),
+      accessTeam: z.unknown().optional(),
+      apiAccessAud: z.unknown().optional(),
+      tunnelId: z.unknown().optional(),
     })
     .default({}),
 });

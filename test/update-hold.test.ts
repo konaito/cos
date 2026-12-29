@@ -34,8 +34,8 @@ const temp = () => {
 };
 
 // started が false の1体は、Claude Code が始まる前の状態で script を待つ。
-function world(script: Script, root = temp(), started: (request: TurnRequest) => boolean = () => true, tracker?: Config["tracker"]) {
-  const config: Config = { ...loadConfig({ home: root, space: join(root, "space"), settingsFile: join(root, "config.json"), agentsRoot: join(import.meta.dir, "..") }), camHome: undefined, tracker, bashGuard: undefined };
+function world(script: Script, root = temp(), started: (request: TurnRequest) => boolean = () => true, tracker?: Config["tracker"], maxBots?: number) {
+  const config: Config = { ...loadConfig({ home: root, space: join(root, "space"), settingsFile: join(root, "config.json"), agentsRoot: join(import.meta.dir, "..") }), camHome: undefined, tracker, bashGuard: undefined, maxBots };
   const turns: TurnRequest[] = [];
   const turn = async (_config: Config, request: TurnRequest): Promise<TurnResult> => {
     turns.push(request);
@@ -457,17 +457,18 @@ describe("更新のために止めて、続きから動かす", () => {
   });
 
   test("空きを待っている bot と、まだ始まっていない bot も失わない", async () => {
+    // 上限を8にして、9体目を空き待ちにする。
     const before = world(async (turn) => {
       if (turn.bot !== "cos") return work(turn);
       for (let n = 1; n <= 9; n++) await turn.use("start_bot", { ...START, title: `${n}`, prompt: `依頼${n}` });
-    });
+    }, undefined, undefined, undefined, 8);
     const { id } = before.manager.create();
     before.manager.send(id, "頼む");
     await until(() => before.turns.length === 9 && !before.manager.get(id)!.replying);
     before.pause();
     await until(() => !before.manager.busy());
     const got: string[] = [];
-    const after = world(async (turn) => void (turn.bot === "cos" || got.push(turn.text)), copyOf(before.root));
+    const after = world(async (turn) => void (turn.bot === "cos" || got.push(turn.text)), copyOf(before.root), undefined, undefined, 8);
     await after.manager.recover();
     await until(() => got.length === 9 && !after.manager.busy());
     expect(got.filter((text) => text === RESUME_TEXT)).toHaveLength(8);

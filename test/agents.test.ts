@@ -165,15 +165,10 @@ describe("待ち受けの検査", () => {
     expect(hostAllowed(null, 4517)).toBe(false);
   });
 
-  test("公開の Host は、設定した名前と完全に一致するときだけ受け付ける", () => {
-    const hosts = ["cos-api.example"];
-    expect(hostAllowed("cos-api.example", 4517, hosts)).toBe(true);
-    expect(hostAllowed("127.0.0.1:4517", 4517, hosts)).toBe(true);
-    expect(hostAllowed("cos-api.example", 4517)).toBe(false);
-    expect(hostAllowed("cos-api.example:4517", 4517, hosts)).toBe(false);
-    expect(hostAllowed("x.cos-api.example", 4517, hosts)).toBe(false);
-    expect(hostAllowed("cos-api.example.evil", 4517, hosts)).toBe(false);
-    expect(hostAllowed(null, 4517, hosts)).toBe(false);
+  test("外の名前や、手元に似せた名前の Host は受け付けない", () => {
+    for (const host of ["cos-api.example", "cos-api.example:4517", "127.0.0.1.example:4517", "x.localhost:4517", "localhost.evil:4517", "127.0.0.1", "localhost"]) {
+      expect([host, hostAllowed(host, 4517)]).toEqual([host, false]);
+    }
   });
   test("書き込みは許した Origin からだけ", () => {
     const allowed = ["http://127.0.0.1:4517"];

@@ -27,15 +27,21 @@ export type Grant = {
   scripts: string[];
   notes?: string;
   memoryDir?: string;
+  // 定義の cos-access: research。Web と手元を読むだけで、コマンドも動かさない。
+  research?: boolean;
 };
 
 // 入口の CoS、名前が重なった定義、どれか分からない呼び出し。
 const NOTHING: Grant = { access: "none", fenced: true, tracker: "none", scripts: [] };
 
+// 調べものの役は、定義で決まる。設定では狭められるが、広げられない。
+const researches = (agent: AgentFile) => agent.origin === "default" && agent.declaredAccess === "research";
+
 function levelOf(agent: AgentFile, setting: BotSettings["access"]): Pick<Grant, "access" | "fenced"> {
   const declared = agent.origin === "default" && DEFAULT_ACCESS.has(agent.declaredAccess ?? "") ? (agent.declaredAccess as BotAccess) : undefined;
   if (agent.entrance) return { access: declared ?? "none", fenced: true };
   if (setting !== undefined && NARROWED.has(setting)) return { access: setting as BotAccess, fenced: true };
+  if (researches(agent)) return { access: "read", fenced: true };
   if (setting === "fenced") return { access: declared ?? (agent.origin === "local" ? "write" : "none"), fenced: true };
   return { access: declared !== undefined && ROLES.has(declared) ? declared : "write", fenced: false };
 }
@@ -56,6 +62,7 @@ export class Policy {
       const settings = Object.hasOwn(bots, agent.name) ? bots[agent.name] : undefined;
       this.#grants.set(agent.name, {
         ...levelOf(agent, settings?.access),
+        research: researches(agent),
         tools: agent.tools,
         tracker: agent.origin === "default" && (agent.declaredTracker === "read" || agent.declaredTracker === "claim") ? agent.declaredTracker : "none",
         scripts: settings?.scripts ?? [],
@@ -92,7 +99,7 @@ export function toolViolation(tool: string, input: unknown, cwd: string, bot: st
   if (DELEGATION.has(tool)) return `組み込みの ${tool} は使わない。bot を立てるのは start_bot`;
   if (bot === ENTRANCE_AGENT && isMain) return entranceViolation(tool, byOwner);
   if (tool === ADD_BOT_TOOL) return "bot を足せるのは入口の CoS だけ";
-  const { access, fenced, tools, memoryDir } = policy.of(bot);
+  const { access, fenced, tools, memoryDir, research } = policy.of(bot);
   if (LEADING.has(tool)) return access === "manage" ? undefined : `${bot ?? "この bot"} は、ほかの bot を呼べない`;
   if (!fenced) return undefined;
   if (access === "write" || access === "implement" || access === "verify") return undefined;
@@ -106,6 +113,8 @@ export function toolViolation(tool: string, input: unknown, cwd: string, bot: st
     if (memoryDir !== undefined && target !== "" && isInside(memoryDir, target, cwd)) return undefined;
     return `${tool} はファイルを書く道具。${bot} が書けるのは自分の記憶だけ`;
   }
+  // Skill は、読み込むときにコマンドを動かせる。
+  if (research && (tool === "Bash" || tool === "Skill")) return `${bot} は調べものの bot。Web と手元を読むだけで、コマンドは動かさない`;
   return READER_TOOLS.has(tool) ? undefined : `${bot} に ${tool} は許されていない`;
 }
 

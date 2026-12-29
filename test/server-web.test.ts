@@ -1,5 +1,4 @@
 import { afterEach, expect, test } from "bun:test";
-import { relay } from "../src/site/lib/relay.ts";
 import { api, ApiError, connectionProblem } from "../src/web/lib/api.ts";
 import { Outbox } from "../src/web/model/outbox.ts";
 import { ConversationStore } from "../src/web/model/store.ts";
@@ -17,7 +16,7 @@ const respond = (response: () => Response | Promise<Response>) => {
 const failure = () => api.send("c-1", "m-1", "一").then(() => undefined, (reason: unknown) => reason);
 
 test("手前の中継の失敗と、途中で切れた返事は、同じ ID で送り直せる失敗にする", async () => {
-  for (const status of [502, 504, 522, 524]) {
+  for (const status of [502, 504]) {
     respond(() => new Response("<html>", { status }));
     expect(connectionProblem(await failure())).toBe("unreachable");
   }
@@ -56,7 +55,7 @@ test("手前の失敗の後は、同じ ID で送り直す", async () => {
   const ids: string[] = [];
   globalThis.fetch = (async (_url: string, init: RequestInit) => {
     ids.push((JSON.parse(String(init.body)) as { messageId: string }).messageId);
-    return ids.length === 1 ? new Response("<html>", { status: 522 }) : Response.json({ accepted: true, messageId: "m-1" }, { status: 202 });
+    return ids.length === 1 ? new Response("<html>", { status: 502 }) : Response.json({ accepted: true, messageId: "m-1" }, { status: 202 });
   }) as unknown as typeof fetch;
   const done = Promise.withResolvers<void>();
   let made = 0;
@@ -142,9 +141,4 @@ test("サーバーが始めから流し直すと言ったら、画面は前に�
   await Bun.sleep(60);
   expect(texts()).toEqual(["作り直した一"]);
   store.stop();
-});
-
-test("中継先の設定が URL でなくても、つながらないとして返す", async () => {
-  const response = await relay(new Request("https://site.example/api/state"), { apiOrigin: "api.example", clientId: "a", clientSecret: "b" });
-  expect(response.status).toBe(503);
 });

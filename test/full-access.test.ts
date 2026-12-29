@@ -45,7 +45,7 @@ describe("設定を書いていない bot の起動", () => {
   // 柵が止める操作の細かい例は各柵の試験にある。ここは、柵の hook が付かないことを見る。
   const calls: [string, object][] = [
     ["Bash", { command: "touch /tmp/outside" }],
-    ["Write", { file_path: join(root, "config.json") }],
+    ["Write", { file_path: join(root, "notes.json") }],
     ["Write", { file_path: join(ROOT, "README.md") }],
     ["WebFetch", { url: "https://github.com/alice/open/issues/1" }],
     ["Skill", { skill: "gog" }],
@@ -63,16 +63,22 @@ describe("設定を書いていない bot の起動", () => {
     expect(await through(optionsOf("progress"), "general-purpose", "Bash", { command: "touch a" })).toBeUndefined();
   });
 
-  test.each(["none", "read", "fenced"])("設定で %s にした bot は、定義の tools と柵が効く", (access) => {
-    const options = optionsOf("progress", { bots: { progress: { access } } });
+  // 利用者の設定を読むと、利用者のスキル、plugin、hook、MCP が、柵の外から入る。
+  const narrowed = ["none", "read", "fenced"].flatMap((access) => ["progress", "implementer", "verifier", "dev-manager"].map((bot) => [bot, access] as const));
+  test.each(narrowed)("%s を設定で %s にすると、定義の tools と柵が効き、利用者の物を読まない", (bot, access) => {
+    const options = optionsOf(bot, { bots: { [bot]: { access } } });
     expect(options.agents).toBeUndefined();
     expect(options.hooks!.PreToolUse!.length).toBeGreaterThan(5);
+    expect(options.settingSources).toEqual(["project"]);
+    expect(options.strictMcpConfig).toBe(true);
+    expect(options.env!.CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS).toBe("1");
   });
 
   test("入口の CoS は、利用者の設定と MCP を読まず、道具を広げない", () => {
     const options = optionsOf("cos");
     expect(options.settingSources).toEqual(["project"]);
     expect(options.strictMcpConfig).toBe(true);
+    expect(options.env!.CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS).toBe("1");
     expect(options.agents).toBeUndefined();
   });
 });
