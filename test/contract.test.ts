@@ -27,6 +27,17 @@ test("設定にある追記は、その bot にだけ渡す", () => {
   expect(placeFor("implementer", "a1")).not.toContain("索引");
 });
 
+test("定義の指示が薄い bot にも、役割の説明を渡す", () => {
+  const described = rules.agents.find((agent) => agent.name === "researcher")!;
+  expect(placeFor("researcher", "a1")).toContain(`あなたの役割（定義の説明）: ${described.description}`);
+});
+
+test("役割の守り方は、担当の台帳や GitHub の設定が無くても載る", () => {
+  const text = botContract({ space: "/s", projectsDir: "/p", github: { trusted: [], ownRepos: [], privatePatterns: [] } });
+  expect(text).toContain("## 役割の守り方");
+  expect(text).toContain("役割の外の仕事は、できる権限と道具があってもやらない");
+});
+
 test("持ち主の値が設定に無ければ、GitHub に書けないことを伝える", () => {
   const text = botContract({ space: "/s", projectsDir: "/p", github: { trusted: [], ownRepos: [], privatePatterns: [] } });
   expect(text).toContain("設定に無い");
