@@ -55,7 +55,7 @@ describe("サーバーの立て直し", () => {
       ({
         github,
         repo: async () => ({ nameWithOwner: "alice/closed", visibility: "PRIVATE", isFork: false, defaultBranch: "main" }),
-        pr: async () => ({ state: "OPEN", isDraft: false, author: "alice", crossRepository: false, base: "main", head, checks: [{ name: "test", state }], changedFiles: 1, closes: [] }),
+        pr: async () => ({ state: "OPEN", isDraft: false, author: "alice", crossRepository: false, base: "main", head, checks: [{ name: "test", state }], closes: [] }),
       }) as unknown as World;
     const merge = async (setup: World, head = HEAD) => {
       const command = `gh pr merge 3 -R alice/closed --squash --match-head-commit ${head} --author-email ${NOREPLY}`;

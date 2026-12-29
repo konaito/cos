@@ -267,7 +267,7 @@ class Round {
     for (const [name, cmd] of steps) {
       const label = cmd.slice(1).join(" ");
       this.options.log(`確かめる ${short(target)}: bun ${label}`);
-      // 依存の導入は、持ち主がマージした package.json と bun.lock だけで決まる。導入した後は、依存と控えに書かせない。
+      // 依存の導入は、main に入った package.json と bun.lock だけで決まる。導入した後は、依存と控えに書かせない。
       const confined = async () => exec(this.options.confine(cmd, { stage: this.stage, scratch: sandbox, home: this.options.home }), this.stage, { ...env, [CONFINED]: "1" });
       const { code, out } = await (name === "install" ? exec(cmd, this.stage, env) : confined()).catch((error) => ({ code: 1, out: String(error) }));
       if (code === 0) continue;
