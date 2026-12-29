@@ -1,12 +1,12 @@
 import { ChevronRightIcon, FileTextIcon, GlobeIcon, SearchIcon, TerminalIcon, WrenchIcon, type LucideIcon } from "lucide-react";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { mono, ShimmerLabel } from "@/components/assistant-ui/elements/surfaces";
+import { ShimmerLabel } from "@/components/assistant-ui/elements/surfaces";
 import { TaskCard, type TaskCardState } from "@/components/assistant-ui/elements/task-card";
 import { ToolCall } from "@/components/assistant-ui/elements/tool-call";
-import { cn } from "@/lib/utils";
 import { firstLine, formatDuration, pretty, STATUS_LABEL, summarizeInput, toolLabel } from "../lib/format.ts";
 import { Link, paths } from "../lib/router.tsx";
 import { useNow } from "../lib/useResource.ts";
+import { ScrollLine } from "../components/ScrollLine.tsx";
 import { childJobs, hasJob, type Job, type JobStatus, type JobStep, type Step, type ToolStep } from "../model/timeline.ts";
 import { Markdown } from "./Markdown.tsx";
 import { CopyResumeCommand, JobSessionsContext } from "./SessionLink.tsx";
@@ -48,10 +48,21 @@ function toolState(step: ToolStep, jobRunning: boolean): "running" | "ok" | "err
   return step.isError ? "error" : "ok";
 }
 
+// 流れで省かれた入力は、カードを開くか、1行の箱を読もうとしたときに全文を読む。
+function useToolLine(step: ToolStep, open: boolean) {
+  const [wanted, setWanted] = useState(false);
+  const { detail, state, retry } = useToolDetail(step, open || wanted);
+  const want = (deliberate: boolean) => {
+    setWanted(true);
+    if (deliberate && state === "failed") retry();
+  };
+  return { detail, state, retry, line: { text: summarizeInput(detail.input), more: step.omitted === true, onWant: want } };
+}
+
 export function ToolStepView({ step, running }: { step: ToolStep; running: boolean }) {
   const [open, setOpen] = useState(false);
   const state = toolState(step, running);
-  const { detail, state: detailState, retry } = useToolDetail(step, open);
+  const { detail, state: detailState, retry, line } = useToolLine(step, open);
   return (
     <ToolCall
       data-tool-id={step.id}
@@ -60,7 +71,9 @@ export function ToolStepView({ step, running }: { step: ToolStep; running: boole
       data-tool-detail={detailState}
       label={toolLabel(step.name)}
       activeLabel={toolLabel(step.name)}
-      query={summarizeInput(step.input)}
+      query={line.text}
+      queryMore={line.more}
+      onQueryWant={line.onWant}
       request={pretty(detail.input)}
       notice={<ToolDetailNotice state={detailState} onRetry={retry} />}
       result={detail.output ?? (state === "running" ? "実行中です" : "結果は記録されていません")}
@@ -97,16 +110,19 @@ type OwnStep = Exclude<Step, JobStep>;
 function LiveStep({ step, active }: { step: OwnStep; active: boolean }) {
   if (step.kind === "text") return <p className="line-clamp-4 break-words">{firstLine(step.text, 160)}</p>;
   if (step.kind === "message") return <p className="line-clamp-4 break-words">追加の指示 {firstLine(step.text, 160)}</p>;
+  return <LiveTool step={step} active={active} />;
+}
+
+function LiveTool({ step, active }: { step: ToolStep; active: boolean }) {
   const Icon = TOOL_ICON[step.name] ?? WrenchIcon;
+  const { line } = useToolLine(step, false);
   return (
-    <div className="flex items-start gap-2">
-      <Icon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+    <div className="flex items-center gap-2">
+      <Icon aria-hidden className="size-3.5 shrink-0" />
       <ShimmerLabel active={active} className="shrink-0">
         {toolLabel(step.name)}
       </ShimmerLabel>
-      <span className={cn(mono, "bg-foreground/[0.06] text-foreground/70 line-clamp-4 min-w-0 rounded-md px-1.5 py-0.5 break-all")}>
-        {summarizeInput(step.input)}
-      </span>
+      <ScrollLine {...line} />
     </div>
   );
 }
