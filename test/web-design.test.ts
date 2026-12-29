@@ -50,8 +50,11 @@ const SURFACES = [
   ["sidebar", "sidebar-active"],
 ];
 
+// お知らせの丸と、開いた窓の箱の地。
+const NOTICES = ["background", "sidebar", "popover"].flatMap((under) => ["warning-muted", "destructive-muted"].map((tint) => [under, tint]));
+
 const TEXT: [string, string[][]][] = [
-  ["foreground", SURFACES],
+  ["foreground", [...SURFACES, ...NOTICES]],
   ["muted-foreground", SURFACES],
   ["primary-foreground", [["primary"]]],
   ["link", [["background"], ["card"], ["muted"]]],
@@ -63,8 +66,8 @@ const PARTS: [string, string[][]][] = [
   ["input", [["background"], ["card"], ["sidebar"]]],
   ["ring", [...SURFACES, ["card", "accent"]]],
   ["success", [["background"], ["card"], ["muted"]]],
-  ["warning", [["background"], ["sidebar"], ["sidebar", "sidebar-active"], ["background", "warning-muted"]]],
-  ["destructive", [["sidebar"], ["sidebar", "sidebar-active"]]],
+  ["warning", [["background"], ["sidebar"], ["sidebar", "sidebar-active"], ["background", "warning-muted"], ["sidebar", "warning-muted"], ["popover", "warning-muted"]]],
+  ["destructive", [["sidebar"], ["sidebar", "sidebar-active"], ["background", "destructive-muted"], ["sidebar", "destructive-muted"], ["popover", "destructive-muted"]]],
   ["link", [["sidebar"], ["sidebar", "sidebar-active"]]],
 ];
 
