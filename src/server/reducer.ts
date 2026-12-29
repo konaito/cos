@@ -1,6 +1,8 @@
 import type { SDKMessage, TerminalReason } from "@anthropic-ai/claude-agent-sdk";
 import { AGENT_TOOL_NAMES, LEAD_TOOLS, type EventBody, type LimitInfo, type RunStatus, type RunUsage } from "../shared/protocol.ts";
+import { ApiFailure, isTransient } from "./apifailure.ts";
 import { clip, usageOf, type ModelUsage } from "./display.ts";
+import { redact } from "./redact.ts";
 
 const SUBSCRIPTION_KEY_SOURCES = new Set(["none", "oauth"]);
 // 利用上限は再試行を待たずに止める。過負荷（529）は利用枠と関係が無いので、ほかの一時的なエラーと同じに扱う。
@@ -16,7 +18,8 @@ const FATAL_ASSISTANT_ERRORS = new Set([
   "cloud_credential_error",
   "overloaded",
 ]);
-const MAX_TRANSIENT_RETRIES = 3;
+// 待っても直らない種類は、ここで打ち切る。一時的な種類は Claude Code が諦めるまで待つ。
+const MAX_LASTING_RETRIES = 3;
 // 持ち主が次にできること。ここに無い種類は、API の文をそのまま出す。
 const ERROR_HINTS: Partial<Record<string, string>> = {
   authentication_failed: "ログインが切れているか、使えない。動かしたアカウントでログインし直す",
@@ -96,6 +99,11 @@ function blockText(content: unknown): string {
     .join("\n");
 }
 
+function madeProgress(message: SDKMessage): boolean {
+  if (message.type === "assistant") return message.error === undefined;
+  return message.type === "user" || (message.type === "stream_event" && message.event.type === "content_block_delta");
+}
+
 export class MessageReducer {
   sessionId?: string;
   model?: string;
@@ -118,10 +126,18 @@ export class MessageReducer {
   private compactError?: string;
   private writesLost?: string;
   private artifacts = new Set<string>();
+  private readonly apiFailure: ApiFailure;
 
-  constructor(private readonly now: () => number = Date.now) {}
+  constructor(private readonly now: () => number = Date.now) {
+    this.apiFailure = new ApiFailure(now);
+  }
+
+  get apiError(): string | undefined {
+    return this.apiFailure.describe();
+  }
 
   handle(message: SDKMessage): Reduced {
+    if (madeProgress(message)) this.apiFailure.clear();
     for (const uuid of (message as { user_message_uuids?: string[] }).user_message_uuids ?? []) this.read.add(uuid);
     switch (message.type) {
       case "system":
@@ -165,14 +181,18 @@ export class MessageReducer {
       this.writesLost = undefined;
     }
     if (this.compactError !== undefined && this.outcome && this.outcome.status !== "done") {
-      this.outcome.detail = [this.outcome.detail, `会話の圧縮に失敗した: ${this.compactError}`].filter(Boolean).join("\n");
+      this.outcome.detail = [this.outcome.detail, `会話の圧縮に失敗した: ${redact(this.compactError)}`].filter(Boolean).join("\n");
       this.compactError = undefined;
     }
   }
 
   fail(status: RunStatus, detail: string, limit?: LimitInfo): void {
     if (this.outcome && this.outcome.status !== "done") return;
-    this.outcome = { status, detail, limit, text: this.lastText };
+    this.outcome = { status, detail: this.explained(status, detail), limit, text: this.lastText };
+  }
+
+  private explained(status: RunStatus, detail: string): string {
+    return redact([detail, status === "error" ? this.apiError : undefined].filter(Boolean).join("\n"));
   }
 
   // 途中で止まった bot が、そこまでに作った PR、issue、worktree。
@@ -255,12 +275,11 @@ export class MessageReducer {
       this.limited(`API が ${message.error}（${message.error_status ?? "応答なし"}）を返した`);
       return STOP;
     }
-    if (message.attempt > MAX_TRANSIENT_RETRIES) {
-      const hint = message.error === "overloaded" ? "。API が混み合っている（利用上限ではない）。少し待ってから送り直す" : "";
-      this.fail("error", `一時的なエラー（${message.error}）が${MAX_TRANSIENT_RETRIES}回続いたので止めた${hint}`);
-      return STOP;
-    }
-    return NOTHING;
+    const lasting = !isTransient(message) && message.attempt > MAX_LASTING_RETRIES;
+    this.apiFailure.retried(message, lasting);
+    if (!lasting) return NOTHING;
+    this.fail("error", `${message.error} のエラーが${MAX_LASTING_RETRIES}回のやり直しでも直らないので止めた`);
+    return STOP;
   }
 
   private rateLimitEvent(info: Extract<SDKMessage, { type: "rate_limit_event" }>["rate_limit_info"]): Reduced {
@@ -270,7 +289,8 @@ export class MessageReducer {
     return STOP;
   }
 
-  private limited(message: string): void {
+  private limited(raw: string): void {
+    const message = redact(raw);
     this.fail("usage_limit", message, { ...this.rateLimit, message });
   }
 
@@ -286,7 +306,10 @@ export class MessageReducer {
 
   private assistant(message: Extract<SDKMessage, { type: "assistant" }>): Reduced {
     const content = message.message.content as unknown as ContentBlock[];
-    if (message.error) return this.refused(message.error, blockText(content));
+    if (message.error) {
+      this.apiFailure.refused(message as unknown as Parameters<ApiFailure["refused"]>[0]);
+      return this.refused(message.error, blockText(content));
+    }
     const jobId = message.parent_tool_use_id ?? undefined;
     if (jobId === undefined && message.message.id !== this.lastResponse) {
       this.lastResponse = message.message.id;
@@ -423,7 +446,7 @@ export class MessageReducer {
         reason ? UNFINISHED[reason] : undefined,
         (message.errors ?? []).join(" / "),
       ];
-      this.outcome = { status: "error", detail: detail.filter(Boolean).join("\n"), text, turns: this.turns };
+      this.outcome = { status: "error", detail: this.explained("error", detail.filter(Boolean).join("\n")), text, turns: this.turns };
     }
     this.outcome!.usage = usage;
     return NOTHING;

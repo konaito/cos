@@ -25,7 +25,7 @@ export type AttentionState = {
   running: { bots: number; replies: number; waiting: number };
 };
 
-// 新しく増えた分。並びと印を分けるだけで、古くなっても消さない。
+// 新しく増えた分。並びを分けるだけで、古くなっても消さない。
 export const FRESH_MS = 24 * 60 * 60_000;
 export const isFresh = (item: AttentionItem, now = Date.now()) => now - Date.parse(item.since) < FRESH_MS;
 

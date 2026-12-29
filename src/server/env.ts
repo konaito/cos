@@ -20,5 +20,7 @@ export function sessionEnv(source: Record<string, string | undefined>, keepLogin
     CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS: "1",
     CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1",
     CLAUDE_CODE_FORK_SUBAGENT: "0",
+    // 数分の切断をまたぐため、Claude Code が受け付ける上限にする（既定は10回で約3分）。
+    CLAUDE_CODE_MAX_RETRIES: "15",
   };
 }
