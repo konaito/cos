@@ -1,9 +1,12 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { CONFINED } from "../scripts/update/confine.ts";
 import { currentPolicy, sessionOptions } from "../src/server/claude.ts";
 import { loadConfig, type Config } from "../src/server/config.ts";
+import { CHECK, confinement } from "../src/server/confine.ts";
+import { denyAgentsDirWrites } from "../src/server/guard.ts";
 import { prepareSpace } from "../src/server/space.ts";
 import { ROOT, type HookOutput } from "./support.ts";
 
@@ -59,11 +62,31 @@ function session(bot = "implementer", { started = true } = {}) {
   return { env, shell, denied, bash: async (command: string) => (await denied(command)) ?? shell(command) };
 }
 
+// sessionOptions は ps を起動する。更新役の隔離の中でも流せるように、判定だけを組み立てる。
+function judge() {
+  const confined = confinement(config);
+  const hook = denyAgentsDirWrites(policy, config, confined?.covers);
+  return {
+    start: () => Bun.spawnSync([confined!.env.CLAUDE_CODE_SHELL_PREFIX!, CHECK], { env: { ...process.env, ...confined!.env } }).exitCode,
+    denied: async (command: string) => {
+      const input = { hook_event_name: "PreToolUse", agent_type: "implementer", tool_name: "Bash", tool_input: { command }, cwd: space } as never;
+      const output = (await hook(input, "t", { signal: new AbortController().signal })) as HookOutput;
+      return output.hookSpecificOutput?.permissionDecision === "deny" ? output.hookSpecificOutput.permissionDecisionReason! : undefined;
+    },
+  };
+}
+
+// 更新役の隔離の中では、sandbox-exec をもう一度使えない。
+const nested = process.env[CONFINED] !== undefined;
 const NEW = join(top, "new-project");
 const ID = "-c user.name=t -c user.email=t@example.com";
 
-describe.skipIf(process.platform !== "darwin")("worktree の指示ファイルを触る、ふだんのコマンド", () => {
-  const { bash } = session();
+describe.skipIf(process.platform !== "darwin" || nested)("worktree の指示ファイルを触る、ふだんのコマンド", () => {
+  let { bash } = {} as ReturnType<typeof session>;
+  beforeAll(() => {
+    ({ bash } = session());
+  });
+
   test.each([
     ["; でつなぐ", `cd ${tree}; cat CLAUDE.md; git log --oneline -1`, "project-text"],
     ["パイプ", `cd ${tree} && cat CLAUDE.md | head -5`, "project-text"],
@@ -80,8 +103,12 @@ describe.skipIf(process.platform !== "darwin")("worktree の指示ファイル�
   });
 });
 
-describe.skipIf(process.platform !== "darwin")("守る場所には、どの形でも届かない", () => {
-  const { bash, denied, shell } = session();
+describe.skipIf(process.platform !== "darwin" || nested)("守る場所には、どの形でも届かない", () => {
+  let { bash, shell } = {} as ReturnType<typeof session>;
+  beforeAll(() => {
+    ({ bash, shell } = session());
+  });
+
   const via = (dir: string, rest: string) => `D=${dir}; cd $D; ${rest}`;
   const reaches: Record<string, string> = {
     直接: `cat ${space}/CLAUDE.md`,
@@ -120,6 +147,19 @@ describe.skipIf(process.platform !== "darwin")("守る場所には、どの形�
   test("記憶と作業の置き場には書ける", () => {
     expect(shell(via(space, "mkdir -p .claude/agent-memory work/a && echo m > .claude/agent-memory/m && echo w > work/a/CLAUDE.md && cat .claude/agent-memory/m work/a/CLAUDE.md"))).toBe("m\nw\n");
   });
+});
+
+describe.skipIf(process.platform !== "darwin")("包みが効いているときの判定", () => {
+  let { denied } = {} as ReturnType<typeof judge>;
+  beforeAll(() => {
+    const judged = judge();
+    judged.start();
+    denied = judged.denied;
+  });
+
+  test("区別できない形は、包みにゆずる", async () => {
+    expect(await denied(`cd ${tree}; cat CLAUDE.md`)).toBeUndefined();
+  });
 
   test("行き先が分かる形は、理由をつけて hook が止める", async () => {
     expect(await denied(`cd ${space}; cat CLAUDE.md`)).toContain("指示の置き場");
@@ -135,10 +175,14 @@ describe.skipIf(process.platform !== "darwin")("守る場所には、どの形�
 
 describe("包みが効くと確かめられないとき", () => {
   test("始まりの確かめが届いていなければ、いままでどおり止める", async () => {
+    expect(await judge().denied(`cd ${tree}; cat CLAUDE.md`)).toContain("指示の置き場");
+  });
+
+  test.skipIf(nested)("会話の始まりでも、確かめが届くまでは止める", async () => {
     expect(await session("implementer", { started: false }).denied(`cd ${tree}; cat CLAUDE.md`)).toContain("指示の置き場");
   });
 
-  test("Bash を書き込みに使えない bot は包まない", () => {
+  test.skipIf(nested)("Bash を書き込みに使えない bot は包まない", () => {
     expect(session("progress").env.CLAUDE_CODE_SHELL_PREFIX).toBeUndefined();
   });
 });

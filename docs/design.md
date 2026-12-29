@@ -808,4 +808,5 @@ CLIは、次の形で動く必要があります。
 | `bun run check:limits` | 時間、ターン数、止めるボタンで返事とbotが止まり、Claude Codeのプロセスが残らないこと |
 | `bun run check:update` | 本物のbotが道具を使っている途中で更新役の指示を出し、サーバーを立て直すと、頼み直さなくても続きから終わり、報告が1回だけ届くこと |
 | `bun test test/update*.test.ts` | 作り物のoriginで、早送り、見送り、確認の失敗、巻き戻し、待つ側の差分でコードを動かさないこと。botが動いている最中の更新を、本物のサーバーと偽のclaudeで最初から最後まで通すこと。確かめの隔離。launchdは差し替える |
+| `bun test test/confine.test.ts` | 「Bashの包み」を本物の`sandbox-exec`で動かし、守る場所に届かないこと。`sandbox-exec`は入れ子にできないので、更新役の隔離の中では、包みを使う試験を飛ばし、hookの判定だけを流す |
 | `.claude/skills/verify-cos/` | 画面を通した確かめ |
