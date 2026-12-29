@@ -93,6 +93,16 @@ enum Check {
         }
     }
 
+    static var fullScreenToggles = 0
+
+    // 本当にフルスクリーンにすると本人の画面を奪うので、届いた回数だけを数える。
+    static func countFullScreenToggles() {
+        swizzle(NSWindow.self, #selector(NSWindow.toggleFullScreen(_:))) { _ in
+            let block: @convention(block) (AnyObject, AnyObject?) -> Void = { _, _ in fullScreenToggles += 1 }
+            return block
+        }
+    }
+
     static func useFakeInputMethod() {
         typealias Handle = @convention(c) (AnyObject, Selector, NSEvent, @escaping @convention(block) (Bool) -> Void) -> Void
         let selector = NSSelectorFromString("handleEventByInputMethod:completionHandler:")
@@ -105,10 +115,10 @@ enum Check {
         }
     }
 
-    static func key(_ characters: String, _ code: UInt16, _ modifiers: NSEvent.ModifierFlags = []) -> NSEvent {
+    static func key(_ characters: String, _ code: UInt16, _ modifiers: NSEvent.ModifierFlags = [], ignoring: String? = nil) -> NSEvent {
         NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,
-            windowNumber: app.window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters,
+            windowNumber: app.window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: ignoring ?? characters,
             isARepeat: false, keyCode: code)!
     }
 
@@ -176,6 +186,25 @@ enum Check {
         await snapshot("1-composed")
 
         inputMethod = nil
+        countFullScreenToggles()
+        await js("window.fullScreenKeys = 0; window.takeFullScreen = false; addEventListener('keydown', (e) => { if (!(e.metaKey && e.ctrlKey && e.key === 'f')) return; fullScreenKeys++; if (takeFullScreen) e.preventDefault() }, true)")
+        let pressFullScreen = {
+            let event = key("\u{06}", 3, [.command, .control], ignoring: "f")
+            if !app.window.performKeyEquivalent(with: event) { NSApp.sendEvent(event) }
+        }
+        let pageKeys = { await js("return fullScreenKeys") as? Int ?? -1 }
+        for count in 1...2 {
+            pressFullScreen()
+            _ = await wait(3) { fullScreenToggles == count }
+        }
+        let seen = await pageKeys()
+        expect("入力欄にいるときの ⌃⌘F は、ページを通って2回ともフルスクリーンの切り替えに届く", fullScreenToggles == 2 && seen == 2, "切り替え=\(fullScreenToggles) ページ=\(seen)")
+        await js("takeFullScreen = true")
+        pressFullScreen()
+        _ = await wait(3) { await pageKeys() == 3 }
+        await pause(1)
+        expect("ページが ⌃⌘F を止めると、切り替わらない", fullScreenToggles == 2, fullScreenToggles)
+        await js("takeFullScreen = false")
         expect("⌘A と ⌘C が効く", command("a") && command("c"))
         expect("写した文が入る", await wait(3) { NSPasteboard(name: .general).string(forType: .string) == "日本語" })
         expect("本人のクリップボードには触らない", NSPasteboard.general.string(forType: .string) != "日本語")

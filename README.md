@@ -194,6 +194,8 @@ bun run build:mac --install  # 作って /Applications に入れる
 
 入れた後に開く先を変えるときは、`defaults write local.cos.mac url http://127.0.0.1:4600`を打って、アプリを開き直します。`defaults delete local.cos.mac url`で元に戻ります。
 
+⌃⌘F（表示メニューの「フルスクリーンにする」）で、フルスクリーンに出入りします。
+
 CoSの外へのリンクは、既定のブラウザで開きます。窓を閉じると、アプリも終わります。
 
 `mac/check.sh <URL>`は、送信、貼り付け、変換の確定、再読み込み、プロセスの停止からの復帰を、窓を前に出さずに確かめます。文を送るので、verify-cosの`launch`が立てた検証用のサーバーのURLを渡します。このときに作るアプリは`dist/mac-check/DevCoS.app`です。持ち主が使うCoSと見分けられるように、名前は`DevCoS`、アイコン（`mac/devcos.svg`）は青い地に黄色い`DEV`の帯です。
