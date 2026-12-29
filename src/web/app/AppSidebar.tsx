@@ -8,7 +8,8 @@ import {
   SidebarHeader,
   SidebarRail,
 } from "@/components/ui/sidebar";
-import { ATTENTION_LABEL, type AttentionItem } from "../../shared/attention.ts";
+import type { AttentionItem } from "../../shared/attention.ts";
+import { ATTENTION_NAME } from "../components/AttentionMark.tsx";
 import type { BotSummary, ConversationSummary } from "../../shared/protocol.ts";
 import { STATUS_LABEL } from "../lib/format.ts";
 import { Link, navigate, paths, type Route } from "../lib/router.tsx";
@@ -29,7 +30,7 @@ function toEntry(conversation: ConversationSummary, runningBots: number, items: 
     running: conversation.running,
     runningBots,
     problem: QUIET_STATUS.has(status) ? undefined : STATUS_LABEL[status],
-    attention: items[0] && { kind: items[0].kind, label: items.map((item) => ATTENTION_LABEL[item.kind]).join("、") },
+    attention: items[0] && { kind: items[0].kind, label: items.map((item) => ATTENTION_NAME[item.kind]).join("、") },
   };
 }
 

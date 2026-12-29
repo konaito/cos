@@ -4,6 +4,7 @@ import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, openSync, rea
 import { createServer, type AddressInfo } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { copyDefaults } from "../../../../src/server/agents.ts";
+import type { AttentionState } from "../../../../src/shared/attention.ts";
 import type { BotDetail, BotSummary, ConversationSessions, ConversationSummary, LogEvent, ModelSettings, ServerState } from "../../../../src/shared/protocol.ts";
 import { DRAFT_TTL_MS } from "../../../../src/web/model/drafts.ts";
 import { heavyConversation, HEAVY_END, INPUT_END, OUTPUT_END, OWN_TOOL } from "./heavy.ts";
@@ -2301,6 +2302,117 @@ const PANEL_LAYOUT = `(() => { const panel = document.querySelector('[data-part=
 type Badge = { count: number | null; top: string; unsure: boolean; title: string } | null;
 type Entry = { key: string; kind: string; check: string; href: string };
 
+const unreadIn = async (state: State, id: string) =>
+  (await api<AttentionState>(state, "/api/attention")).items.some((item) => item.kind === "review" && item.conversationId === id);
+
+// 画面を開かずに、bot と CoS の返事が終わって未読になるのを待つ。
+async function finishedElsewhere(run: Run, id: string): Promise<void> {
+  const deadline = Date.now() + 90_000;
+  while ((await api<ConversationSummary>(run.state, `/api/conversations/${id}`)).running || !(await unreadIn(run.state, id))) {
+    if (Date.now() > deadline) throw new Error(`会話 ${id} が未読にならない`);
+    await sleep(250);
+  }
+}
+
+// 裏のタブは、ページの中で visibilityState を差し替えて作る。ページを読み込み直すと戻る。
+const HIDE_TAB = `(Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" }), true)`;
+const SHOW_TAB = `(delete document.visibilityState, document.visibilityState === "visible")`;
+const END_GAP = `(() => { const view = document.querySelector('[data-slot="aui_thread-viewport"]'); return view ? { overflow: view.scrollHeight - view.clientHeight, gap: view.scrollHeight - view.clientHeight - view.scrollTop } : { overflow: 0, gap: 0 }; })()`;
+type EndGap = { overflow: number; gap: number };
+// 画面が既読にするまでの時間（0.5秒を2回）より十分に長く待つ。
+const UNREAD_HOLD_MS = 2500;
+
+async function driveRead(run: Run, id: string): Promise<void> {
+  const { browser, state } = run;
+  const link = (target: string) => `[data-conversation-link="${target}"]`;
+  const rowUnread = (target: string) => `document.querySelector('${link(target)} [data-attention-mark]')?.getAttribute("aria-label")?.includes("未読") === true`;
+  const reviews = `Number(document.querySelector('[data-attention-count="review"]')?.textContent ?? 0)`;
+  const stays = async (step: string, target: string) => {
+    await sleep(UNREAD_HOLD_MS);
+    run.check(step, (await unreadIn(state, target)) && browser.eval<boolean>(rowUnread(target)));
+  };
+  const goes = async (step: string, target: string) => {
+    await browser.until<boolean>(step, rowUnread(target), (value) => !value);
+    run.check(step, !(await unreadIn(state, target)));
+  };
+  const panel = (shown: boolean) => browser.until<boolean>("一覧の開閉", `document.querySelector('[data-part="attention-panel"]') !== null`, (value) => value === shown);
+
+  // 裏のタブで開いても読んでいない。表に出して末尾が見えると読む。
+  browser.open("/");
+  await browser.until<boolean>("一覧に会話が出る", `document.querySelector('${link(id)}') !== null`, (value) => value);
+  browser.eval<boolean>(HIDE_TAB);
+  browser.click(link(id));
+  await browser.until<Root>("会話の読み込み", ROOT, (root) => root?.id === id && root.loaded === "true");
+  await stays("裏のタブで開いている間は、未読のまま", id);
+
+  // 一覧のシートが被さっている間も読んでいない。
+  browser.click('[data-testid="attention-button"]');
+  await panel(true);
+  browser.eval<boolean>(SHOW_TAB);
+  await sleep(UNREAD_HOLD_MS);
+  run.check("対応待ちの一覧が被さっている間は、未読のまま", await unreadIn(state, id));
+  const before = browser.eval<{ reviews: number; count: number }>(`({ reviews: ${reviews}, count: ${ATTENTION}.count })`);
+  browser.press("Escape");
+  await panel(false);
+  await goes("開いて末尾が見えると、行の未読の印が消える", id);
+  const after = await browser.until<{ reviews: number; count: number; title: string }>("見出しの数", `({ reviews: ${reviews}, count: ${ATTENTION}.count, title: document.title })`, (value) => value.count === before.count - 1);
+  run.check("見出しの未読の数とタブの題も1つ減る", after.reviews === before.reviews - 1 && after.title.startsWith(`(${after.count}) `), JSON.stringify({ before, after }));
+  browser.screenshot("02-read");
+
+  // 読んだ後の新しい完了は、また未読になる。狭い画面でアクティビティが被さっていれば読んでいない。
+  await run.send("同時に2件頼む");
+  await run.newConversation();
+  await finishedElsewhere(run, id);
+  await browser.until<boolean>("また未読の印が出る", rowUnread(id), (value) => value);
+  run.check("既読の後に終わった仕事は、また未読になる", true);
+  browser.eval<boolean>(HIDE_TAB);
+  browser.click(link(id));
+  await browser.until<Root>("会話の読み込み", ROOT, (root) => root?.id === id && root.loaded === "true");
+  // 低い画面では、重ねたアクティビティが返事の末尾まで隠す。
+  browser.viewport(390, 500, 2);
+  await sleep(500);
+  run.openActivity();
+  browser.eval<boolean>(SHOW_TAB);
+  await sleep(UNREAD_HOLD_MS);
+  run.check("アクティビティが末尾に被さっている間は、未読のまま", await unreadIn(state, id));
+  browser.screenshot("02-covered");
+  browser.click(TOGGLE_BAR);
+  await sleep(UNREAD_HOLD_MS);
+  run.check("アクティビティを閉じて末尾が見えると、既読になる", !(await unreadIn(state, id)));
+  browser.viewport(1440, 900);
+
+  // 上にさかのぼって読んでいる間に終わった返事は、末尾に戻るまで未読のまま。
+  await run.newConversation();
+  browser.viewport(1440, 500);
+  await run.send("長文を書いて");
+  const long = await run.createdId();
+  await browser.until<EndGap>("画面の高さを超える", END_GAP, (value) => value.overflow > 300, 30_000);
+  browser.mouse(720, 200, -5000);
+  await browser.until<EndGap>("上にさかのぼる", END_GAP, (value) => value.gap > 200);
+  await run.status("done", 60_000);
+  await finishedElsewhere(run, long);
+  await browser.until<boolean>("未読の印が出る", rowUnread(long), (value) => value);
+  await stays("上にさかのぼっている間に終わった返事は、未読のまま", long);
+  run.check("末尾は画面の外にある", browser.eval<EndGap>(END_GAP).gap > 200);
+  browser.screenshot("02-scrolled-up");
+  browser.click(".aui-thread-scroll-to-bottom");
+  await goes("末尾に戻ると既読になる", long);
+
+  // 見ている間に終わった返事は、そのまま既読になる。
+  await run.send("短く答えて");
+  await run.status("done");
+  await sleep(UNREAD_HOLD_MS);
+  run.check("末尾を見ている間に終わった返事は、既読になる", !(await unreadIn(state, long)));
+  browser.viewport(1440, 900);
+
+  // 読み直しと立て直しの後も、既読は残る。
+  browser.open("/");
+  await restartServer(state, () => {});
+  browser.open("/");
+  await browser.until<boolean>("一覧に会話が出る", `document.querySelector('${link(id)}') !== null`, (value) => value);
+  run.check("立て直しと読み直しの後も、読んだ会話は未読に戻らない", !(await unreadIn(state, id)) && !(await unreadIn(state, long)));
+}
+
 async function driveAttention(run: Run): Promise<void> {
   const { browser, state } = run;
   const projects = join(state.home, "projects");
@@ -2322,7 +2434,9 @@ async function driveAttention(run: Run): Promise<void> {
   await browser.until<boolean>("入力欄が使える", COMPOSER_READY, (ready) => ready);
   await run.send(`出荷して ${projects}`);
   const id = await run.createdId();
-  await run.settled();
+  // 開いたままだと読んだことになるので、終わる前に離れる。
+  await run.newConversation();
+  await finishedElsewhere(run, id);
 
   const mine = (entries: Entry[]) => entries.filter((entry) => entry.href.startsWith(`/c/${id}`));
   const open = async () => {
@@ -2339,36 +2453,32 @@ async function driveAttention(run: Run): Promise<void> {
 
   await open();
   const first = await entries("終わった仕事が3件出る", (list) => list.length === 3 && list.every((entry) => entry.check !== "pending"), 20_000);
-  run.same("PR にしていない変更、PR、確認待ちの順に出る", kindsOf(first), ["unshipped", "pr", "review"]);
+  run.same("PR にしていない変更、PR、未読の順に出る", kindsOf(first), ["unshipped", "pr", "review"]);
   run.same("gh が失敗したら、PR は確かめられないとして残る", first.find((entry) => entry.kind === "pr")?.check, "unknown");
+  run.same("未読の行には「対応済みにする」が無く、ほかの行にはある", browser.eval<string[]>(`[...document.querySelectorAll("[data-attention-item]")].filter((e) => e.querySelector("a").getAttribute("href").startsWith("/c/${id}") && e.querySelector('[data-testid="attention-ack"]')).map((e) => e.dataset.attentionKind)`), ["unshipped", "pr"]);
   browser.screenshot("01-panel");
   await close();
 
-  await run.newConversation();
   const badge = await browser.until<Badge>("会話を開いていない画面でも数が出る", ATTENTION, (value) => (value?.count ?? 0) >= 3);
   run.same("広い画面では、見出しに種類ごとの数が並ぶ", browser.eval<string[]>(`[...document.querySelectorAll("[data-attention-count]")].filter((e) => e.offsetParent !== null).map((e) => e.dataset.attentionCount)`).slice(-3), ["unshipped", "pr", "review"]);
   run.check("タブの題にも数が出る", badge!.title.startsWith(`(${badge!.count}) `), badge!.title);
-  run.check("一覧の行に印が出る", browser.eval<boolean>(`document.querySelector('[data-conversation-link="${id}"] [data-attention-mark]') !== null`));
+  run.check("一覧の行に印が出て、未読を含む", browser.eval<boolean>(`document.querySelector('[data-conversation-link="${id}"] [data-attention-mark]')?.getAttribute("aria-label")?.includes("未読") === true`));
   browser.screenshot("02-home");
   browser.open("/bots");
   await browser.until<Badge>("bot の一覧の画面でも数が出る", ATTENTION, (value) => (value?.count ?? 0) >= 3);
   run.check("bot の一覧の画面でも数が出る", true);
 
-  browser.open(`/c/${id}`);
-  await browser.until<Badge>("読み込み直しても残る", ATTENTION, (value) => (value?.count ?? 0) >= 3);
+  await driveRead(run, id);
   await open();
-  await entries("会話を開いて読んでも3件のまま", (list) => list.length === 3);
-  run.check("会話を開いて読んだだけでは消えない", true);
-  browser.click(`[data-attention-item="review:${id}"] [data-testid="attention-ack"]`);
-  await entries("対応済みにした確認待ちだけが消える", (list) => list.length === 2);
-  run.same("対応済みは、押した1件だけに効く", kindsOf(await entries("残りの2件", (list) => list.length === 2)), ["unshipped", "pr"]);
+  await entries("読んだ後は、仕事が残っている2件になる", (list) => list.length === 2);
+  run.same("読んでも、PR と変更は残る", kindsOf(await entries("残りの2件", (list) => list.length === 2)), ["unshipped", "pr"]);
   await close();
 
   await restartServer(state, () => {});
   browser.open("/");
   await browser.until<Badge>("立て直した後", ATTENTION, (value) => (value?.count ?? 0) >= 2);
   await open();
-  run.same("立て直しても残り、対応済みは戻らない", kindsOf(await entries("立て直し後の一覧", (list) => list.length === 2)), ["unshipped", "pr"]);
+  run.same("立て直しても、読んだ分は戻らず、ほかは残る", kindsOf(await entries("立て直し後の一覧", (list) => list.length === 2)), ["unshipped", "pr"]);
 
   for (const [width, height, name] of [[390, 700, "narrow"], [900, 800, "middle"]] as const) {
     browser.viewport(width, height, 2);
@@ -2432,7 +2542,7 @@ async function driveAttention(run: Run): Promise<void> {
   writeFileSync(GH_ANSWER, JSON.stringify({ state: "MERGED", headRefOid: "0".repeat(40) }));
   rmSync(worktree, { recursive: true, force: true });
   await open();
-  // 返事と bot の確認待ちは、片付けでは消えない。
+  // 返事と bot の未読は、片付けでは消えない。
   await browser.until<Entry[]>("マージと worktree の片付けで消える", PANEL, (value) => !value.some((entry) => entry.kind === "pr" || entry.kind === "unshipped"), 100_000);
   run.check("PR がマージされ、worktree が消えると、対応待ちから消える", true);
   browser.screenshot("06-resolved");

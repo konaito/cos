@@ -74,11 +74,12 @@ export type QueuedMessage = { messageId: string; text: string; images?: string[]
 
 const pictured = (names: string[] | undefined) => (names?.length ? { images: names.map(imagePath) } : {});
 
-export type Timeline = { items: Item[]; queued: readonly QueuedMessage[]; canceled: readonly string[]; lastSeq: number };
+// lastAt は、受け取った最後の出来事の時刻。画面の中身がいつの分までかを、未読を消すときに使う。
+export type Timeline = { items: Item[]; queued: readonly QueuedMessage[]; canceled: readonly string[]; lastSeq: number; lastAt: string };
 
 export type ConversationStatus = "idle" | JobStatus;
 
-export const EMPTY_TIMELINE: Timeline = { items: [], queued: [], canceled: [], lastSeq: 0 };
+export const EMPTY_TIMELINE: Timeline = { items: [], queued: [], canceled: [], lastSeq: 0, lastAt: "" };
 
 function openRunIndex(items: Item[]): number {
   const last = items.length - 1;
@@ -217,8 +218,8 @@ export function applyEvent(timeline: Timeline, event: StreamEvent): Timeline {
   }
 
   if (event.seq <= timeline.lastSeq) return timeline;
-  const next: Timeline = { ...timeline, lastSeq: event.seq };
   const { seq, at } = event;
+  const next: Timeline = { ...timeline, lastSeq: seq, lastAt: at };
 
   switch (event.kind) {
     case "user_queued": {

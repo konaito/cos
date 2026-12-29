@@ -102,6 +102,8 @@ export function App() {
                 serverLimit={state.data?.limit}
                 onActivity={onActivity}
                 botBar={{ host: botBar.host, request: botBar.request, report: botBar.report }}
+                unread={attention.data?.items.find((item) => item.kind === "review" && route.name === "conversation" && item.conversationId === route.id)}
+                onRead={refreshAttention}
               />
             ) : (
               <div className="h-full overflow-y-auto">
