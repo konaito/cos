@@ -1,7 +1,7 @@
 // 新しい版の型検査、試験、ビルドを、書ける場所を絞って動かす。
 // bot が自分でマージできる試験と画面のコードも、ここで持ち主の権限で動く。絞らないと、設定、合格の控え、依存の中身を書き換えられる。
 import { existsSync, realpathSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 const SANDBOX = "/usr/bin/sandbox-exec";
 // 隔離の中では、もう一度隔離できない。中で流す試験は、この印を見る。
@@ -20,7 +20,14 @@ export type Confine = (cmd: string[], place: Place) => string[];
 const quoted = (path: string) => JSON.stringify(path);
 const escaped = (path: string) => path.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+// home から、読ませる置き場までの途中のフォルダ。src/server/paths.ts は、名前を確かめるために上から順に一覧を読む。
+function between(home: string, path: string): string[] {
+  const parent = dirname(path);
+  return parent === home ? [home] : parent.startsWith(`${home}/`) ? [...between(home, parent), parent] : [];
+}
+
 function profile({ stage, scratch, home }: Place): string {
+  const listed = [...new Set([stage, scratch].flatMap((path) => between(home, path)))].map((path) => ` (literal ${quoted(path)})`).join("");
   return `(version 1)
 (allow default)
 (deny file-write*)
@@ -30,7 +37,7 @@ function profile({ stage, scratch, home }: Place): string {
   (subpath "/private/tmp") (subpath "/private/var/tmp")
   (literal "/dev/null") (literal "/dev/tty") (literal "/dev/dtracehelper") (regex #"^/dev/fd/"))
 (deny file-read-data (subpath ${quoted(home)}))
-(allow file-read-data (subpath ${quoted(stage)}) (subpath ${quoted(scratch)}))
+(allow file-read-data (subpath ${quoted(stage)}) (subpath ${quoted(scratch)})${listed})
 (deny process-exec (literal "/bin/launchctl") (literal "/usr/bin/open") (literal "/usr/bin/osascript") (literal "/usr/bin/at") (literal "/usr/bin/crontab"))
 (deny appleevent-send)
 (allow process-exec (literal "/bin/ps") (with no-sandbox))`;

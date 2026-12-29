@@ -36,6 +36,13 @@ describe.skipIf(process.env[CONFINED] !== undefined)("確かめの隔離", () =>
     expect(run("/bin/cat", join(home, "approvals/key")).stdout.toString()).toBe("");
   });
 
+  test("取り出した版までの途中のフォルダは一覧だけ読め、ほかのフォルダは一覧も読めない", () => {
+    const list = (dir: string) => run("/bin/ls", join(home, dir)).stdout.toString();
+    expect([list(""), list("update")]).toEqual([expect.stringContaining("config.json"), expect.stringContaining("stage-home")]);
+    expect([list("approvals"), list("update/cache")]).toEqual(["", ""]);
+    expect(run("/bin/cat", join(home, "config.json")).stdout.toString()).toBe("");
+  });
+
   test("ビルドの出力と一時の置き場には書け、取り出した版は読める", () => {
     const result = run("/bin/sh", "-c", `echo a > dist/a && echo b > ${place.scratch}/b && cat package.json && ps -o pid= -p $$`);
     expect([result.exitCode, result.stdout.toString()]).toEqual([0, expect.stringContaining("元")]);
