@@ -232,10 +232,58 @@ describe("更新役", () => {
   );
 
   test(
+    "src/server/ の変更、追加、削除だけの版は、許可なしで反映する",
+    async () => {
+      const w = await world();
+      const added = commit(w.origin, { "src/server/extra.ts": "export const extra = 1;\n", "src/server/index.ts": `import "./extra.ts";\n${SERVER}` });
+      await tick(w.options);
+      expect(w.status()).toMatchObject({ phase: "current", applied: { version: added } });
+      expect([w.head(), (await w.served()).version, existsSync(approvalFile(w.home))]).toEqual([added, added, false]);
+
+      rmSync(join(w.origin, "src/server/extra.ts"));
+      const deleted = commit(w.origin, { "src/server/index.ts": SERVER });
+      await tick(w.options);
+      expect(w.status()).toMatchObject({ phase: "current", applied: { version: deleted } });
+      expect([(await w.served()).version, existsSync(join(w.repo, "src/server/extra.ts"))]).toEqual([deleted, false]);
+    },
+    TIMEOUT,
+  );
+
+  test.each([
+    [".claude/agents/x.md", "x"],
+    ["scripts/x.ts", ""],
+    ["src/server/updatefiles.ts", `${readFileSync(join(ROOT, "src/server/updatefiles.ts"), "utf8")}// changed\n`],
+  ])(
+    "src/server/ の変更と一緒に %s が変わる版は、許すまで何も動かさない",
+    async (path, text) => {
+      const w = await world();
+      const next = commit(w.origin, { "src/server/index.ts": `${SERVER}// changed\n`, [path]: text });
+      await tick(w.options);
+      expect(w.status()).toMatchObject({ phase: "needs_owner", target: next, command: `approve ${next}` });
+      expect(w.status().reason).toEndWith(`: ${path}`);
+      expect([w.head(), w.restarts(), existsSync(join(updateDir(w.home), "stage"))]).toEqual([w.first, 0, false]);
+    },
+    TIMEOUT,
+  );
+
+  test(
+    "起動できない src/server/ の版は、許可なしで試し、前の版に戻して知らせる",
+    async () => {
+      const w = await world();
+      const bad = commit(w.origin, { "src/server/broken.ts": 'throw new Error("x");\n', "src/server/index.ts": `import "./broken.ts";\n${SERVER}` });
+      await tick(w.options);
+      expect(w.status()).toMatchObject({ phase: "rolled_back", target: bad });
+      expect([w.head(), (await w.served()).version, existsSync(join(w.repo, "src/server/broken.ts"))]).toEqual([w.first, w.first, false]);
+      expect([w.notices.length, w.restarts(), w.held()]).toEqual([1, 2, false]);
+    },
+    TIMEOUT,
+  );
+
+  test(
     "許した版が起動できなかった後に、直した版が来たら、直した版の許可を求める",
     async () => {
       const w = await world();
-      const bad = commit(w.origin, { "src/server/extra.ts": "", "src/shared/views.ts": 'export function boot() { throw new Error("x"); }\n' });
+      const bad = commit(w.origin, { "scripts/extra.ts": "", "src/shared/views.ts": 'export function boot() { throw new Error("x"); }\n' });
       writeJson(approvalFile(w.home), { sha: bad, at: Date.now() });
       await tick(w.options);
       await tick(w.options);

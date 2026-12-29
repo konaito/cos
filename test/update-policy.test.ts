@@ -1,30 +1,23 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { waitingPaths, type Change } from "../scripts/update/policy.ts";
 import { ROOT } from "./support.ts";
 
 const modified = (path: string): Change => ({ status: "M", path, oldMode: "100644", newMode: "100644" });
+const added = (path: string): Change => ({ status: "A", path, oldMode: "000000", newMode: "100644" });
+const deleted = (path: string): Change => ({ status: "D", path, oldMode: "100644", newMode: "000000" });
 const waits = (change: Change, before = "", after = "") => waitingPaths([change], (side) => (side === "old" ? before : after)).length === 1;
 
 describe("自動で反映する差分", () => {
-  test.each(["README.md", "docs/design.md", "src/web/app/App.tsx", "src/shared/views.ts", "test/crew.test.ts"])("自動: %s", (path) => {
+  test.each(["README.md", "docs/design.md", "src/web/app/App.tsx", "src/shared/views.ts", "test/crew.test.ts", "src/server/authority.ts", "src/server/gate.ts"])("自動: %s", (path) => {
     expect(waits(modified(path))).toBe(false);
   });
 
   test.each([
     ".claude/agents/implementer.md",
     ".claude/agents/cos.md",
-    "src/server/approvals.ts",
-    "src/server/claude.ts",
-    "src/server/crew.ts",
-    "src/server/app.ts",
-    "src/server/ledger.ts",
-    "src/server/records.ts",
-    "src/server/slots.ts",
-    "src/server/gate.ts",
     "src/server/updatefiles.ts",
-    "src/server/http.ts",
     "src/shared/protocol.ts",
     "scripts/update/policy.ts",
     "scripts/service/supervise.ts",
@@ -41,7 +34,7 @@ describe("自動で反映する差分", () => {
   });
 
   test("新しいファイル、実行権、リンクへの変更は待つ", () => {
-    expect(waits({ status: "A", path: "src/web/new.ts", oldMode: "000000", newMode: "100644" })).toBe(true);
+    for (const path of ["src/web/new.ts", "src/shared/new.ts", "test/new.test.ts", "docs/new.md", "scripts/new.ts"]) expect([path, waits(added(path))]).toEqual([path, true]);
     expect(waits({ status: "M", path: "src/web/a.ts", oldMode: "100644", newMode: "100755" })).toBe(true);
     expect(waits({ status: "T", path: "src/web/a.ts", oldMode: "100644", newMode: "120000" })).toBe(true);
     expect(waits({ status: "D", path: "src/web/a.ts", oldMode: "100644", newMode: "000000" })).toBe(false);
@@ -65,10 +58,57 @@ describe("自動で反映する差分", () => {
     expect(waits(css, '@config "./a.ts";', '@config "./b.ts";')).toBe(true);
   });
 
-  // display.ts と links.ts も、柵と同じプロセスで動く。
-  test("src/server/ は1つも自動にしない", () => {
-    const paths = readdirSync(join(ROOT, "src", "server")).map((name) => `src/server/${name}`);
-    expect(paths.filter((path) => !waits(modified(path)))).toEqual([]);
+  test("src/server/ は、変更、削除、追加とも、更新役が読み込むファイルだけが待つ", () => {
+    const paths = readdirSync(join(ROOT, "src", "server"), { recursive: true }).map((name) => `src/server/${String(name)}`);
+    expect(paths.length).toBeGreaterThan(1);
+    for (const change of [modified, deleted, added]) expect(paths.filter((path) => waits(change(path)))).toEqual(["src/server/updatefiles.ts"]);
+    expect([waits(added("src/server/new.ts")), waits(added("src/server/deep/new.ts"))]).toEqual([false, false]);
+  });
+
+  test.each([
+    ["実行権のある追加", { ...added("src/server/new.ts"), newMode: "100755" }],
+    ["リンクの追加", { ...added("src/server/new.ts"), newMode: "120000" }],
+    ["実行権を付ける変更", { ...modified("src/server/app.ts"), newMode: "100755" }],
+    ["大文字と小文字だけが違う名前（Mac では同じファイルになる）", added("src/server/UpdateFiles.ts")],
+    ["Mac が同じ名前と見る別の文字", added("src/server/update\uFB01les.ts")],
+    ["bun が読む設定", added("src/server/tsconfig.json")],
+    ["パッケージの定義", added("src/server/package.json")],
+    ["Claude Code への指示", added("src/server/CLAUDE.md")],
+    ["設定の名前", added("src/server/vite.config.ts")],
+    [". で始まる名前", added("src/server/.hidden/new.ts")],
+  ] satisfies [string, Change][])("src/server/ でも待つ: %s", (_name, change) => {
+    expect(waits(change)).toBe(true);
+  });
+
+  describe("更新役が読み込むファイル", () => {
+    const transpiler = new Bun.Transpiler({ loader: "ts" });
+    const source = (path: string) => readFileSync(join(ROOT, path), "utf8");
+    // 型だけの import は、動かすときに読み込まないので数えない。
+    const reached = (read: (path: string) => string) => {
+      const found = new Set<string>();
+      const visit = (path: string) => {
+        if (found.has(path)) return;
+        found.add(path);
+        for (const { path: from } of transpiler.scanImports(read(path))) {
+          if (from.startsWith(".")) visit(relative(ROOT, join(ROOT, dirname(path), from)));
+          else if (!from.startsWith("node:")) throw new Error(`${path} が外の部品を読み込む: ${from}`);
+        }
+      };
+      for (const name of readdirSync(join(ROOT, "scripts", "update"))) visit(`scripts/update/${name}`);
+      return [...found].sort();
+    };
+    const automatic = (paths: string[]) => paths.filter((path) => [modified, deleted, added].some((change) => !waits(change(path))));
+
+    test("変更、削除、追加とも、全部が待つ", () => {
+      const paths = reached(source);
+      expect(paths).toEqual(["scripts/service/log.ts", "scripts/update/cli.ts", "scripts/update/policy.ts", "scripts/update/updater.ts", "src/server/updatefiles.ts"]);
+      expect(automatic(paths)).toEqual([]);
+    });
+
+    test.each(["scripts/update/updater.ts", "src/server/updatefiles.ts"])("%s が別のサーバーのコードを読み込むと、上の確認で見つかる", (from) => {
+      const line = from.startsWith("src/") ? 'import "./version.ts";' : 'import "../../src/server/version.ts";';
+      expect(automatic(reached((path) => (path === from ? `${line}\n${source(path)}` : source(path))))).toEqual(["src/server/version.ts"]);
+    });
   });
 
   test.each([
