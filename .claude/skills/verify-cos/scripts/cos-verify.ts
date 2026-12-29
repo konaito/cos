@@ -2338,6 +2338,21 @@ async function driveScroll(run: Run): Promise<void> {
     const card = browser.eval<{ top: number; from: number; to: number }>(`(() => { const list = document.querySelector('[data-part="bot-bar-scroll"]').getBoundingClientRect(); return { top: Math.round(document.getElementById(${JSON.stringify(anchor)}).getBoundingClientRect().top), from: Math.round(list.top), to: Math.round(list.bottom) }; })()`);
     run.check(`${width}px #job- の指定では、アクティビティのそのカードへ移る`, card.top >= card.from - 1 && card.top < card.to && card.to > card.from, JSON.stringify(card));
     await atEnd("#job- の指定で開いた会話");
+
+    // アクティビティのカードがあふれる低い画面で、どこを回してもページ全体は動かない。
+    browser.viewport(width, 500);
+    await sleep(500);
+    const panel = browser.eval<{ x: number; y: number }>(`(() => { const box = document.querySelector('[data-part="bot-bar-scroll"]').getBoundingClientRect(); return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) }; })()`);
+    for (const [place, at] of [["見出し", { x: Math.round(width / 2), y: 24 }], ["アクティビティ", panel]] as const) {
+      // 1回目で端まで送り、2回目で端の先へ回し続ける。
+      for (let i = 0; i < 2; i++) {
+        browser.mouse(at.x, at.y, 3000);
+        await sleep(700);
+      }
+      const page = browser.eval<{ over: number; y: number; hidden: number; below: number }>(`(() => { const list = document.querySelector('[data-part="bot-bar-scroll"]'); return { over: document.scrollingElement.scrollHeight - innerHeight, y: Math.round(scrollY), hidden: list.scrollHeight - list.clientHeight, below: Math.round(innerHeight - document.querySelector("main").getBoundingClientRect().bottom) }; })()`);
+      run.check(`${width}px ${place}の上で回し続けても、ページ全体は動かず、下に空白が出ない`, page.hidden > 0 && page.over <= 0 && page.y === 0 && page.below === 0, JSON.stringify(page));
+    }
+    browser.screenshot(`07-page-${width}`);
   }
   browser.viewport(1440, 900);
   run.noErrors();

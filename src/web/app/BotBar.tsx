@@ -88,7 +88,8 @@ export function BotBar({ bar }: { bar: BotBarState }) {
         <BotMessageSquareIcon aria-hidden className={cn("size-4", accent)} />
         アクティビティ
       </h2>
-      <div data-part="bot-bar-scroll" className="min-h-0 overflow-y-auto">
+      {/* relative が無いと、中の sr-only（position: absolute）がこの送る枠を抜けて、ページ全体を縦に伸ばす。 */}
+      <div data-part="bot-bar-scroll" className="relative min-h-0 overflow-y-auto">
         <div ref={bar.setHost} />
       </div>
     </aside>
