@@ -4,6 +4,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import type { BotSummary } from "../../shared/protocol.ts";
 import { botRoles } from "../lib/botRoles.ts";
 import { remarkBotNames } from "../lib/remarkBotNames.ts";
+import { SHELL_LANGUAGES } from "../../shared/shellblocks.ts";
+import { ShellBlock } from "./ShellBlock.tsx";
 
 const BotRolesContext = createContext<ReadonlyMap<string, string>>(new Map());
 export const BotRolesProvider = BotRolesContext.Provider;
@@ -43,10 +45,12 @@ function Span({ "data-bot": name, ...props }: ComponentProps<"span"> & { "data-b
 }
 
 const COMPONENTS = { span: Span };
+const noHeader = () => null;
+const SHELL_BLOCKS = Object.fromEntries(SHELL_LANGUAGES.map((language) => [language, { CodeHeader: noHeader, SyntaxHighlighter: ShellBlock }]));
 
 // CoS の返事の本文。bot の名前に色を付け、役割を出せるようにする。
 export function ReplyText() {
   const roles = useContext(BotRolesContext);
   const plugins = useMemo(() => [remarkBotNames([...roles.keys()])], [roles]);
-  return <MarkdownText components={COMPONENTS} remarkPlugins={plugins} />;
+  return <MarkdownText components={COMPONENTS} componentsByLanguage={SHELL_BLOCKS} remarkPlugins={plugins} />;
 }

@@ -1,7 +1,9 @@
 import { join } from "node:path";
 import type { ConversationSessions, ConversationSummary, Estimate, ImageUpload, JobSummary, LogEvent, RunStatus, SendMessageResponse, StopScope } from "../shared/protocol.ts";
 import type { Config } from "./config.ts";
+import { blockedReason } from "../shared/shellblocks.ts";
 import { ConversationStore, reasonOf, type ConversationRecord } from "./conversationstore.ts";
+import { shellBlocks } from "./codeblocks.ts";
 import { Crew } from "./crew.ts";
 import { estimateOf, jobsOf, newestFirst, samplesOf, titleOf } from "./display.ts";
 import type { EventLog, EventLogs } from "./events.ts";
@@ -63,7 +65,9 @@ export class ConversationManager {
 
   // CoS の返事か bot が、どれかの会話で動いている。
   busy(): boolean {
-    return [...this.#crews.values()].some((crew) => crew.busy);
+    // 更新の「止めて続きから」では、持ち主のコマンドは続けられないので待たない。
+    const paused = floorOf(this.config).gate.pause.asked.aborted;
+    return [...this.#crews.values()].some((crew) => crew.busy || (crew.commanding && !paused));
   }
 
   // 更新のために止めてあり、立て直した後に続きから動く bot。記憶の写しと worktree を片付けない。
@@ -197,6 +201,33 @@ export class ConversationManager {
 
   stopBot(id: string, jobId: string): boolean {
     return this.#crews.get(id)?.stopBot(jobId) ?? false;
+  }
+
+  // 動かすのは、控えにある CoS の返事のコードブロックだけ。画面の中身とずれていれば動かさない。
+  async runCommand(id: string, textSeq: number, offset: number, shown: string): Promise<{ commandId: string } | { reason: string }> {
+    if (!this.#store.read(id) || !(await this.open(id))) return { reason: "会話が無い" };
+    if (floorOf(this.config).gate.holding) return { reason: "サーバーの更新の直前なので、少し待ってから動かす" };
+    const [event] = this.log(id).read(textSeq - 1);
+    if (event?.seq !== textSeq || event.kind !== "text" || event.jobId !== undefined) return { reason: "このコマンドは会話に無い。読み込み直してください" };
+    const block = shellBlocks(event.text).find((each) => each.offset === offset);
+    if (!block || block.code !== shown) return { reason: "画面と会話の控えのコマンドが違う。読み込み直してください" };
+    const blocked = blockedReason(block.code);
+    if (blocked) return { reason: blocked.message };
+    return this.#crew(id).runCommand(textSeq, offset, block.code);
+  }
+
+  stopCommand(id: string, commandId: string): boolean {
+    return this.#crews.get(id)?.stopCommand(commandId) ?? false;
+  }
+
+  clearCommand(id: string, commandId: string): boolean {
+    if (!this.#store.read(id)) return false;
+    const known = this.log(id).read().some((event) => event.kind === "command_started" && event.commandId === commandId);
+    return known && this.#crew(id).clearCommand(commandId);
+  }
+
+  async commandsSettled(id: string): Promise<void> {
+    await this.#crews.get(id)?.commandsSettled();
   }
 
   damagedAt(id: string): string | undefined {

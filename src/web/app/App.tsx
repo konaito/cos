@@ -89,7 +89,7 @@ export function App() {
             <p className="min-w-0 text-sm max-sm:line-clamp-2 max-sm:text-xs max-sm:break-all sm:truncate" data-part="page-title">
               {title}
             </p>
-            <WaitingNotice update={state.data?.update} place="header" className="min-w-0 md:min-w-min md:*:whitespace-nowrap max-md:absolute max-md:inset-x-4 max-md:bottom-1 max-sm:inset-x-2" />
+            <WaitingNotice update={state.data?.update} place="header" className="min-w-0 md:min-w-min md:*:whitespace-nowrap max-md:absolute max-md:inset-x-4 max-md:bottom-1 max-sm:inset-x-2 max-[22.5rem]:text-[11px]" />
             <div className="ms-auto flex shrink-0 items-center gap-2 max-sm:gap-1">
               <AckHere attention={attention} conversationId={conversationId} />
               <AttentionButton attention={attention} limit={state.data?.limit} />

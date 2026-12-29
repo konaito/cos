@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import { existsSync, openSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { LogEvent, ServerState } from "../../../../../src/shared/protocol.ts";
@@ -56,6 +57,8 @@ function serverEnvironment(state: ServerPlace): Record<string, string> {
     COS_PORT: String(state.port),
     COS_PROFILE: PROFILE,
     COS_BASH_GUARD: "",
+    // 画面の操作は自動操作の Chrome なので、検証のサーバーにだけ通させる。
+    COS_COMMAND_TEST_CLIENT: "/Applications/:" + join(homedir(), ".agent-browser") + "/",
     COS_MAX_BOTS: "16",
     CAM_HOME: state.camHome,
     CLAUDE_CONFIG_DIR: CLAUDE_DIR,

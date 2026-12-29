@@ -129,7 +129,7 @@ class Checkout {
     if (!status.ok) return "checkout の状態を読めない";
     if (status.out !== "") return `checkout に未コミットの変更がある: ${status.out.split("\n").slice(0, 3).join("、")}`;
     if (!(await this.ancestor("HEAD", target))) return "checkout の main に、origin/main に無いコミットがある";
-    if (!(await this.ancestor(running, target))) return "動いている版から早送りできない";
+    if (!(await this.ancestor(running, target))) return "動いているバージョンから早送りできない";
     return undefined;
   }
 
@@ -404,9 +404,9 @@ class Round {
     if (!this.options.launcher.installed()) return void this.skip("サーバーの常駐が入っていない（bun run service install server）");
     const status = this.server();
     if (!status) {
-      return void this.skip(this.anyServer() ? "常駐ではなく手で立てたサーバーが動いている。止めて常駐にすると、自動で更新する" : "常駐のサーバーが動いていないか、更新に対応する前の版。bun run service install server で入れ直す");
+      return void this.skip(this.anyServer() ? "常駐ではなく手で立てたサーバーが動いている。止めて常駐にすると、自動で更新する" : "常駐のサーバーが動いていないか、更新に対応する前のバージョン。bun run service install server で入れ直す");
     }
-    if (!status.version) return void this.skip("動いているサーバーの版が分からない");
+    if (!status.version) return void this.skip("動いているサーバーのバージョンが分からない");
     return status.version;
   }
 

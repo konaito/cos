@@ -2,6 +2,7 @@ import { driveAck } from "../features/ack.ts";
 import { driveAttention } from "../features/attention.ts";
 import { driveBots } from "../features/bots.ts";
 import { driveChat } from "../features/chat.ts";
+import { driveCommands } from "../features/commands.ts";
 import { driveConnection } from "../features/connection.ts";
 import { driveDelegation } from "../features/delegation.ts";
 import { driveLimits } from "../features/limits.ts";
@@ -26,6 +27,7 @@ const FEATURE_ATTEMPTS = 2;
 const DRIVERS: Record<string, (run: Run) => Promise<void>> = {
   chat: driveChat,
   delegation: driveDelegation,
+  commands: driveCommands,
   limits: driveLimits,
   bots: driveBots,
   running: driveRunning,

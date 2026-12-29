@@ -2,7 +2,7 @@ import { BOT_MAKER, ENTRANCE_AGENT, type Said } from "../shared/protocol.ts";
 import type { Policy } from "./access.ts";
 import type { TurnRequest, TurnResult } from "./claude.ts";
 import type { Config } from "./config.ts";
-import { noticeText, RESUME_TEXT, stillRunningText } from "./crewtext.ts";
+import { commandText, noticeText, RESUME_TEXT, stillRunningText } from "./crewtext.ts";
 import { catalogOf, entranceDesk, type Lead, type Reply } from "./desk.ts";
 import { floorOf } from "./floor.ts";
 import type { CrewPorts, Journal } from "./journal.ts";
@@ -135,6 +135,13 @@ export class Replies {
     this.#noticesWanted = true;
   }
 
+  // 持ち主のコマンドが終わった。持ち主が止めた分では CoS を起こさず、次の返事で知らせる。
+  commandEnded(stopped: boolean): void {
+    if (!stopped) this.#noticesWanted = true;
+    this.save();
+    this.pump();
+  }
+
   botEnded(): void {
     this.#noticesWanted = true;
     this.save();
@@ -165,9 +172,9 @@ export class Replies {
   }
 
   #nextCause(): Cause | undefined {
-    const { waiting, unreported } = this.journal.ledger;
+    const { waiting, unreported, unreportedCommands } = this.journal.ledger;
     if (waiting.size > 0) return "user";
-    if (unreported.size > 0 && this.#noticesWanted) return "notices";
+    if (unreported.size + unreportedCommands.size > 0 && this.#noticesWanted) return "notices";
     return this.#carried.length > 0 && this.#noticesWanted ? "carried" : undefined;
   }
 
@@ -248,10 +255,11 @@ export class Replies {
 
   #takeNotices(during: boolean): Letter[] {
     const jobs = [...this.journal.ledger.unreported.values()];
+    const commands = [...this.journal.ledger.unreportedCommands.values()];
     this.#noticesWanted = false;
-    if (jobs.length === 0) return [];
-    this.journal.append({ kind: "notices", jobIds: jobs.map((job) => job.jobId), ...(during ? { during } : {}) });
-    return [letter(noticeText(jobs, stillRunningText(this.members, undefined)))];
+    if (jobs.length === 0 && commands.length === 0) return [];
+    this.journal.append({ kind: "notices", jobIds: jobs.map((job) => job.jobId), ...(commands.length > 0 ? { commandIds: commands.map((command) => command.commandId) } : {}), ...(during ? { during } : {}) });
+    return [...(jobs.length > 0 ? [letter(noticeText(jobs, stillRunningText(this.members, undefined)))] : []), ...(commands.length > 0 ? [letter(commandText(commands))] : [])];
   }
 
   #request(draft: Draft, policy: Policy, profile: () => string): Pick<TurnRequest, "bot" | "policy" | "desk" | "byOwner" | "more" | "onRead" | "onEvent" | "onSession"> {
@@ -299,7 +307,7 @@ export class Replies {
     this.#opening = [];
     // 失敗をくり返さないよう、知らせで始まった返事が失敗したら、持ち主が次に送るまで始めない。
     if (status === "usage_limit" || (cause !== "user" && status !== "done" && status !== "aborted" && ledger.waiting.size === 0)) this.#held = true;
-    const pending = this.#carried.length > 0 || ledger.waiting.size > 0 || ledger.unreported.size > 0;
+    const pending = this.#carried.length > 0 || ledger.waiting.size > 0 || ledger.unreported.size > 0 || ledger.unreportedCommands.size > 0;
     const carried = this.#carried.map(({ text, images }) => ({ text, ...(images ? { images } : {}) }));
     this.journal.append({
       kind: "run_finished",

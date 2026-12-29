@@ -1,7 +1,12 @@
-import type { LogEvent, PersistedBody, RunStatus, Said } from "../shared/protocol.ts";
+import type { CommandStatus, LogEvent, PersistedBody, RunStatus, Said } from "../shared/protocol.ts";
 import { TERMINAL } from "./replay.ts";
 
 export type FinishedJob = { jobId: string; botId: string; title: string; status: RunStatus; reply: string; durationMs?: number };
+
+export type FinishedCommand = { commandId: string; code: string; status: CommandStatus; exitCode?: number; durationMs: number; output: string };
+
+// CoS に渡す出力の上限（字）。最後の部分を残す。
+export const COMMAND_OUTPUT_FOR_COS = 6_000;
 
 // 会話のログから読める、まだ片付いていない物。サーバーを立て直しても、ログを読み直せば同じになる。
 export class Ledger {
@@ -10,6 +15,10 @@ export class Ledger {
   readonly seen = new Set<string>();
   // 終わったが、CoS に知らせていない bot。
   readonly unreported = new Map<string, FinishedJob>();
+  // 動いているコマンドと、終わったが CoS に知らせていないコマンド。
+  readonly openCommands = new Map<string, { code: string; output: string }>();
+  readonly unreportedCommands = new Map<string, FinishedCommand>();
+  #reportedCommands: FinishedCommand[] = [];
   // 途中で終わった返事に、途中で足した文。サーバーが、すぐ次の返事で渡し直す。
   again: Said[] = [];
   // 読まれずに残っていて、自分からは渡さない文。次の返事が始まると空になる。
@@ -98,7 +107,29 @@ export class Ledger {
           if (job) this.#reported.push(job);
           this.unreported.delete(jobId);
         }
+        for (const commandId of event.commandIds ?? []) {
+          const command = this.unreportedCommands.get(commandId);
+          if (command) this.#reportedCommands.push(command);
+          this.unreportedCommands.delete(commandId);
+        }
         break;
+      case "command_started":
+        this.openCommands.set(event.commandId, { code: event.code, output: "" });
+        break;
+      case "command_output": {
+        const command = this.openCommands.get(event.commandId);
+        if (command) command.output = (command.output + event.chunk).slice(-COMMAND_OUTPUT_FOR_COS);
+        break;
+      }
+      case "command_finished": {
+        const command = this.openCommands.get(event.commandId);
+        if (!command) break;
+        this.openCommands.delete(event.commandId);
+        const { commandId, status, exitCode, durationMs, tail } = event;
+        const output = (command.output + (tail ?? "")).slice(-COMMAND_OUTPUT_FOR_COS);
+        this.unreportedCommands.set(commandId, { commandId, code: command.code, status, exitCode, durationMs, output });
+        break;
+      }
       case "run_finished":
         this.replyOpen = false;
         if (this.#outside) {
@@ -111,6 +142,7 @@ export class Ledger {
         }
         this.left = event.carried ?? this.holding;
         this.again = this.left.length > 0 ? [] : this.#during;
+        for (const command of this.#reportedCommands) this.unreportedCommands.set(command.commandId, command);
         for (const job of this.#reported) if (!this.openJobs.has(job.jobId)) this.unreported.set(job.jobId, job);
         break;
       default:
@@ -126,5 +158,6 @@ export class Ledger {
     this.#opening = undefined;
     this.#during = [];
     this.#reported = [];
+    this.#reportedCommands = [];
   }
 }

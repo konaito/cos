@@ -1,5 +1,5 @@
 import type { AckRequest } from "../shared/attention.ts";
-import type { CancelMessageResponse, ModelChoice, PermitDecision, SendMessageRequest, SendMessageResponse, StopRequest, StopResponse } from "../shared/protocol.ts";
+import type { CancelMessageResponse, ModelChoice, PermitDecision, RunCommandRequest, RunCommandResponse, SendMessageRequest, SendMessageResponse, StopRequest, StopResponse } from "../shared/protocol.ts";
 import type { App } from "./app.ts";
 import { toolDetail } from "./brief.ts";
 import { floorOf } from "./floor.ts";
@@ -123,17 +123,18 @@ async function readConversation({ app, request, url, path }: Call): Promise<Resp
   return notFound();
 }
 
-// 許可を押す口は、手元の画面だけ。bot は Host や Origin を自由に付けられるので、つないできたプロセスも確かめる。
-async function refusedPermit({ app, request, clientPort }: Call): Promise<string | undefined> {
+// 持ち主が画面で押す口（許可、コマンドの実行）。Host と Origin だけでは bot の curl を止められないので、
+// ブラウザ自身が付ける見出しと、つないできたプロセスも確かめる。
+async function refusedPress({ app, request, clientPort }: Call): Promise<string | undefined> {
   const { port } = app.config;
   const host = request.headers.get("host");
-  if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) return "許可は、サーバーの Mac で開いた画面からだけ押せる";
-  if (request.headers.get("origin") !== `http://${host}` || request.headers.get("sec-fetch-site") !== "same-origin") return "この画面の操作ではないので許可できない";
+  if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) return "サーバーの Mac で開いた画面からだけ押せる";
+  if (request.headers.get("origin") !== `http://${host}` || request.headers.get("sec-fetch-site") !== "same-origin") return "この画面の操作ではないので受け付けない";
   return app.commandCaller(clientPort);
 }
 
 async function decidePermit(call: Call, id: string): Promise<Response> {
-  const refused = await refusedPermit(call);
+  const refused = await refusedPress(call);
   if (refused) return json({ error: refused }, 403);
   const body = await bodyOf<PermitDecision>(call.request);
   if (typeof body?.allow !== "boolean") return json({ error: "allow が要る" }, 400);
@@ -166,10 +167,28 @@ async function chooseModel(app: App, body: ModelChoice | null | undefined): Prom
   }
 }
 
-async function writeConversation({ app, request, path }: Call): Promise<Response> {
+async function writeCommand(call: Call): Promise<Response> {
+  const { app, request, path } = call;
+  const [, id, , commandId, action] = path;
+  const refused = await refusedPress(call);
+  if (refused) return json({ error: refused }, 403);
+  if (!commandId) {
+    const body = await bodyOf<RunCommandRequest>(request);
+    if (!Number.isInteger(body?.textSeq) || !Number.isInteger(body?.offset) || typeof body?.code !== "string") return json({ error: "textSeq、offset、code が要る" }, 400);
+    const result = await app.conversations.runCommand(id!, body!.textSeq, body!.offset, body!.code);
+    return "reason" in result ? json({ error: result.reason }, 409) : json(result satisfies RunCommandResponse, 202);
+  }
+  if (action === "stop") return json({ stopped: app.conversations.stopCommand(id!, commandId) } satisfies StopResponse);
+  if (action === "clear") return json({ cleared: app.conversations.clearCommand(id!, commandId) });
+  return notFound();
+}
+
+async function writeConversation(call: Call): Promise<Response> {
+  const { app, request, path } = call;
   const { conversations } = app;
   const [, id, action, target, targetAction] = path;
   if (!id) return json(conversations.create(), 201);
+  if (action === "commands") return writeCommand(call);
   if (action === "messages" && target && targetAction === "cancel") {
     return json({ canceled: conversations.cancel(id, target) } satisfies CancelMessageResponse);
   }
