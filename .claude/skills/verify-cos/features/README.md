@@ -24,7 +24,7 @@ CoSのWebチャットで、利用者から見える動きを確かめるため�
 
 ## Driving conventions
 
-- 操作は`cos-verify.ts drive <機能>`で行う。手で追うときは、`state.json`の`session`を`agent-browser --session <名前>`に渡す
+- 操作は`cos-verify.ts drive <機能>`で行う。台本の中身は`scripts/features/<機能>.ts`にある。手で追うときは、`state.json`の`session`を`agent-browser --session <名前>`に渡す
 - 判定はdata属性、APIの返事、保存された記録で行う。画面の文言では判定しない
 - 本物の記録の会話はIDを決め打ちしない。記録の中身（同時に動いた委譲があるか、など）で選ぶ
 - 送信は偽のclaudeにだけ届く。送る文に含める語は`SKILL.md`のDriveにある
