@@ -10,7 +10,7 @@ import { EventLogs } from "../src/server/events.ts";
 import { denyAgentsDirWrites } from "../src/server/guard.ts";
 import { parseSettings } from "../src/server/settings.ts";
 import { foreignAgents } from "../src/server/space.ts";
-import { defaults, FENCED, local, policyOf, ROOT, signal, SPACE, type HookOutput } from "./support.ts";
+import { defaults, define, FENCED, local, policyOf, ROOT, signal, SPACE, type HookOutput } from "./support.ts";
 
 const verdict = (tool: string, name: string, rules: ReturnType<typeof policyOf>, input: unknown = { file_path: "/tmp/a" }) => toolViolation(tool, input, "/tmp", name, false, rules);
 
@@ -43,22 +43,22 @@ describe("bot の権限", () => {
       expect(toolViolation("mcp__cos__start_bot", {}, "/tmp", "cos", true, rules)).toBeUndefined();
     }
   });
-  test("設定の none は、手元を読むだけ", () => {
-    const rules = policyOf([...defaults, extra], { extra: { access: "none" }, implementer: { access: "none" } });
-    for (const name of ["extra", "implementer"]) {
+  test.each(["none", "read", "write"] as const)("設定の %s は、何も書かないのと同じ", (access) => {
+    for (const agent of [extra, ...defaults]) expect(policyOf([agent], { [agent.name]: { access } }).of(agent.name)).toEqual(policyOf([agent]).of(agent.name));
+  });
+  test("役の無い標準の bot に fenced を掛けると、手元を読むだけ", () => {
+    const rules = policyOf([define("bare"), define("bare-too")], { bare: { access: "fenced" }, "bare-too": { access: "fenced" } });
+    for (const name of ["bare", "bare-too"]) {
       for (const tool of ["Write", "Edit", "Bash", "WebFetch", "mcp__x__y"]) expect(verdict(tool, name, rules)).toBeString();
       for (const tool of ["Read", "Grep", "Glob"]) expect(verdict(tool, name, rules)).toBeUndefined();
     }
   });
-  test("設定の read は、読むことと自分の記憶への書き込みだけ", () => {
-    const rules = policyOf(defaults, { "skill-publisher": { access: "read" } });
+  test("読む役の bot に fenced を掛けると、読むことと自分の記憶への書き込みだけ", () => {
+    const rules = policyOf([define("skill-publisher", "cos-access: read\nmemory: project")], { "skill-publisher": { access: "fenced" } });
     for (const tool of ["Bash", "WebFetch", "Read"]) expect(verdict(tool, "skill-publisher", rules)).toBeUndefined();
     expect(verdict("mcp__x__y", "skill-publisher", rules)).toBeString();
     expect(verdict("Write", "skill-publisher", rules, { file_path: join(SPACE, ".claude/agent-memory/skill-publisher/MEMORY.md") })).toBeUndefined();
     expect(verdict("Write", "skill-publisher", rules, { file_path: join(SPACE, ".claude/agent-memory/researcher/MEMORY.md") })).toBeString();
-  });
-  test("設定の write は、何も書かないのと同じ", () => {
-    expect(policyOf([extra], { extra: { access: "write" } }).of("extra")).toEqual(policyOf([extra]).of("extra"));
   });
   test("設定の fenced は、定義の役の柵を掛ける", () => {
     const rules = policyOf([...defaults, extra], FENCED);

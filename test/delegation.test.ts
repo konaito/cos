@@ -109,9 +109,9 @@ describe("bot を立てる道具", () => {
   });
   test("動いている間に足した bot は名前が新しい分だけ加わり、前からある bot の許可は変わらない", () => {
     const running = policyOf(production, { researcher: { access: "read" } });
-    running.admit(policyOf([...production, local("added", "tools: Read")], { added: { access: "read" } }));
+    running.admit(policyOf([...production, local("added", "tools: Read")], { added: { access: "fenced" } }));
     expect(delegationViolation(sub("bot-maker"), "added", running)).toBeUndefined();
-    expect(running.of("added")).toMatchObject({ access: "read", fenced: true });
+    expect(running.of("added")).toMatchObject({ access: "write", fenced: true });
     expect(running.of("researcher")).toMatchObject({ access: "read", fenced: true });
   });
   test("組み込みの Agent と Task は、誰も使えない", () => {
