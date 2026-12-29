@@ -69,7 +69,7 @@ async function driveLatePictures(direct: Run, width: number): Promise<void> {
   const seed = longSeed(id);
   writeSeed(direct.state.home, { ...seed, title: "画像の多い会話", events: seed.events.map((event) => (event.kind === "user" ? { ...event, images: [name] } : event)) });
   const route = await spawnSlowRoute({ target: direct.state.url, web: process.env.COS_VERIFY_WEB, kbps: 100_000, delayMs: 0 });
-  const run = new Run({ ...direct.state, url: route.url }, "scroll", direct.checks);
+  const run = new Run({ ...direct.state, url: route.url }, direct.feature, direct.checks);
   const { browser } = run;
   try {
     for (const up of [0, 120, 1500]) {
@@ -334,24 +334,72 @@ async function keepPageStill({ run, width }: Reader): Promise<void> {
   browser.screenshot(`07-page-${width}`);
 }
 
-export async function driveScroll(run: Run): Promise<void> {
+// 待ちの文が多くても、どこを回しても、入力欄を載せた下の帯は画面の下端にある。below は帯の下の空白。
+const QUEUED = 30;
+const QUEUE = probe<Queue>(`(() => { const list = document.querySelector('[data-part="queued-messages"]'); const footer = document.querySelector(".aui-thread-viewport-footer").getBoundingClientRect(); return { rows: list.querySelectorAll("[data-queued-message]").length, hidden: list.scrollHeight - list.clientHeight, top: Math.round(list.scrollTop), below: Math.round(innerHeight - footer.bottom), over: document.scrollingElement.scrollHeight - innerHeight, y: Math.round(scrollY) }; })()`);
+type Queue = { rows: number; hidden: number; top: number; below: number; over: number; y: number };
+// 見えていない物（閉じたアクティビティなど）は null。
+const CENTER_OF = (selector: string) => probe<{ x: number; y: number } | null>(`(() => { const box = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect(); return box && box.width > 0 && box.height > 0 ? { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) } : null; })()`);
+
+async function keepComposerWithQueue(reader: Reader): Promise<void> {
+  const { run, width } = reader;
   const { browser } = run;
-  for (const [width, height] of [[1440, 900], [390, 844]] as const) {
+  const heights = width === 1440 ? [900, 600] : [844];
+  // 返事が流れている間に送った文は、待ちに残る。
+  await reader.sendFromElsewhere("ゆっくり書いて");
+  await reader.replying();
+  for (let nth = 1; nth <= QUEUED; nth++) await reader.sendFromElsewhere(`待ち${nth}件目`);
+  await browser.until(`待ちが ${QUEUED}件になる`, QUEUE, (queue) => queue.rows === QUEUED);
+
+  for (const height of heights) {
     browser.viewport(width, height);
-    await driveLatePictures(run, width);
-    const reader = new Reader(run, width);
-    await openLong(reader);
-    await receiveInPieces(reader);
-    await growComposer(reader);
-    await followOwnReply(reader);
-    await stayWhileOthersWrite(reader);
-    await stayWhileComposerGrows(reader);
-    await stayWhileBotsReport(reader);
-    await jumpToEnd(reader);
-    await openWhileBotsRun(reader);
-    await followJobLink(reader);
-    await keepPageStill(reader);
+    await sleep(500);
+    const size = `${width}x${height} 待ち${QUEUED}件`;
+    const list = browser.eval(CENTER_OF('[data-part="queued-messages"]'))!;
+    browser.mouse(list.x, list.y, 100);
+    await sleep(500);
+    const inside = browser.eval(QUEUE);
+    run.check(`${size}: 一覧は自分の枠の中で送れる`, inside.hidden > 0 && inside.top > 0, JSON.stringify(inside));
+    const places: Array<[string, () => { x: number; y: number } | null]> = [
+      ["見出し", () => ({ x: Math.round(width / 2), y: 24 })],
+      ["会話", () => browser.eval(WHEEL_AT)],
+      ["待ちの一覧", () => list],
+      ["入力欄", () => browser.eval(CENTER_OF('[data-testid="composer-input"]'))],
+      ["アクティビティ", () => browser.eval(CENTER_OF('[data-part="bot-bar-scroll"]'))],
+    ];
+    for (const [place, find] of places) {
+      const at = find();
+      if (at === null) continue;
+      // 1回目で端まで送り、2回目で端の先へ回し続ける。
+      for (let i = 0; i < 2; i++) {
+        browser.mouse(at.x, at.y, 3000);
+        await sleep(500);
+      }
+      const after = browser.eval(QUEUE);
+      run.check(`${size}: ${place}の上で回し続けても、入力欄が下端の近くに残る`, after.rows === QUEUED && Math.abs(after.below) <= 1 && after.over <= 0 && after.y === 0, JSON.stringify(after));
+    }
+    browser.screenshot(`08-queue-${width}x${height}`);
   }
+  await run.settled(150_000);
+}
+
+export async function driveScroll(run: Run, width: number, height: number): Promise<void> {
+  const { browser } = run;
+  browser.viewport(width, height);
+  await driveLatePictures(run, width);
+  const reader = new Reader(run, width);
+  await openLong(reader);
+  await receiveInPieces(reader);
+  await growComposer(reader);
+  await followOwnReply(reader);
+  await stayWhileOthersWrite(reader);
+  await stayWhileComposerGrows(reader);
+  await stayWhileBotsReport(reader);
+  await jumpToEnd(reader);
+  await openWhileBotsRun(reader);
+  await followJobLink(reader);
+  await keepPageStill(reader);
+  await keepComposerWithQueue(reader);
   browser.viewport(1440, 900);
   run.noErrors();
   run.offline();

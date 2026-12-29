@@ -25,8 +25,8 @@ CoSとbot（下のワーカーを含む）の1回の番は、同じ`runTurn`（`
 | `startup_failure_reason`（`SDKStartupFailureReason`の全部） | 理由の名前と`errors`を詳細に出す。種類ごとの案内はしない | 対応済み（テストあり: R） |
 | `terminal_reason`が`completed`以外の`success`（`blocking_limit`、`rapid_refill_breaker`、`prompt_too_long`、`image_error`、`model_error`、`api_error`、`malformed_tool_use_exhausted`、`stop_hook_prevented`、`hook_stopped`、`tool_deferred`、`tool_deferred_unavailable`、`conversation_ended`、`budget_exhausted`、`five_hour_line_reached`、`structured_output_retry_exhausted`、`turn_setup_failed`） | 以前は`done`。理由を書いたエラーにする | 対応済み（テストあり: R） |
 | `terminal_reason`が`max_turns` | ターン数の上限 | 対応済み（テストあり: R） |
-| `terminal_reason`が`aborted_streaming`、`aborted_tools` | こちらから止めたときに出る。止めた理由（`aborted`か`timeout`）で上書きする | 対応済み（テストあり: T） |
-| `terminal_reason`が`background_requested` | 端末の操作で出る値 | 未対応（こちらからは起こせない。`done`のまま） |
+| `terminal_reason`が`aborted_streaming`、`aborted_tools` | こちらから止めたときに出る。`aborted`で上書きする | 対応済み（テストあり: T） |
+| `terminal_reason`が`background_requested` | ターミナルの操作で出る値 | 未対応（こちらからは起こせない。`done`のまま） |
 | `permission_denials` | 断った呼び出しは、道具の失敗の結果として画面に出ている | 対応済み（テストなし、表示は道具の結果と同じ道） |
 | 1回の起動でresultが2回 | ターン数を足し、失敗は後の成功で消さない | 対応済み（テストなし、今回変えていない） |
 
@@ -85,7 +85,7 @@ CoSとbot（下のワーカーを含む）の1回の番は、同じ`runTurn`（`
 | `system/permission_denied` | 道具の失敗の結果が画面に出る | 対応済み（テストなし、同じ道） |
 | `system/task_started`、`task_updated`、`task_progress`、`background_tasks_changed` | 組み込みの`Agent`は使わない。`task_notification`だけは古い記録のために読む | 未対応（起こらない設定） |
 | `system/hook_started`、`hook_progress`、`hook_response` | `includeHookEvents`を付けていないので、一部だけが届く | 未対応（hookの失敗は道具の結果かresultで分かる） |
-| `system/informational`、`notification` | 読み飛ばす。止めた場合は`terminal_reason`で分かる | 未対応（端末向けの知らせは出さない） |
+| `system/informational`、`notification` | 読み飛ばす。止めた場合は`terminal_reason`で分かる | 未対応（ターミナル向けの知らせは出さない） |
 | `system/session_state_changed`（`requires_action`）、`elicitation_complete` | 確認を出す相手がいる仕組みは使っていない | 未対応（起こらない設定） |
 | `system/mirror_error`、`worker_shutting_down`、`files_persisted`、`control_request_progress` | `sessionStore`やリモートの仕組みで出る | 未対応（使っていない） |
 | `system/plugin_install`、`commands_changed`、`local_command_output`、`memory_recall`、`thinking_tokens` | 進み方の知らせ | 未対応（失敗ではない） |
@@ -109,14 +109,14 @@ CoSとbot（下のワーカーを含む）の1回の番は、同じ`runTurn`（`
 | 状態 | 扱い | 判定 |
 | --- | --- | --- |
 | 持ち主の停止、`stop_bot` | `aborted` | 対応済み（テストあり: `crew.test.ts`、C） |
-| 時間の上限 | `timeout` | 対応済み（テストあり: `crew.test.ts`） |
+| 長く動き続ける | 経過時間では止めない。`timeout`は前の版の記録にだけある | 対応済み（テストあり: `crew.test.ts`） |
 | 止めても流れが閉じない | 以前は終わらないまま。10秒で見切る。残ったプロセスは、次にサーバーを立てたときに止める | 対応済み（テストあり: T。プロセスを強制で止める所は未対応で、`processes.ts`の担当） |
 | claudeの異常終了（終了コード、シグナル）、起動の失敗 | 例外の文とstderrの末尾を持つエラー | 対応済み（テストあり: T） |
 | resultの無いまま流れが閉じる | エラー。渡した文は読まれていない扱い | 対応済み（テストあり: T） |
 | エラーのresultの後にSDKが投げる | resultの中身を残す | 対応済み（テストあり: T） |
 | 流れている途中で止まる、切れる | 以前は画面から消えた。流れた分を発言として記録する | 対応済み（テストあり: R、T） |
 | APIの接続が切れる、返らない | Claude Codeの再試行と時間切れに任せる（`API_TIMEOUT_MS`など。[errors](https://code.claude.com/docs/en/errors)の「Automatic retries」） | 対応済み（テストなし、Claude Codeの中の動き） |
-| 何も届かないまま固まる | 時間の上限（既定90分）で止まる | 未対応（もっと早く見つける仕組みは無い。長い道具の実行と見分けられない） |
+| 何も届かないまま固まる | 持ち主が停止ボタンか`stop_bot`で止めるまで、動いている扱いのまま | 未対応（自動で見つける仕組みは無い。長い道具の実行と見分けられない） |
 
 ## resumeとMCP
 
@@ -134,7 +134,7 @@ CoSとbot（下のワーカーを含む）の1回の番は、同じ`runTurn`（`
 | 利用上限、失敗した知らせの返事で待たせる（held） | 次に送るまで始めないのは変えていない。待つ物があれば、画面にそう書く（`run_finished.held`） | 対応済み（テストあり: C、`web-timeline.test.ts`。画面の文はテストなし、`verify-cos`の`limits`で目で見た） |
 | 戻る時刻を過ぎた後の自動の再開 | しない（`docs/design.md`の「利用上限は再試行しません」） | 未対応（設計の決まり） |
 | 読まれずに終わった文と知らせ | 以前はサーバーを立て直すと消えた。文は`run_finished.carried`に残し、次の1通と一緒に渡す。渡している途中でサーバーが何回止まっても残る | 対応済み（テストあり: C） |
-| 端末で続けた分を足した後、控えを作り直した後の立て直し | 以前は`carried`と`held`が落ちた。会話のJSONにも残して戻し、端末の1通は残した文を読んだと数えない | 対応済み（テストあり: C、`replay.test.ts`） |
+| ターミナルで続けた分を足した後、控えを作り直した後の立て直し | 以前は`carried`と`held`が落ちた。会話のJSONにも残して戻し、ターミナルの1通は残した文を読んだと数えない | 対応済み（テストあり: C、`replay.test.ts`） |
 | 返事の途中でサーバーが止まる | `interrupted`で閉じ、知らせと、途中で足した文を渡し直す。返事の始まりの文は渡し直さない | 対応済み（テストあり: `crew.test.ts`、C） |
 | 前から引き継いだ文を渡している途中でサーバーが止まる | 古い指示だけが動かないように、自分からは始めない。引き継いだ文、始まりの文、途中で足した文を残し、次の1通と一緒に渡す。同じ文が2回届くことがある | 対応済み（テストあり: C） |
 | botが動いている間にサーバーが止まる | `aborted`で閉じ、作った物を書く | 対応済み（テストあり: `crew.test.ts`、C） |
@@ -145,7 +145,7 @@ CoSとbot（下のワーカーを含む）の1回の番は、同じ`runTurn`（`
 | botの終わり際に指示が届く | 続きから動かす。始められないときは、前の報告と届いていない数を添えて、頼んだ側に知らせる | 対応済み（テストあり: C） |
 | 返事の後始末で例外（控えを保存できないなど） | 以前は処理されない例外。記録して待つ | 対応済み（テストあり: C） |
 | 止まったbotに届いていない指示 | 読まれなかった分も数えて知らせる | 対応済み（テストあり: C） |
-| 同時の数の空き待ちで止める、時間切れ | 待ちから外す | 対応済み（テストあり: `slots.test.ts`、C） |
+| 同時の数の空き待ちで止める | 待ちから外す | 対応済み（テストあり: `slots.test.ts`、C） |
 | 会話のログを書けない | `EventLog`の側 | 未対応（`events.ts`の担当の範囲） |
 
 ## 確かめられていない範囲

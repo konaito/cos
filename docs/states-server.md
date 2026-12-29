@@ -22,7 +22,7 @@ Claude Codeのセッションの外側（サーバー、ディスク、控え、
 | 状態 | 根拠 | 扱い | 区分 |
 | --- | --- | --- | --- |
 | SIGTERM、SIGINTで終わる | `processes.ts`の`surviveFaults`、[N] | 立てたclaudeにSIGTERMを送って終わる | 対応済み（テストあり: server-process） |
-| 端末を閉じる（SIGHUP） | 同上。claudeは別の組（`detached: true`）で立つ | 前は扱いが無くclaudeが残った。SIGTERMと同じにした | 対応済み（テストあり: server-process） |
+| ターミナルを閉じる（SIGHUP） | 同上。claudeは別の組（`detached: true`）で立つ | 前は扱いが無くclaudeが残った。SIGTERMと同じにした | 対応済み（テストあり: server-process） |
 | クラッシュや強制終了でclaudeが残る | `processes.ts`の`stopLeftovers` | 控えのPIDと開始時刻が合う物を、次に立てたときに止める。控えは別名に書いてから替える | 対応済み（テストなし、落ちたサーバーが残したプロセスをテストで作っていない） |
 | claudeの控えを書けない、消せない | `processes.ts`の`spawn` | 書けなければそのclaudeを止めて、始めずにエラーにする。消せなくても投げない | 対応済み（テストあり: server-process） |
 | 前の分を止める処理が失敗する | `index.ts` | ログに出して立ち上げる | 対応済み（テストなし、`index.ts`は読み込むとサーバーが立つ） |
@@ -84,8 +84,8 @@ Claude Codeのセッションの外側（サーバー、ディスク、控え、
 | 記録を読めない | `transcript.ts`の`findSession` | 理由と「読み直す」を出し、読めるようになれば続ける | 対応済み（テストあり: records、transcript） |
 | 期限が過ぎて消える（既定30日） | [C] cleanupPeriodDays | 「記録が無い」と同じ。画面の控えは残る | 未対応（期限を延ばすかは持ち主の設定。`claude.ts`の担当） |
 | 作業場所（`space`）の場所が変わった | [S]。記録の置き場は作業場所ごと | 「記録が無い」と同じ | 対応済み（テストあり: transcript） |
-| 端末で続けた分を読むところが投げる | `conversations.ts`の`catchUp` | 前は、その会話に文を送れなくなった。文は受けて、知らせる | 対応済み（テストあり: server-conversations） |
-| 端末で続けた分の記録が読めない | `records.ts`の`newsFrom` | 取り込まず次に試す。「記録を読めない」は会話の画面に出る | 対応済み（テストなし、前からの扱い） |
+| ターミナルで続けた分を読むところが投げる | `conversations.ts`の`catchUp` | 前は、その会話に文を送れなくなった。文は受けて、知らせる | 対応済み（テストあり: server-conversations） |
+| ターミナルで続けた分の記録が読めない | `records.ts`の`newsFrom` | 取り込まず次に試す。「記録を読めない」は会話の画面に出る | 対応済み（テストなし、前からの扱い） |
 
 ## claudeの起動
 
@@ -93,7 +93,7 @@ Claude Codeのセッションの外側（サーバー、ディスク、控え、
 | --- | --- | --- | --- |
 | 実行ファイルが無い、起動してすぐ落ちる | 型`SpawnedProcess`、`claude.ts`の`runTurn` | 返事はエラーで終わり、理由が出る。文は読まれていないと扱い、控えは残らない | 対応済み（テストあり: server-process） |
 | camが失敗する、起動用コマンドが無い | `profile.ts`の`chooseProfile` | 返事はエラーで終わり、理由が出る | 対応済み（テストなし、前からの扱い） |
-| 起動したまま何も返さない | 時間の上限 | 時間切れの扱いになる | 未対応（時間切れの担当の範囲） |
+| 起動したまま何も返さない | `replies.ts`、`botlives.ts` | 経過時間では止めない。持ち主が停止ボタンか`stop_bot`で止めると`aborted`で終わる | 未対応（自動で見つける仕組みは無い） |
 
 ## SSE、サイトの中継、画面から送った文
 

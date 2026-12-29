@@ -13,17 +13,6 @@ async function leftoverProcesses(marker: string): Promise<number> {
   return out.split("\n").filter((line) => line.trim() !== "").length;
 }
 
-async function timeoutCase(): Promise<boolean> {
-  return withTestServer({ label: "limit-timeout", env: { COS_TIMEOUT_MIN: "0.2" } }, async (server) => {
-    const events = await server.ask(SLOW_REQUEST);
-    const left = await leftoverProcesses(server.home);
-    const stopped = [...jobStatuses(events), ...replyStatuses(events)].includes("timeout");
-    const ok = stopped && openJobs(events).length === 0 && left === 0;
-    console.log(`時間の上限（12秒）: 返事の終わり方=${JSON.stringify(replyStatuses(events))} bot の終わり方=${JSON.stringify(jobStatuses(events))} 閉じていない bot=${openJobs(events).length} 残った claude=${left} → ${ok ? "OK" : "NG"}`);
-    return ok;
-  });
-}
-
 async function maxTurnsCase(): Promise<boolean> {
   return withTestServer({ label: "limit-turns", env: { COS_MAX_TURNS: "1" } }, async (server) => {
     const events = await server.ask(SLOW_REQUEST);
@@ -55,7 +44,7 @@ async function stopCase(): Promise<boolean> {
   });
 }
 
-const results = await Promise.all([timeoutCase(), maxTurnsCase(), stopCase()]);
+const results = await Promise.all([maxTurnsCase(), stopCase()]);
 const ok = results.every(Boolean);
-console.log(ok ? "OK: 時間、ターン数、止めるボタンの3つで止まった" : "NG");
+console.log(ok ? "OK: ターン数、止めるボタンの2つで止まった" : "NG");
 process.exit(ok ? 0 : 1);

@@ -7,7 +7,7 @@ import { scrubEnv } from "../src/server/env.ts";
 import { findSession } from "../src/server/transcript.ts";
 import { claudesOf, claudesUnder, textsOf, withTestServer } from "./lib/server.ts";
 
-// 1通送る → 止める → 控えを消す → 立て直す → 端末で続ける → 記録を隠す、を本物の Claude Code で通す。
+// 1通送る → 止める → 控えを消す → 立て直す → ターミナルで続ける → 記録を隠す、を本物の Claude Code で通す。
 const keeper = `---
 name: word-keeper
 description: 合言葉を預かる試験用の bot。合言葉を預けるときに使う
@@ -40,7 +40,7 @@ await withTestServer({ label: "resume" }, async (server) => {
     const script = `claude() { "$LAUNCHER" "$@"; }\n${link.command} -p "$PROMPT" --model haiku`;
     const proc = Bun.spawn(["/bin/sh", "-c", script], { env: { ...scrubEnv(process.env), LAUNCHER: choice.launcher ?? "claude", PROMPT: prompt }, stdout: "pipe", stderr: "pipe", stdin: "ignore", timeout: 60_000 });
     const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
-    if (code !== 0) throw new Error(`端末の claude が ${code} で終わった: ${err}${out}`);
+    if (code !== 0) throw new Error(`ターミナルの claude が ${code} で終わった: ${err}${out}`);
     return out.trim();
   };
   const opened = async (id: string, done: (events: LogEvent[]) => boolean) => {
@@ -82,13 +82,13 @@ await withTestServer({ label: "resume" }, async (server) => {
   const links = await server.sessions(id);
   const said = await inTerminal(links.entrance, "好きな花をもう1つ足す。「りんどう」。2つとも並べて答えて");
   const shown = await opened(id, (events) => texts(events).includes("りんどう"));
-  check("端末で続けた分が、会話を開くと出る", said.includes("りんどう") && texts(shown).includes("りんどう") && shown.some((event) => event.kind === "user" && event.text.includes("りんどう")));
+  check("ターミナルで続けた分が、会話を開くと出る", said.includes("りんどう") && texts(shown).includes("りんどう") && shown.some((event) => event.kind === "user" && event.text.includes("りんどう")));
   const kept = await inTerminal(links.jobs[job.jobId], "預けた合言葉は？");
   const inJob = await opened(id, (events) => events.some((event) => event.kind === "job_message"));
-  check("bot の仕事も端末で続けられ、委譲のカードに出る", kept.includes("ひばり") && texts(inJob, job.jobId).includes("ひばり"));
+  check("bot の仕事もターミナルで続けられ、委譲のカードに出る", kept.includes("ひばり") && texts(inJob, job.jobId).includes("ひばり"));
   const again = await opened(id, () => false);
   check("開き直しても、同じ分を二重に足さない", again.length === inJob.length);
-  check("端末の分も含めて、CoS が続きを答える", texts(await server.send(id, "私の好きな花を全部、名前だけで答えて。")).includes("りんどう"));
+  check("ターミナルの分も含めて、CoS が続きを答える", texts(await server.send(id, "私の好きな花を全部、名前だけで答えて。")).includes("りんどう"));
 
   const { entrance } = await server.sessions(id);
   const found = entrance.state === "present" ? findSession(entrance.sessionId) : undefined;

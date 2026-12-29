@@ -49,7 +49,6 @@ export type Config = {
   tracker?: Tracker;
   maxTurns: number;
   maxBots: number;
-  timeoutMs: number;
   allowedOrigins: string[];
   publicHosts: string[];
 };
@@ -109,7 +108,6 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     tracker: settings.tracker,
     maxTurns: intEnv("COS_MAX_TURNS", 40),
     maxBots: intEnv("COS_MAX_BOTS", settings.maxBots ?? DEFAULT_MAX_BOTS),
-    timeoutMs: intEnv("COS_TIMEOUT_MIN", 90) * 60_000,
     allowedOrigins: [
       `http://127.0.0.1:${port}`,
       `http://localhost:${port}`,

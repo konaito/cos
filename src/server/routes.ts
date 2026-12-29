@@ -104,8 +104,8 @@ async function readConversation({ app, request, url, path }: Call): Promise<Resp
     if (!conversations.get(id)) return noConversation();
     const cursor = request.headers.get("last-event-id") ?? url.searchParams.get("after") ?? "0";
     await opened(app, id);
-    // 控えを先に流す。端末で続けた分は、読み終わりしだい同じ流れに足す。
-    conversations.catchUp(id).catch((error) => console.error(`端末で続けた分を読めなかった: ${String(error)}`));
+    // 控えを先に流す。ターミナルで続けた分は、読み終わりしだい同じ流れに足す。
+    conversations.catchUp(id).catch((error) => console.error(`ターミナルで続けた分を読めなかった: ${String(error)}`));
     return sse(conversations.log(id), cursor, request.signal, url.searchParams.get("brief") === "1");
   }
   if (action === "tools" && target && !targetAction) {

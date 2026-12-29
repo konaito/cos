@@ -12,6 +12,7 @@ const argOf = (name: string) => {
 };
 const AGENT = argOf("--agent") ?? "cos";
 const SESSION = argOf("--resume") ?? crypto.randomUUID();
+const TITLING = args.includes("--no-session-persistence");
 
 type Message = Record<string, unknown>;
 type Letter = { uuid: string; text: string };
@@ -28,7 +29,7 @@ const PROJECT = process.env.CLAUDE_CONFIG_DIR ? join(process.env.CLAUDE_CONFIG_D
 
 // 本物と同じ置き場に、サーバーが読む項目だけの記録を残す。
 function record(entry: Message): void {
-  if (PROJECT === undefined) return;
+  if (PROJECT === undefined || TITLING) return;
   mkdirSync(PROJECT, { recursive: true });
   appendFileSync(join(PROJECT, `${SESSION}.jsonl`), `${JSON.stringify({ uuid: crypto.randomUUID(), timestamp: new Date().toISOString(), isSidechain: false, entrypoint: ENTRYPOINT, sessionId: SESSION, cwd: process.cwd(), ...entry })}\n`);
 }
@@ -213,6 +214,8 @@ async function finish(text: string): Promise<void> {
 
 async function replyAsCos(letters: Letter[]): Promise<void> {
   const text = letters.at(-1)!.text;
+  // 会話の題を作る呼び出し。記録を残さない指定で来る。「題の確かめ」を含む会話にだけ題を返し、ほかは今の題のままにする。
+  if (TITLING) return void out(result(text.includes("題の確かめ") ? "偽の題" : "NONE"));
   await pause(200);
   if (text.startsWith("【サーバーからの知らせ】")) return finish("botの報告が届いた。まとめるとこうなる。");
   if (text.includes("上限")) {
@@ -397,7 +400,7 @@ function receive(input: Message): void {
 
 log(`${AGENT} argv ${JSON.stringify(args)}`);
 if (PRINT !== undefined) {
-  const reply = `端末で答えた: ${PRINT}`;
+  const reply = `ターミナルで答えた: ${PRINT}`;
   record({ type: "user", message: { role: "user", content: PRINT } });
   record({ type: "assistant", message: { model: "fake-claude", role: "assistant", stop_reason: "end_turn", content: [{ type: "text", text: reply }] } });
   console.log(reply);

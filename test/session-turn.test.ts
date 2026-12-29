@@ -79,34 +79,26 @@ describe("Claude Code の流れの終わり方", () => {
     expect(result.status).toBe("max_turns");
   });
 
-  test.each([
-    ["timeout", "timeout"],
-    ["aborted", "aborted"],
-  ] as const)("止めても流れが閉じないときは、見切って %s で終える", async (reason, status) => {
+  test("止めても流れが閉じないときは、見切って aborted で終える", async () => {
     const outer = new AbortController();
     const { result, texts } = await run(async function* () {
       yield init;
       yield delta;
-      setTimeout(() => outer.abort(reason), 5);
+      setTimeout(() => outer.abort("aborted"), 5);
       await hang();
     }, outer.signal);
-    expect(result.status).toBe(status);
+    expect(result.status).toBe("aborted");
     expect(texts).toEqual(["途中の文"]);
   });
 
-  test.each([
-    ["aborted_streaming", "aborted"],
-    ["aborted_streaming", "timeout"],
-    ["aborted_tools", "aborted"],
-    ["aborted_tools", "timeout"],
-  ] as const)("止めた後に %s の result が届いたら、止めた理由の %s で終える", async (terminal_reason, reason) => {
+  test.each(["aborted_streaming", "aborted_tools"])("止めた後に %s の result が届いたら、aborted で終える", async (terminal_reason) => {
     const outer = new AbortController();
     const { result } = await run(async function* () {
       yield init;
-      outer.abort(reason);
+      outer.abort("aborted");
       yield { type: "result", subtype: "error_during_execution", is_error: true, errors: [], num_turns: 1, terminal_reason };
     }, outer.signal);
-    expect(result.status).toBe(reason);
+    expect(result.status).toBe("aborted");
     expect(result.detail).not.toContain("error_during_execution");
   });
 

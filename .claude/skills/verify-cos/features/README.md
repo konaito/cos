@@ -4,8 +4,8 @@ CoSのWebチャットで、利用者から見える動きを確かめるため�
 
 ## Baseline preconditions
 
-- `bun .claude/skills/verify-cos/scripts/cos-verify.ts launch`で立てたサーバーだけを操作する。ほかのセッションが立てたサーバーと、本物の記録（`~/.cos`）は操作しない
-- `doctor`が終了コード0を返している
+- `cos-verify.ts`の`launch`か`run`が立てたサーバーだけを操作する。ほかのセッションが立てたサーバーと、本物の記録（`~/.cos`）は操作しない
+- `doctor`が終了コード0を返している（`run`は機能ごとに自分で確かめる）
 - 記録は一時ディレクトリの`home/`にある。検証用の会話はIDが`c-seed-`で始まる
 
 | 会話のID | 中身 |
@@ -24,7 +24,7 @@ CoSのWebチャットで、利用者から見える動きを確かめるため�
 
 ## Driving conventions
 
-- 操作は`cos-verify.ts drive <機能>`で行う。台本の中身は`scripts/features/<機能>.ts`にある。手で追うときは、`state.json`の`session`を`agent-browser --session <名前>`に渡す
+- 操作は`cos-verify.ts run <機能…>`で行う。直しながら何度も流すときは、`launch`で立てて`drive <機能>`を使う。台本の中身は`scripts/features/<機能>.ts`にある。手で追うときは、`state.json`の`session`を`agent-browser --session <名前>`に渡す
 - 判定はdata属性、APIの返事、保存された記録で行う。画面の文言では判定しない
 - 本物の記録の会話はIDを決め打ちしない。記録の中身（同時に動いた委譲があるか、など）で選ぶ
 - 送信は偽のclaudeにだけ届く。送る文に含める語は`SKILL.md`のDriveにある
@@ -44,7 +44,7 @@ CoSのWebチャットで、利用者から見える動きを確かめるため�
 - [botの一覧](./bots.md) 一覧、読み込まれない定義の理由、定義の原文、記憶、過去の仕事から元の会話へ
 - [動いているbotの数](./running.md) 会話の一覧の行の丸と、右のアクティビティ
 - [待ちの文と、返事と別に動くbot](./pipeline.md) 返事の途中の送信、待ちの取り消し、botの停止、botの終わりで始まる返事、立て直し
-- [Claude Codeの記録と、端末での続き](./records.md) 続けるコマンドを写す、端末の分を出す、控えの作り直し、記録が無いとき
+- [Claude Codeの記録と、ターミナルでの続き](./records.md) 続けるコマンドを写す、ターミナルの分を出す、控えの作り直し、記録が無いとき
 - [会話を開く速さと待ち](./open.md) 長い会話、道具の全文、戻ったとき、返事が来ないとき、前回の一覧
 - [末尾を追う動き](./scroll.md) 開いた直後の末尾、返事を追う、上を読んでいる間は動かない、「↓」
 - [対応待ち](./attention.md) 見出しの右の数と一覧、未読が消える条件、消えない条件、確かめられないときの表示

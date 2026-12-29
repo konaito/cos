@@ -18,6 +18,11 @@ export function formatDateTime(iso: string | number | Date): string {
   return dateTime.format(new Date(iso));
 }
 
+// ターミナルで続けた分の profile は、記録には "端末" で入っている（server/replay.ts の TERMINAL）。画面に出すときだけ替える。
+export function profileLabel(profile: string | undefined): string | undefined {
+  return profile === "端末" ? "ターミナル" : profile;
+}
+
 export function formatDuration(ms: number): string {
   const seconds = Math.max(0, Math.round(ms / 1000));
   if (seconds < 60) return `${seconds}秒`;

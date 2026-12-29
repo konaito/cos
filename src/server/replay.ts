@@ -6,11 +6,12 @@ import { NOTICE_HEAD, noticedJobs } from "./notice.ts";
 import { MessageReducer } from "./reducer.ts";
 import type { Entry, Transcript } from "./transcript.ts";
 
-// until は、端末で続けた分をここまで控えに写したという印。skipped は、画面に出さなかった知らない形の数。
+// until は、ターミナルで続けた分をここまで控えに写したという印。skipped は、画面に出さなかった知らない形の数。
 type Replay = { events: TimedEvent[]; until?: string; held: boolean; skipped: Record<string, number> };
 
+// 記録に保存する値。台帳の判定にも使う。画面での呼び方は web/lib/format.ts の profileLabel。
 export const TERMINAL = "端末";
-// 端末で動いている途中の1通は、終わるまで写さない。強制終了で終わりが書かれないこともあるので、この時間で打ち切る。
+// ターミナルで動いている途中の1通は、終わるまで写さない。強制終了で終わりが書かれないこともあるので、この時間で打ち切る。
 export const QUIET_MS = 10 * 60_000;
 
 type Block = { type: string; [key: string]: unknown };
@@ -29,7 +30,7 @@ const COMMAND = /<command-name>([\s\S]*?)<\/command-name>/;
 const COMMAND_ARGS = /<command-args>([\s\S]*?)<\/command-args>/;
 const MACHINE_TEXT = /^<(?:local-command-|task-notification|bash-|system-reminder)/;
 
-// サーバーが SDK から動かした分には sdk-ts が付く。ほかは、端末などサーバーの外で続けた分。
+// サーバーが SDK から動かした分には sdk-ts が付く。ほかは、ターミナルなどサーバーの外で続けた分。
 const isTerminal = (entry: Entry) => typeof entry.entrypoint === "string" && entry.entrypoint !== "sdk-ts";
 
 const contentOf = (entry: Entry): unknown => (entry.message as { content?: unknown } | undefined)?.content;
@@ -156,8 +157,8 @@ type Run = {
   events: TimedEvent[];
 };
 
-function finishedBody({ status, interrupted, detail, limit, turns, usage, durationMs, held, carried }: KeptRun): PersistedBody {
-  return { kind: "run_finished", status, interrupted, detail, limit, turns, usage, durationMs, held, carried };
+function finishedBody({ status, interrupted, paused, detail, limit, turns, usage, durationMs, held, carried }: KeptRun): PersistedBody {
+  return { kind: "run_finished", status, interrupted, paused, detail, limit, turns, usage, durationMs, held, carried };
 }
 
 function endOf(run: Run): { at: string; status: RunStatus; body: PersistedBody } {
@@ -183,7 +184,7 @@ export type ReplayOptions = {
   runs?: KeptRun[];
   // 会話の bot の ID。知らせの行を、どの bot の終わりかに直す。
   jobs?: ReadonlySet<string>;
-  // 端末で続けた分だけを返す。after より後の行に限る。
+  // ターミナルで続けた分だけを返す。after より後の行に限る。
   terminalOnly?: boolean;
   after?: string;
   now?: number;

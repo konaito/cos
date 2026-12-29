@@ -3,7 +3,7 @@ import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import type { Policy } from "./access.ts";
 import { parseSimpleCommands } from "./commands.ts";
 import { commandOf, deny, writeTarget } from "./hooks.ts";
-import { findPath, isInside, mentionsPath, realOrSelf } from "./paths.ts";
+import { findPathFromLocation, isInside, mentionsPath, realOrSelf } from "./paths.ts";
 import { segmentViolation } from "./readonly.ts";
 import { projectsDir } from "./transcript.ts";
 import { runningDir } from "./workplace.ts";
@@ -60,7 +60,7 @@ export function denyAgentsDirWrites(policy: Policy, places: Places): HookCallbac
       const { access } = policy.of(input.agent_type);
       // 読むだけの bot の Bash は denyReadOnlyWrites が書き込みを止めるので、この repo の進み具合も読める。
       if (access === "read" || access === "manage") return {};
-      const hit = findPath(command, input.cwd, (path) => isProtected(path, places));
+      const hit = findPathFromLocation(command, input.cwd, (path) => isProtected(path, places));
       if (hit !== undefined && !isInside(agentsRoot, hit, "/")) return deny(`${hit} は CoS の設定、記録、指示の置き場。bot は Bash でここを指さない`);
       if (hit === undefined && !mentionsPath(command, agentsRoot)) return {};
       if (access === "implement" || access === "verify") {
