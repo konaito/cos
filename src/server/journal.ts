@@ -1,0 +1,65 @@
+import type { EventBody, LimitInfo, PersistedBody, RunStatus } from "../shared/protocol.ts";
+import type { Letter, runTurn } from "./claude.ts";
+import type { EventLog, TimedEvent } from "./events.ts";
+import { keptOf, type Kept } from "./kept.ts";
+import { Ledger } from "./ledger.ts";
+import type { linkOf } from "./links.ts";
+import type { BotRecord } from "./members.ts";
+import type { ModelChoices } from "./models.ts";
+
+// サーバーを立て直しても要る、CoS の側の覚え。opening は、返事に渡したが Claude Code がまだ始まっていない文。
+// 読まれずに残った文は、会話の記録（run_finished の carried）にある。
+export type Pending = { opening: Letter[]; noticesWanted: boolean; held: boolean; noStarts: boolean };
+export type CrewState = { sessionId?: string; lastStatus?: RunStatus; bots?: BotRecord[]; claims?: string[]; catalog?: string; kept?: Kept; pending?: Pending };
+
+export type RunListeners = {
+  onLimit?: (limit: LimitInfo, profile: string) => void;
+  onLoaded?: (agents: string[]) => void;
+  // 試験で Claude Code の代わりに入れる。
+  turn?: typeof runTurn;
+  link?: typeof linkOf;
+  models?: ModelChoices;
+};
+
+export type CrewPorts = RunListeners & {
+  log: EventLog;
+  load: () => CrewState;
+  save: (patch: CrewState) => void;
+};
+
+// 会話の JSON に残す物（kept）が変わる出来事。
+const CHANGES_KEPT = new Set<PersistedBody["kind"]>(["user_queued", "user_canceled", "user", "run_finished"]);
+
+// 会話の出来事を、台帳、ログ、会話の JSON の順に書く所。
+export class Journal {
+  readonly ledger: Ledger;
+
+  constructor(private readonly ports: Pick<CrewPorts, "log" | "save">) {
+    this.ledger = new Ledger(ports.log.read());
+  }
+
+  append(event: PersistedBody, at?: string): void {
+    this.ledger.apply(event);
+    this.ports.log.append(event, at);
+    if (CHANGES_KEPT.has(event.kind)) this.ports.save({ kept: keptOf(this.ports.log.read()) });
+  }
+
+  emit(event: EventBody): void {
+    if (event.kind === "text_delta") this.ports.log.emitTransient(event);
+    else this.append(event);
+  }
+
+  // 端末で続けた分を、会話に足す。
+  adopt(events: TimedEvent[]): void {
+    for (const { at, body } of events) this.append(body, at);
+  }
+
+  // 持ち主と CoS の、直近の2つの文。
+  recentTalk(): string {
+    return this.ports.log
+      .read()
+      .flatMap((event) => (event.kind === "user" || (event.kind === "text" && event.jobId === undefined) ? [event.text] : []))
+      .slice(-2)
+      .join("\n");
+  }
+}

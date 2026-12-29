@@ -28,7 +28,7 @@ CoSとbotは、1体ずつ別のセッションです。サーバー（`src/serve
 
 ## CoSを待たせない
 
-直列に進むのは、CoSと持ち主の会話だけです。CoSはbotを立てたら返事を終え、すぐに次の文を受けます。botは外で動き続け、終わると知らせがCoSに届きます。中心のコードは`src/server/crew.ts`の`Crew`で、会話ごとに1つあります。
+直列に進むのは、CoSと持ち主の会話だけです。CoSはbotを立てたら返事を終え、すぐに次の文を受けます。botは外で動き続け、終わると知らせがCoSに届きます。中心のコードは`src/server/crew.ts`の`Crew`で、会話ごとに1つあります。`Crew`は、CoSの返事（`replies.ts`）とbot（`bots.ts`、`botlives.ts`）を組み合わせます。
 
 ### 1体の動き
 
@@ -599,13 +599,13 @@ botの定義とサーバーのコードがあるリポジトリです。checkout
 | --- | --- |
 | 許可と拒否を決める | `access.ts`、`approvals.ts`、`authority.ts`、`devguard.ts`、`guard.ts`、`memory.ts`、`readonly.ts`、`trackerguard.ts`、`trust.ts` |
 | 上のファイルが読み込む | `agents.ts`、`claims.ts`、`config.ts`、`settings.ts`、`transcript.ts`、`workplace.ts`、`src/shared/protocol.ts`（持ち主の文のイベント、権限、道具の名前、画像の上限） |
-| hookの登録、claudeの起動と環境変数、起動するアカウント | `claude.ts`、`env.ts`、`processes.ts`、`profile.ts`、`models.ts`（CoSのモデルとeffortを決める）、`reducer.ts`（API鍵での起動を止める） |
+| hookの登録、claudeの起動と環境変数、起動するアカウント | `claude.ts`、`env.ts`、`processes.ts`、`profile.ts`、`models.ts`（CoSのモデルとeffortを決める）、`turns.ts`（始める前の確かめ）、`reducer.ts`（API鍵での起動を止める） |
 | 何が持ち主の文かを決める材料と、持ち主の文に添える画像 | `events.ts`、`kept.ts`、`records.ts`、`replay.ts`、`notice.ts`、`images.ts` |
 | 同時に動くbotの数の上限 | `slots.ts` |
 | HTTPの入口と、設定を配る | `http.ts`、`index.ts`、`app.ts`、`conversations.ts` |
 | 画面に出すためだけの計算（仕事の一覧と件数、会話の題、道具の出力の切り詰め、消費の合計）。柵と同じプロセスで動く | `display.ts` |
 | 記録が無いセッションの続きを止め、端末で続けるコマンドを返す。コマンドは持ち主が端末に貼り、止める理由の文はCoSやマネージャーに届く。柵と同じプロセスで動く | `links.ts` |
-| 権限、合格の控え、botへの指示、後片付けを扱う | `botmaker.ts`、`botruns.ts`、`contract.ts`、`crew.ts`、`delegation.ts`、`desk.ts`、`floor.ts`、`ledger.ts`、`space.ts` |
+| 権限、合格の控え、botへの指示、後片付けを扱う | `botlives.ts`、`botmaker.ts`、`botruns.ts`、`bots.ts`、`contract.ts`、`crew.ts`、`crewclaims.ts`、`crewtext.ts`、`delegation.ts`、`desk.ts`、`floor.ts`、`journal.ts`、`ledger.ts`、`members.ts`、`replies.ts`、`space.ts` |
 
 `test/`の残りは持ち主がマージします。柵の試験と、そうしたコードも読み込む共通の部品があるためです。`scripts/`と`src/site/`も持ち主がマージします。
 
@@ -623,11 +623,12 @@ botの定義とサーバーのコードがあるリポジトリです。checkout
 - 会話のログのイベントは、写しを渡します。渡すのは仕事のイベントだけです
 - 呼ぶ側は、戻り値を項目の名指しで受けます。botの名前や権限の表示に混ざりません
 
-次のファイルは、分けていません。
+次のファイルは、`display.ts`に分けていません。
 
 | ファイル | 分けない理由 |
 | --- | --- |
-| `crew.ts` | 状態の言葉、経過時間、一覧の文、知らせの文は、表示に見えてもCoSとマネージャーに文として届く。残りは持ち主の文、起動の数の上限、担当、合格の控え |
+| `crewtext.ts` | 状態の言葉、経過時間、一覧の文、知らせの文は、表示に見えてもCoSとマネージャーに文として届く |
+| `crew.ts`、`replies.ts`、`bots.ts`、`botlives.ts`、`crewclaims.ts`、`journal.ts`、`members.ts`、`turns.ts` | 持ち主の文、起動の数の上限、担当、合格の控えを扱う |
 | `claude.ts` | hookの登録、起動の設定、持ち主の文を渡す形、読まれたかの判定。返事の流れを受け取る`reducer.ts`は、API鍵での起動を止め、verifierの報告になる文を作る |
 | `http.ts` | 経路を書く側に`app`を渡すと、持ち主の文を送れる。`GET`はOriginが無くても通るので、読むだけの経路も、入口の確認と一緒に持ち主が見る |
 | `events.ts`、`kept.ts`、`records.ts`、`replay.ts`、`notice.ts` | 作るイベントが`Ledger`を通って持ち主の文になる。botの報告はCoSへの知らせになる |

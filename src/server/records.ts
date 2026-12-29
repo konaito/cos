@@ -1,4 +1,4 @@
-import type { BotRecord } from "./crew.ts";
+import type { BotRecord } from "./members.ts";
 import type { TimedEvent } from "./events.ts";
 import type { Kept } from "./kept.ts";
 import { mergeByTime, replayBot, replayBotTerminal, replaySession, type KeepImage } from "./replay.ts";

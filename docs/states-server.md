@@ -29,7 +29,7 @@ Claude Codeのセッションの外側（サーバー、ディスク、控え、
 | claudeの子や孫だけが残る | `stopLeftovers`は控えた親で判断する | 親が先に終わると、組に残った子は止めない | 未対応（組の中身を、使い回されたPIDと見分ける手段が無い） |
 | 返事やbotの途中で再起動した | `conversations.ts`の`open`、`crew.ts`の`recover` | 途中の返事とbotを「止まった」と閉じ、待ちの文を続ける | 対応済み（テストあり: records、crew） |
 | worktree、稼働の控え、記憶の写しが残る | `botruns.ts`の`recover` | 次に立てたときに片付ける。失敗した分は残して次に試す | 対応済み（テストあり: botruns） |
-| 担当が残る | `crew.ts`の`releaseLeftovers` | 会話を開くときに外し直す | 対応済み（テストあり: claims） |
+| 担当が残る | `crewclaims.ts`の`releaseLeftovers` | 会話を開くときに外し直す | 対応済み（テストあり: claims） |
 | verifierの合格の控え | `approvals.ts`の`SealedHeads` | 再起動をまたいで残る。壊れていれば、どの合格も使わない | 対応済み（テストあり: approvals） |
 | ポートが使われている、起動時の設定が読めない | `index.ts`、`settings.ts`の`readSettings` | 理由を出して起動しない。常駐では`scripts/service/supervise.ts`が再起動し、やめるときに`service.notify`で知らせる | 対応済み（テストなし、前からの扱い。`supervise.ts`はservice.test） |
 | 同じ置き場でサーバーを2つ、別のポートで立てる | `index.ts` | 互いの会話を止まったと読むことがある | 未対応（置き場の鍵が要る。使い方に無い） |
@@ -73,7 +73,7 @@ Claude Codeのセッションの外側（サーバー、ディスク、控え、
 | 記録から作り直す処理が投げる | `conversations.ts`の`#prepare` | 前は、立て直すまでその会話を開けなかった。知らせて開き、空の控えは次に作り直す | 対応済み（テストあり: server-conversations） |
 | 会話を開く処理が失敗する | `conversations.ts`の`open`、`http.ts`の`opened` | 失敗を覚えず次に試す。いまある控えは見せる | 対応済み（テストなし、上の直しで投げる道を作れない） |
 | 設定や定義が動いている間に壊れた | `claude.ts`の`currentPolicy` | 返事はエラーで終わって理由が出る。botの一覧は理由つきの500 | 対応済み（テストあり: server-conversationsが返事、server-httpがbotの一覧） |
-| 同上の間に、botを立てる、追加で頼む | `crew.ts`の`#bringUp`が投げる | サーバーは落ちないが、そのbotは立て直すまで動いているように見える | 未対応（`crew.ts`の担当） |
+| 同上の間に、botを立てる、追加で頼む | `botlives.ts`の`bringUp`が投げる | サーバーは落ちないが、そのbotは立て直すまで動いているように見える | 未対応（`botlives.ts`の担当） |
 | 選んだモデルの控えが壊れた | `models.ts`の`#stored` | 既定で動かす | 対応済み（テストあり: models） |
 
 ## Claude Codeの保存場所の記録

@@ -1,0 +1,294 @@
+import { ENTRANCE_AGENT } from "../shared/protocol.ts";
+import type { Policy } from "./access.ts";
+import { ownerAsked } from "./botmaker.ts";
+import { letter, type Letter, type TurnRequest, type TurnResult } from "./claude.ts";
+import type { Config } from "./config.ts";
+import { noticeText, stillRunningText } from "./crewtext.ts";
+import { catalogOf, entranceDesk, type Lead, type Reply } from "./desk.ts";
+import { floorOf } from "./floor.ts";
+import type { CrewPorts, Journal } from "./journal.ts";
+import type { Said } from "./ledger.ts";
+import type { Members } from "./members.ts";
+import { NOTICE_HEAD } from "./notice.ts";
+import type { Turns } from "./turns.ts";
+
+// 持ち主が何も言わないまま、CoS が bot を立て続けることを止める。
+const MAX_STARTS_PER_ASK = 30;
+
+type Cause = "user" | "notices" | "carried";
+// 返事1回ぶんの材料。asked は、最後に渡した持ち主の文が bot を作る頼みか。owned は、途中で足した持ち主の文。
+type Draft = { cause: Cause; letters: Letter[]; asked: boolean; owned: Set<string> };
+type Result = Pick<TurnResult, "sessionId" | "status" | "detail" | "limit" | "turns" | "usage" | "unread">;
+
+const restored = (said: Said[]) => said.map(({ text, images }) => letter(text, images));
+
+// 持ち主の文と bot の知らせを CoS に渡し、返事を1つずつ順に動かす。
+export class Replies {
+  #current?: { abort: AbortController; done: Promise<void> };
+  #carried: Letter[] = [];
+  // 終わった bot の知らせで CoS を起こすか。持ち主か CoS が自分で止めた bot では起こさない。
+  #noticesWanted = false;
+  #held = false;
+  #startsLeft = MAX_STARTS_PER_ASK;
+  // サーバーが止まって中断した bot がある間は、持ち主が次に送るまで、CoS は bot を動かさない。
+  #noStarts = false;
+  // 返事の始めに渡し、Claude Code が始まったと確かめていない文。知らせはログから戻るので入れない。
+  #opening: Letter[] = [];
+
+  constructor(
+    private readonly config: Config,
+    private readonly ports: CrewPorts,
+    private readonly journal: Journal,
+    private readonly turns: Turns,
+    private readonly members: Members,
+    private readonly leadOf: (policy: () => Policy) => Lead,
+  ) {}
+
+  get running(): boolean {
+    return this.#current !== undefined;
+  }
+
+  get done(): Promise<void> | undefined {
+    return this.#current?.done;
+  }
+
+  send(text: string, messageId: string, images?: string[]): void {
+    if (this.journal.ledger.seen.has(messageId)) return;
+    this.journal.append({ kind: "user_queued", messageId, text, ...(images?.length ? { images } : {}) });
+    this.#held = false;
+    this.save();
+    this.pump();
+  }
+
+  cancel(messageId: string): boolean {
+    if (!this.journal.ledger.waiting.has(messageId)) return false;
+    this.journal.append({ kind: "user_canceled", messageId });
+    return true;
+  }
+
+  stop(): boolean {
+    this.#current?.abort.abort("aborted");
+    return this.running;
+  }
+
+  // 前のサーバーと一緒に止まった返事を、止まったと分かる形で閉じる。
+  closeInterrupted(): void {
+    const { ledger } = this.journal;
+    if (!ledger.replyOpen || this.running) return;
+    // 残す文は記録に書く。控えを作り直すと、途中の出来事からは読めない。
+    const carried = ledger.holding;
+    const left = carried.length > 0 ? { carried, ...(ledger.waiting.size === 0 ? { held: true as const } : {}) } : {};
+    this.journal.append({ kind: "run_finished", status: "aborted", interrupted: true, detail: "サーバーが止まったので、返事が途中で終わった", durationMs: 0, ...left });
+  }
+
+  // 前のサーバーの覚えと、渡し終えていない文を戻す。
+  restore(): void {
+    const { again, left } = this.journal.ledger;
+    const saved = this.ports.load().pending;
+    this.#held = saved?.held ?? false;
+    this.#noStarts = saved?.noStarts ?? false;
+    this.#noticesWanted ||= saved?.noticesWanted ?? false;
+    if (this.running) return;
+    // Claude Code が始まる前に止まった返事の文は、記録に残っていない分だけを控えから足す。
+    const recorded = [...again, ...left].map(({ text }) => text);
+    this.#opening = (saved?.opening ?? []).filter(({ text }) => {
+      const at = recorded.indexOf(text);
+      if (at === -1) return true;
+      recorded.splice(at, 1);
+      return false;
+    });
+    // 途中で足した文はすぐ渡し直す。前の返事から引き継いだ分があるときは、持ち主が次に送るときに一緒に渡す。
+    this.#carried = [...this.#opening, ...restored(again), ...restored(left)];
+    this.#noticesWanted ||= this.#opening.length > 0 || again.length > 0;
+  }
+
+  save(): void {
+    this.ports.save({ pending: { opening: this.#opening, noticesWanted: this.#noticesWanted, held: this.#held, noStarts: this.#noStarts } });
+  }
+
+  // CoS が bot を1体動かす前に、持ち主の1通ぶんの数から引く。動かせないときは、その理由を返す。
+  spendStart(): Reply | undefined {
+    if (this.#noStarts) return { ok: false, text: "動かしていない。サーバーが止まって中断した仕事がある。持ち主に伝えて、続けるかを聞く" };
+    if (this.#startsLeft <= 0) return { ok: false, text: `動かしていない。持ち主の1通から続けて動かせる bot は、続きの分も合わせて${MAX_STARTS_PER_ASK}体まで。ここまでの結果を伝えて、続けるかを聞く` };
+    this.#startsLeft--;
+    return undefined;
+  }
+
+  // CoS が立てた bot が、サーバーと一緒に止まっていた。
+  botInterrupted(): void {
+    this.#noticesWanted = true;
+    this.#noStarts = true;
+  }
+
+  // CoS が立てた bot を、始められなかった。
+  botNotStarted(): void {
+    this.#noticesWanted = true;
+  }
+
+  // CoS が立てた bot が終わった。
+  botEnded(): void {
+    this.#noticesWanted = true;
+    this.save();
+    this.pump();
+  }
+
+  pump(): void {
+    if (this.#current || this.#held || floorOf(this.config).gate.holding) return;
+    const cause = this.#nextCause();
+    if (!cause) return;
+    const abort = new AbortController();
+    const done = this.#reply(cause, abort)
+      // 記録を書けないときなど。ここで落とすと、サーバーごと落ちる。続けて始めると同じ失敗をくり返すので、待つ。
+      .catch((error) => {
+        console.error(`返事の後始末に失敗した: ${String(error)}`);
+        this.#held = true;
+        try {
+          if (this.journal.ledger.replyOpen) this.journal.append({ kind: "run_finished", status: "error", detail: `返事の後始末に失敗した: ${String(error)}`, durationMs: 0 });
+        } catch (again) {
+          console.error(`返事の失敗を記録できなかった: ${String(again)}`);
+        }
+      })
+      .finally(() => {
+        this.#current = undefined;
+        this.pump();
+      });
+    this.#current = { abort, done };
+  }
+
+  #nextCause(): Cause | undefined {
+    const { waiting, unreported } = this.journal.ledger;
+    if (waiting.size > 0) return "user";
+    if (unreported.size > 0 && this.#noticesWanted) return "notices";
+    return this.#carried.length > 0 && this.#noticesWanted ? "carried" : undefined;
+  }
+
+  async #reply(cause: Cause, abort: AbortController): Promise<void> {
+    const started = Date.now();
+    const draft = this.#gather(cause);
+    const timer = setTimeout(() => abort.abort("timeout"), this.config.timeoutMs);
+    let result: Result;
+    try {
+      const policy = this.turns.prepare();
+      const { sessionId: resume, catalog: told } = this.ports.load();
+      await this.turns.needRecord(resume);
+      const catalog = catalogOf(ENTRANCE_AGENT, policy);
+      // 続きの会話では、start_bot の説明が会話を始めたときのまま残る（2026-12-28、2.1.358）。
+      const update = resume !== undefined && told !== catalog ? letter(`${NOTICE_HEAD}立てられる bot が変わった。前の一覧は使わない。この会話で前に自分で答えた仕事でも、いまの一覧に説明が当たる bot があれば、その bot に渡す。いまの一覧:\n${catalog}`) : undefined;
+      let profile = "";
+      result = await this.turns.run(
+        { ...this.#request(draft, policy, () => profile), letters: update ? [update, ...draft.letters] : draft.letters, resume, signal: abort.signal },
+        (chosen) => {
+          profile = chosen;
+        },
+      );
+      const reached = update === undefined ? result.sessionId !== undefined : !result.unread.includes(update);
+      if (reached) this.ports.save({ catalog });
+      result = { ...result, unread: result.unread.filter((unread) => unread !== update) };
+    } catch (error) {
+      result = { status: "error", detail: String(error), unread: draft.letters };
+    } finally {
+      clearTimeout(timer);
+    }
+    this.#conclude(draft, result, Date.now() - started);
+  }
+
+  // 前の返事で読まれなかった文、bot の知らせ、持ち主の文の順にまとめる。
+  #gather(cause: Cause): Draft {
+    const letters = this.#carried.splice(0);
+    const draft: Draft = { cause, letters, asked: false, owned: new Set() };
+    if (cause === "user") {
+      this.#ownerSpoke();
+      const taken = this.#takeUser(false)!;
+      draft.asked = taken.asked;
+      this.#opening = [...letters, taken.letter];
+      letters.push(...this.#takeNotices(true), taken.letter);
+    } else {
+      this.#opening = [...letters];
+      const notices = this.#takeNotices(false);
+      if (notices.length === 0) this.journal.append({ kind: "notices", jobIds: [] });
+      letters.push(...notices);
+    }
+    this.save();
+    return draft;
+  }
+
+  // 返事の途中で、道具の区切りごとに渡す分。
+  #more(draft: Draft): Letter[] {
+    const added: Letter[] = [];
+    // 後回しの間は、新しい依頼も知らせも、いまの返事に足さない。
+    if (floorOf(this.config).gate.holding) return added;
+    for (let taken = this.#takeUser(true); taken; taken = this.#takeUser(true)) {
+      this.#ownerSpoke();
+      draft.asked = taken.asked;
+      draft.owned.add(taken.letter.id);
+      added.push(taken.letter);
+    }
+    return [...added, ...this.#takeNotices(true)];
+  }
+
+  #ownerSpoke(): void {
+    this.#startsLeft = MAX_STARTS_PER_ASK;
+    this.#noStarts = false;
+  }
+
+  #takeUser(during: boolean): { letter: Letter; asked: boolean } | undefined {
+    const [entry] = this.journal.ledger.waiting;
+    if (!entry) return undefined;
+    const [messageId, { text, images }] = entry;
+    const asked = ownerAsked(text, this.journal.recentTalk());
+    this.journal.append({ kind: "user", text, messageId, ...(images ? { images } : {}), ...(during ? { during } : {}) });
+    return { letter: letter(text, images), asked };
+  }
+
+  #takeNotices(during: boolean): Letter[] {
+    const jobs = [...this.journal.ledger.unreported.values()];
+    this.#noticesWanted = false;
+    if (jobs.length === 0) return [];
+    this.journal.append({ kind: "notices", jobIds: jobs.map((job) => job.jobId), ...(during ? { during } : {}) });
+    return [letter(noticeText(jobs, stillRunningText(this.members, undefined)))];
+  }
+
+  #request(draft: Draft, policy: Policy, profile: () => string): Pick<TurnRequest, "bot" | "policy" | "desk" | "more" | "onEvent" | "onSession"> {
+    return {
+      bot: ENTRANCE_AGENT,
+      policy,
+      desk: entranceDesk(this.config, policy, this.leadOf(() => policy), () => draft.asked),
+      more: () => this.#more(draft),
+      onEvent: (event) => this.journal.emit(event),
+      onSession: ({ sessionId, model, agents }) => {
+        this.ports.save({ sessionId });
+        this.ports.onLoaded?.(agents);
+        this.journal.append({ kind: "run_started", profile: profile(), model, sessionId, agents });
+        this.#opening = [];
+        this.save();
+      },
+    };
+  }
+
+  // 返事の終わりを書き、読まれなかった文と、次を始めてよいかを決める。
+  #conclude({ cause, letters, owned }: Draft, { status, detail, limit, turns, usage, unread }: Result, durationMs: number): void {
+    const { ledger } = this.journal;
+    const opening = letters.at(-1);
+    // 読まれなかった文は、次の返事で渡し直す。持ち主が止めた返事の、始まりの文だけは渡し直さない。
+    this.#carried = unread.filter((left) => status !== "aborted" || cause !== "user" || left !== opening);
+    if (this.#carried.some((left) => owned.has(left.id))) this.#noticesWanted = true;
+    this.#opening = [];
+    // 失敗をくり返さないよう、知らせで始まった返事が失敗したら、持ち主が次に送るまで始めない。
+    if (status === "usage_limit" || (cause !== "user" && status !== "done" && status !== "aborted" && ledger.waiting.size === 0)) this.#held = true;
+    const pending = this.#carried.length > 0 || ledger.waiting.size > 0 || ledger.unreported.size > 0;
+    const carried = this.#carried.map(({ text, images }) => ({ text, ...(images ? { images } : {}) }));
+    this.journal.append({
+      kind: "run_finished",
+      status,
+      detail,
+      limit,
+      turns,
+      usage,
+      durationMs,
+      ...(this.#held && pending ? { held: true } : {}),
+      ...(carried.length > 0 ? { carried } : {}),
+    });
+    this.save();
+    this.ports.save({ lastStatus: status });
+  }
+}

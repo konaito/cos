@@ -1,30 +1,21 @@
 import { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ConversationSessions, ConversationSummary, ImageUpload, JobSummary, LimitInfo, LogEvent, RunStatus, StopScope } from "../shared/protocol.ts";
-import type { runTurn } from "./claude.ts";
+import type { ConversationSessions, ConversationSummary, ImageUpload, JobSummary, LogEvent, RunStatus, StopScope } from "../shared/protocol.ts";
 import type { Config } from "./config.ts";
-import { Crew, type BotRecord, type CrewState } from "./crew.ts";
+import { Crew } from "./crew.ts";
 import { jobsOf, newestFirst, titleOf } from "./display.ts";
 import { warn, type EventLog, type EventLogs } from "./events.ts";
 import { floorOf } from "./floor.ts";
 import { keepImage, keepUploads } from "./images.ts";
+import type { CrewState, RunListeners } from "./journal.ts";
 import { keptOf } from "./kept.ts";
 import { blockedBy, linkOf } from "./links.ts";
-import type { ModelChoices } from "./models.ts";
+import type { BotRecord } from "./members.ts";
 import { newsFrom, rebuild, type Seen } from "./records.ts";
 
 type ConversationRecord = Omit<ConversationSummary, "running" | "replying"> & CrewState & { seen?: Seen; damagedAt?: string };
 
 export type SendResult = { accepted: true; messageId: string } | { accepted: false; reason: string };
-
-export type RunListeners = {
-  onLimit?: (limit: LimitInfo, profile: string) => void;
-  onLoaded?: (agents: string[]) => void;
-  // 試験で Claude Code の代わりに入れる。
-  turn?: typeof runTurn;
-  link?: typeof linkOf;
-  models?: ModelChoices;
-};
 
 const NEW_TITLE = "新しい会話";
 const MESSAGE_ID = /^[\w-]{1,64}$/;
