@@ -123,7 +123,7 @@ function receive(input: Message): void {
   } else if (input.type === "control_request") {
     const request = input.request as { subtype: string; hooks?: typeof hooks };
     if (request.subtype === "initialize") hooks = request.hooks ?? {};
-    out({ type: "control_response", response: { subtype: "success", request_id: input.request_id, response: { hook_on_failure_supported: true, models: [] } } });
+    out({ type: "control_response", response: { subtype: "success", request_id: input.request_id, response: { hook_on_failure_supported: true, settings_applied: true, models: [] } } });
   } else if (input.type === "user") void turn(input as never);
 }
 
