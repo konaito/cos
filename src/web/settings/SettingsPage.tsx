@@ -141,7 +141,7 @@ function Bot({ bot }: { bot: BotPermission }) {
         </Link>
         <span className="text-muted-foreground ms-2 text-xs font-normal">
           {accessLabel(bot)}
-          {bot.configured && !bot.entrance && `（access: ${bot.configured}）`}
+          {bot.configured === "fenced" && !bot.entrance && "（access: fenced）"}
         </span>
       </p>
       {bot.scripts.length > 0 && (

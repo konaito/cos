@@ -17,7 +17,7 @@ import type { PersistedBody } from "../src/shared/protocol.ts";
 import { blockedReason, revealHidden } from "../src/shared/shellblocks.ts";
 import { denyReadOnlyWrites } from "../src/server/readonly.ts";
 import { gateTools } from "../src/server/access.ts";
-import { defaults, local, policyOf, ROOT, signal, type HookOutput } from "./support.ts";
+import { define, defaults, local, policyOf, ROOT, signal, type HookOutput } from "./support.ts";
 
 let home: string;
 let config: Config;
@@ -108,8 +108,8 @@ describe("呼び出し元の確かめ", () => {
 });
 
 describe("設定で狭めた bot", () => {
-  const agents = [local("reader"), local("closed"), local("fenced-reader")];
-  const narrowed = policyOf(agents, { reader: { access: "read", scripts: ["agent-browser"] }, closed: { access: "none" } });
+  const agents = [define("reader", "cos-access: read"), define("closed")];
+  const narrowed = policyOf(agents, { reader: { access: "fenced", scripts: ["agent-browser"] }, closed: { access: "fenced" } });
   const researcher = defaults.find((agent) => agent.name === "researcher")!;
   const research = policyOf([researcher], { researcher: { access: "write" } });
   const call = (bot: string, tool: string, command: string) =>

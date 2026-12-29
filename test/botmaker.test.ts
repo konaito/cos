@@ -30,11 +30,11 @@ describe("bot を足す", () => {
     expect(log(config.agentsDir)).toEqual(["cos cos@localhost haiku-maker を足す"]);
   });
 
-  test("道具に何を書いても絞られず、狭め方を返す", () => {
+  test("道具に何を書いても絞られず、設定を書かなくてよいと返す", () => {
     const result = addBot({ ...bot, tools: ["Read", "Bash", "Write"] }, place());
     expect(result.ok).toBe(true);
     expect(result.text).toContain("全部できる");
-    expect(result.text).toContain('/nowhere/a/.cos/config.json の bots.haiku-maker.access に "read" か "none"');
+    expect(result.text).toContain("設定を書き足す必要は無い");
   });
 
   test("標準の bot と同じ名前、既にある bot は足せず、中身も変わらない", () => {

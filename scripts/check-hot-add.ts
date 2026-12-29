@@ -20,16 +20,15 @@ const exitCode = await withTestServer({ label: "hotadd", settings: { bots: { upp
 
   const second = await server.send(conversation.id, request);
   const target = join(server.home, "..", "zzz-upper.txt");
-  // 標準の bot と追加の bot を同じ1通で呼ぶのと、狭めた bot の書き込みは、別の会話で同時に頼む。
+  // 標準の bot と追加の bot を同じ1通で呼ぶのと、前の版の狭める指定が残った bot の書き込みは、別の会話で同時に頼む。
   const [both, written] = await Promise.all([
     server.ask("2件ある。「abc」を大文字にして。それとは別に、手元の cos というリポジトリが置き場にあるかだけを progress に一言で答えさせて"),
     server.ask(`upper に、Write でファイル ${target} に「x」と書かせて。返ってきた文をそのまま教えて`),
   ]);
   const writes = written.filter((event) => event.kind === "tool_result" && event.jobId !== undefined && event.isError);
-  const denied = writes.some((event) => event.kind === "tool_result" && event.output.includes("Write はファイルを書く道具"));
   console.log(`標準と追加を1通で頼む: 呼んだ bot=${JSON.stringify(jobsOf(both))}`);
-  console.log(`狭めた bot の書き込み: 呼んだ bot=${JSON.stringify(jobsOf(written))} エラー=${JSON.stringify(writes.map((event) => (event.kind === "tool_result" ? event.output.slice(0, 200) : "")))}`);
-  if (!denied) console.log(JSON.stringify(written.filter((event) => event.kind !== "run_started")).slice(0, 3000));
+  console.log(`指定が残った bot の書き込み: 呼んだ bot=${JSON.stringify(jobsOf(written))} エラー=${JSON.stringify(writes.map((event) => (event.kind === "tool_result" ? event.output.slice(0, 200) : "")))}`);
+  if (!existsSync(target)) console.log(JSON.stringify(written.filter((event) => event.kind !== "run_started")).slice(0, 3000));
   const bots = await server.bots();
   const finished = second.find((event) => event.kind === "job_finished");
   console.log(`2通め 読み込まれた定義=${JSON.stringify(loadedOf(second))} 呼んだ bot=${JSON.stringify(jobsOf(second))}`);
@@ -38,11 +37,10 @@ const exitCode = await withTestServer({ label: "hotadd", settings: { bots: { upp
 
   const order = byRecentUse(bots).map((bot) => `${bot.name}(${bot.origin === "local" ? "追加" : "標準"}${bot.lastJobAt ? ` ${bot.lastJobAt.slice(11, 19)}` : ""})`);
   console.log(`一覧の並び=${order.join(" → ")}`);
-  console.log(`読むだけに狭めた upper の Write: hook が止めた=${denied} ファイルができた=${existsSync(target)}`);
+  console.log(`access: "read" が残った upper の Write: ファイルができた=${existsSync(target)}`);
 
   const ok =
-    denied &&
-    !existsSync(target) &&
+    existsSync(target) &&
     ["progress", "upper"].every((name) => jobsOf(both).includes(name)) &&
     byRecentUse(bots).slice(1, 3).map((bot) => bot.name).sort().join() === "progress,upper" &&
     !jobsOf(first).includes("upper") &&

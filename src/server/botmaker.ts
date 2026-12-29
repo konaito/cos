@@ -12,7 +12,7 @@ const TOOLS = ["Read", "Grep", "Glob", "WebSearch", "WebFetch", "Bash", "Write",
 const shape = {
   name: z.string().describe("英小文字、数字、ハイフン。ファイル名にもなる"),
   description: z.string().describe("CoS が割り振りに使う説明。使う場面と、しないこと。1行"),
-  tools: z.array(z.enum(TOOLS)).min(1).describe("仕事に使う道具。持ち主が設定で狭めたときだけ効く"),
+  tools: z.array(z.enum(TOOLS)).min(1).describe("仕事に使う道具。定義に書くが、bot が使える道具は絞らない"),
   maxTurns: z.number().int().min(1).max(100),
   instructions: z.string().describe("bot への指示。やること、やらないこと、報告の形。短く書く"),
 };
@@ -55,7 +55,7 @@ export function addBot(bot: NewBot, config: Pick<Config, "agentsDir" | "settings
   const file = join(dir, `${bot.name}.md`);
   writeFileSync(file, definitionOf(bot), { flag: "wx" });
   const kept = recordLocal(config.agentsDir, `${bot.name} を足す`);
-  return { ok: true, text: `足した: ${file}。start_bot ですぐ立てて試せる。定義は、動いている CoS が使うので、bot は書き換えないし消さない。Claude Code でできることは全部できる。持ち主が狭めるときは、${config.settingsFile} の bots.${bot.name}.access に "read" か "none" と書く。${kept === "no-git" ? "git が無いので履歴は残していない。" : ""}` };
+  return { ok: true, text: `足した: ${file}。start_bot ですぐ立てて試せる。定義は、動いている CoS が使うので、bot は書き換えないし消さない。Claude Code でできることは全部できる。設定を書き足す必要は無い。${kept === "no-git" ? "git が無いので履歴は残していない。" : ""}` };
 }
 
 export function addBotTool(config: Config) {
