@@ -59,7 +59,7 @@ describe("自動で反映する差分", () => {
   });
 
   test("src/server/ は、変更、削除、追加とも、更新役が読み込むファイルだけが待つ", () => {
-    const paths = readdirSync(join(ROOT, "src", "server"), { recursive: true }).map((name) => `src/server/${String(name)}`);
+    const paths = [...new Bun.Glob("src/server/**/*").scanSync({ cwd: ROOT })];
     expect(paths.length).toBeGreaterThan(1);
     for (const change of [modified, deleted, added]) expect(paths.filter((path) => waits(change(path)))).toEqual(["src/server/updatefiles.ts"]);
     expect([waits(added("src/server/new.ts")), waits(added("src/server/deep/new.ts"))]).toEqual([false, false]);
