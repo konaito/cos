@@ -107,7 +107,7 @@ export type Host = { on(event: string, listener: (...args: unknown[]) => void): 
 export function surviveFaults(processes: ClaudeProcesses, host: Host = process as unknown as Host): void {
   host.on("uncaughtException", (error) => console.error("拾われなかった例外（サーバーは動かし続ける）:", error));
   host.on("unhandledRejection", (reason) => console.error("拾われなかった失敗（サーバーは動かし続ける）:", reason));
-  // SIGHUP は、サーバーを立てた端末を閉じたときに来る。claude は別の組なので、止めないと残る。
+  // SIGHUP は、サーバーを立てたターミナルを閉じたときに来る。claude は別の組なので、止めないと残る。
   for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) {
     host.on(signal, () => {
       processes.stopAll();

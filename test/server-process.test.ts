@@ -43,7 +43,7 @@ test("終わった claude の控えを消せなくても、サーバーは落ち
   expect(readdirSync(notes)).toEqual([note!]);
 });
 
-test("終わる合図と端末を閉じた合図で、立てた claude を止めて終わる", () => {
+test("終わる合図とターミナルを閉じた合図で、立てた claude を止めて終わる", () => {
   const listeners = new Map<string, () => void>();
   const codes: number[] = [];
   let stopped = 0;

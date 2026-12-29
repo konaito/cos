@@ -102,12 +102,12 @@ test("返事の途中で書けなくなっても、返事は終わり、持ち�
   expect(manager.get(id)).toMatchObject({ lastStatus: "done", running: false });
 });
 
-test("端末の分を読めなくても、持ち主の文は受けて、知らせる", async () => {
+test("ターミナルの分を読めなくても、持ち主の文は受けて、知らせる", async () => {
   const { manager, id } = await talked();
   poison();
   expect(await manager.receive(id, "二")).toMatchObject({ accepted: true });
   await manager.settled(id);
-  expect(notices(manager.log(id).read()).join()).toContain("端末で続けた分を読めなかった");
+  expect(notices(manager.log(id).read()).join()).toContain("ターミナルで続けた分を読めなかった");
 });
 
 test("記録から画面を作り直せなくても、会話は開けて、直れば作り直す", async () => {

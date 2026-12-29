@@ -231,9 +231,9 @@ const ComposerImage: FC = () => {
 
 const ComposerAction: FC<{ actions: ReactNode }> = ({ actions }) => {
   return (
-    <div className="aui-composer-action-wrapper relative flex flex-wrap items-center gap-2">
+    <div className="aui-composer-action-wrapper @container relative flex flex-wrap items-center gap-2">
       {actions}
-      <span className="flex-1" />
+      <span className="flex-1 @max-[31rem]:-ms-2" />
       <AuiIf condition={(s) => s.composer.canCancel}>
         <ComposerPrimitive.Cancel asChild>
           <Button

@@ -143,7 +143,7 @@ export class ConversationManager {
     return { accepted: true, messageId };
   }
 
-  // 外から届いた文を受ける。端末で続けた分を先に会話へ足し、続きを始められないときは、待ちに入れずに理由を返す。
+  // 外から届いた文を受ける。ターミナルで続けた分を先に会話へ足し、続きを始められないときは、待ちに入れずに理由を返す。
   async receive(id: string, text: string, messageId?: string, images?: ImageUpload[]): Promise<SendMessageResponse> {
     if (!this.#store.read(id)) return { accepted: false, reason: "会話が無い" };
     if (messageId !== undefined && this.#accepted(id, messageId)) return { accepted: true, messageId };
@@ -251,13 +251,13 @@ export class ConversationManager {
     return true;
   }
 
-  // 端末で続けた分を足す。返事の途中では、いまの返事が切れて見えるので足さない。
+  // ターミナルで続けた分を足す。返事の途中では、いまの返事が切れて見えるので足さない。
   catchUp(id: string): Promise<void> {
     const known = this.#catching.get(id);
     if (known) return known;
-    // 端末の分を読めないことを、持ち主の文を受けない理由にしない。
+    // ターミナルの分を読めないことを、持ち主の文を受けない理由にしない。
     const catching = this.#catchUp(id)
-      .catch((error: unknown) => this.#store.warnOnce(id, `端末で続けた分を読めなかった（${reasonOf(error)}）。この会話の画面には出ていないことがある`, error))
+      .catch((error: unknown) => this.#store.warnOnce(id, `ターミナルで続けた分を読めなかった（${reasonOf(error)}）。この会話の画面には出ていないことがある`, error))
       .finally(() => this.#catching.delete(id));
     this.#catching.set(id, catching);
     return catching;

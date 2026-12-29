@@ -87,7 +87,7 @@ export class Crew {
     while (this.running) await Promise.all([this.#replies.done, ...this.#members.live.map((member) => member.life.ended)]);
   }
 
-  // 端末で続けた分を、会話に足す。
+  // ターミナルで続けた分を、会話に足す。
   adopt(events: TimedEvent[]): void {
     this.#journal.adopt(events);
   }

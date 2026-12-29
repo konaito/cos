@@ -103,7 +103,7 @@ caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|de
 | 送信中の発言 | `[data-role="user"][data-sending]`と`[data-part="sending"]` |
 | botを止める | 右のバーのカードの`[data-testid="stop-job"]`、会話の`[data-testid="stop-all"]` |
 | botへの追加の指示 | 開いたカードの`[data-part="job-message"]` |
-| 端末で続けるコマンドを写す | `[data-testid="copy-resume"][data-resume-target][data-copied]`。`data-resume-target`は、会話が`cos`、カードがjobのID |
+| ターミナルで続けるコマンドを写す | `[data-testid="copy-resume"][data-resume-target][data-copied]`。`data-resume-target`は、会話が`cos`、カードがjobのID |
 | Claude Codeの記録の状態 | 会話の根の`data-session-state`。使えないときは`[data-part="session-notice"][data-session-state][data-session-id]`と、`[data-testid="start-new"]`か`[data-testid="reload-session"]` |
 | 送信、取り消し、停止の失敗 | `[data-part="send-error"]` |
 | 委譲のカード | `[data-job-id][data-bot-id][data-job-status][data-step-count]` |
@@ -198,7 +198,7 @@ bun .claude/skills/verify-cos/scripts/cos-verify.ts cleanup
 | `scripts/heavy.ts` | 道具の出力が大半を占める、約1.2MBの作り物の会話 |
 | `scripts/slow-route.ts` | 帯域と遅延を絞り、返事を止める、遅らせる、落とす口。公開の経路の代わりに使う |
 | `scripts/measure-open.ts` | 会話を開く時間と受け取る量を、変更の前と後のcheckoutで交互に測る。使い方はファイルの先頭にある |
-| `scripts/fake-claude.ts` | 偽のclaude。CoSもbotも1体ごとに別のプロセスで立ち、`--agent`で役を決める。サーバーのMCPの道具とhookを、本物と同じ`control_request`で呼ぶ。会話の記録を本物と同じ形で書き、`-p`では端末での1通として答える |
+| `scripts/fake-claude.ts` | 偽のclaude。CoSもbotも1体ごとに別のプロセスで立ち、`--agent`で役を決める。サーバーのMCPの道具とhookを、本物と同じ`control_request`で呼ぶ。会話の記録を本物と同じ形で書き、`-p`ではターミナルでの1通として答える |
 | `seed/agents/*.md` | 検証用のbotの定義。`no-description.md`は読み込まれない定義の見本 |
 | `scripts/tsconfig.json` | 台本の型検査に使う |
 

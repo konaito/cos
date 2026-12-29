@@ -19,7 +19,7 @@ export class Ledger {
   #opening?: Said;
   #during: Said[] = [];
   #reported: FinishedJob[] = [];
-  // 端末で続けた1通を読んでいる。サーバーが渡した文は、その中で読まれない。
+  // ターミナルで続けた1通を読んでいる。サーバーが渡した文は、その中で読まれない。
   #outside = false;
   // CoS の返事が始まったまま、終わりが書かれていない。
   replyOpen = false;

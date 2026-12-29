@@ -7,11 +7,12 @@ export const programOf = (path: string) => path.split("/").at(-1)!;
 const REDIRECTS = [/^2>&1(?=$|[\s;|&])/, /^[12]?>\s?\/dev\/null(?=$|[\s;|&])/];
 const OPERATORS = ["&&", "||", ";", "|", "\n"];
 
-type Parsed = { segments: string[][] } | { unreadable: string };
+type Parsed = { segments: string[][]; operators: string[] } | { unreadable: string };
 
 // シェルの文のうち、引用符と && || ; | と /dev/null への出力だけを読む。読めない形は通さない側に倒す。
 export function parseSimpleCommands(command: string): Parsed {
   const segments: string[][] = [];
+  const operators: string[] = [];
   let words: string[] = [];
   let word: string | undefined;
   const endWord = () => {
@@ -63,6 +64,7 @@ export function parseSimpleCommands(command: string): Parsed {
     const operator = OPERATORS.find((candidate) => rest.startsWith(candidate));
     if (operator) {
       endSegment();
+      operators.push(operator);
       i += operator.length;
       continue;
     }
@@ -89,7 +91,7 @@ export function parseSimpleCommands(command: string): Parsed {
     i++;
   }
   endSegment();
-  return { segments };
+  return { segments, operators };
 }
 
 const WRAPPERS = new Set(["env", "command", "nohup", "exec", "time", "caffeinate", "timeout", "sudo", "xargs"]);
