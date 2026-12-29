@@ -35,6 +35,9 @@ export const toolPath = (conversationId: string, toolId: string) => `/api/conver
 // CoS に渡す1通の中身。
 export type Said = { text: string; images?: string[] };
 
+// bot を立てた時点の、過去の実行から出した所要時間。count は元にした件数で、少ないときは中央値と p90 を付けない。
+export type Estimate = { count: number; medianMs?: number; p90Ms?: number };
+
 export type EventBody =
   // 送った文は、まず待ちに入る（user_queued）。CoS に渡ると user、渡る前に取り消すと user_canceled が続く。
   | { kind: "user_queued"; messageId: string; text: string; images?: string[] }
@@ -49,16 +52,20 @@ export type EventBody =
   // omitted は、画面が brief で頼んだ流れで、長い中身を省いた印。記録には付かない。全文は toolPath から読む。
   | { kind: "tool_call"; id: string; name: string; input: unknown; jobId?: string; omitted?: true }
   | { kind: "tool_result"; id: string; output: string; isError: boolean; jobId?: string; omitted?: true }
-  | { kind: "job_started"; jobId: string; botId: string; description: string; prompt: string; parentJobId?: string; detached?: true }
+  | { kind: "job_started"; jobId: string; botId: string; description: string; prompt: string; parentJobId?: string; detached?: true; estimate?: Estimate }
   // detached の仕事は CoS の返事（run）が終わっても動き続け、job_finished だけで終わる。無印は、run と一緒に終わる古い記録。
   | { kind: "job_message"; jobId: string; text: string }
-  | { kind: "job_resumed"; jobId: string }
-  | { kind: "job_finished"; jobId: string; botId: string; status: RunStatus; reply: string; durationMs?: number }
+  // estimate は、tell_bot で続きから動かしたときの、続きの実行の見込み。
+  | { kind: "job_resumed"; jobId: string; estimate?: Estimate }
+  // rebuilt は、Claude Code の記録から作り直した終わり。durationMs は実測ではない。
+  | { kind: "job_finished"; jobId: string; botId: string; status: RunStatus; reply: string; durationMs?: number; rebuilt?: true }
   | {
       kind: "run_finished";
       status: RunStatus;
       // サーバーが止まって途中で終わった返事。立て直したときに書く。
       interrupted?: true;
+      // サーバーの更新のために途中で止めた返事。続きは、更新の後に自動で始まる。
+      paused?: true;
       detail?: string;
       limit?: LimitInfo;
       turns?: number;

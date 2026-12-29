@@ -1,4 +1,4 @@
-import type { EventBody, LimitInfo, PersistedBody, RunStatus } from "../shared/protocol.ts";
+import type { Estimate, EventBody, LimitInfo, PersistedBody, RunStatus } from "../shared/protocol.ts";
 import type { runTurn } from "./claude.ts";
 import type { EventLog, TimedEvent } from "./events.ts";
 import { keptOf, type Kept } from "./kept.ts";
@@ -11,7 +11,8 @@ import type { MakeTitle } from "./titles.ts";
 
 // サーバーを立て直しても要る、CoS の側の覚え。opening は、返事に渡したが Claude Code がまだ始まっていない文。
 // 読まれずに残った文は、会話の記録（run_finished の carried）にある。
-type Pending = { opening: Letter[]; noticesWanted: boolean; held: boolean; noStarts: boolean };
+// paused は、更新のために途中で止めた返事があることと、その返事で bot を作ってよいか。
+type Pending = { opening: Letter[]; noticesWanted: boolean; held: boolean; noStarts: boolean; startsLeft?: number; paused?: { asked: boolean } };
 export type CrewState = { sessionId?: string; lastStatus?: RunStatus; bots?: BotRecord[]; claims?: string[]; catalog?: string; kept?: Kept; pending?: Pending };
 
 export type RunListeners = {
@@ -29,6 +30,8 @@ export type CrewPorts = RunListeners & {
   log: EventLog;
   load: () => CrewState;
   save: (patch: CrewState) => void;
+  // bot の所要時間の見込み。
+  estimate?: (botId: string, followUp: boolean) => Estimate;
 };
 
 // 会話の JSON に残す物（kept）が変わる出来事。
@@ -37,8 +40,18 @@ const CHANGES_KEPT = new Set<PersistedBody["kind"]>(["user_queued", "user_cancel
 export class Journal {
   readonly ledger: Ledger;
 
-  constructor(private readonly ports: Pick<CrewPorts, "log" | "save">) {
+  constructor(private readonly ports: Pick<CrewPorts, "log" | "save" | "estimate">) {
     this.ledger = new Ledger(ports.log.read());
+  }
+
+  // 見込みは画面に添えるだけなので、出せなくても bot は始める。
+  estimate(botId: string, followUp: boolean): Estimate | undefined {
+    try {
+      return this.ports.estimate?.(botId, followUp);
+    } catch (error) {
+      console.error(`${botId} の所要時間を集計できない: ${String(error)}`);
+      return undefined;
+    }
   }
 
   append(event: PersistedBody, at?: string): void {

@@ -3,7 +3,7 @@ import type { Policy } from "./access.ts";
 import { ownerAsked } from "./botmaker.ts";
 import type { TurnRequest, TurnResult } from "./claude.ts";
 import type { Config } from "./config.ts";
-import { noticeText, stillRunningText } from "./crewtext.ts";
+import { noticeText, RESUME_TEXT, stillRunningText } from "./crewtext.ts";
 import { catalogOf, entranceDesk, type Lead, type Reply } from "./desk.ts";
 import { floorOf } from "./floor.ts";
 import type { CrewPorts, Journal } from "./journal.ts";
@@ -18,7 +18,7 @@ const MAX_STARTS_PER_ASK = 30;
 type Cause = "user" | "notices" | "carried";
 // 返事1回ぶんの材料。asked は、最後に渡した持ち主の文が bot を作る頼みか。owned は、途中で足した持ち主の文。
 type Draft = { cause: Cause; letters: Letter[]; asked: boolean; owned: Set<string> };
-type Result = Pick<TurnResult, "sessionId" | "status" | "detail" | "limit" | "turns" | "usage" | "unread">;
+type Result = Pick<TurnResult, "sessionId" | "status" | "detail" | "limit" | "turns" | "usage" | "unread" | "paused">;
 
 const restored = (said: Said[]) => said.map(({ text, images }) => letter(text, images));
 
@@ -31,6 +31,8 @@ export class Replies {
   #startsLeft = MAX_STARTS_PER_ASK;
   // サーバーが止まって中断した bot がある間は、持ち主が次に送るまで、CoS は bot を動かさない。
   #noStarts = false;
+  // 更新のために途中で止めた返事。続きを始めるまで残る。
+  #paused?: { asked: boolean };
   // 返事の始めに渡し、Claude Code が始まったと確かめていない文。知らせはログから戻るので入れない。
   #opening: Letter[] = [];
 
@@ -67,7 +69,11 @@ export class Replies {
 
   stop(): boolean {
     this.#current?.abort.abort("aborted");
-    return this.running;
+    if (this.running || !this.#paused || this.#held) return this.running;
+    // 更新のために止めてある返事は、次に送るまで続けない。
+    this.#held = true;
+    this.save();
+    return true;
   }
 
   closeInterrupted(): void {
@@ -85,6 +91,8 @@ export class Replies {
     this.#held = saved?.held ?? false;
     this.#noStarts = saved?.noStarts ?? false;
     this.#noticesWanted ||= saved?.noticesWanted ?? false;
+    this.#startsLeft = saved?.startsLeft ?? MAX_STARTS_PER_ASK;
+    this.#paused = saved?.paused;
     if (this.running) return;
     // Claude Code が始まる前に止まった返事の文は、記録に残っていない分だけを控えから足す。
     const recorded = [...again, ...left].map(({ text }) => text);
@@ -100,7 +108,7 @@ export class Replies {
   }
 
   save(): void {
-    this.ports.save({ pending: { opening: this.#opening, noticesWanted: this.#noticesWanted, held: this.#held, noStarts: this.#noStarts } });
+    this.ports.save({ pending: { opening: this.#opening, noticesWanted: this.#noticesWanted, held: this.#held, noStarts: this.#noStarts, startsLeft: this.#startsLeft, paused: this.#paused } });
   }
 
   // CoS が bot を1体動かす前に、持ち主の1通ぶんの数から引く。動かせないときは、その理由を返す。
@@ -159,7 +167,7 @@ export class Replies {
   async #reply(cause: Cause, abort: AbortController): Promise<void> {
     const started = Date.now();
     const draft = this.#gather(cause);
-    const timer = setTimeout(() => abort.abort("timeout"), this.config.timeoutMs);
+    const { pause } = floorOf(this.config).gate;
     let result: Result;
     try {
       const policy = this.turns.prepare();
@@ -170,7 +178,7 @@ export class Replies {
       const update = resume !== undefined && told !== catalog ? letter(`${NOTICE_HEAD}立てられる bot が変わった。前の一覧は使わない。この会話で前に自分で答えた仕事でも、いまの一覧に説明が当たる bot があれば、その bot に渡す。いまの一覧:\n${catalog}`) : undefined;
       let profile = "";
       result = await this.turns.run(
-        { ...this.#request(draft, policy, () => profile), letters: update ? [update, ...draft.letters] : draft.letters, resume, signal: abort.signal },
+        { ...this.#request(draft, policy, () => profile), letters: update ? [update, ...draft.letters] : draft.letters, resume, signal: abort.signal, pause },
         (chosen) => {
           profile = chosen;
         },
@@ -180,19 +188,18 @@ export class Replies {
       result = { ...result, unread: result.unread.filter((unread) => unread !== update) };
     } catch (error) {
       result = { status: "error", detail: String(error), unread: draft.letters };
-    } finally {
-      clearTimeout(timer);
     }
     this.#conclude(draft, result, Date.now() - started);
   }
 
   #gather(cause: Cause): Draft {
     const letters = this.#carried.splice(0);
-    const draft: Draft = { cause, letters, asked: false, owned: new Set() };
+    const draft: Draft = { cause, letters, asked: this.#paused?.asked ?? false, owned: new Set() };
+    this.#paused = undefined;
     if (cause === "user") {
       this.#ownerSpoke();
       const taken = this.#takeUser(false)!;
-      draft.asked = taken.asked;
+      draft.asked ||= taken.asked;
       this.#opening = [...letters, taken.letter];
       letters.push(...this.#takeNotices(true), taken.letter);
     } else {
@@ -257,7 +264,21 @@ export class Replies {
     };
   }
 
-  #conclude({ cause, letters, owned }: Draft, { status, detail, limit, turns, usage, unread }: Result, durationMs: number): void {
+  // 更新のために止めた返事を、続きから始められる形で閉じる。
+  #setAside({ letters, asked }: Draft, { sessionId, status, detail, turns, usage, unread }: Result, durationMs: number): void {
+    const read = sessionId !== undefined && letters.some((given) => !unread.includes(given));
+    this.#carried = [...(read ? [letter(RESUME_TEXT)] : []), ...unread];
+    this.#paused = { asked };
+    this.#noticesWanted = true;
+    this.#opening = [];
+    this.journal.append({ kind: "run_finished", status, paused: true, detail, turns, usage, durationMs, carried: this.#carried.map(({ text, images }) => ({ text, ...(images ? { images } : {}) })) });
+    this.save();
+  }
+
+  #conclude(draft: Draft, result: Result, durationMs: number): void {
+    if (result.paused) return this.#setAside(draft, result, durationMs);
+    const { cause, letters, owned } = draft;
+    const { status, detail, limit, turns, usage, unread } = result;
     const { ledger } = this.journal;
     const opening = letters.at(-1);
     // 読まれなかった文は、次の返事で渡し直す。持ち主が止めた返事の、始まりの文だけは渡し直さない。

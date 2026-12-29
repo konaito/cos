@@ -50,7 +50,7 @@ console.log(`設定 ${app.config.settingsFile}${existsSync(app.config.settingsFi
 if (!app.config.github.owner) console.log("設定に github.owner が無いので、bot は GitHub に書き込まない");
 // 始まり直す bot が同じ ID の控えを使うので、後片付けを先に済ませる。
 Promise.resolve()
-  .then(() => runs.recover(currentPolicy(app.config)))
+  .then(() => runs.recover(currentPolicy(app.config), app.conversations.pausedBots()))
   .catch((error) => console.error(`残っていた bot の後片付けができなかった: ${String(error)}`))
   .then(() => app.conversations.recover())
   .catch((error) => console.error(`前の会話の続きを始められなかった: ${String(error)}`));

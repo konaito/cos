@@ -29,6 +29,7 @@ type Runner = { config: Config; launcher: string | undefined };
 const repoRoot = join(import.meta.dir, "..");
 const productionAgents = join(repoRoot, ".claude", "agents");
 const CONCURRENCY = Number(process.env.COS_ROUTING_CONCURRENCY ?? 4);
+const CASE_TIMEOUT_MS = 120_000;
 
 // production は本番の定義そのもの、decoys は紛れる bot を並べた試験用の定義で選ばせる。
 function selectCases(args: string[]): { production: boolean; selected: Case[] } {
@@ -47,7 +48,6 @@ function prepareConfig(production: boolean): Config {
 
   const config = loadConfig({ home: join(root, "home"), space: join(root, "home", "space"), agentsRoot: join(root, "defs"), camHome: process.env.CAM_HOME || readSettings().cam });
   config.agentsDir = agentsDir;
-  config.timeoutMs = 120_000;
   prepareSpace(config, readAgents(agentsDir));
   return config;
 }
@@ -105,7 +105,7 @@ function judge({ expect, parallel: together }: Case, calls: Call[]): Judgement {
 async function runCase(runner: Runner, item: Case): Promise<Outcome> {
   const abort = new AbortController();
   const options = entranceOptions(runner, abort);
-  const timer = setTimeout(() => abort.abort(), runner.config.timeoutMs);
+  const timer = setTimeout(() => abort.abort(), CASE_TIMEOUT_MS);
   const reducer = new MessageReducer();
   const started = Date.now();
   const calls: Call[] = [];

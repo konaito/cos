@@ -30,6 +30,8 @@ export class Bots {
         changed = true;
       }
     }
+    // 更新のために止めた分は、続きから動かす。
+    for (const { record, life } of this.members.all) if (!life && record.paused) this.members.unstarted.add(record.id);
     for (const [jobId, { botId }] of [...openJobs].filter(([jobId]) => !this.members.isRunning(jobId))) {
       changed = true;
       const member = this.members.get(jobId);
@@ -46,10 +48,10 @@ export class Bots {
 
   startUnstarted(): void {
     const { unstarted } = this.members;
-    for (const jobId of unstarted) {
-      unstarted.delete(jobId);
-      this.lives.bringUp(this.members.get(jobId)!);
-    }
+    // 立てた側を先に動かす。下の bot は、立てた側の担当を一緒に使う。
+    const waiting = this.members.all.filter(({ record }) => unstarted.has(record.id));
+    unstarted.clear();
+    for (const member of waiting) this.lives.bringUp(member);
   }
 
   stopAll(): boolean {
@@ -63,6 +65,11 @@ export class Bots {
 
   stop(jobId: string): boolean {
     const member = this.members.get(jobId);
+    if (member?.record.paused && this.members.unstarted.delete(jobId)) {
+      for (const child of this.members.children(jobId)) this.stop(child.record.id);
+      this.lives.stopPaused(member, member.record.parentId === undefined);
+      return true;
+    }
     if (member && this.members.unstarted.delete(jobId)) {
       member.record.status = "aborted";
       member.record.stopped = true;
@@ -112,7 +119,7 @@ export class Bots {
     const id = `b-${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}`;
     const record: BotRecord = { id, bot, title: oneLine(title, 80) || bot, parentId, startedAt: new Date().toISOString(), status: "running", made: [] };
     const member = this.members.add(record, [letter(prompt)]);
-    this.journal.append({ kind: "job_started", jobId: id, botId: bot, description: record.title, prompt, detached: true, ...(parentId ? { parentJobId: parentId } : {}) });
+    this.journal.append({ kind: "job_started", jobId: id, botId: bot, description: record.title, prompt, detached: true, estimate: this.journal.estimate(bot, false), ...(parentId ? { parentJobId: parentId } : {}) });
     const failed = this.lives.bringUp(member);
     if (failed !== undefined) return { ok: false, text: `${bot}「${record.title}」 id=${id} は動いていない。${failed}` };
     return { ok: true, text: `立てた: ${bot}「${record.title}」 id=${id}。外で動いている。終わると知らせが届くので、待たずに返事を終えてよい。結果はまだ無いので、推測で書かない` };
@@ -122,13 +129,14 @@ export class Bots {
     if (text.trim() === "") return { ok: false, text: "送っていない。文が空" };
     const { record } = member;
     if (!member.life && record.sessionId === undefined && member.inbox.length === 0) return { ok: false, text: `${record.id} は動き出す前に止まったので、続きが無い。start_bot で立て直す` };
-    const refused = !member.life && record.parentId === undefined ? this.front.spendStart() : undefined;
+    const waiting = this.members.unstarted.has(record.id);
+    const refused = !member.life && !waiting && record.parentId === undefined ? this.front.spendStart() : undefined;
     if (refused) return refused;
     this.journal.append({ kind: "job_message", jobId: record.id, text });
     member.inbox.push(letter(text));
     this.members.save();
-    if (member.life) {
-      member.life.wake();
+    if (member.life || waiting) {
+      member.life?.wake();
       return { ok: true, text: `${record.id} に送った。次の区切りで届く` };
     }
     const failed = this.lives.resume(member);

@@ -39,7 +39,7 @@ export function keptOf(events: Iterable<LogEvent>): Kept {
         open = { ...(open ?? { startedAt: event.at }), started: event };
         break;
       case "run_finished": {
-        const { status, interrupted, detail, limit, turns, usage, durationMs, held, carried, at } = event;
+        const { status, interrupted, paused, detail, limit, turns, usage, durationMs, held, carried, at } = event;
         const started = open?.started;
         runs.push({
           startedAt: open?.startedAt ?? at,
@@ -47,6 +47,7 @@ export function keptOf(events: Iterable<LogEvent>): Kept {
           ...(started ? { profile: started.profile, model: started.model, agents: started.agents } : open?.ask === undefined ? {} : { ask: open.ask, askImages: open.askImages }),
           status,
           interrupted,
+          paused,
           detail,
           limit,
           turns,

@@ -1,9 +1,9 @@
 import { join } from "node:path";
-import type { ConversationSessions, ConversationSummary, ImageUpload, JobSummary, LogEvent, RunStatus, SendMessageResponse, StopScope } from "../shared/protocol.ts";
+import type { ConversationSessions, ConversationSummary, Estimate, ImageUpload, JobSummary, LogEvent, RunStatus, SendMessageResponse, StopScope } from "../shared/protocol.ts";
 import type { Config } from "./config.ts";
 import { ConversationStore, reasonOf, type ConversationRecord } from "./conversationstore.ts";
 import { Crew } from "./crew.ts";
-import { jobsOf, newestFirst, titleOf } from "./display.ts";
+import { estimateOf, jobsOf, newestFirst, samplesOf, titleOf } from "./display.ts";
 import type { EventLog, EventLogs } from "./events.ts";
 import { floorOf } from "./floor.ts";
 import { keepImage, keepUploads } from "./images.ts";
@@ -63,7 +63,19 @@ export class ConversationManager {
 
   // CoS の返事か bot が、どれかの会話で動いている。
   busy(): boolean {
-    return [...this.#crews.values()].some((crew) => crew.running);
+    return [...this.#crews.values()].some((crew) => crew.busy);
+  }
+
+  // 更新のために止めてあり、立て直した後に続きから動く bot。記憶の写しと worktree を片付けない。
+  pausedBots(): Set<string> {
+    const paused = this.#store.ids().flatMap((id) => {
+      try {
+        return (this.#store.read(id)?.bots ?? []).flatMap((bot) => (bot.paused ? [bot.id] : []));
+      } catch {
+        return [];
+      }
+    });
+    return new Set(paused);
   }
 
   // 記録にだけ残った画像を、画面が読める場所へ戻す。
@@ -105,6 +117,20 @@ export class ConversationManager {
         }
       })
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+
+  // 全部の会話の記録から、この bot の所要時間の見込みを出す。読めない会話は、数えずに進む。
+  estimate(botId: string, followUp: boolean): Estimate {
+    const durations = this.#store.ids().flatMap((id) => {
+      try {
+        const events = this.log(id).read().flatMap((event) => (event.kind.startsWith("job_") ? [{ ...event }] : []));
+        return samplesOf(events).flatMap((sample) => (sample.botId === botId && sample.followUp === followUp ? [sample.ms] : []));
+      } catch (error) {
+        console.error(`会話 ${id} の控えを読めない: ${String(error)}`);
+        return [];
+      }
+    });
+    return estimateOf(durations);
   }
 
   jobs(): JobSummary[] {
@@ -290,6 +316,7 @@ export class ConversationManager {
     if (known) return known;
     const crew = new Crew(id, this.config, {
       log: this.log(id),
+      estimate: (botId, followUp) => this.estimate(botId, followUp),
       load: () => this.#store.read(id) ?? {},
       save: (patch) => {
         this.#store.save({ ...this.#store.read(id)!, ...patch, ...(patch.lastStatus ? { updatedAt: new Date().toISOString() } : {}) });

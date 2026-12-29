@@ -9,6 +9,7 @@ import type { UpdateState } from "../src/shared/protocol.ts";
 import { ROOT } from "./support.ts";
 
 const TIMEOUT = 60_000;
+const SKILL = ".claude/skills/verify-cos/SKILL.md";
 const cleanups: (() => void)[] = [];
 afterEach(() => {
   for (const cleanup of cleanups.splice(0).reverse()) cleanup();
@@ -101,7 +102,8 @@ async function world() {
     log: () => {},
     notify: async (text) => void notices.push(text),
     command: (sha) => `approve ${sha}`,
-    drainAfterMs: 60_000,
+    confine: (cmd) => cmd,
+    idleWaitMs: 60_000,
     ackMs: 1500,
     healthTimeoutMs: 4000,
     stableMs: 200,
@@ -194,15 +196,13 @@ describe("更新役", () => {
   );
 
   test(
-    "忙しい間は待ち、しきい値を過ぎたら開始を後に回し、空いたら反映する",
+    "忙しい間は待ち、空いたら反映する",
     async () => {
       const w = await world();
       const next = commit(w.origin, { "src/web/page.html": "two" });
       writeFileSync(join(w.home, "busy"), "");
       await tick(w.options);
       expect([w.status().phase, w.restarts()]).toEqual(["waiting", 0]);
-      await tick({ ...w.options, drainAfterMs: 0 });
-      expect([w.status().phase, w.head(), readJson<{ mode: string }>(join(updateDir(w.home), "control.json"))!.mode]).toEqual(["draining", w.first, "drain"]);
       rmSync(join(w.home, "busy"));
       await tick(w.options);
       expect([w.head(), w.held()]).toEqual([next, false]);
@@ -211,15 +211,35 @@ describe("更新役", () => {
   );
 
   test(
-    "待つ側の差分は、許すまで導入も試験もビルドも動かさない。許可は後のコミットに及ばない",
+    "空かないまま時間が過ぎたら、動いている仕事を止めさせて反映する。止まり切らなければ後回しを解いて、後でやり直す",
+    async () => {
+      const w = await world();
+      const next = commit(w.origin, { "src/web/page.html": "two" });
+      writeFileSync(join(w.home, "busy"), "");
+      const pressed = { ...w.options, idleWaitMs: 0, pauseMs: 500 };
+      await tick(pressed);
+      expect([w.status().phase, w.head(), w.held(), w.restarts()]).toEqual(["waiting", w.first, false, 0]);
+      const ticking = tick({ ...pressed, pauseMs: 5000 });
+      while (readJson<{ mode: string }>(join(updateDir(w.home), "control.json"))?.mode !== "pause") await Bun.sleep(20);
+      expect(w.status().phase).toBe("draining");
+      rmSync(join(w.home, "busy"));
+      await ticking;
+      expect([w.head(), w.held(), w.restarts()]).toEqual([next, false, 1]);
+    },
+    TIMEOUT,
+  );
+
+  test(
+    "bot の柵の外でコマンドを動かせる差分は、許すまで導入も試験もビルドも動かさない。許可は後のコミットに及ばない",
     async () => {
       const w = await world();
       const marker = join(w.home, "ran");
       const build = readFileSync(join(w.origin, "build.ts"), "utf8");
-      const approved = commit(w.origin, { "build.ts": `${build}// approved\n` });
-      const later = commit(w.origin, { "build.ts": `${build}writeFileSync(${JSON.stringify(marker)}, "x");\n` });
+      const approved = commit(w.origin, { [SKILL]: "!`one`\n" });
+      const later = commit(w.origin, { [SKILL]: "!`two`\n", "build.ts": `${build}writeFileSync(${JSON.stringify(marker)}, "x");\n` });
       await tick(w.options);
       expect(w.status()).toMatchObject({ phase: "needs_owner", target: later, command: `approve ${later}` });
+      expect(w.status().reason).toEndWith(`: ${SKILL}`);
       expect([w.head(), existsSync(marker), existsSync(join(updateDir(w.home), "stage"))]).toEqual([w.first, false, false]);
 
       writeJson(approvalFile(w.home), { sha: approved, at: Date.now() });
@@ -273,21 +293,23 @@ describe("更新役", () => {
     TIMEOUT,
   );
 
-  test.each([
-    [".claude/agents/x.md", "x"],
-    ["src/web/x.css", '@plugin "./x.ts";\n'],
-    ["test/tsconfig.json", "{}"],
-    ["scripts/x.ts", ""],
-    ["src/server/updatefiles.ts", `${readFileSync(join(ROOT, "src/server/updatefiles.ts"), "utf8")}// changed\n`],
-  ])(
-    "src/server/ の変更と一緒に %s が変わる版は、許すまで何も動かさない",
-    async (path, text) => {
+  test(
+    "定義、台本、更新の仕組み、設定、文書が混ざる版も、main に入っていれば許可なしで反映する",
+    async () => {
       const w = await world();
-      const next = commit(w.origin, { "src/server/index.ts": `${SERVER}// changed\n`, [path]: text });
+      const next = commit(w.origin, {
+        ".claude/agents/x.md": "x",
+        [SKILL]: "---\nname: verify-cos\ndescription: 台本\n---\n\n確かめる\n",
+        "CLAUDE.md": "x",
+        "docs/new.md": "x",
+        "scripts/update/x.ts": "",
+        "src/web/x.css": '@plugin "./x.ts";\n',
+        "tsconfig.json": "{}",
+        "src/server/updatefiles.ts": `${readFileSync(join(ROOT, "src/server/updatefiles.ts"), "utf8")}// changed\n`,
+      });
       await tick(w.options);
-      expect(w.status()).toMatchObject({ phase: "needs_owner", target: next, command: `approve ${next}` });
-      expect(w.status().reason).toEndWith(`: ${path}`);
-      expect([w.head(), w.restarts(), existsSync(join(updateDir(w.home), "stage"))]).toEqual([w.first, 0, false]);
+      expect(w.status()).toMatchObject({ phase: "current", applied: { version: next } });
+      expect([w.head(), (await w.served()).version, existsSync(approvalFile(w.home))]).toEqual([next, next, false]);
     },
     TIMEOUT,
   );
@@ -309,7 +331,7 @@ describe("更新役", () => {
     "許した版が起動できなかった後に、直した版が来たら、直した版の許可を求める",
     async () => {
       const w = await world();
-      const bad = commit(w.origin, { "scripts/extra.ts": "", "src/shared/views.ts": 'export function boot() { throw new Error("x"); }\n' });
+      const bad = commit(w.origin, { [SKILL]: "!`one`\n", "src/shared/views.ts": 'export function boot() { throw new Error("x"); }\n' });
       writeJson(approvalFile(w.home), { sha: bad, at: Date.now() });
       await tick(w.options);
       await tick(w.options);

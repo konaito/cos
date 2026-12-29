@@ -36,6 +36,7 @@ export type RunItem = {
   durationMs?: number;
   endedAt?: string;
   interrupted?: boolean;
+  paused?: boolean;
   held?: true;
 };
 
@@ -206,6 +207,7 @@ export function applyEvent(timeline: Timeline, event: StreamEvent): Timeline {
         steps: [],
         draft: "",
         detached: event.detached,
+        estimate: event.estimate,
       };
       const { parentJobId } = event;
       if (parentJobId && findJob(next, parentJobId)) {
@@ -219,7 +221,7 @@ export function applyEvent(timeline: Timeline, event: StreamEvent): Timeline {
       return withJob(next, event.jobId, (job) => ({ ...job, steps: [...job.steps, step] }));
     }
     case "job_resumed":
-      return withJob(next, event.jobId, (job) => ({ ...job, status: "running", reply: "", startedAt: at, endedAt: undefined, durationMs: undefined }));
+      return withJob(next, event.jobId, (job) => ({ ...job, status: "running", reply: "", startedAt: at, endedAt: undefined, durationMs: undefined, estimate: event.estimate ?? job.estimate }));
     case "job_finished":
       return withJob(next, event.jobId, (job) => ({
         ...job,
@@ -239,6 +241,7 @@ export function applyEvent(timeline: Timeline, event: StreamEvent): Timeline {
           durationMs: event.durationMs,
           endedAt: at,
           interrupted: event.interrupted,
+          paused: event.paused,
           held: event.held,
         }),
       };
