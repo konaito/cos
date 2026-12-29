@@ -5,11 +5,11 @@ import { readAgents, type AgentFile } from "./agents.ts";
 import type { Config } from "./config.ts";
 import { workRoot } from "./workplace.ts";
 
-export type SkillLinks = { linked: string[]; missing: string[] };
+type SkillLinks = { linked: string[]; missing: string[] };
 
 const SKILL_NAME = /^[a-z0-9][a-z0-9-]*$/;
 
-export function skillSources(): string[] {
+function skillSources(): string[] {
   const raw = process.env.COS_SKILL_SOURCES;
   if (raw !== undefined) return raw.split(":").filter((dir) => dir !== "");
   return [join(homedir(), ".agents", "skills"), join(homedir(), ".claude", "skills")];

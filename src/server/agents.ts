@@ -123,7 +123,7 @@ export function readAgents(agentsDir: string): AgentFile[] {
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export type Clash = { name: string; files: string[]; replacesDefault: boolean };
+type Clash = { name: string; files: string[]; replacesDefault: boolean };
 
 // 同じ .claude/agents/ の中で name が重なると、Claude Code は片方だけを読む。どちらかは文書に無い。
 // https://code.claude.com/docs/en/sub-agents.md#choose-the-subagent-scope

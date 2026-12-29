@@ -56,8 +56,29 @@ function setup(world: World, options: { home?: string; command?: Command; roots?
 
 const kinds = async (subject: { look: () => Promise<{ kind: string }[]> }) => (await subject.look()).map((item) => item.kind);
 
-const gh = (pull: { state: string; headRefOid: string } | "fail"): Command => async () =>
-  pull === "fail" ? { code: 1, stdout: "", stderr: "HTTP 502" } : { code: 0, stdout: JSON.stringify(pull), stderr: "" };
+const gh = (answer: { state: string; headRefOid: string } | unknown[] | "fail"): Command => async () =>
+  answer === "fail" ? { code: 1, stdout: "", stderr: "HTTP 502" } : { code: 0, stdout: JSON.stringify(answer), stderr: "" };
+
+async function makeRepo() {
+  const root = realpathSync(temp());
+  const git = async (cwd: string, ...args: string[]) => {
+    const result = await runCommand(["git", "-C", cwd, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args]);
+    expect(result.code, result.stderr).toBe(0);
+    return result.stdout;
+  };
+  const main = join(root, "demo");
+  mkdirSync(main);
+  await git(main, "init", "-b", "main");
+  await git(main, "commit", "--allow-empty", "-m", "first");
+  await git(main, "update-ref", "refs/remotes/origin/main", "HEAD");
+  await git(main, "remote", "add", "origin", "https://github.com/alice/demo.git");
+  const path = join(root, "demo.wt", "fix");
+  const add = () => git(main, "worktree", "add", "-b", "fix", path);
+  const commit = (cwd = path) => git(cwd, "commit", "--allow-empty", "-m", "work");
+  return { root, main, path, git, add, commit };
+}
+const answering = (pulls: () => unknown[] | "fail"): Command => async (cmd) => (cmd[0] === "gh" ? gh(pulls())(cmd) : runCommand(cmd));
+const noPulls = answering(() => []);
 
 describe("確認待ち", () => {
   test("終わると出て、読んでも時間が経っても立て直しても残り、次の文を送ると消える", async () => {
@@ -216,32 +237,11 @@ describe("対応済みの控え", () => {
 });
 
 describe("PR になっていない変更", () => {
-  async function repo() {
-    const root = temp();
-    const git = async (cwd: string, ...args: string[]) => {
-      const result = await runCommand(["git", "-C", cwd, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args]);
-      expect(result.code).toBe(0);
-    };
-    const main = join(root, "demo");
-    mkdirSync(main);
-    await git(main, "init", "-b", "main");
-    await git(main, "commit", "--allow-empty", "-m", "first");
-    await git(main, "update-ref", "refs/remotes/origin/main", "HEAD");
-    const path = join(root, "demo.wt", "fix");
-    await git(main, "worktree", "add", "-b", "fix", path);
-    await git(main, "remote", "add", "origin", "https://github.com/alice/demo.git");
-    return { root, path, git };
-  }
-  const withGh = (pulls: () => unknown[] | "fail"): Command => async (cmd) => {
-    if (cmd[0] !== "gh") return runCommand(cmd);
-    const answer = pulls();
-    return answer === "fail" ? { code: 1, stdout: "", stderr: "HTTP 502" } : { code: 0, stdout: JSON.stringify(answer), stderr: "" };
-  };
-
   test("未コミット、未 push、PR なし、PR に入った、gh の失敗を見分ける", async () => {
-    const { root, path, git } = await repo();
+    const { root, path, git, add } = await makeRepo();
+    await add();
     let pulls: unknown[] | "fail" = [];
-    const check = () => checkWorktree(withGh(() => pulls), path, [root]);
+    const check = () => checkWorktree(answering(() => pulls), path, [root]);
     expect(await check()).toEqual({ state: "resolved" });
     writeFileSync(join(path, "a.txt"), "a");
     expect(await check()).toMatchObject({ state: "unshipped" });
@@ -261,7 +261,8 @@ describe("PR になっていない変更", () => {
   });
 
   test("消した worktree は片付いた。置き場の外と、相対パスは確かめられない", async () => {
-    const { root, path } = await repo();
+    const { root, path, add } = await makeRepo();
+    await add();
     expect(await checkWorktree(runCommand, join(root, "demo.wt", "gone"), [root])).toEqual({ state: "resolved" });
     expect(await checkWorktree(runCommand, path, [join(root, "other")])).toMatchObject({ state: "unknown" });
     expect(await checkWorktree(runCommand, "../demo.wt/fix", [root])).toMatchObject({ state: "unknown" });
@@ -269,11 +270,12 @@ describe("PR になっていない変更", () => {
   });
 
   test("bot が作った worktree の変更は、文を送っても立て直しても残り、消すと消える", async () => {
-    const { root, path } = await repo();
+    const { root, path, add } = await makeRepo();
+    await add();
     writeFileSync(join(path, "a.txt"), "a");
     let now = 0;
     const log = events(...bash("t", `git -C ${join(root, "demo")} worktree add -b fix ${path} origin/main`, "ok"), replied(), ask("次の話"));
-    const subject = setup({ log, running: false }, { command: withGh(() => []), roots: [root], now: () => now });
+    const subject = setup({ log, running: false }, { command: noPulls, roots: [root], now: () => now });
     expect(await kinds(subject)).toEqual(["unshipped"]);
     expect(await kinds(subject.restart())).toEqual(["unshipped"]);
     rmSync(path, { recursive: true });
@@ -330,30 +332,6 @@ describe("失敗した返事と bot が、何もしないのに消えない", ()
   });
 });
 
-async function makeRepo() {
-  const root = realpathSync(temp());
-  const git = async (cwd: string, ...args: string[]) => {
-    const result = await runCommand(["git", "-C", cwd, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args]);
-    expect(result.stderr && result.code !== 0 ? result.stderr : "").toBe("");
-    return result.stdout;
-  };
-  const main = join(root, "demo");
-  mkdirSync(main);
-  await git(main, "init", "-b", "main");
-  await git(main, "commit", "--allow-empty", "-m", "first");
-  await git(main, "update-ref", "refs/remotes/origin/main", "HEAD");
-  await git(main, "remote", "add", "origin", "https://github.com/alice/demo.git");
-  const path = join(root, "demo.wt", "fix");
-  const add = () => git(main, "worktree", "add", "-b", "fix", path);
-  const commit = (cwd = path) => git(cwd, "commit", "--allow-empty", "-m", "work");
-  return { root, main, path, git, add, commit };
-}
-const answering = (pulls: () => unknown[] | "fail"): Command => async (cmd) => {
-  if (cmd[0] !== "gh") return runCommand(cmd);
-  const answer = pulls();
-  return answer === "fail" ? { code: 1, stdout: "", stderr: "HTTP 502" } : { code: 0, stdout: JSON.stringify(answer), stderr: "" };
-};
-const noPulls = answering(() => []);
 const addLog = (main: string, path: string, isError = false) => events(started("j"), ...bash("t", `git -C ${main} worktree add -b fix ${path} origin/main`, "ok", isError), finished("j"), ask());
 const bashNow = (command: string, run: () => Promise<unknown>) => async () => {
   const call = new Date().toISOString();

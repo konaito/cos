@@ -15,7 +15,7 @@ async function status(args: string[]): Promise<string> {
   return out.trim();
 }
 
-const exitCode = await withTestServer("http", async (server) => {
+const exitCode = await withTestServer({ label: "http", env: { COS_PUBLIC_HOSTS: PUBLIC_HOST, COS_ALLOWED_ORIGINS: SITE_ORIGIN } }, async (server) => {
   const port = new URL(server.base).port;
   const listen = (await sh(["lsof", "-nP", `-iTCP:${port}`, "-sTCP:LISTEN"])).out
     .split("\n")
@@ -46,7 +46,7 @@ const exitCode = await withTestServer("http", async (server) => {
     ["公開 Host でよその Origin の POST", await status([...asPublic, "-H", "Origin: http://evil.example", ...json, `${server.base}/api/conversations`]), "403"],
     ["公開 Host でサイトの Origin の POST", await status([...asPublic, "-H", `Origin: ${SITE_ORIGIN}`, ...json, `${server.base}/api/conversations`]), "201"],
   );
-  await withTestServer("http-default", async (plain) => {
+  await withTestServer({ label: "http-default" }, async (plain) => {
     checks.push(["公開 Host を設定しないときの GET", await status([...asPublic, `${plain.base}/api/state`]), "403"]);
   });
 
@@ -59,5 +59,5 @@ const exitCode = await withTestServer("http", async (server) => {
   if (!lanAddress) console.log("LAN のアドレスが無いので、外からの接続は試していない");
   console.log(ok ? "OK: 127.0.0.1 だけで待ち受け、Host と Origin を確かめている" : "NG");
   return ok ? 0 : 1;
-}, { COS_PUBLIC_HOSTS: PUBLIC_HOST, COS_ALLOWED_ORIGINS: SITE_ORIGIN });
+});
 process.exit(exitCode);

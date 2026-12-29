@@ -86,115 +86,145 @@ function fingerprintOf(dir: string, status: string): { count: number; mark: stri
   return { count: entries.length, mark: Bun.hash(seen.join("\n")).toString(36) };
 }
 
+type Place = { path: string; dir: string; exists: boolean };
+
 // git は置き場の設定でコマンドを動かせるので、bot の仕事の置き場（roots）と、そこに worktree を置くリポジトリの外では動かさない。
-export async function checkWorktree(command: Command, written: string, roots: string[], tracked: Tracked = { tips: {} }): Promise<WorktreeCheck> {
+function placeOf(written: string, roots: string[], repo: string | undefined): Place | WorktreeCheck {
   const path = expandHome(written);
   if (!isAbsolute(path) || path.includes("$")) return { state: "unknown", why: "場所が絶対パスでないので確かめられない" };
   const exists = existsSync(path);
   // 消した worktree は、本体のリポジトリに残ったコミットを調べる。
-  const dir = exists ? real(path) : (tracked.repo ?? /^(.+?)\.wt\//.exec(path)?.[1]);
-  if (!exists && (!dir || !existsSync(join(dir, ".git")))) {
+  const found = exists ? real(path) : (repo ?? /^(.+?)\.wt\//.exec(path)?.[1]);
+  if (!exists && (!found || !existsSync(join(found, ".git")))) {
     // 置き場ごと見えないときは、消したのか読めないのかが分からない。
-    return existsSync(dirname(path)) && !tracked.repo ? { state: "resolved" } : { state: "unknown", why: "置き場が見つからない" };
+    return existsSync(dirname(path)) && !repo ? { state: "resolved" } : { state: "unknown", why: "置き場が見つからない" };
   }
-  const resolved = real(dir!);
-  const allowed = roots.some((root) => inside(real(root), resolved) || (!exists && real(root) === `${resolved}.wt`));
-  if (!allowed) return { state: "unknown", why: "bot の仕事の置き場の外なので確かめない" };
+  const dir = real(found!);
+  const allowed = roots.some((root) => inside(real(root), dir) || (!exists && real(root) === `${dir}.wt`));
+  return allowed ? { path, dir, exists } : { state: "unknown", why: "bot の仕事の置き場の外なので確かめない" };
+}
 
+// run は終了コードも返す。read は、失敗したら投げる。
+type Git = { run: (...args: string[]) => ReturnType<Command>; read: (...args: string[]) => Promise<string> };
+
+async function gitIn(command: Command, dir: string): Promise<Git> {
+  const base = ["git", ...SAFE, ...(await withoutFilters(command, dir)), "--no-optional-locks", "-C", dir];
+  return { run: (...args) => command([...base, ...args]), read: (...args) => ask(command, [...base, ...args]) };
+}
+
+type Seen = { branch?: string; changed: number; dirty: string };
+
+async function look(git: Git, dir: string, tracked: Tracked): Promise<Seen> {
+  const { tips } = tracked;
+  const head = await git.read("rev-parse", "HEAD");
+  const branch = await git.read("rev-parse", "--abbrev-ref", "HEAD");
+  // サブモジュールの中では git status を動かさない（中の設定までは無効にできないため）。
+  const { count, mark } = fingerprintOf(dir, await git.read("status", "--porcelain", "-z", "--untracked-files=all", "--no-renames", "--ignore-submodules=dirty"));
+  const common = await git.read("rev-parse", "--path-format=absolute", "--git-common-dir");
+  if (basename(common) === ".git") tracked.repo = dirname(common);
+  if (branch === "HEAD") tips.HEAD = head;
+  else {
+    delete tips.HEAD;
+    tips[branch] = head;
+  }
+  // この worktree で離れたブランチとコミットは、HEAD の履歴に残る。
+  const log = await git.run("reflog", "show", "--format=%gs", "HEAD");
+  for (const line of log.stdout.split("\n")) {
+    const moved = /^checkout: moving from (\S+) to (\S+)$/.exec(line);
+    for (const name of moved?.slice(1) ?? []) tips[name] ??= SHA.test(name) ? name : "";
+  }
+  // 変更が無いときは空にして、置き場を消しただけで指紋が変わらないようにする。
+  return { branch, changed: count, dirty: count > 0 ? mark : "" };
+}
+
+async function refreshTips(git: Git, tips: Tracked["tips"]): Promise<void> {
+  for (const key of Object.keys(tips)) {
+    if (key === "HEAD" || SHA.test(key)) continue;
+    const now = await git.run("rev-parse", "--verify", "-q", `refs/heads/${key}^{commit}`);
+    if (now.code === 0) tips[key] = now.stdout;
+    // 一度も見ていない名前は、ブランチではない。
+    else if (!tips[key]) delete tips[key];
+  }
+}
+
+function pullFinder(command: Command, git: Git, base: string, branches: string[]): (sha: string) => Promise<Pull[]> {
+  const asked = new Map<string, Pull[]>();
+  let repo: string | undefined | null = null;
+  return async (sha) => {
+    if (repo === null) repo = /github\.com[:/]([\w-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec((await git.run("remote", "get-url", "origin")).stdout)?.[1];
+    if (!repo) return [];
+    const remotes = (await git.read("for-each-ref", "--format=%(refname:lstrip=3)", "--contains", sha, "refs/remotes/origin")).split("\n").filter((ref) => ref !== "" && ref !== "HEAD" && `origin/${ref}` !== base);
+    const pulls: Pull[] = [];
+    for (const candidate of [...new Set([...branches, ...remotes])].slice(0, 10)) {
+      let listed = asked.get(candidate);
+      if (!listed) {
+        const answer: unknown = JSON.parse(await ask(command, ["gh", "pr", "list", "-R", repo, "--head", candidate, "--state", "all", "--json", "url,state,headRefOid"]));
+        if (!Array.isArray(answer)) throw new Error("gh の返事の形が読めない");
+        asked.set(candidate, (listed = answer.map(pullOf)));
+      }
+      pulls.push(...listed);
+    }
+    return pulls;
+  };
+}
+
+async function holding(git: Git, pulls: Pull[], sha: string): Promise<Pull[]> {
+  const found: Pull[] = [];
+  for (const pull of pulls) {
+    // PR の先頭がこのコミットか、その先にあれば、中身は PR に入っている。
+    if (pull.state === "CLOSED" || !(pull.headRefOid === sha || (await git.run("merge-base", "--is-ancestor", sha, pull.headRefOid)).code === 0)) continue;
+    found.push(pull);
+    if (pull.state === "MERGED") break;
+  }
+  return found;
+}
+
+// PR に入っていないコミットの理由（loose）と、中身が入っている開いた PR（open）。
+async function commitsOf(command: Command, git: Git, tips: Tracked["tips"]): Promise<{ loose: string[]; open: string[] }> {
+  const loose: string[] = [];
+  const open = new Set<string>();
+  const base = (await git.run("symbolic-ref", "--short", "refs/remotes/origin/HEAD")).stdout || "origin/main";
+  const branches = Object.keys(tips).filter((key) => key !== "HEAD" && !SHA.test(key));
+  const pullsWith = pullFinder(command, git, base, branches);
+  const checked = new Set<string>();
+  // ブランチを先に見て、同じコミットはブランチの名前で知らせる。
+  for (const key of [...branches, ...Object.keys(tips).filter((key) => !branches.includes(key))]) {
+    const sha = tips[key]!;
+    // 空は、確かめている間に足された名前。次の回で調べる。
+    if (!sha || checked.has(sha)) continue;
+    checked.add(sha);
+    const ahead = Number(await git.read("rev-list", "--count", `${base}..${sha}`));
+    if (!Number.isInteger(ahead)) throw new Error("コミットの数が読めない");
+    if (ahead === 0) continue;
+    const pulls = await pullsWith(sha);
+    const held = await holding(git, pulls, sha);
+    for (const pull of held) if (pull.state === "OPEN") open.add(pull.url);
+    if (held.length > 0) continue;
+    const name = branches.includes(key) ? key : "ブランチの無い状態";
+    loose.push(pulls.some((pull) => pull.state === "OPEN") ? `${name} に push していないコミットがある` : `${name} に PR の無いコミットが${ahead}件`);
+  }
+  return { loose, open: [...open] };
+}
+
+export async function checkWorktree(command: Command, written: string, roots: string[], tracked: Tracked = { tips: {} }): Promise<WorktreeCheck> {
+  const place = placeOf(written, roots, tracked.repo);
+  if ("state" in place) return place;
+  const { path, dir, exists } = place;
   let mark = "";
   try {
-    const flags = [...SAFE, ...(await withoutFilters(command, resolved))];
-    const run = (...args: string[]) => command(["git", ...flags, "--no-optional-locks", "-C", resolved, ...args]);
-    const git = (...args: string[]) => ask(command, ["git", ...flags, "--no-optional-locks", "-C", resolved, ...args]);
+    const git = await gitIn(command, dir);
     const { tips } = tracked;
-    let branch: string | undefined;
-    let changed = 0;
-    let dirty = "";
-
-    if (exists) {
-      const head = await git("rev-parse", "HEAD");
-      branch = await git("rev-parse", "--abbrev-ref", "HEAD");
-      // サブモジュールの中では git status を動かさない（中の設定までは無効にできないため）。
-      const status = fingerprintOf(resolved, await git("status", "--porcelain", "-z", "--untracked-files=all", "--no-renames", "--ignore-submodules=dirty"));
-      changed = status.count;
-      // 変更が無いときは空にして、置き場を消しただけで指紋が変わらないようにする。
-      dirty = status.count > 0 ? status.mark : "";
-      const common = await git("rev-parse", "--path-format=absolute", "--git-common-dir");
-      if (basename(common) === ".git") tracked.repo = dirname(common);
-      if (branch === "HEAD") tips.HEAD = head;
-      else {
-        delete tips.HEAD;
-        tips[branch] = head;
-      }
-      // この worktree で離れたブランチとコミットは、HEAD の履歴に残る。
-      const log = await run("reflog", "show", "--format=%gs", "HEAD");
-      for (const line of log.stdout.split("\n")) {
-        const moved = /^checkout: moving from (\S+) to (\S+)$/.exec(line);
-        for (const name of moved?.slice(1) ?? []) tips[name] ??= SHA.test(name) ? name : "";
-      }
-    } else if (Object.keys(tips).length === 0) {
-      tips[basename(path)] = "";
-    }
-
-    for (const key of Object.keys(tips)) {
-      if (key === "HEAD" || SHA.test(key)) continue;
-      const now = await run("rev-parse", "--verify", "-q", `refs/heads/${key}^{commit}`);
-      if (now.code === 0) tips[key] = now.stdout;
-      // 一度も見ていない名前は、ブランチではない。
-      else if (!tips[key]) delete tips[key];
-    }
-
+    if (!exists && Object.keys(tips).length === 0) tips[basename(path)] = "";
+    const { branch, changed, dirty }: Seen = exists ? await look(git, dir, tracked) : { changed: 0, dirty: "" };
+    await refreshTips(git, tips);
     mark = `${[...new Set(Object.values(tips).filter(Boolean))].sort().join(",")}:${dirty}`;
+    const { loose, open } = await commitsOf(command, git, tips);
+
     const uncommitted = changed > 0 ? `コミットしていない変更が${changed}件` : "";
-    const bad: string[] = [];
-    const open = new Set<string>();
-    const base = (await run("symbolic-ref", "--short", "refs/remotes/origin/HEAD")).stdout || "origin/main";
-    const asked = new Map<string, Pull[]>();
-    let repo: string | undefined | null = null;
-    const branches = Object.keys(tips).filter((key) => key !== "HEAD" && !SHA.test(key));
-    const checked = new Set<string>();
-
-    // ブランチを先に見て、同じコミットはブランチの名前で知らせる。
-    for (const key of [...branches, ...Object.keys(tips).filter((key) => !branches.includes(key))]) {
-      const sha = tips[key]!;
-      // 空は、確かめている間に足された名前。次の回で調べる。
-      if (!sha || checked.has(sha)) continue;
-      checked.add(sha);
-      const ahead = Number(await git("rev-list", "--count", `${base}..${sha}`));
-      if (!Number.isInteger(ahead)) throw new Error("コミットの数が読めない");
-      if (ahead === 0) continue;
-      const name = branches.includes(key) ? key : "ブランチの無い状態";
-      if (repo === null) repo = /github\.com[:/]([\w-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec((await run("remote", "get-url", "origin")).stdout)?.[1];
-      const pulls: Pull[] = [];
-      if (repo) {
-        const remotes = (await git("for-each-ref", "--format=%(refname:lstrip=3)", "--contains", sha, "refs/remotes/origin")).split("\n").filter((ref) => ref !== "" && ref !== "HEAD" && `origin/${ref}` !== base);
-        for (const candidate of [...new Set([...branches, ...remotes])].slice(0, 10)) {
-          let listed = asked.get(candidate);
-          if (!listed) {
-            const answer: unknown = JSON.parse(await ask(command, ["gh", "pr", "list", "-R", repo, "--head", candidate, "--state", "all", "--json", "url,state,headRefOid"]));
-            if (!Array.isArray(answer)) throw new Error("gh の返事の形が読めない");
-            asked.set(candidate, (listed = answer.map(pullOf)));
-          }
-          pulls.push(...listed);
-        }
-      }
-      // PR の先頭がこのコミットか、その先にあれば、中身は PR に入っている。
-      const holds = async (pull: Pull) => pull.headRefOid === sha || (await run("merge-base", "--is-ancestor", sha, pull.headRefOid)).code === 0;
-      let covered = false;
-      for (const pull of pulls) {
-        if (pull.state === "CLOSED" || !(await holds(pull))) continue;
-        covered = true;
-        if (pull.state === "MERGED") break;
-        open.add(pull.url);
-      }
-      if (covered) continue;
-      bad.push(pulls.some((pull) => pull.state === "OPEN") ? `${name} に push していないコミットがある` : `${name} に PR の無いコミットが${ahead}件`);
-    }
-
     const unshipped = (reasons: string[]): WorktreeCheck => ({ state: "unshipped", why: [...reasons, uncommitted].filter(Boolean).join("、"), mark });
-    if (bad.length > 0) return unshipped(bad);
-    if (changed > 0) return unshipped([open.size > 0 ? `${branch} の PR に入っていない` : branch === "HEAD" ? "ブランチの無い状態" : `${branch} に`]);
-    const [url, ...more] = [...open];
+    if (loose.length > 0) return unshipped(loose);
+    if (changed > 0) return unshipped([open.length > 0 ? `${branch} の PR に入っていない` : branch === "HEAD" ? "ブランチの無い状態" : `${branch} に`]);
+    const [url, ...more] = open;
     if (url) return { state: "in_pr", url, ...(more.length > 0 ? { more } : {}) };
     return { state: "resolved" };
   } catch (error) {

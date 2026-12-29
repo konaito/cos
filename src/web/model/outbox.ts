@@ -2,7 +2,7 @@ import type { QueuedMessage } from "./timeline.ts";
 
 const RETRY_MS = [1000, 2000, 4000];
 
-export type OutboxDeps = {
+type OutboxDeps = {
   createId: () => string;
   send: (message: QueuedMessage) => Promise<void>;
   // 通信が切れて、届いたか分からない失敗。同じ ID で送り直せば1通になる。

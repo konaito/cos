@@ -1,7 +1,8 @@
 import type { HookCallback } from "@anthropic-ai/claude-agent-sdk";
 import { ADD_BOT_TOOL, ENTRANCE_AGENT, LEAD_TOOLS, type BotAccess } from "../shared/protocol.ts";
 import { clashes, memoryDirOf, type AgentFile } from "./agents.ts";
-import { isInside } from "./guard.ts";
+import { denyFinal, writeTarget } from "./hooks.ts";
+import { isInside } from "./paths.ts";
 import type { BotSettings } from "./settings.ts";
 
 const DEFAULT_ACCESS: ReadonlySet<string> = new Set(["read", "write", "manage", "implement", "verify"]);
@@ -91,8 +92,7 @@ export function toolViolation(tool: string, input: unknown, cwd: string, bot: st
     return `${bot ?? "この bot"} に ${tool} は許されていない。使うには、持ち主が設定ファイルの bots.${bot ?? "<名前>"}.access で許す`;
   }
   if (FILE_WRITES.has(tool)) {
-    const { file_path, notebook_path } = (input ?? {}) as { file_path?: unknown; notebook_path?: unknown };
-    const target = String(file_path ?? notebook_path ?? "");
+    const target = writeTarget(input ?? {});
     if (memoryDir !== undefined && target !== "" && isInside(memoryDir, target, cwd)) return undefined;
     return `${tool} はファイルを書く道具。${bot} が書けるのは自分の記憶だけ`;
   }
@@ -103,13 +103,6 @@ export function gateTools(policy: Policy): HookCallback {
   return async (input) => {
     if (input.hook_event_name !== "PreToolUse") return {};
     const reason = toolViolation(input.tool_name, input.tool_input, input.cwd, input.agent_type, input.agent_id === undefined, policy);
-    if (!reason) return {};
-    return {
-      hookSpecificOutput: {
-        hookEventName: "PreToolUse",
-        permissionDecision: "deny",
-        permissionDecisionReason: `CoS の決まりで止めた: ${reason}。別の書き方で回避せず、できなかったこととして報告する`,
-      },
-    };
+    return reason ? denyFinal(reason) : {};
   };
 }

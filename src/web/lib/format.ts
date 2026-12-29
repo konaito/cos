@@ -1,9 +1,8 @@
 import { ADD_BOT_TOOL, LIST_BOTS_TOOL, START_BOT_TOOL, STOP_BOT_TOOL, TELL_BOT_TOOL } from "../../shared/protocol.ts";
-import type { JobStatus } from "../model/timeline.ts";
+import type { JobStatus } from "../model/jobs.ts";
 
 const dateTime = new Intl.DateTimeFormat("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const timeOnly = new Intl.DateTimeFormat("ja-JP", { hour: "2-digit", minute: "2-digit" });
-const timeWithSeconds = new Intl.DateTimeFormat("ja-JP", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 function sameDay(a: Date, b: Date): boolean {
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
@@ -16,10 +15,6 @@ export function formatWhen(iso: string | number | Date, now: Date = new Date()):
 
 export function formatDateTime(iso: string | number | Date): string {
   return dateTime.format(new Date(iso));
-}
-
-export function formatClock(iso: string): string {
-  return timeWithSeconds.format(new Date(iso));
 }
 
 export function formatDuration(ms: number): string {
@@ -90,4 +85,8 @@ export function firstLine(text: string, max = 96): string {
 
 export function pretty(value: unknown): string {
   return typeof value === "string" ? value : JSON.stringify(value, null, 2);
+}
+
+export function reasonText(reason: unknown): string {
+  return reason instanceof Error ? reason.message : String(reason);
 }

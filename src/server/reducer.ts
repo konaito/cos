@@ -77,12 +77,16 @@ export type Outcome = {
   usage?: RunUsage;
 };
 
-export type Reduced = { events: EventBody[]; stop: boolean };
+type Reduced = { events: EventBody[]; stop: boolean };
 
 type ContentBlock = { type: string; [key: string]: unknown };
+type SystemMessage = Extract<SDKMessage, { type: "system" }>;
 type OpenJob = { botId: string; description: string; startedAt: number; lastText: string; turnLimited?: boolean; taskStatus?: "completed" | "failed" | "stopped"; summary?: string };
 
 const NOTHING: Reduced = { events: [], stop: false };
+const STOP: Reduced = { events: [], stop: true };
+
+const joined = (parts: string[]) => parts.filter((part) => part !== "").join("\n\n");
 
 function blockText(content: unknown): string {
   if (typeof content === "string") return content;
@@ -184,7 +188,7 @@ export class MessageReducer {
         jobId,
         botId: job.botId,
         status,
-        reply: [detail, job.lastText].filter((part) => part !== "").join("\n\n"),
+        reply: joined([detail, job.lastText]),
         durationMs: this.now() - job.startedAt,
       });
     }
@@ -192,64 +196,68 @@ export class MessageReducer {
     return events;
   }
 
-  private system(message: Extract<SDKMessage, { type: "system" }>): Reduced {
-    if (message.subtype === "init") {
-      this.sessionId = message.session_id;
-      this.model = message.model;
-      this.agents = message.agents ?? [];
-      if (!SUBSCRIPTION_KEY_SOURCES.has(message.apiKeySource)) {
-        this.fail(
-          "error",
-          `サブスクリプション以外の認証（${message.apiKeySource}）で動こうとしたので止めた。従量課金を避けるため、API 鍵では動かさない`,
-        );
-        return { events: [], stop: true };
-      }
-      // CoS の道具（bot を立てる物）が使えないまま動くと、頼めたように見える返事になる。
-      const broken = (message.mcp_servers ?? []).filter((server) => server.status === "failed" || server.status === "needs-auth" || server.status === "disabled");
-      if (broken.length > 0) {
-        this.fail("error", `道具の接続（MCP）に失敗したので止めた: ${broken.map((server) => `${server.name}（${server.status}）`).join("、")}`);
-        return { events: [], stop: true };
-      }
-      return NOTHING;
-    }
-    if (message.subtype === "status") {
-      if (message.compact_result === "failed") this.compactError = message.compact_error ?? "理由は届いていない";
-      return NOTHING;
-    }
-    if (message.subtype === "compact_boundary") {
-      this.compactError = undefined;
-      return NOTHING;
-    }
-    if (message.subtype === "session_writes_lost") {
-      this.writesLost = message.error_code;
-      return NOTHING;
-    }
-    if (message.subtype === "model_refusal_no_fallback") {
-      this.fail("error", `モデルが依頼を断った: ${message.content}`);
-      return NOTHING;
-    }
-    if (message.subtype === "api_retry") {
-      if (NO_RETRY_ERRORS.has(message.error)) {
-        if (message.usage_limit) {
-          this.rateLimit = { limitType: message.usage_limit.rate_limit_type, resetsAt: message.usage_limit.resets_at };
+  private system(message: SystemMessage): Reduced {
+    switch (message.subtype) {
+      case "init":
+        return this.started(message);
+      case "api_retry":
+        return this.retrying(message);
+      case "status":
+        if (message.compact_result === "failed") this.compactError = message.compact_error ?? "理由は届いていない";
+        return NOTHING;
+      case "compact_boundary":
+        this.compactError = undefined;
+        return NOTHING;
+      case "session_writes_lost":
+        this.writesLost = message.error_code;
+        return NOTHING;
+      case "model_refusal_no_fallback":
+        this.fail("error", `モデルが依頼を断った: ${message.content}`);
+        return NOTHING;
+      case "task_notification": {
+        const job = message.tool_use_id ? this.jobs.get(message.tool_use_id) : undefined;
+        if (job) {
+          job.taskStatus = message.status;
+          job.summary = message.summary;
+          job.turnLimited = (message as { turn_limit?: unknown }).turn_limit !== undefined;
         }
-        this.limited(`API が ${message.error}（${message.error_status ?? "応答なし"}）を返した`);
-        return { events: [], stop: true };
+        return NOTHING;
       }
-      if (message.attempt > MAX_TRANSIENT_RETRIES) {
-        const hint = message.error === "overloaded" ? "。API が混み合っている（利用上限ではない）。少し待ってから送り直す" : "";
-        this.fail("error", `一時的なエラー（${message.error}）が${MAX_TRANSIENT_RETRIES}回続いたので止めた${hint}`);
-        return { events: [], stop: true };
-      }
-      return NOTHING;
+      default:
+        return NOTHING;
     }
-    if (message.subtype === "task_notification" && message.tool_use_id) {
-      const job = this.jobs.get(message.tool_use_id);
-      if (job) {
-        job.taskStatus = message.status;
-        job.summary = message.summary;
-        job.turnLimited = (message as { turn_limit?: unknown }).turn_limit !== undefined;
+  }
+
+  private started(message: Extract<SystemMessage, { subtype: "init" }>): Reduced {
+    this.sessionId = message.session_id;
+    this.model = message.model;
+    this.agents = message.agents ?? [];
+    if (!SUBSCRIPTION_KEY_SOURCES.has(message.apiKeySource)) {
+      this.fail(
+        "error",
+        `サブスクリプション以外の認証（${message.apiKeySource}）で動こうとしたので止めた。従量課金を避けるため、API 鍵では動かさない`,
+      );
+      return STOP;
+    }
+    // CoS の道具（bot を立てる物）が使えないまま動くと、頼めたように見える返事になる。
+    const broken = (message.mcp_servers ?? []).filter((server) => server.status === "failed" || server.status === "needs-auth" || server.status === "disabled");
+    if (broken.length === 0) return NOTHING;
+    this.fail("error", `道具の接続（MCP）に失敗したので止めた: ${broken.map((server) => `${server.name}（${server.status}）`).join("、")}`);
+    return STOP;
+  }
+
+  private retrying(message: Extract<SystemMessage, { subtype: "api_retry" }>): Reduced {
+    if (NO_RETRY_ERRORS.has(message.error)) {
+      if (message.usage_limit) {
+        this.rateLimit = { limitType: message.usage_limit.rate_limit_type, resetsAt: message.usage_limit.resets_at };
       }
+      this.limited(`API が ${message.error}（${message.error_status ?? "応答なし"}）を返した`);
+      return STOP;
+    }
+    if (message.attempt > MAX_TRANSIENT_RETRIES) {
+      const hint = message.error === "overloaded" ? "。API が混み合っている（利用上限ではない）。少し待ってから送り直す" : "";
+      this.fail("error", `一時的なエラー（${message.error}）が${MAX_TRANSIENT_RETRIES}回続いたので止めた${hint}`);
+      return STOP;
     }
     return NOTHING;
   }
@@ -258,7 +266,7 @@ export class MessageReducer {
     this.rateLimit = { limitType: info.rateLimitType, resetsAt: info.resetsAt };
     if (info.status !== "rejected") return NOTHING;
     this.limited("利用上限に達した");
-    return { events: [], stop: true };
+    return STOP;
   }
 
   private limited(message: string): void {
@@ -277,97 +285,97 @@ export class MessageReducer {
 
   private assistant(message: Extract<SDKMessage, { type: "assistant" }>): Reduced {
     const content = message.message.content as unknown as ContentBlock[];
-    if (message.error) {
-      const text = blockText(content);
-      if (NO_RETRY_ERRORS.has(message.error)) {
-        this.limited(text || `API が ${message.error} を返した`);
-        return { events: [], stop: true };
-      }
-      if (FATAL_ASSISTANT_ERRORS.has(message.error)) {
-        const hint = ERROR_HINTS[message.error];
-        this.fail("error", `${message.error}: ${text}${hint ? `\n${hint}` : ""}`);
-        return { events: [], stop: true };
-      }
-      return NOTHING;
-    }
-
+    if (message.error) return this.refused(message.error, blockText(content));
     const jobId = message.parent_tool_use_id ?? undefined;
     if (jobId === undefined && message.message.id !== this.lastResponse) {
       this.lastResponse = message.message.id;
       this.rounds++;
     }
-    const tag = jobId ? { jobId } : {};
     const events: EventBody[] = [];
     for (const block of content) {
-      if (block.type === "text" && typeof block.text === "string" && block.text.length > 0) {
-        this.drafts.delete(jobId ?? "");
-        if (jobId) {
-          const job = this.jobs.get(jobId);
-          if (job) job.lastText = block.text;
-        } else {
-          this.lastText = block.text;
-        }
-        events.push({ kind: "text", text: block.text, ...tag });
-      } else if (block.type === "tool_use") {
-        const id = String(block.id);
-        const name = String(block.name);
-        const input = (block.input ?? {}) as Record<string, unknown>;
-        if (AGENT_TOOL_NAMES.includes(name)) {
-          const botId = typeof input.subagent_type === "string" ? input.subagent_type : "";
-          const description = typeof input.description === "string" ? input.description : "";
-          this.jobs.set(id, { botId, description, startedAt: this.now(), lastText: "" });
-          events.push({
-            kind: "job_started",
-            jobId: id,
-            botId,
-            description,
-            prompt: typeof input.prompt === "string" ? input.prompt : "",
-            ...(jobId ? { parentJobId: jobId } : {}),
-          });
-        } else {
-          if (typeof input.command === "string" && MAKES_ARTIFACT.test(input.command)) this.making.set(id, input.command);
-          const call: EventBody = { kind: "tool_call", id, name, input, ...tag };
-          if (LEAD_TOOLS.includes(name)) this.quiet.set(id, call);
-          else events.push(call);
-        }
-      }
+      if (block.type === "text" && typeof block.text === "string" && block.text.length > 0) events.push(this.said(block.text, jobId));
+      else if (block.type === "tool_use") events.push(...this.called(block, jobId));
     }
     return { events, stop: false };
+  }
+
+  private refused(error: string, text: string): Reduced {
+    if (NO_RETRY_ERRORS.has(error)) {
+      this.limited(text || `API が ${error} を返した`);
+      return STOP;
+    }
+    if (!FATAL_ASSISTANT_ERRORS.has(error)) return NOTHING;
+    const hint = ERROR_HINTS[error];
+    this.fail("error", `${error}: ${text}${hint ? `\n${hint}` : ""}`);
+    return STOP;
+  }
+
+  private said(text: string, jobId: string | undefined): EventBody {
+    this.drafts.delete(jobId ?? "");
+    if (jobId) {
+      const job = this.jobs.get(jobId);
+      if (job) job.lastText = text;
+    } else {
+      this.lastText = text;
+    }
+    return { kind: "text", text, ...(jobId ? { jobId } : {}) };
+  }
+
+  private called(block: ContentBlock, jobId: string | undefined): EventBody[] {
+    const id = String(block.id);
+    const name = String(block.name);
+    const input = (block.input ?? {}) as Record<string, unknown>;
+    if (AGENT_TOOL_NAMES.includes(name)) {
+      const word = (value: unknown) => (typeof value === "string" ? value : "");
+      const botId = word(input.subagent_type);
+      const description = word(input.description);
+      this.jobs.set(id, { botId, description, startedAt: this.now(), lastText: "" });
+      return [{ kind: "job_started", jobId: id, botId, description, prompt: word(input.prompt), ...(jobId ? { parentJobId: jobId } : {}) }];
+    }
+    if (typeof input.command === "string" && MAKES_ARTIFACT.test(input.command)) this.making.set(id, input.command);
+    const call: EventBody = { kind: "tool_call", id, name, input, ...(jobId ? { jobId } : {}) };
+    if (!LEAD_TOOLS.includes(name)) return [call];
+    this.quiet.set(id, call);
+    return [];
   }
 
   private user(message: Extract<SDKMessage, { type: "user" }>): Reduced {
     const content = message.message.content;
     if (!Array.isArray(content)) return NOTHING;
     const jobId = message.parent_tool_use_id ?? undefined;
-    const events: EventBody[] = [];
-    for (const block of content as unknown as ContentBlock[]) {
-      if (block.type !== "tool_result") continue;
+    const events = (content as unknown as ContentBlock[]).flatMap((block): EventBody[] => {
+      if (block.type !== "tool_result") return [];
       const id = String(block.tool_use_id);
+      const text = blockText(block.content);
       const isError = block.is_error === true;
       const job = this.jobs.get(id);
-      if (job) {
-        this.jobs.delete(id);
-        const failed = isError || job.taskStatus === "failed" || job.taskStatus === "stopped";
-        events.push({
-          kind: "job_finished",
-          jobId: id,
-          botId: job.botId,
-          status: failed ? "error" : job.turnLimited ? "max_turns" : "done",
-          reply: failed || job.turnLimited
-            ? [blockText(block.content), job.lastText].filter((part) => part !== "").join("\n\n")
-            : job.summary || job.lastText || blockText(block.content),
-          durationMs: this.now() - job.startedAt,
-        });
-      } else {
-        const call = this.quiet.get(id);
-        this.quiet.delete(id);
-        if (call && !isError) continue;
-        if (call) events.push(call);
-        if (!isError) this.noteArtifacts(id, blockText(block.content));
-        events.push({ kind: "tool_result", id, output: clip(blockText(block.content)), isError, ...(jobId ? { jobId } : {}) });
-      }
-    }
+      if (!job) return this.answered({ kind: "tool_result", id, output: clip(text), isError, ...(jobId ? { jobId } : {}) }, text);
+      this.jobs.delete(id);
+      return [this.jobFinished(id, job, text, isError)];
+    });
     return { events, stop: false };
+  }
+
+  private jobFinished(jobId: string, job: OpenJob, text: string, isError: boolean): EventBody {
+    const failed = isError || job.taskStatus === "failed" || job.taskStatus === "stopped";
+    return {
+      kind: "job_finished",
+      jobId,
+      botId: job.botId,
+      status: failed ? "error" : job.turnLimited ? "max_turns" : "done",
+      reply: failed || job.turnLimited ? joined([text, job.lastText]) : job.summary || job.lastText || text,
+      durationMs: this.now() - job.startedAt,
+    };
+  }
+
+  // text は、切り詰める前の答え。
+  private answered(answer: Extract<EventBody, { kind: "tool_result" }>, text: string): EventBody[] {
+    const { id, isError } = answer;
+    const call = this.quiet.get(id);
+    this.quiet.delete(id);
+    if (call && !isError) return [];
+    if (!isError) this.noteArtifacts(id, text);
+    return call ? [call, answer] : [answer];
   }
 
   private noteArtifacts(toolId: string, output: string): void {

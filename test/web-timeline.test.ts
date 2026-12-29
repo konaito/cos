@@ -5,23 +5,9 @@ import { join } from "node:path";
 import { MessageReducer } from "../src/server/reducer.ts";
 import type { EventBody, RunStatus, StreamEvent } from "../src/shared/protocol.ts";
 import { convertItem, DELEGATE_TOOL } from "../src/web/model/thread.ts";
-import {
-  applyEvent,
-  applyEvents,
-  childJobs,
-  closeInterrupted,
-  conversationStatus,
-  EMPTY_TIMELINE,
-  hasOpenRun,
-  jobsOf,
-  lastRun,
-  messageState,
-  rootJobs,
-  runningJobsOf,
-  type Job,
-  type RunItem,
-  type Timeline,
-} from "../src/web/model/timeline.ts";
+import { childJobs, type Job } from "../src/web/model/jobs.ts";
+import { conversationStatus, jobsOf, lastRun, messageState, rootJobs, runningJobsOf } from "../src/web/model/queries.ts";
+import { applyEvent, applyEvents, closeInterrupted, EMPTY_TIMELINE, hasOpenRun, type RunItem, type Timeline } from "../src/web/model/timeline.ts";
 
 function sdkEvents(fixture: string): { events: EventBody[]; reducer: MessageReducer } {
   const reducer = new MessageReducer(() => 0);

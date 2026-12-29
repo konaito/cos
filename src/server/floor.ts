@@ -1,5 +1,4 @@
-import { approvalsDir } from "./approvals.ts";
-import { Approvals } from "./authority.ts";
+import { Approvals, approvalsDir } from "./approvals.ts";
 import { BotRuns } from "./botruns.ts";
 import type { ClaimBoard } from "./claims.ts";
 import type { Config } from "./config.ts";

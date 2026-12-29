@@ -1,16 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ToolDetail } from "../../shared/protocol.ts";
 import { api } from "../lib/api.ts";
-import { parseRoute, useLocation } from "../lib/router.tsx";
-import type { ToolStep } from "../model/timeline.ts";
+import { conversationIdOf, parseRoute, useLocation } from "../lib/router.tsx";
+import type { ToolStep } from "../model/jobs.ts";
 
 export type DetailState = "ready" | "loading" | "failed";
 type Loaded = { settled: boolean; detail: ToolDetail };
 
 // 会話の流れで省かれた中身を、カードを開いたときに読む。実行中に開いたカードは、終わったらもう一度読む。
 export function useToolDetail(step: ToolStep, open: boolean): { detail: ToolDetail; state: DetailState; retry: () => void } {
-  const route = parseRoute(useLocation().pathname);
-  const conversationId = route.name === "conversation" ? route.id : undefined;
+  const conversationId = conversationIdOf(parseRoute(useLocation().pathname));
   const settled = step.output !== undefined;
   const [loaded, setLoaded] = useState<Loaded>();
   const [failed, setFailed] = useState(false);

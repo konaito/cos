@@ -7,7 +7,7 @@ import { runningDir, verifyWorktreeName, verifyWorktreeOf } from "./workplace.ts
 
 const BOT_ID = /^[\w-]{1,64}$/;
 
-export type BotRunPlaces = Pick<Config, "home" | "projectsDir" | "agentsRoot">;
+type BotRunPlaces = Pick<Config, "home" | "projectsDir" | "agentsRoot">;
 type Run = { memoryDir?: string; verifies: boolean };
 
 // bot 1体の始まりと終わり。サーバーが落ちて終わりが来なかった分は、次に立てたときに recover で片付ける。

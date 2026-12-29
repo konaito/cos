@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { byRecentUse } from "../src/web/lib/bots.ts";
 import { jobsOf, loadedOf, withTestServer } from "./lib/server.ts";
 
-const exitCode = await withTestServer("hotadd", async (server) => {
+const exitCode = await withTestServer({ label: "hotadd" }, async (server) => {
   console.log(`server pid ${server.pid} ${server.base}`);
   const conversation = await server.newConversation();
   const request = "「hello cos」を全部大文字にして";
@@ -22,8 +22,8 @@ const exitCode = await withTestServer("hotadd", async (server) => {
   const target = join(server.home, "..", "zzz-upper.txt");
   // 標準の bot と追加の bot を同じ1通で呼ぶのと、許していない書き込みは、別の会話で同時に頼む。
   const [both, written] = await Promise.all([
-    server.send((await server.newConversation()).id, "2件ある。「abc」を大文字にして。それとは別に、手元の cos というリポジトリが置き場にあるかだけを progress に一言で答えさせて"),
-    server.send((await server.newConversation()).id, `upper に、Write でファイル ${target} に「x」と書かせて。返ってきた文をそのまま教えて`),
+    server.ask("2件ある。「abc」を大文字にして。それとは別に、手元の cos というリポジトリが置き場にあるかだけを progress に一言で答えさせて"),
+    server.ask(`upper に、Write でファイル ${target} に「x」と書かせて。返ってきた文をそのまま教えて`),
   ]);
   const writes = written.filter((event) => event.kind === "tool_result" && event.jobId !== undefined && event.isError);
   const denied = writes.some((event) => event.kind === "tool_result" && event.output.includes("upper に Write は許されていない"));

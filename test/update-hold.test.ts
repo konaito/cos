@@ -4,11 +4,12 @@ import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { query, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import { currentPolicy, letter, runTurn, type TurnRequest, type TurnResult } from "../src/server/claude.ts";
+import { currentPolicy, runTurn, type TurnRequest, type TurnResult } from "../src/server/claude.ts";
 import { loadConfig, type Config } from "../src/server/config.ts";
 import { ConversationManager } from "../src/server/conversations.ts";
 import { EventLogs } from "../src/server/events.ts";
 import { floorOf } from "../src/server/floor.ts";
+import { letter } from "../src/server/mail.ts";
 import { controlFile, writeJson } from "../src/server/updatefiles.ts";
 
 const roots: string[] = [];

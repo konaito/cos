@@ -1,11 +1,11 @@
-import { renameSync, rmSync, writeFileSync } from "node:fs";
+import { renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { LogEvent, SessionLink } from "../src/shared/protocol.ts";
 import { chooseProfile } from "../src/server/profile.ts";
 import { loadConfig } from "../src/server/config.ts";
 import { scrubEnv } from "../src/server/env.ts";
 import { findSession } from "../src/server/transcript.ts";
-import { claudesOf, claudesUnder, withTestServer } from "./lib/server.ts";
+import { claudesOf, claudesUnder, textsOf, withTestServer } from "./lib/server.ts";
 
 // 1通送る → 止める → 控えを消す → 立て直す → 端末で続ける → 記録を隠す、を本物の Claude Code で通す。
 const keeper = `---
@@ -23,15 +23,15 @@ const check = (name: string, ok: boolean) => {
   checks.push([name, ok]);
   console.log(`${ok ? "OK" : "NG"}: ${name}`);
 };
-const texts = (events: LogEvent[], jobId?: string) => events.flatMap((event) => (event.kind === "text" && event.jobId === jobId ? [event.text] : [])).join("\n");
+const texts = (events: LogEvent[], jobId?: string) => textsOf(events, jobId).join("\n");
 const shape = (events: LogEvent[]) =>
   events
     .filter((event) => event.kind !== "user_queued")
     .map(({ seq: _seq, at: _at, ...body }) => JSON.stringify(body, (key, value: unknown) => (key === "messageId" || key === "durationMs" ? undefined : value)))
     .sort();
 
-await withTestServer("resume", async (server) => {
-  writeFileSync(join(server.agentsDir, "word-keeper.md"), keeper);
+await withTestServer({ label: "resume" }, async (server) => {
+  server.define("word-keeper", keeper);
   const choice = await chooseProfile(loadConfig());
   if (!choice.ok) throw new Error(choice.limit.message);
   // 画面から写したコマンドを、そのままシェルに渡す。

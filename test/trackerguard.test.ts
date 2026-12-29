@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import type { RepoFacts, World } from "../src/server/authority.ts";
 import { Claims, type ClaimResult } from "../src/server/claims.ts";
 import { assignsByHand, guardTracker } from "../src/server/trackerguard.ts";
+import type { RepoFacts, World } from "../src/server/world.ts";
 
 import { github, policy, tracker } from "./support.ts";
 

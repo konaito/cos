@@ -1,6 +1,6 @@
 # Claude Codeのセッションの状態とエラー
 
-CoSとbot（下のワーカーを含む）の1回の番は、同じ`runTurn`（`src/server/claude.ts`）と`MessageReducer`（`src/server/reducer.ts`）を通ります。下の扱いは、断りが無ければ両方に当てはまります。番をまたぐ扱いは`Crew`（`src/server/crew.ts`）にあります。サーバーと画面の側の状態は`docs/states-server.md`にあります。
+CoSとbot（下のワーカーを含む）の1回の番は、同じ`runTurn`（`src/server/claude.ts`）と`MessageReducer`（`src/server/reducer.ts`）を通ります。下の扱いは、断りが無ければ両方に当てはまります。番をまたぐ扱いは、CoSの返事が`Replies`（`src/server/replies.ts`）、botが`BotLives`（`src/server/botlives.ts`）にあります。サーバーと画面の側の状態は`docs/states-server.md`にあります。
 
 ## 調べた版と根拠
 

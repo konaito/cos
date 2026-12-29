@@ -1,10 +1,12 @@
 import type { HookCallback } from "@anthropic-ai/claude-agent-sdk";
 import type { Grant, Policy } from "./access.ts";
-import { ownedName, publicLeak, writableRepo, type World } from "./authority.ts";
 import { ALREADY_TAKEN, type Claims } from "./claims.ts";
-import { looseCommands, TEXT_COMMANDS } from "./devguard.ts";
-import { parseSimpleCommands } from "./readonly.ts";
+import { looseCommands, parseSimpleCommands, programOf, TEXT_COMMANDS } from "./commands.ts";
+import { commandOf, denyFixable, showInstead } from "./hooks.ts";
+import { publicLeak } from "./leaks.ts";
+import { ownedName, writableRepo } from "./owners.ts";
 import type { Tracker } from "./settings.ts";
+import type { World } from "./world.ts";
 
 // issue の担当を取る外の CLI（設定の tracker）。設定が無ければ、担当のコマンドは出てこない。
 export const trackerForms = (tracker: Tracker, owner = "<持ち主>") => ({
@@ -15,34 +17,33 @@ export const trackerForms = (tracker: Tracker, owner = "<持ち主>") => ({
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 function mentionOf(tracker: Tracker): RegExp {
-  const names = [tracker.script.split("/").at(-1)!, ...tracker.aliases].map((name) => escaped(name.replace(/\.ts$/, "")));
+  const names = [programOf(tracker.script), ...tracker.aliases].map((name) => escaped(name.replace(/\.ts$/, "")));
   return new RegExp(`\\b(${names.join("|")})\\.ts(?![\\w.-])|scripts/(${names.join("|")})(?![\\w.-])`);
 }
 
 const RUNNERS = new Set(["bun", "bunx", "node", "deno", "npx", "tsx", "bash", "sh", "zsh", "source", "."]);
 const HARMLESS = new Set([...TEXT_COMMANDS, "git", "gh"]);
-const base = (path: string) => path.split("/").at(-1)!;
 
 function runsTracker(command: string, tracker: Tracker): number {
   const MENTION = mentionOf(tracker);
   if (!MENTION.test(command)) return 0;
   return looseCommands(command).filter(([path = "", ...args]) => {
-    const name = base(path);
-    if (name === "find") return args.some((arg) => RUNNERS.has(base(arg)));
+    const name = programOf(path);
+    if (name === "find") return args.some((arg) => RUNNERS.has(programOf(arg)));
     if (HARMLESS.has(name)) return false;
     if (MENTION.test(path) || path.startsWith("$")) return true;
     return RUNNERS.has(name) && (args.length === 0 || args.some((arg) => MENTION.test(arg) || arg.includes("$")));
   }).length;
 }
 
-export function verbsOf(reach: Grant["tracker"], tracker: Tracker): ReadonlySet<string> {
+function verbsOf(reach: Grant["tracker"], tracker: Tracker): ReadonlySet<string> {
   return new Set(reach === "none" ? [] : reach === "claim" ? ["claim", "note", ...tracker.reads] : tracker.reads);
 }
 
 type Target = { repo: string; number: number };
-export type TrackerCall = { kind: "none" } | { kind: "denied"; reason: string } | { kind: "read" } | ({ kind: "claim" } & Target) | ({ kind: "note"; text: string } & Target);
+type TrackerCall = { kind: "none" } | { kind: "denied"; reason: string } | { kind: "read" } | ({ kind: "claim" } & Target) | ({ kind: "note"; text: string } & Target);
 
-export function readTracker(command: string, bot: string | undefined, verbs: ReadonlySet<string>, tracker: Tracker, world: World): TrackerCall {
+function readTracker(command: string, bot: string | undefined, verbs: ReadonlySet<string>, tracker: Tracker, world: World): TrackerCall {
   const forms = trackerForms(tracker, world.github.owner);
   const running = runsTracker(command, tracker);
   if (running === 0) return { kind: "none" };
@@ -73,7 +74,7 @@ export function readTracker(command: string, bot: string | undefined, verbs: Rea
 // gh で付けた担当は台帳の控えに載らず、1通が終わっても外れない。
 export function assignsByHand(command: string): boolean {
   return looseCommands(command).some(([path = "", ...args]) => {
-    if (base(path) !== "gh" || !args.includes("issue")) return false;
+    if (programOf(path) !== "gh" || !args.includes("issue")) return false;
     return args.some((arg) => /^(-a.*|--(add-|remove-)?assignee(=.*)?)$/.test(arg));
   });
 }
@@ -86,42 +87,27 @@ async function targetViolation(call: Target & { text?: string }, world: World): 
   return leak ? `${call.repo} は public で、記録の文に ${leak}` : undefined;
 }
 
-const deny = (reason: string) => ({
-  hookSpecificOutput: {
-    hookEventName: "PreToolUse" as const,
-    permissionDecision: "deny" as const,
-    permissionDecisionReason: `CoS の決まりで止めた: ${reason}。形を直せと書いてあるとき以外は、別の書き方で回避せず、できなかったこととして報告する`,
-  },
-});
-
 export function guardTracker(policy: Policy, tracker: Tracker | undefined, claims: Claims | undefined, world: World, self?: string): HookCallback {
   return async (input) => {
     if (input.hook_event_name !== "PreToolUse" || input.tool_name !== "Bash" || tracker === undefined) return {};
-    const toolInput = input.tool_input as { command?: unknown };
-    const command = String(toolInput.command ?? "");
+    const command = commandOf(input.tool_input);
     try {
-      if (policy.is(input.agent_type, "implement") && assignsByHand(command)) return deny(`issue の担当は gh で付け外ししない。取るのは ${trackerForms(tracker, world.github.owner).claim}（形を直す）。外すのはサーバーがする`);
+      if (policy.is(input.agent_type, "implement") && assignsByHand(command)) return denyFixable(`issue の担当は gh で付け外ししない。取るのは ${trackerForms(tracker, world.github.owner).claim}（形を直す）。外すのはサーバーがする`);
       const call = readTracker(command, input.agent_type, verbsOf(policy.of(input.agent_type).tracker, tracker), tracker, world);
-      if (call.kind === "denied") return deny(call.reason);
+      if (call.kind === "denied") return denyFixable(call.reason);
       if (call.kind === "none" || call.kind === "read") return {};
       const reason = await targetViolation(call, world);
-      if (reason) return deny(reason);
+      if (reason) return denyFixable(reason);
       if (call.kind === "note") return {};
 
-      if (!claims) return deny("担当を控える所が無いので、担当を取れない");
+      if (!claims) return denyFixable("担当を控える所が無いので、担当を取れない");
       const { code, text } = await claims.claim(call.repo, call.number, input.agent_id ?? self);
-      if (code === ALREADY_TAKEN) return deny(`${text}。この issue の仕事には触らず、担当がいたと報告して終える`);
-      if (code !== 0) return deny(`担当を取れなかった（${text.slice(0, 300)}）。担当を取れないまま着手しない`);
+      if (code === ALREADY_TAKEN) return denyFixable(`${text}。この issue の仕事には触らず、担当がいたと報告して終える`);
+      if (code !== 0) return denyFixable(`担当を取れなかった（${text.slice(0, 300)}）。担当を取れないまま着手しない`);
       // 担当はここでサーバーが取り終えている。bot のシェルでもう一度取ると、止めた後に走り残って付け直すことがある。
-      return {
-        hookSpecificOutput: {
-          hookEventName: "PreToolUse",
-          permissionDecision: "allow",
-          updatedInput: { ...toolInput, command: `printf '%s\\n' '${text.replaceAll("'", `'\\''`)}'` },
-        },
-      };
+      return showInstead(input.tool_input as object, text);
     } catch (error) {
-      return deny(`台帳のコマンドを通してよいかを確かめられなかった（${String(error).slice(0, 200)}）`);
+      return denyFixable(`台帳のコマンドを通してよいかを確かめられなかった（${String(error).slice(0, 200)}）`);
     }
   };
 }

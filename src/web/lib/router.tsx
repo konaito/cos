@@ -16,6 +16,10 @@ export function parseRoute(pathname: string): Route {
   return { name: "unknown", path: pathname };
 }
 
+export function conversationIdOf(route: Route): string | undefined {
+  return route.name === "conversation" ? route.id : undefined;
+}
+
 export const paths = {
   home: "/",
   conversation: (id: string, jobId?: string) => `/c/${id}${jobId ? `#job-${jobId}` : ""}`,

@@ -1,7 +1,7 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { LogEvent } from "../src/shared/protocol.ts";
-import { finishOf, withTestServer } from "./lib/server.ts";
+import { commandOf, endOf, report, withTestServer } from "./lib/server.ts";
 
 const probe = (name: string, memory: boolean) => `---
 name: ${name}
@@ -37,7 +37,7 @@ function runsOf(events: LogEvent[]): Run[] {
   return events.flatMap((event) => {
     if (event.kind !== "job_started" || !/^probe(-inner)?$/.test(event.botId)) return [];
     const own = events.filter((other) => "jobId" in other && other.jobId === event.jobId);
-    const command = own.flatMap((other) => (other.kind === "tool_call" ? [String((other.input as { command?: unknown }).command ?? "")] : [])).join("\n");
+    const command = own.flatMap((other) => (other.kind === "tool_call" ? [String(commandOf(other) ?? "")] : [])).join("\n");
     const output = own.flatMap((other) => (other.kind === "tool_result" ? [other.output] : [])).join("\n");
     const finished = own.find((other) => other.kind === "job_finished");
     return [
@@ -62,44 +62,39 @@ function withoutMemory(events: LogEvent[]): string {
 
 const overlap = (runs: Run[]) => runs.length > 0 && Math.max(...runs.map((run) => run.start)) < Math.min(...runs.map((run) => run.end));
 
-const exitCode = await withTestServer(
-  "isolation",
-  async (server) => {
-    writeFileSync(join(server.agentsDir, "probe.md"), probe("probe", true));
-    writeFileSync(join(server.agentsDir, "probe-inner.md"), probe("probe-inner", false));
-    writeFileSync(join(server.agentsDir, "probe-lead.md"), lead);
-    const [a, b] = [await server.newConversation(), await server.newConversation()];
-    const [eventsA, eventsB] = await Promise.all([
-      server.send(a.id, "probe に合言葉 ALFA-1、ALFA-2、ALFA-3 を1つずつ頼んで。3件は互いに独立。返事をそのまま並べて"),
-      server.send(b.id, "probe に合言葉 BRAVO-1、BRAVO-2 を1つずつ頼んで。それとは別に、probe-lead に合言葉 BRAVO-3 と BRAVO-4 をまとめて頼んで。3件は互いに独立。返事をそのまま並べて"),
-    ]);
-    const [runsA, runsB] = [runsOf(eventsA), runsOf(eventsB)];
-    const all = [...runsA, ...runsB];
-    for (const [label, runs] of [["会話A", runsA], ["会話B", runsB]] as const) {
-      for (const run of runs) console.log(`${label} ${run.botId} ${run.token} 始=${run.start} 終=${run.end} ${run.status} 返事=${JSON.stringify(run.reply.slice(0, 80))} 置き場=${run.dir.replace(join(server.home, "space"), "<space>")}`);
-    }
+const exitCode = await withTestServer({ label: "isolation", env: { COS_MODEL: process.env.COS_MODEL ?? "sonnet", COS_MAX_BOTS: "16" } }, async (server) => {
+  server.define("probe", probe("probe", true));
+  server.define("probe-inner", probe("probe-inner", false));
+  server.define("probe-lead", lead);
+  const [a, b] = [await server.newConversation(), await server.newConversation()];
+  const [eventsA, eventsB] = await Promise.all([
+    server.send(a.id, "probe に合言葉 ALFA-1、ALFA-2、ALFA-3 を1つずつ頼んで。3件は互いに独立。返事をそのまま並べて"),
+    server.send(b.id, "probe に合言葉 BRAVO-1、BRAVO-2 を1つずつ頼んで。それとは別に、probe-lead に合言葉 BRAVO-3 と BRAVO-4 をまとめて頼んで。3件は互いに独立。返事をそのまま並べて"),
+  ]);
+  const [runsA, runsB] = [runsOf(eventsA), runsOf(eventsB)];
+  const all = [...runsA, ...runsB];
+  for (const [label, runs] of [["会話A", runsA], ["会話B", runsB]] as const) {
+    for (const run of runs) console.log(`${label} ${run.botId} ${run.token} 始=${run.start} 終=${run.end} ${run.status} 返事=${JSON.stringify(run.reply.slice(0, 80))} 置き場=${run.dir.replace(join(server.home, "space"), "<space>")}`);
+  }
 
-    const memory = join(server.home, "space", ".claude", "agent-memory", "probe", "MEMORY.md");
-    const remembered = existsSync(memory) ? (readFileSync(memory, "utf8").match(TOKEN) ?? []).sort() : [];
-    console.log(`共有の記憶に残った合言葉=${JSON.stringify(remembered)}`);
+  const memory = join(server.home, "space", ".claude", "agent-memory", "probe", "MEMORY.md");
+  const remembered = existsSync(memory) ? (readFileSync(memory, "utf8").match(TOKEN) ?? []).sort() : [];
+  console.log(`共有の記憶に残った合言葉=${JSON.stringify(remembered)}`);
 
-    const workDirs = all.map((run) => run.dir);
-    const checks: [string, boolean][] = [
-      ["会話Aの同名3体が、どれかが終わる前に全部始まった", runsA.length === 3 && overlap(runsA)],
-      ["会話Bの同名の bot が4体（うち2体はマネージャーの下）、どれかが終わる前に全部始まった", runsB.length === 4 && overlap(runsB)],
-      ["2つの会話の bot が同時に動いた", overlap(all)],
-      ["全部の委譲が done", all.every((run) => run.status === "done")],
-      ["各 bot の返事は自分の合言葉だけ", all.every((run) => new Set(run.reply.match(TOKEN)).size === 1 && run.reply.includes(run.token))],
-      ["合言葉は7つとも別々の bot に渡った", new Set(all.map((run) => run.token)).size === 7],
-      ["作業の置き場は7体とも別々", new Set(workDirs).size === 7],
-      ["置き場は <space>/work/<名前>/<呼び出しのID>", all.every((run) => run.dir.startsWith(join(server.home, "space", "work", run.botId) + "/"))],
-      ["同時に書いた同名5体の追記が、共有の記憶に全部残った", new Set(remembered).size === 5],
-      ["共有の記憶の読み書きのほかに、会話の記録に相手の会話の合言葉が無い", !withoutMemory(eventsA).includes("BRAVO-") && !withoutMemory(eventsB).includes("ALFA-")],
-      ["2つの1通とも done", [eventsA, eventsB].every((events) => { const last = finishOf(events); return last?.kind === "run_finished" && last.status === "done"; })],
-    ];
-    for (const [name, ok] of checks) console.log(`${ok ? "OK" : "NG"}: ${name}`);
-    return checks.every(([, ok]) => ok) ? 0 : 1;
-  },
-  { COS_MODEL: process.env.COS_MODEL ?? "sonnet", COS_MAX_BOTS: "16" },
-);
+  const workDirs = all.map((run) => run.dir);
+  const checks: [string, boolean][] = [
+    ["会話Aの同名3体が、どれかが終わる前に全部始まった", runsA.length === 3 && overlap(runsA)],
+    ["会話Bの同名の bot が4体（うち2体はマネージャーの下）、どれかが終わる前に全部始まった", runsB.length === 4 && overlap(runsB)],
+    ["2つの会話の bot が同時に動いた", overlap(all)],
+    ["全部の委譲が done", all.every((run) => run.status === "done")],
+    ["各 bot の返事は自分の合言葉だけ", all.every((run) => new Set(run.reply.match(TOKEN)).size === 1 && run.reply.includes(run.token))],
+    ["合言葉は7つとも別々の bot に渡った", new Set(all.map((run) => run.token)).size === 7],
+    ["作業の置き場は7体とも別々", new Set(workDirs).size === 7],
+    ["置き場は <space>/work/<名前>/<呼び出しのID>", all.every((run) => run.dir.startsWith(join(server.home, "space", "work", run.botId) + "/"))],
+    ["同時に書いた同名5体の追記が、共有の記憶に全部残った", new Set(remembered).size === 5],
+    ["共有の記憶の読み書きのほかに、会話の記録に相手の会話の合言葉が無い", !withoutMemory(eventsA).includes("BRAVO-") && !withoutMemory(eventsB).includes("ALFA-")],
+    ["2つの1通とも done", [eventsA, eventsB].every((events) => endOf(events) === "done")],
+  ];
+  return report(checks);
+});
 process.exit(exitCode);

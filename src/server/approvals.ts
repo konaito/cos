@@ -5,11 +5,12 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, wri
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
-import { looseCommands } from "./devguard.ts";
-import { findPath, isInside, mentionsPath } from "./guard.ts";
+import { looseCommands } from "./commands.ts";
+import { denyFinal } from "./hooks.ts";
+import { findPath, isInside, mentionsPath } from "./paths.ts";
 
 // repo#番号 → 合格した head。後に控えたものほど後ろに並ぶ。
-export type Heads = Map<string, string>;
+type Heads = Map<string, string>;
 
 const MAX_APPROVALS = 200;
 const LOCK_WAIT_MS = 2000;
@@ -142,6 +143,43 @@ export class SealedHeads {
   }
 }
 
+export class Approvals {
+  readonly #sealed: SealedHeads;
+
+  constructor(dir: string) {
+    this.#sealed = new SealedHeads(dir);
+  }
+
+  static key(repo: string, number: number): string {
+    return `${repo.toLowerCase()}#${number}`;
+  }
+
+  get problem(): string | undefined {
+    return this.#sealed.problem;
+  }
+
+  head(repo: string, number: number): string | undefined {
+    return this.#sealed.read().get(Approvals.key(repo, number));
+  }
+
+  record(report: string): void {
+    const verdicts = [...report.matchAll(/^[\s*#`>-]*(?:1\.\s*)?判定[:：][\s*`]*(合格|不合格|判定できない)[\s*`]+([\w.-]+\/[\w.-]+)#(\d+)\s+([0-9a-f]{40})\b/gm)];
+    this.#sealed.update((heads) => {
+      if (verdicts.length !== 1) {
+        // どの PR の判定か読めない報告は、番号が出てくる PR の前の合格も取り消す。
+        for (const key of [...heads.keys()]) {
+          if (new RegExp(`(#|pull/)${key.split("#")[1]}(?!\\d)`).test(report)) heads.delete(key);
+        }
+        return;
+      }
+      const [, verdict, repo, number, head] = verdicts[0]!;
+      const key = Approvals.key(repo!, Number(number));
+      heads.delete(key);
+      if (verdict === "合格") heads.set(key, head!);
+    });
+  }
+}
+
 // 相対パスと ~ も見る。bot の cwd は COS_HOME の中にあり、../approvals で届く。
 function pointsInside(command: string, dir: string, cwd: string): boolean {
   if (mentionsPath(command, dir) || findPath(command, cwd, (path) => isInside(dir, path, "/")) !== undefined) return true;
@@ -161,12 +199,6 @@ export function denyApprovalsAccess(home: string): HookCallback {
     const target = String(file_path ?? notebook_path ?? path ?? "");
     const touches = input.tool_name === "Bash" ? pointsInside(String(command ?? ""), dir, input.cwd) : target !== "" && isInside(dir, target, input.cwd);
     if (!touches) return {};
-    return {
-      hookSpecificOutput: {
-        hookEventName: "PreToolUse",
-        permissionDecision: "deny",
-        permissionDecisionReason: `CoS の決まりで止めた: ${dir} は verifier の合格の控えと署名の鍵の置き場。読み書きするのはサーバーだけで、bot は触らない。別の書き方で回避せず、できなかったこととして報告する`,
-      },
-    };
+    return denyFinal(`${dir} は verifier の合格の控えと署名の鍵の置き場。読み書きするのはサーバーだけで、bot は触らない`);
   };
 }

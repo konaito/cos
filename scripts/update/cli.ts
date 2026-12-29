@@ -79,14 +79,7 @@ function lock(): (() => void) | undefined {
   return undefined;
 }
 
-if (!Number.isInteger(port) || port <= 0 || !/^[a-z0-9-]+$/.test(name)) {
-  console.error(USAGE);
-  process.exit(2);
-}
-
-if (action === "status") {
-  console.log(existsSync(statusFile(home)) ? readFileSync(statusFile(home), "utf8").trim() : "記録なし");
-} else if (action === "approve" && sha && /^[0-9a-f]{7,40}$/.test(sha)) {
+function approve(sha: string): void {
   // bot の Bash には端末が無い。
   if (!process.stdin.isTTY) {
     console.error("端末で打ってください");
@@ -100,7 +93,9 @@ if (action === "status") {
   const full = found.stdout.toString().trim();
   writeJson(approvalFile(home), { sha: full, at: Date.now() });
   console.log(`${full.slice(0, 7)} までの反映を許した。1分ほどで更新役が確かめて反映する`);
-} else if (action === "tick") {
+}
+
+async function tickOnce(): Promise<void> {
   const unlock = lock();
   if (!unlock) process.exit(0);
   mkdirSync(logDir, { recursive: true, mode: 0o700 });
@@ -130,6 +125,19 @@ if (action === "status") {
   } finally {
     unlock();
   }
+}
+
+if (!Number.isInteger(port) || port <= 0 || !/^[a-z0-9-]+$/.test(name)) {
+  console.error(USAGE);
+  process.exit(2);
+}
+
+if (action === "status") {
+  console.log(existsSync(statusFile(home)) ? readFileSync(statusFile(home), "utf8").trim() : "記録なし");
+} else if (action === "approve" && sha && /^[0-9a-f]{7,40}$/.test(sha)) {
+  approve(sha);
+} else if (action === "tick") {
+  await tickOnce();
 } else {
   console.error(USAGE);
   process.exit(2);

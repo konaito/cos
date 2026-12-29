@@ -2,12 +2,12 @@ import { afterAll, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { World } from "../src/server/authority.ts";
 import { Claims, type ClaimResult } from "../src/server/claims.ts";
 import { currentPolicy, sessionOptions } from "../src/server/claude.ts";
 import { loadConfig } from "../src/server/config.ts";
 import { floorOf } from "../src/server/floor.ts";
 import { guardTracker } from "../src/server/trackerguard.ts";
+import type { World } from "../src/server/world.ts";
 import { defaults, github, policyOf, tracker } from "./support.ts";
 
 const root = mkdtempSync(join(tmpdir(), "cos-parallel-test-"));

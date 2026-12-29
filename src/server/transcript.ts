@@ -7,7 +7,7 @@ const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 const AGENT_PATH = /^subagents\/(?:.*\/)?agent-([\w-]+)$/;
 
 export type Entry = SessionStoreEntry;
-export type SubagentTranscript = { agentId: string; toolUseId: string; entries: Entry[] };
+type SubagentTranscript = { agentId: string; toolUseId: string; entries: Entry[] };
 export type Transcript = { sessionId: string; entries: Entry[]; subagents: SubagentTranscript[] };
 
 // stamp は記録が変わったかを安く見るための値。whole は、最後の行まで書き終わっているか。

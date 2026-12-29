@@ -3,8 +3,9 @@ import { describe, expect, test } from "bun:test";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { approvalsDir, denyApprovalsAccess } from "../src/server/approvals.ts";
-import { Approvals, guardAuthority, type World } from "../src/server/authority.ts";
+import { Approvals, approvalsDir, denyApprovalsAccess } from "../src/server/approvals.ts";
+import { guardAuthority } from "../src/server/authority.ts";
+import type { World } from "../src/server/world.ts";
 import { github, NOREPLY, policy } from "./support.ts";
 
 const HEAD = "a".repeat(40);
@@ -134,7 +135,7 @@ describe("書き込み", () => {
   test("同じ置き場に別のプロセスが同時に書いても、どの合格も消えない", async () => {
     const dir = newDir();
     const code = `
-      import { Approvals } from ${JSON.stringify(join(import.meta.dir, "../src/server/authority.ts"))};
+      import { Approvals } from ${JSON.stringify(join(import.meta.dir, "../src/server/approvals.ts"))};
       const approvals = new Approvals(${JSON.stringify(dir)});
       const from = Number(process.argv.at(-1));
       for (let i = 0; i < 20; i++) approvals.record(\`判定: 合格 alice/closed#\${from + i} ${HEAD}\`);

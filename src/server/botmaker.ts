@@ -35,7 +35,7 @@ export function definitionOf(bot: NewBot): string {
   return `---\n${lines.join("\n")}\n---\n\n${bot.instructions.trim()}\n`;
 }
 
-export function newBotViolation(bot: NewBot, agentsDir: string): string | undefined {
+function newBotViolation(bot: NewBot, agentsDir: string): string | undefined {
   if (!NAME.test(bot.name)) return "名前は英小文字で始め、英小文字、数字、ハイフンだけにする";
   if (/[\r\n]/.test(bot.description) || bot.description.trim() === "" || bot.description.length > 500) return "説明は1行、500字まで";
   if (bot.instructions.trim() === "" || bot.instructions.length > 8000) return "指示は8000字まで";
