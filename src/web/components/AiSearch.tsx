@@ -26,7 +26,7 @@ export const AiSearch: FC<{ state: AiSearchState | undefined; onRun: () => void;
         {state?.phase === "unreached" && <Note>サーバーから結果を受け取れませんでした</Note>}
         {response && response.status !== "ok" && <Note>{response.message}</Note>}
         {response?.status === "ok" && hits.length === 0 && <Note>AI でも見つかりませんでした</Note>}
-        {response?.status === "ok" && response.searched < response.total && <Note>{`新しい${response.searched}件の会話から探しました`}</Note>}
+        {response?.status === "ok" && response.searched < response.total && <Note>{`最新の${response.searched}件の会話から探しました`}</Note>}
       </div>
       {hits.length > 0 && <div className="text-muted-foreground px-2.5 py-1 text-xs font-medium">AI の候補</div>}
       {hits.map((hit) => (

@@ -10,7 +10,7 @@ function Elapsed({ filled }: { filled: boolean }) {
   return (
     <div data-part="waiting" data-filled={filled} className="text-muted-foreground flex flex-col gap-0.5 text-sm">
       <p>
-        <span role="status">{filled ? "続きが届いているか、サーバーに確かめています" : "サーバーから会話が届くのを待っています"}</span>
+        <span role="status">{filled ? "続きが届いているか、サーバーに確認しています" : "サーバーから会話が届くのを待っています"}</span>
         <span aria-hidden className="ms-2 tabular-nums">
           {Math.floor(elapsed / 1000)}秒
         </span>

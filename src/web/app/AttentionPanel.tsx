@@ -34,7 +34,7 @@ export function AttentionPanel({ summary, limit, open, onOpenChange, onAcked }: 
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
           <div className="flex flex-col gap-3 empty:hidden">
             <LimitBanner serverLimit={limit} />
-            {unsure && <Notice tone="error" role="alert" data-part="attention-unsure" title="いまの状態を確かめられません。下は最後に読めた内容です。" />}
+            {unsure && <Notice tone="error" role="alert" data-part="attention-unsure" title="いまの状態を確認できません。下は最後に読み込めた内容です。" />}
           </div>
           {loaded && items.length === 0 && !unsure && (
             <p data-part="attention-empty" className="text-muted-foreground py-4 text-sm">
@@ -42,7 +42,7 @@ export function AttentionPanel({ summary, limit, open, onOpenChange, onAcked }: 
             </p>
           )}
           {fresh.length > 0 && (
-            <Group name="new" title="この24時間の分" count={fresh.length}>
+            <Group name="new" title="直近24時間" count={fresh.length}>
               {fresh.map((item) => (
                 <Row key={item.key} item={item} showKind onNavigate={close} onAcked={onAcked} />
               ))}

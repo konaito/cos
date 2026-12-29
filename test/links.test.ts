@@ -49,7 +49,7 @@ test("別の作業場所の記録には、続けるコマンドを出さない",
 test("読めない間は止め、読めるようになれば戻る", async () => {
   write();
   chmodSync(place.file, 0);
-  expect(blockedBy(await linkOf(place.space, SESSION))).toContain("読めない");
+  expect(blockedBy(await linkOf(place.space, SESSION))).toContain("読み込めない");
   chmodSync(place.file, 0o600);
   expect((await linkOf(place.space, SESSION)).state).toBe("present");
 });

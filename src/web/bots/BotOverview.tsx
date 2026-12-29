@@ -79,7 +79,7 @@ function Facts({ bot }: { bot: BotSummary }) {
     <div className="flex flex-col gap-2">
       <p className="text-muted-foreground text-xs">{factsOf(bot).join(" · ")}</p>
       {bot.tools && bot.tools.length > 0 && (
-        <ul className="flex flex-wrap gap-1.5" aria-label="使える道具">
+        <ul className="flex flex-wrap gap-1.5" aria-label="使えるツール">
           {bot.tools.map((tool) => (
             <li key={tool} className={chip}>
               {tool}

@@ -52,7 +52,7 @@ function roughly(ms: number): string {
 
 export function formatEstimate({ count, medianMs, p90Ms }: Estimate): string {
   if (medianMs === undefined || p90Ms === undefined) return `実績不足（過去${count}件）`;
-  return `推測 ${roughly(medianMs)} / p90 ${roughly(p90Ms)}（過去${count}件）`;
+  return `見込み ${roughly(medianMs)} / 9割は${roughly(p90Ms)}以内（過去${count}件）`;
 }
 
 export function formatRemaining(ms: number): string {

@@ -15,10 +15,10 @@ export type LogContext = {
 };
 
 const FAILURE: Record<Exclude<RunStatus, "done">, string> = {
-  error: "エラーで止まった",
-  usage_limit: "利用上限で止まった",
-  timeout: "時間の上限で止まった",
-  max_turns: "ターン数の上限で止まった",
+  error: "エラーで停止した",
+  usage_limit: "利用上限で停止した",
+  timeout: "時間切れで停止した",
+  max_turns: "ターン数の上限で停止した",
   aborted: "中断した",
 };
 
@@ -44,7 +44,7 @@ export const startedJobs = (events: readonly LogEvent[]): string[] => [...new Se
 
 function jobFailures(jobs: ReadonlyMap<string, Job>, isRunning: LogContext["isRunning"]): Mark[] {
   return [...jobs].flatMap(([jobId, job]) => {
-    if (job.top && !job.done && !isRunning(jobId)) return [{ at: job.at, text: `${job.label}が終わりを残さずに止まった`, jobId }];
+    if (job.top && !job.done && !isRunning(jobId)) return [{ at: job.at, text: `${job.label}が報告を残さずに停止した`, jobId }];
     return job.failed ? [job.failed] : [];
   });
 }

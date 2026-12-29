@@ -12,10 +12,10 @@ const NOTICE_LIMIT = 24_000;
 export const STATUS_WORD: Record<RunStatus | "running", string> = {
   running: "動いている",
   done: "終わった",
-  error: "エラーで止まった",
-  usage_limit: "利用上限で止まった",
-  timeout: "時間の上限で止まった",
-  max_turns: "ターン数の上限で止まった",
+  error: "エラーで停止した",
+  usage_limit: "利用上限で停止した",
+  timeout: "時間切れで停止した",
+  max_turns: "ターン数の上限で停止した",
   aborted: "止められた",
 };
 
@@ -25,7 +25,7 @@ export const oneLine = (text: string, limit = 200) => text.replace(/\s+/g, " ").
 export function noticeText(jobs: FinishedJob[], others: string): string {
   const parts = jobs.map((job) => {
     const time = job.durationMs === undefined ? "" : `、${elapsed(job.durationMs)}`;
-    const reply = job.reply.length > NOTICE_LIMIT ? `${job.reply.slice(0, NOTICE_LIMIT)}\n…（${job.reply.length - NOTICE_LIMIT}字を省いた）` : job.reply;
+    const reply = job.reply.length > NOTICE_LIMIT ? `${job.reply.slice(0, NOTICE_LIMIT)}\n…（${job.reply.length - NOTICE_LIMIT}文字省略）` : job.reply;
     const more = job.status === "done" ? "" : "\n続きは tell_bot で頼める";
     return `## ${job.botId}「${job.title}」 id=${job.jobId}\n結果: ${STATUS_WORD[job.status]}${time}\n報告:\n${reply}${more}`;
   });

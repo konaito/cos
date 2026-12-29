@@ -225,7 +225,7 @@ describe("会話から動かす", () => {
   test("止めると後の行は動かず、CoS は起こさない", async () => {
     const block = said(`echo 始め\nsleep 30\necho 続き > ${home}/next`);
     const { commandId } = (await run(block)) as { commandId: string };
-    expect(await run(block)).toEqual({ reason: "このコマンドは動いている" });
+    expect(await run(block)).toEqual({ reason: "このコマンドは実行中" });
     expect(manager.busy()).toBe(true);
     for (let i = 0; i < 100 && !output(block.id).includes("始め"); i++) await Bun.sleep(50);
     expect(manager.stopCommand(block.id, commandId)).toBe(true);

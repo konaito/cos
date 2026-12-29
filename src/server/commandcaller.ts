@@ -75,15 +75,15 @@ export function testClients(home: string, raw = process.env.COS_COMMAND_TEST_CLI
 
 export function callerCheck(serverPort: number, extra?: string, system: System = macos, self = process.pid): CallerCheck {
   return async (clientPort) => {
-    if (process.platform !== "darwin") return "このサーバーの OS では、呼び出し元を確かめられない";
-    if (clientPort === undefined) return "呼び出し元を確かめられない";
+    if (process.platform !== "darwin") return "このサーバーの OS では、呼び出し元を確認できない";
+    if (clientPort === undefined) return "呼び出し元を確認できない";
     const pids = await system.peers(clientPort, serverPort);
     if (pids.length === 0) return "呼び出し元のプロセスが分からない";
     const table = await system.table();
     for (const pid of pids) {
       const chain: Process[] = [];
       for (let at = pid; at > 1 && chain.length < 64; ) {
-        if (at === self) return "CoS が動かしているプロセス（bot など）からは動かせない";
+        if (at === self) return "CoS が起動しているプロセス（bot など）からは操作できない";
         const row = table.get(at);
         if (!row) return "呼び出し元のプロセスが分からない";
         chain.push(row);
@@ -93,8 +93,8 @@ export function callerCheck(serverPort: number, extra?: string, system: System =
       if (executable === undefined) return "呼び出し元のプログラムが分からない";
       if (extra !== undefined && extra.split(":").some((prefix) => prefix !== "" && executable.startsWith(prefix))) continue;
       const webkit = WEBKIT.test(executable) && (await system.files(pid)).some((file) => WEBKIT_OWNERS.test(file));
-      if (!webkit && !BROWSERS.some((pattern) => pattern.test(executable))) return "Safari、Chrome などのブラウザか、CoS のアプリで開いた画面からだけ動かせる";
-      if (chain.some(({ command }) => AUTOMATED.test(command))) return "自動操作中のブラウザからは動かせない";
+      if (!webkit && !BROWSERS.some((pattern) => pattern.test(executable))) return "Safari、Chrome などのブラウザか、CoS のアプリで開いた画面からだけ操作できる";
+      if (chain.some(({ command }) => AUTOMATED.test(command))) return "自動操作中のブラウザからは操作できない";
     }
     return undefined;
   };

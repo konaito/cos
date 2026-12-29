@@ -52,7 +52,7 @@ export async function driveCommandLine(run: Run): Promise<void> {
   run.openCards();
   const transcript = '[data-part="job-list"] [data-part="transcript"]';
   if (!browser.eval<boolean>(`document.querySelector('${transcript}').open`)) browser.click(`${transcript} > summary`);
-  await browser.until<boolean>("長いコマンドがbotの会話に出る", MARK_LONG, (found) => found, 10_000);
+  await browser.until<boolean>("長いコマンドがbotの記録に出る", MARK_LONG, (found) => found, 10_000);
   run.same("開き直した直後は、途中まで", browser.eval<Probed>(PROBED).full, false);
   browser.eval<boolean>(`(document.querySelector('${PROBE}').scrollLeft = 120, true)`);
   const read = await browser.until<Probed>("横に動かすと全文になる", PROBED, (value) => value.full, 5000);

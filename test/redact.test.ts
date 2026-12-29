@@ -91,7 +91,7 @@ describe("認証情報を伏せる", () => {
     'input_tokens: 5, output_tokens=7, "cache_read_input_tokens": 0, max_tokens: 128000',
     "token_type: bearer、token_count: 3、idempotency_key: abc、session_id: s-1",
     "status=529 code=overloaded_error request_id=req_example",
-    "authentication_failed のエラーが3回のやり直しでも直らないので止めた",
+    "authentication_failed のエラーが3回のやり直しでも直らないので停止した",
     "git@github.com:example/repo.git: npm:react@18.2.0 at src/server/reducer.ts:12:3",
     "messages.0.content.1.thinking.signature: Field required",
     "error.signature: Invalid",

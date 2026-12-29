@@ -28,9 +28,9 @@ export function summarizeAttention({ data, reason }: Pick<Resource<AttentionStat
   const running = data?.running;
   const bots = running?.bots ?? 0;
   const label = [
-    unsure ? "対応待ちを確かめられません" : data ? `対応待ち${items.length}件` : "対応待ちを読み込み中",
+    unsure ? "対応待ちを確認できません" : data ? `対応待ち${items.length}件` : "対応待ちを読み込み中",
     ...counts.map(([kind, count]) => `${ATTENTION_NAME[kind]}${count}件`),
-    fresh.length > 0 ? `この24時間に${fresh.length}件` : "",
+    fresh.length > 0 ? `直近24時間に${fresh.length}件` : "",
     bots > 0 ? `全体で${bots}体のbotが実行中` : "",
   ]
     .filter(Boolean)

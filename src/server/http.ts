@@ -56,7 +56,7 @@ export function createFetch(app: App, webRoot: string) {
     // 投げたままにすると、画面に理由が出ない。
     const response = await handle(request, clientPort).catch((error) => {
       console.error(`${request.method} ${new URL(request.url).pathname} に失敗した: ${String(error)}`);
-      return json({ error: `サーバーの中で失敗した（${String(error).slice(0, 300)}）` }, 500);
+      return json({ error: `サーバー内部の処理に失敗した（${String(error).slice(0, 300)}）` }, 500);
     });
     return unframeable(response);
   };

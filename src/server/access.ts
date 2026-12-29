@@ -114,7 +114,7 @@ export function toolViolation(tool: string, input: unknown, cwd: string, bot: st
   if (access === "none") {
     if (LOCAL_READS.has(tool)) return undefined;
     if (WEB_READS.has(tool) && tools?.every((name) => WEB_READS.has(name))) return undefined;
-    return `${bot ?? "この bot"} に ${tool} は許されていない。持ち主が設定ファイルの bots.${bot ?? "<名前>"}.access が fenced なので、定義の役の柵が掛かっている`;
+    return `${bot ?? "この bot"} に ${tool} は許されていない。柵が掛かっていて、役が決まっていないので、読むことしかできない`;
   }
   if (FILE_WRITES.has(tool)) {
     const target = writeTarget(input ?? {});

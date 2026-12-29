@@ -36,7 +36,7 @@ describe("定義ファイルの読み取り", () => {
     ["name が無い", "---\ndescription: 説明だけ\n---\n本文", "name が無い"],
     ["frontmatter が無い", "# ただの文書", "frontmatter が無い"],
     ["name に : がある", "---\nname: a:b\ndescription: x\n---\n", ": を含む"],
-    ["YAML が壊れている", "---\nname: [broken\ndescription: x\n---\n", "YAML が読めない"],
+    ["YAML が壊れている", "---\nname: [broken\ndescription: x\n---\n", "YAML を読み込めない"],
   ];
   for (const [title, raw, reason] of skipped) {
     test(`読み込まれない: ${title}`, () => {

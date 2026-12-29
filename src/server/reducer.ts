@@ -22,16 +22,16 @@ const FATAL_ASSISTANT_ERRORS = new Set([
 const MAX_LASTING_RETRIES = 3;
 // 持ち主が次にできること。ここに無い種類は、API の文をそのまま出す。
 const ERROR_HINTS: Partial<Record<string, string>> = {
-  authentication_failed: "ログインが切れているか、使えない。動かしたアカウントでログインし直す",
+  authentication_failed: "ログインが切れているか、アカウントが使えない。実行したアカウントでログインし直す",
   oauth_org_not_allowed: "このアカウントの組織では使えない",
-  account_on_hold: "アカウントが保留になっている。claude.ai で確かめる",
-  verification_required: "アカウントの確認が要る。claude.ai で確かめる",
-  billing_error: "支払いの状態を確かめる",
-  invalid_request: "API が依頼を受け付けなかった。くり返すときは、新しい会話で頼み直す",
-  model_not_found: "モデルを使えない。選んだモデルと設定を確かめる",
-  cloud_credential_error: "クラウドの認証情報を確かめる",
+  account_on_hold: "アカウントが保留になっている。claude.ai で確認する",
+  verification_required: "アカウントの確認が要る。claude.ai で確認する",
+  billing_error: "支払いの状態を確認する",
+  invalid_request: "API が依頼を受け付けなかった。くり返し起きるときは、新しい会話で頼み直す",
+  model_not_found: "モデルを使えない。選んだモデルと設定を確認する",
+  cloud_credential_error: "クラウドの認証情報を確認する",
   overloaded: "API が混み合っている（利用上限ではない）。少し待ってから送り直す",
-  server_error: "API の側のエラー。少し待ってから送り直す",
+  server_error: "API 側のエラー。少し待ってから送り直す",
   max_output_tokens: "返事が出力の上限を超えた。分けて頼む",
 };
 
@@ -40,20 +40,20 @@ const CONTEXT_HINT = "会話が長くなりすぎて、続けられない。新�
 // result が success でも、ここに当たる終わり方は、仕事を終えていない。
 const UNFINISHED: Partial<Record<TerminalReason, string>> = {
   blocking_limit: CONTEXT_HINT,
-  rapid_refill_breaker: "圧縮してもすぐに文脈が埋まるので止まった。大きいファイルや出力を分けて頼む",
+  rapid_refill_breaker: "圧縮してもすぐに文脈が埋まるので停止した。大きいファイルや出力を分けて頼む",
   prompt_too_long: CONTEXT_HINT,
-  image_error: "画像を処理できずに止まった",
-  model_error: "モデルの呼び出しに失敗して止まった",
-  api_error: "API のエラーで止まった",
-  malformed_tool_use_exhausted: "道具の呼び出しを組み立てられずに止まった",
+  image_error: "画像を処理できずに停止した",
+  model_error: "モデルの呼び出しに失敗して停止した",
+  api_error: "API のエラーで停止した",
+  malformed_tool_use_exhausted: "ツールの呼び出しを作れずに停止した",
   stop_hook_prevented: "hook が止めた",
   hook_stopped: "hook が止めた",
-  tool_deferred: "道具の実行が保留されて止まった",
-  tool_deferred_unavailable: "保留した道具が無くなって止まった",
+  tool_deferred: "ツールの実行が保留されて停止した",
+  tool_deferred_unavailable: "保留したツールが無くなって停止した",
   conversation_ended: "モデルが会話を打ち切った",
   budget_exhausted: "予算の上限に達した",
-  five_hour_line_reached: "5時間枠の線に達して止まった",
-  structured_output_retry_exhausted: "決まった形の出力を作れずに止まった",
+  five_hour_line_reached: "5時間枠の線に達して停止した",
+  structured_output_retry_exhausted: "決まった形の出力を作れずに停止した",
   turn_setup_failed: "返事の準備に失敗した",
 };
 
@@ -175,7 +175,7 @@ export class MessageReducer {
   // 返事が終わった後に、結果へ足す。続きに効くので、成功で終わった返事でも知らせる。
   settle(): void {
     if (this.writesLost !== undefined) {
-      const lost = `Claude Code が会話の記録を書けなかった（${this.writesLost}）。ディスクの空きを確かめる。続きでは、この返事の一部が抜けることがある`;
+      const lost = `Claude Code が会話の記録を書けなかった（${this.writesLost}）。ディスクの空き容量を確認する。続きでは、この返事の一部が抜けることがある`;
       if (this.outcome?.status === "done") this.outcome = { ...this.outcome, status: "error", detail: lost };
       else if (this.outcome) this.outcome.detail = [this.outcome.detail, lost].filter(Boolean).join("\n");
       this.writesLost = undefined;
@@ -255,7 +255,7 @@ export class MessageReducer {
     if (!SUBSCRIPTION_KEY_SOURCES.has(message.apiKeySource)) {
       this.fail(
         "error",
-        `サブスクリプション以外の認証（${message.apiKeySource}）で動こうとしたので止めた。従量課金を避けるため、API 鍵では動かさない`,
+        `サブスクリプション以外の認証（${message.apiKeySource}）で実行しようとしたので停止した。従量課金を避けるため、API キーでは実行しない`,
       );
       return STOP;
     }
@@ -263,7 +263,7 @@ export class MessageReducer {
     // 利用者の MCP サーバーは、認証待ちや停止があっても、普通の Claude Code と同じにそのまま動かす。
     const broken = (message.mcp_servers ?? []).filter((server) => server.name === "cos" && (server.status === "failed" || server.status === "needs-auth" || server.status === "disabled"));
     if (broken.length === 0) return NOTHING;
-    this.fail("error", `道具の接続（MCP）に失敗したので止めた: ${broken.map((server) => `${server.name}（${server.status}）`).join("、")}`);
+    this.fail("error", `ツールの接続（MCP）に失敗したので停止した: ${broken.map((server) => `${server.name}（${server.status}）`).join("、")}`);
     return STOP;
   }
 
@@ -278,7 +278,7 @@ export class MessageReducer {
     const lasting = !isTransient(message) && message.attempt > MAX_LASTING_RETRIES;
     this.apiFailure.retried(message, lasting);
     if (!lasting) return NOTHING;
-    this.fail("error", `${message.error} のエラーが${MAX_LASTING_RETRIES}回のやり直しでも直らないので止めた`);
+    this.fail("error", `${message.error} のエラーが${MAX_LASTING_RETRIES}回のやり直しでも直らないので停止した`);
     return STOP;
   }
 
@@ -442,7 +442,7 @@ export class MessageReducer {
       const startup = message.startup_failure_reason;
       const detail = [
         `${ERROR_RESULTS[message.subtype] ?? "エラーで終わった"}（${message.subtype}）`,
-        startup ? `Claude Code を始められなかった（${startup}）` : undefined,
+        startup ? `Claude Code を起動できなかった（${startup}）` : undefined,
         reason ? UNFINISHED[reason] : undefined,
         (message.errors ?? []).join(" / "),
       ];

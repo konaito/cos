@@ -10,9 +10,9 @@ import { Link, paths } from "../lib/router.tsx";
 import { useResource } from "../lib/useResource.ts";
 
 const APPLIES: Record<Applies, string> = {
-  next: "次から反映",
+  next: "次に使うときから反映",
   restart: "サーバーの再起動で反映",
-  install: "常駐の入れ直しで反映",
+  install: "常駐サービスの再登録で反映",
 };
 
 const LABELS: Record<string, string> = {
@@ -20,15 +20,15 @@ const LABELS: Record<string, string> = {
   "github.commitEmail": "コミットの名義",
   "github.trusted": "文を読ませてよい人",
   "github.ownRepos": "CoS のリポジトリ",
-  "github.privatePatterns": "public に出さない文字列",
-  projectsDir: "リポジトリの置き場",
+  "github.privatePatterns": "公開しない文字列",
+  projectsDir: "リポジトリの保存先",
   cam: "アカウントの切り替え（cam）",
   "tracker.script": "担当の台帳",
   "tracker.aliases": "台帳の古い名前",
-  "tracker.reads": "台帳の読むコマンド",
-  bashGuard: "Bash に掛ける hook",
-  "service.label": "常駐の名前",
-  "service.notify": "止まったときの知らせ",
+  "tracker.reads": "台帳を読むコマンド",
+  bashGuard: "Bash で使う hook",
+  "service.label": "常駐サービス名",
+  "service.notify": "停止時の通知",
 };
 
 function accessLabel({ access, fenced, entrance }: BotPermission): string {
@@ -83,7 +83,7 @@ function MaxBots({ view, onSaved }: { view: SettingsView; onSaved: () => void })
         </Button>
       </div>
       <p className="text-muted-foreground text-xs">
-        {MAX_BOTS_RANGE.min}〜{MAX_BOTS_RANGE.max}。空欄は上限なし。{APPLIES.restart}。いま動いている値は{running ?? "上限なし"}。
+        {MAX_BOTS_RANGE.min}〜{MAX_BOTS_RANGE.max}。空欄は上限なし。{APPLIES.restart}。いま反映されている値は{running ?? "上限なし"}。
       </p>
       {envOverride && (
         <p className="text-muted-foreground text-xs" data-part="env-override">
