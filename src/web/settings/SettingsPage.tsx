@@ -60,7 +60,7 @@ function MaxBots({ view, onSaved }: { view: SettingsView; onSaved: () => void })
 
   return (
     <form className="flex flex-col gap-2 border-t py-5" data-setting="maxBots" data-file={file ?? ""} data-running={running ?? ""} data-pending={String(file !== running)} noValidate onSubmit={save}>
-      <label htmlFor="max-bots" className="font-medium">
+      <label htmlFor="max-bots" className="text-base font-semibold">
         同時に動く bot の数
       </label>
       <div className="flex items-center gap-2">
@@ -165,7 +165,7 @@ export function SettingsPage() {
   return (
     <div className="flex flex-col gap-6" data-page="settings">
       <header className="flex flex-col gap-1">
-        <h1 className="text-2xl font-medium tracking-tight">設定</h1>
+        <h1 className="text-xl font-semibold">設定</h1>
         <p className="text-muted-foreground text-sm">ここで変えられるのは、権限を広げない項目だけです。ほかは設定ファイルに書きます。</p>
       </header>
       {!view ? (
@@ -175,7 +175,7 @@ export function SettingsPage() {
           {settings.error && <PageState resource={settings} what="設定" />}
           <MaxBots view={view} onSaved={settings.refresh} />
           <section className="flex flex-col gap-2">
-            <h2 className="font-medium">bot の権限（見るだけ）</h2>
+            <h2 className="text-base font-semibold">bot の権限（見るだけ）</h2>
             <p className="text-muted-foreground text-xs">{APPLIES.next}。</p>
             <ul className="divide-y border-t">
               {view.bots.map((bot) => (
@@ -184,7 +184,7 @@ export function SettingsPage() {
             </ul>
           </section>
           <section className="flex flex-col gap-2">
-            <h2 className="font-medium">ほかの項目（見るだけ）</h2>
+            <h2 className="text-base font-semibold">ほかの項目（見るだけ）</h2>
             <ul className="divide-y border-t">
               {view.rows.map((row) => (
                 <Row key={row.key} row={row} />
