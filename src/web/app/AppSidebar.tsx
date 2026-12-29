@@ -10,11 +10,12 @@ import {
 } from "@/components/ui/sidebar";
 import type { AttentionItem } from "../../shared/attention.ts";
 import { ATTENTION_NAME } from "../components/AttentionMark.tsx";
-import type { BotSummary, ConversationSummary } from "../../shared/protocol.ts";
+import type { BotSummary, ConversationSummary, UpdateState } from "../../shared/protocol.ts";
 import { STATUS_LABEL } from "../lib/format.ts";
 import { conversationIdOf, Link, navigate, paths, type Route } from "../lib/router.tsx";
 import { countRunning } from "../lib/running.ts";
 import type { Resource } from "../lib/useResource.ts";
+import { WaitingNotice } from "./UpdateNotice.tsx";
 
 const QUIET_STATUS = new Set(["running", "idle", "done", "aborted"]);
 
@@ -44,19 +45,24 @@ export function AppSidebar({
   conversations,
   bots,
   attention = [],
+  update,
 }: {
   route: Route;
   conversations: Resource<ConversationSummary[]>;
   bots: BotSummary[] | undefined;
   attention?: AttentionItem[];
+  update?: UpdateState;
 }) {
   const openId = conversationIdOf(route);
   return (
     <Sidebar>
       <SidebarHeader>
-        <Link href={paths.home} className="px-2.5 py-1.5 text-base font-semibold">
-          CoS
-        </Link>
+        <div className="flex items-center">
+          <Link href={paths.home} className="shrink-0 px-2.5 py-1.5 text-base font-semibold only:grow">
+            CoS
+          </Link>
+          <WaitingNotice update={update} place="sidebar" className="min-w-0" />
+        </div>
         <ThreadListNew data-testid="new-conversation" data-active={route.name === "home" ? "true" : undefined} onClick={startNewConversation} />
       </SidebarHeader>
       <SidebarContent className="gap-0">

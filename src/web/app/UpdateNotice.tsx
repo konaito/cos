@@ -1,3 +1,4 @@
+import { useSidebar } from "@/components/ui/sidebar";
 import type { UpdateState } from "../../shared/protocol.ts";
 import { Notice } from "../components/Notice.tsx";
 
@@ -11,6 +12,20 @@ const TITLE = {
   skipped: "自動の更新を見送っています。",
 } as const;
 
+// 新しい版を待っているお知らせ。出る場所は1つで、「CoS」のあるサイドバーが見えていれば "sidebar"、閉じていれば画面の上の "header"。
+export function WaitingNotice({ update, place, className }: { update: UpdateState | undefined; place: "sidebar" | "header"; className?: string }) {
+  const { isMobile, open, openMobile } = useSidebar();
+  const sidebarShown = isMobile ? openMobile : open;
+  if (!update || update.holding || update.phase !== "waiting" || (place === "sidebar") !== sidebarShown) return null;
+  return (
+    <p className={`text-xs leading-tight text-muted-foreground ${className ?? ""}`} data-part="update-waiting" data-place={place}>
+      {/* 幅が足りないときは、文の切れ目で折り返す */}
+      <span className="inline-block">新しい版があります。</span>
+      <span className="inline-block">手が空いたら更新します。</span>
+    </p>
+  );
+}
+
 // update を返さない古いサーバーでは、何も出さない。
 export function UpdateNotice({ update }: { update: UpdateState | undefined }) {
   if (!update) return null;
@@ -19,9 +34,7 @@ export function UpdateNotice({ update }: { update: UpdateState | undefined }) {
   const recent = applied && Date.now() - Date.parse(applied.at) < APPLIED_SHOWN_MS ? applied : undefined;
   const quiet = holding
     ? "更新のため、新しい依頼の開始を後に回しています。送った文は残り、更新の後に自動で始まります。"
-    : phase === "waiting"
-      ? "新しい版があります。手が空いたら更新します。"
-      : phase === "current" && recent
+    : phase === "current" && recent
         ? `${recent.version.slice(0, 7)} に更新しました（${new Date(recent.at).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}）。`
         : undefined;
   if (!problem && !quiet) return null;

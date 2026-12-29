@@ -15,7 +15,7 @@ import { useResource, useSteady } from "../lib/useResource.ts";
 import { AppSidebar } from "./AppSidebar.tsx";
 import { AttentionButton } from "./Attention.tsx";
 import { BotBar, BotBarToggle } from "./BotBar.tsx";
-import { UpdateNotice } from "./UpdateNotice.tsx";
+import { UpdateNotice, WaitingNotice } from "./UpdateNotice.tsx";
 import { useBotBar } from "./useBotBar.ts";
 
 const BOTS_IDLE_MS = 20_000;
@@ -78,14 +78,16 @@ export function App() {
   return (
     <TooltipProvider>
       <SidebarProvider className="relative h-dvh" data-route={route.name}>
-        <AppSidebar route={route} conversations={conversations} bots={bots.data} attention={attention.data?.items} />
+        <AppSidebar route={route} conversations={conversations} bots={bots.data} attention={attention.data?.items} update={state.data?.update} />
         <SidebarInset className="min-w-0 overflow-hidden">
-          <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4 max-sm:gap-1.5 max-sm:px-2">
+          {/* 狭い幅では、お知らせがあるときだけ下に1行足す */}
+          <header className="relative flex h-12 shrink-0 items-center gap-2 border-b px-4 max-md:has-data-[part=update-waiting]:h-16 max-md:has-data-[part=update-waiting]:pb-4 max-sm:gap-1.5 max-sm:px-2">
             <SidebarTrigger aria-label="サイドバーの開閉" />
             <Separator orientation="vertical" className="mr-2 h-4 self-center! max-sm:hidden" />
             <p className="min-w-0 text-sm max-sm:line-clamp-2 max-sm:text-xs max-sm:break-all sm:truncate" data-part="page-title">
               {title}
             </p>
+            <WaitingNotice update={state.data?.update} place="header" className="min-w-0 max-md:absolute max-md:inset-x-4 max-md:bottom-1 max-sm:inset-x-2" />
             <div className="ms-auto flex shrink-0 items-center gap-2 max-sm:gap-1">
               <AttentionButton attention={attention} limit={state.data?.limit} />
               <BotBarToggle bar={botBar} />
