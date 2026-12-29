@@ -168,7 +168,7 @@ const ThreadScrollToBottom: FC = () => {
       <TooltipIconButton
         tooltip="一番下へ移動"
         variant="outline"
-        className="aui-thread-scroll-to-bottom border-border-subtle hover:bg-[color-mix(in_oklab,var(--foreground)_8%,var(--background))] absolute -top-10 z-10 size-8 self-center rounded-full shadow-sm after:absolute after:-inset-1 disabled:invisible"
+        className="aui-thread-scroll-to-bottom border-border-subtle hover:bg-[color-mix(in_oklab,var(--foreground)_8%,var(--background))] absolute -top-10 z-10 size-8 self-center rounded-full shadow-sm after:absolute after:-inset-[5px] disabled:invisible"
       >
         <ArrowDownIcon />
       </TooltipIconButton>
