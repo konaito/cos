@@ -23,7 +23,6 @@ type Outcome = Pick<Case, "id" | "prompt" | "expect"> &
     model?: string;
     loaded: string[];
   };
-// 選んだ bot と、それを選んだ応答の ID。同じ応答の中で出た start_bot の呼び出しは、同時に走る。
 type Call = { botId: string; responseId: string };
 type Runner = { config: Config; launcher: string | undefined };
 
@@ -95,6 +94,7 @@ function callsIn(message: SDKMessage): Call[] {
 const sameSet = (a: string[], b: string[]) => a.length === b.length && [...a].sort().join("\n") === [...b].sort().join("\n");
 
 function judge({ expect, parallel: together }: Case, calls: Call[]): Judgement {
+  // 同じ応答の中で出た start_bot の呼び出しは、同時に走る。
   const firstBatch = calls.filter((call) => call.responseId === calls[0]?.responseId).map((call) => call.botId);
   const parallel = together ? expect !== null && sameSet(firstBatch, expect) : null;
   if (expect === null) return { parallel, verdict: "observed" };
@@ -131,7 +131,6 @@ async function runCase(runner: Runner, item: Case): Promise<Outcome> {
   };
 }
 
-// 終わった順に返す。利用上限に当たったら、残りは流さない。
 async function runAll(runner: Runner, selected: Case[]): Promise<Outcome[]> {
   const finished: Outcome[] = [];
   const queue = [...selected];
