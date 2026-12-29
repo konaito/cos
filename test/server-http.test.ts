@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { App } from "../src/server/app.ts";
@@ -21,6 +21,35 @@ const get = (path: string, headers: Record<string, string> = {}) => {
   const host = `127.0.0.1:${app.config.port}`;
   return fetch(new Request(`http://${host}${path}`, { headers: { host, ...headers } }));
 };
+
+test("どの応答も、ほかのページの枠には入れさせない", async () => {
+  mkdirSync(join(home, "web"), { recursive: true });
+  writeFileSync(join(home, "web", "index.html"), "<!doctype html><title>CoS</title>");
+  const picture = join(app.config.space, "work", "shape.svg");
+  mkdirSync(join(app.config.space, "work"), { recursive: true });
+  writeFileSync(picture, '<svg xmlns="http://www.w3.org/2000/svg"/>');
+  const responses = {
+    top: await get("/"),
+    fallback: await get("/c/c-1"),
+    file: await get("/index.html"),
+    api: await get("/api/state"),
+    missing: await get("/api/none"),
+    refused: await get("/", { host: "evil.example" }),
+    svg: await get(`/api/files?path=${encodeURIComponent(picture)}`),
+  };
+  for (const [name, response] of Object.entries(responses)) {
+    expect([name, response.headers.get("content-security-policy")]).toEqual([name, expect.stringContaining("frame-ancestors 'none'")]);
+    expect([name, response.headers.get("x-frame-options")]).toEqual([name, "DENY"]);
+  }
+  expect(responses.top.headers.get("content-type")).toStartWith("text/html");
+  expect(responses.svg.status).toBe(200);
+  expect(responses.svg.headers.get("content-security-policy")).toContain("sandbox");
+
+  writeFileSync(app.config.settingsFile, "{");
+  const failed = await get("/api/bots");
+  expect(failed.status).toBe(500);
+  expect(failed.headers.get("content-security-policy")).toBe("frame-ancestors 'none'");
+});
 
 test("処理が投げても、理由の入った 500 を返す", async () => {
   writeFileSync(app.config.settingsFile, "{");
