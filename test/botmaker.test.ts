@@ -174,6 +174,14 @@ describe("足した bot を直す、消す、戻す", () => {
     expect(readFileSync(file, "utf8")).toBe(before);
   });
 
+  test("いまの定義に項目が手で足されていたら、前の版で上書きしない", () => {
+    const { config, file, first, read } = added();
+    writeFileSync(file, first.replace("---\n", "---\nmodel: opus\n"));
+    const before = read();
+    expect(restoreBot("haiku-maker", undefined, config).ok).toBe(false);
+    expect(read()).toBe(before);
+  });
+
   test("項目を足した版には戻さない", () => {
     const { config, file, first, read } = added();
     writeFileSync(file, first.replace("---\n", "---\nhooks: {}\n"));

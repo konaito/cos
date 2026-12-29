@@ -173,6 +173,8 @@ export function restoreBot(name: string, version: string | undefined, { agentsDi
   if (typeof found === "string") return no(found);
   if (version !== undefined && !VERSION.test(version)) return no("version は版の ID（16進の7字以上）");
   const current = found.present ? readFileSync(found.file, "utf8") : undefined;
+  const now = current === undefined ? undefined : readPlain(current, name);
+  if (typeof now === "string") return no(now);
   if (current !== undefined && !kept(agentsDir, found.dir, name, current)) return no(NOT_KEPT);
   const versions = versionsOf(found.dir, name);
   const raw = version === undefined ? versions.find((entry) => entry.raw !== current)?.raw : atCommit(found.dir, name, version);
@@ -180,7 +182,7 @@ export function restoreBot(name: string, version: string | undefined, { agentsDi
   if (raw === current) return no("いまと同じ版");
   const next = readPlain(raw, name);
   if (typeof next === "string") return no(`その版は、この道具で戻せる形ではない。${next}`);
-  const reference = readPlain(current ?? versions[0]?.raw ?? raw, name);
+  const reference = now ?? readPlain(versions[0]?.raw ?? raw, name);
   if (narrowed(settingsFile, name) && (typeof reference === "string" || !sameTools(reference, next))) return no(NARROWED);
   replace(found.file, raw);
   recordLocal(agentsDir, `${name} を戻す`);

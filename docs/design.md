@@ -329,12 +329,12 @@ maxTurns: 20
 
 1. いまある定義を読み、足りるなら作らない
 2. `add_bot`で`local/`に定義を足す
-3. 足したbotを`start_bot`で立て、安全な小さい仕事で試す。届かなければ、別の名前で1回だけ足し直す
+3. 足したbotを`start_bot`で立て、安全な小さい仕事で試す。届かなければ、`edit_bot`で1回だけ直す
 4. 名前と役割を返す。CoSはそれを持ち主に伝え、元の仕事をできたbotに渡す
 
 `Agent(local/*)`は、足したbotの全部を指します。名前を挙げる一覧と違い、ここに入ってもCoSから直接呼べます。サーバーは、動いている間に足された定義のうち、名前が新しいものを`start_bot`のときに読み足します。前からあるbotの定義と許可は、その間は変わりません。
 
-`add_bot`を使えるのは`bot-maker`だけです。サーバー（`src/server/botmaker.ts`）は、名前が英小文字、数字、ハイフンだけで、既にあるbotと重ならないときに、`local/`にファイルを1つ書きます。frontmatterに書くのは`name`、`description`、`tools`、`maxTurns`だけで、上書きと削除はできません。1回の番で3体までです。
+`add_bot`を使えるのは`bot-maker`だけです。サーバー（`src/server/botmaker.ts`）は、名前が英小文字、数字、ハイフンだけで、既にあるbotと重ならないときに、`local/`にファイルを1つ書きます。frontmatterに書くのは`name`、`description`、`tools`、`maxTurns`だけです。`add_bot`では上書きも削除もできません。1回の番で足せるのは3体までです。
 
 ### 足したbotを直す、消す、戻す
 
