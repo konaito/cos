@@ -9,7 +9,7 @@ const DENIED = ["command", "write_file", "read_file", "read_url", "execute_url",
 // deny は、agy の設定や指定がどうであっても先に効く。strict は、deny の名前が将来変わっても確認なしでは動かさないため。
 export const AGY_SETTINGS = JSON.stringify({ toolPermission: "strict", allowNonWorkspaceAccess: false, permissions: { deny: DENIED.map((action) => `${action}(*)`) } });
 
-// deny に名前の無い道具（generate_image）は、子の agent を通して外の画像を読み、外のモデルへ送る。道具を 1 つも渡さない agent で動かす。
+// deny に名前の無い道具（generate_image）は、子の agent を通して外の画像を読み、外のモデルへ送る。パスや URL を受け取る道具を持たない agent で動かす。tools を空にしても、agy は manage_task だけを足す。
 const AGENT = "cos-text-only";
 export const AGY_AGENT = `---
 name: ${AGENT}

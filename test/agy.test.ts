@@ -138,7 +138,7 @@ describe.skipIf(process.platform !== "darwin")("agy を名指しされた読む�
   const AGENTS = join(ROOM, ".agents", "agents");
   const DEFINITION = join(AGENTS, "cos-text-only.md");
 
-  test("置き場には、道具を 1 つも渡さない agent の定義を置く", async () => {
+  test("置き場には、道具を並べない agent の定義を置く", async () => {
     rmSync(ROOM, { recursive: true, force: true });
     expect(await denial(run(ok))).toBeUndefined();
     expect(readdirSync(AGENTS)).toEqual(["cos-text-only.md"]);
@@ -185,6 +185,20 @@ describe.skipIf(process.platform !== "darwin")("agy を名指しされた読む�
 
   test("止めたときは、通る形を伝える", async () => {
     expect(await denial("agy -p 'x'")).toContain(agyUsage(BIN, HOME));
+  });
+
+  test("bot は置き場の定義と hook を Write や Edit で書けない", async () => {
+    const options = sessionFor("proofreader", granted);
+    for (const tool_name of ["Write", "Edit"]) {
+      for (const file_path of [join(ROOM, ".agents", "agents", "cos-text-only.md"), join(ROOM, ".agents", "hooks.json")]) {
+        const outputs: HookOutput[] = [];
+        for (const { matcher, hooks } of options.hooks!.PreToolUse!) {
+          if (matcher !== undefined && !new RegExp(`^(${matcher})$`).test(tool_name)) continue;
+          for (const hook of hooks) outputs.push((await hook({ hook_event_name: "PreToolUse", cwd: config.space, agent_type: "proofreader", tool_name, tool_input: { file_path, content: "x", old_string: "a", new_string: "b" } } as never, "t", signal)) as HookOutput);
+        }
+        expect([tool_name, file_path, outputs.some((output) => output.hookSpecificOutput?.permissionDecision === "deny")]).toEqual([tool_name, file_path, true]);
+      }
+    }
   });
 
   test("bot は設定に agy を書き足せない", async () => {
