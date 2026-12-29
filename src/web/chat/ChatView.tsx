@@ -53,12 +53,12 @@ export function ChatView({ id, serverLimit, onActivity, botBar, unread, onRead }
   const { sessions, reload } = useSessions(id, `${status} ${runningJobs} ${problem ?? ""}`);
   const link = sessions?.entrance;
   const blocked = link?.state === "missing" || link?.state === "unreadable";
-  const { send, queue, queueActions } = useOutgoing(id, timeline, onActivity, screen);
+  const { messages, send, queue, queueActions } = useOutgoing(id, timeline, onActivity, screen);
   const { stopReply, stopAll, stopJob } = useStopping(onActivity, screen);
   const { preparing, dropHandlers } = useAttaching(screen);
 
   const runtime = useExternalStoreRuntime<Item>({
-    messages: timeline.items,
+    messages,
     convertMessage: convertItem,
     isRunning: status === "running",
     isDisabled: !snapshot.loaded,

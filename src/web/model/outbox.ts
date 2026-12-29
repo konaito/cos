@@ -2,6 +2,9 @@ import type { QueuedMessage } from "./timeline.ts";
 
 const RETRY_MS = [1000, 2000, 4000];
 
+// 送り終わった（サーバーが受けた）文には delivered が付く。記録が画面に届くのは、その後になることがある。
+export type OutboxMessage = QueuedMessage & { delivered?: true };
+
 type OutboxDeps = {
   createId: () => string;
   send: (message: QueuedMessage) => Promise<void>;
@@ -9,7 +12,7 @@ type OutboxDeps = {
   isRetryable: (reason: unknown) => boolean;
   isRecorded: (messageId: string) => boolean;
   wait: (ms: number) => Promise<void>;
-  onChange: (messages: readonly QueuedMessage[]) => void;
+  onChange: (messages: readonly OutboxMessage[]) => void;
   onDrained: () => void;
   onFailed: (text: string, reason: unknown, images: string[]) => void;
   // 送り終わっていない文がある間は true。
@@ -40,7 +43,7 @@ export async function retrying<T>(attempt: () => Promise<T>, isRetryable: (reaso
 }
 
 export class Outbox {
-  private messages: readonly QueuedMessage[] = [];
+  private messages: readonly OutboxMessage[] = [];
   private waiting: QueuedMessage[] = [];
   private sending?: { messageId: string; settled: Promise<void> };
   private unsure?: QueuedMessage;
@@ -68,7 +71,7 @@ export class Outbox {
     return false;
   }
 
-  private change(messages: readonly QueuedMessage[]): void {
+  private change(messages: readonly OutboxMessage[]): void {
     this.messages = messages;
     this.deps.onChange(messages);
   }
@@ -81,6 +84,7 @@ export class Outbox {
       this.sending = { messageId: message.messageId, settled: sent.then(() => undefined) };
       const failure = await sent;
       if (failure) this.giveBack(message, failure.reason);
+      else this.change(this.messages.map((other) => (other.messageId === message.messageId ? { ...other, delivered: true as const } : other)));
     }
     this.sending = undefined;
     hold(false);

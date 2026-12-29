@@ -64,7 +64,7 @@ bun .claude/skills/verify-cos/scripts/cos-verify.ts doctor
 ## Drive
 
 ```sh
-caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|delegation|limits|bots|running|pipeline|records|open|scroll|site|attention|all>
+caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|delegation|limits|bots|running|pipeline|records|open|scroll|site|attention|sending|all>
 ```
 
 ブラウザは`agent-browser`を、`launch`ごとに新しいセッション名で使う。判定は画面の文言ではなく、次のdata属性とAPIの返事、保存された記録（`home/conversations/<id>.jsonl`）を突き合わせて行う。
@@ -75,7 +75,8 @@ caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|de
 | 発言 | `[data-role="user"]`、`[data-role="assistant"]`。CoSの文は`[data-slot="aui_assistant-message-content"] > .aui-md` |
 | 入力、送信、返事を止める、新しい会話 | `[data-testid="composer-input"]`、`composer-send`、`stop`、`new-conversation` |
 | 動いているbotの数 | 会話の根の`data-running-jobs`。`data-run-status`はCoSの返事だけの状態で、botが動いていても`done`になる |
-| 待ちの文 | `[data-queued-message="<messageId>"]`。中に`[data-testid="edit-queued"]`と`[data-testid="cancel-queued"]` |
+| 待ちの文 | `[data-queued-message="<messageId>"]`。中に`[data-testid="edit-queued"]`と`[data-testid="cancel-queued"]`。サーバーの記録がまだ届いていない行は`data-sending`、添えた画像は`[data-part="queued-images"]` |
+| 送信中の発言 | `[data-role="user"][data-sending]`と`[data-part="sending"]` |
 | botを止める | 右のバーのカードの`[data-testid="stop-job"]`、会話の`[data-testid="stop-all"]` |
 | botへの追加の指示 | 開いたカードの`[data-part="job-message"]` |
 | 端末で続けるコマンドを写す | `[data-testid="copy-resume"][data-resume-target][data-copied]`。`data-resume-target`は、会話が`cos`、カードがjobのID |
