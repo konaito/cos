@@ -33,7 +33,7 @@ export function UpdateNotice({ update }: { update: UpdateState | undefined }) {
           {reason && <p className="break-words">{reason}</p>}
           {command && (
             <>
-              <p>反映するときは、サーバーのMacの端末で次を打ちます。</p>
+              <p>反映するときは、サーバーのMacのターミナルで次を打ちます。</p>
               <code className="break-all select-all font-mono text-xs">{command}</code>
             </>
           )}

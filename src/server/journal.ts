@@ -49,7 +49,7 @@ export class Journal {
     else this.append(event);
   }
 
-  // 端末で続けた分を、会話に足す。
+  // ターミナルで続けた分を、会話に足す。
   adopt(events: TimedEvent[]): void {
     for (const { at, body } of events) this.append(body, at);
   }

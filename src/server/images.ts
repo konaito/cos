@@ -33,7 +33,7 @@ function store(home: string, type: ImageType, bytes: Buffer): string {
   return name;
 }
 
-// Claude Code の記録にある画像を置く。大きさは見ない（端末で貼った分もある）。
+// Claude Code の記録にある画像を置く。大きさは見ない（ターミナルで貼った分もある）。
 export function keepImage(home: string, mediaType: string, data: string): string | undefined {
   if (!isImageType(mediaType)) return undefined;
   const bytes = Buffer.from(data, "base64");

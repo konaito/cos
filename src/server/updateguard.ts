@@ -42,7 +42,7 @@ function runsUpdater(command: string, cwd: string): boolean {
     const runner = words.findIndex((word) => RUNNERS.has(basename(word)));
     if (runner !== -1) return words.slice(runner + 1).some((word) => word === "updater" || points(word, UPDATER));
     const run = words.filter((word) => !/^\w+=/.test(word) && word !== "env");
-    // script は、端末を作って後ろのコマンドを動かす。
+    // script は、ターミナルを作って後ろのコマンドを動かす。
     const candidates = run[0] === "script" ? run.slice(1) : run.slice(0, 1);
     return candidates.some((word) => word.includes("/") && points(word, UPDATER_FILE));
   });

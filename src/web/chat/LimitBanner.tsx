@@ -1,5 +1,5 @@
 import type { LimitInfo, ServerState } from "../../shared/protocol.ts";
-import { formatDateTime, formatRemaining } from "../lib/format.ts";
+import { formatDateTime, formatRemaining, profileLabel } from "../lib/format.ts";
 import { useNow } from "../lib/useResource.ts";
 import { Notice } from "../components/Notice.tsx";
 import type { RunItem } from "../model/timeline.ts";
@@ -41,7 +41,7 @@ export function LimitBanner({ serverLimit, run }: { serverLimit: ServerState["li
   const resetsAtMs = limit.resetsAt === undefined ? undefined : limit.resetsAt * 1000;
   const expired = resetsAtMs !== undefined && resetsAtMs <= now;
   const kind = limitTypeLabel(limit.limitType);
-  const which = [profile === "all" ? "すべてのアカウント" : profile, kind].filter(Boolean).join("・");
+  const which = [profile === "all" ? "すべてのアカウント" : profileLabel(profile), kind].filter(Boolean).join("・");
 
   return (
     <Notice

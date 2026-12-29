@@ -86,7 +86,7 @@ export type UpdateState = {
   phase?: UpdatePhase;
   target?: string;
   reason?: string;
-  // 持ち主が端末で打つコマンド。
+  // 持ち主がターミナルで打つコマンド。
   command?: string;
   applied?: { version: string; at: string };
 };

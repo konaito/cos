@@ -93,7 +93,7 @@ describe("既読", () => {
   });
 });
 
-describe("端末で続けた分が、古い時刻のまま後から足される", () => {
+describe("ターミナルで続けた分が、古い時刻のまま後から足される", () => {
   const at = (seconds: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, seconds)).toISOString();
 
   function conversation() {
@@ -109,7 +109,7 @@ describe("端末で続けた分が、古い時刻のまま後から足される"
     const { log, unread } = conversation();
     log.append({ kind: "job_started", jobId: "j1", botId: "researcher", description: "調べる", prompt: "調べて" }, at(1));
     log.append({ kind: "run_finished", status: "done", durationMs: 1 }, at(20));
-    const terminal = new Book(at(10), "cli").user("端末から").say("端末への返事");
+    const terminal = new Book(at(10), "cli").user("ターミナルから").say("ターミナルへの返事");
     for (const { at, body } of replayBotTerminal("j1", { sessionId: SESSION, entries: terminal.entries, subagents: [] }).events) log.append(body, at);
     expect(log.read().at(-1)!.at < unread().fingerprint).toBe(true);
     expect(hasRead(screen(), unread(), applyEvents(EMPTY_TIMELINE, log.read()).finishedAt)).toBe(true);
@@ -119,7 +119,7 @@ describe("端末で続けた分が、古い時刻のまま後から足される"
     const { log, unread } = conversation();
     log.append({ kind: "run_finished", status: "done", durationMs: 1 }, at(20));
     const received = log.read().slice();
-    const terminal = new Book(at(10), "cli").user("端末から").say("端末への返事");
+    const terminal = new Book(at(10), "cli").user("ターミナルから").say("ターミナルへの返事");
     for (const { at, body } of replaySession({ sessionId: SESSION, entries: terminal.entries, subagents: [] }, { terminalOnly: true, now: Date.UTC(2026, 0, 2) }).events) log.append(body, at);
     expect(unread().fingerprint < at(20)).toBe(true);
     expect(hasRead(screen(), unread(), applyEvents(EMPTY_TIMELINE, received).finishedAt)).toBe(false);

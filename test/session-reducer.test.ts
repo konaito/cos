@@ -76,7 +76,7 @@ describe("success でも仕事を終えていない", () => {
     expect(outcome?.detail).toContain(stop_reason);
   });
 
-  // completed と、こちらから止めたとき（session-turn.test.ts）と、端末の操作の値を除く全部。型に値が増えたら typecheck が落ちる。
+  // completed と、こちらから止めたとき（session-turn.test.ts）と、ターミナルの操作の値を除く全部。型に値が増えたら typecheck が落ちる。
   const unfinished: Record<Exclude<TerminalReason, "completed" | "max_turns" | "aborted_streaming" | "aborted_tools" | "background_requested">, true> = {
     blocking_limit: true, rapid_refill_breaker: true, prompt_too_long: true, image_error: true, model_error: true, api_error: true,
     malformed_tool_use_exhausted: true, stop_hook_prevented: true, hook_stopped: true, tool_deferred: true, tool_deferred_unavailable: true,
