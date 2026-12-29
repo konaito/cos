@@ -125,3 +125,5 @@ export const TELL_BOT_TOOL = "mcp__cos__tell_bot";
 export const STOP_BOT_TOOL = "mcp__cos__stop_bot";
 export const LEAD_TOOLS = [START_BOT_TOOL, LIST_BOTS_TOOL, TELL_BOT_TOOL, STOP_BOT_TOOL];
 export const ADD_BOT_TOOL = "mcp__cos__add_bot";
+// add_bot を持つ標準の bot。CoS は、持ち主の文が入った返事でだけこの bot を動かせる。
+export const BOT_MAKER = "bot-maker";

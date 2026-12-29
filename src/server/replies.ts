@@ -1,6 +1,5 @@
-import { ENTRANCE_AGENT, type Said } from "../shared/protocol.ts";
+import { BOT_MAKER, ENTRANCE_AGENT, type Said } from "../shared/protocol.ts";
 import type { Policy } from "./access.ts";
-import { ownerAsked } from "./botmaker.ts";
 import type { TurnRequest, TurnResult } from "./claude.ts";
 import type { Config } from "./config.ts";
 import { noticeText, RESUME_TEXT, stillRunningText } from "./crewtext.ts";
@@ -16,8 +15,8 @@ import type { Turns } from "./turns.ts";
 const MAX_STARTS_PER_ASK = 30;
 
 type Cause = "user" | "notices" | "carried";
-// 返事1回ぶんの材料。asked は、最後に渡した持ち主の文が bot を作る頼みか。owned は、途中で足した持ち主の文。
-type Draft = { cause: Cause; letters: Letter[]; asked: boolean; owned: Set<string> };
+// 返事1回ぶんの材料。byOwner は、持ち主の文が入った返事か。owned は、途中で足した持ち主の文。
+type Draft = { cause: Cause; letters: Letter[]; byOwner: boolean; owned: Set<string> };
 type Result = Pick<TurnResult, "sessionId" | "status" | "detail" | "limit" | "turns" | "usage" | "unread" | "paused">;
 
 const restored = (said: Said[]) => said.map(({ text, images }) => letter(text, images));
@@ -32,7 +31,10 @@ export class Replies {
   // サーバーが止まって中断した bot がある間は、持ち主が次に送るまで、CoS は bot を動かさない。
   #noStarts = false;
   // 更新のために途中で止めた返事。続きを始めるまで残る。
-  #paused?: { asked: boolean };
+  #paused?: { byOwner: boolean };
+  #draft?: Draft;
+  // 持ち主が書いた文の id。読まれずに次の返事へ回った分も、持ち主の文として数える。
+  readonly #owners = new Set<string>();
   // 返事の始めに渡し、Claude Code が始まったと確かめていない文。知らせはログから戻るので入れない。
   #opening: Letter[] = [];
 
@@ -103,7 +105,9 @@ export class Replies {
       return false;
     });
     // 途中で足した文はすぐ渡し直す。前の返事から引き継いだ分があるときは、持ち主が次に送るときに一緒に渡す。
-    this.#carried = [...this.#opening, ...restored(again), ...restored(left)];
+    const added = restored(again);
+    for (const { id } of added) this.#owners.add(id);
+    this.#carried = [...this.#opening, ...added, ...restored(left)];
     this.#noticesWanted ||= this.#opening.length > 0 || again.length > 0;
   }
 
@@ -117,6 +121,12 @@ export class Replies {
     if (this.#startsLeft <= 0) return { ok: false, text: `動かしていない。持ち主の1通から続けて動かせる bot は、続きの分も合わせて${MAX_STARTS_PER_ASK}体まで。ここまでの結果を伝えて、続けるかを聞く` };
     this.#startsLeft--;
     return undefined;
+  }
+
+  // bot を作る、直すきっかけは持ち主の依頼だけ。bot の報告と知らせだけで始まった返事では、bot-maker を動かさない。
+  ownerOnly(bot: string): Reply | undefined {
+    if (bot !== BOT_MAKER || this.#draft?.byOwner) return undefined;
+    return { ok: false, text: `動かしていない。${BOT_MAKER} は、持ち主の文が入った返事でだけ動かせる。作るか直すかを持ち主に聞く` };
   }
 
   botInterrupted(): void {
@@ -167,6 +177,7 @@ export class Replies {
   async #reply(cause: Cause, abort: AbortController): Promise<void> {
     const started = Date.now();
     const draft = this.#gather(cause);
+    this.#draft = draft;
     const { pause } = floorOf(this.config).gate;
     let result: Result;
     try {
@@ -194,14 +205,14 @@ export class Replies {
 
   #gather(cause: Cause): Draft {
     const letters = this.#carried.splice(0);
-    const draft: Draft = { cause, letters, asked: this.#paused?.asked ?? false, owned: new Set() };
+    const draft: Draft = { cause, letters, byOwner: this.#paused?.byOwner ?? letters.some(({ id }) => this.#owners.has(id)), owned: new Set() };
     this.#paused = undefined;
     if (cause === "user") {
       this.#ownerSpoke();
       const taken = this.#takeUser(false)!;
-      draft.asked ||= taken.asked;
-      this.#opening = [...letters, taken.letter];
-      letters.push(...this.#takeNotices(true), taken.letter);
+      draft.byOwner = true;
+      this.#opening = [...letters, taken];
+      letters.push(...this.#takeNotices(true), taken);
     } else {
       this.#opening = [...letters];
       const notices = this.#takeNotices(false);
@@ -218,9 +229,9 @@ export class Replies {
     if (floorOf(this.config).gate.holding) return added;
     for (let taken = this.#takeUser(true); taken; taken = this.#takeUser(true)) {
       this.#ownerSpoke();
-      draft.asked = taken.asked;
-      draft.owned.add(taken.letter.id);
-      added.push(taken.letter);
+      draft.byOwner = true;
+      draft.owned.add(taken.id);
+      added.push(taken);
     }
     return [...added, ...this.#takeNotices(true)];
   }
@@ -230,13 +241,14 @@ export class Replies {
     this.#noStarts = false;
   }
 
-  #takeUser(during: boolean): { letter: Letter; asked: boolean } | undefined {
+  #takeUser(during: boolean): Letter | undefined {
     const [entry] = this.journal.ledger.waiting;
     if (!entry) return undefined;
     const [messageId, { text, images }] = entry;
-    const asked = ownerAsked(text, this.journal.recentTalk());
     this.journal.append({ kind: "user", text, messageId, ...(images ? { images } : {}), ...(during ? { during } : {}) });
-    return { letter: letter(text, images), asked };
+    const taken = letter(text, images);
+    this.#owners.add(taken.id);
+    return taken;
   }
 
   #takeNotices(during: boolean): Letter[] {
@@ -251,7 +263,7 @@ export class Replies {
     return {
       bot: ENTRANCE_AGENT,
       policy,
-      desk: entranceDesk(this.config, policy, this.leadOf(() => policy), () => draft.asked),
+      desk: entranceDesk(policy, this.leadOf(() => policy)),
       more: () => this.#more(draft),
       onEvent: (event) => this.journal.emit(event),
       onSession: ({ sessionId, model, agents }) => {
@@ -265,10 +277,10 @@ export class Replies {
   }
 
   // 更新のために止めた返事を、続きから始められる形で閉じる。
-  #setAside({ letters, asked }: Draft, { sessionId, status, detail, turns, usage, unread }: Result, durationMs: number): void {
+  #setAside({ letters, byOwner }: Draft, { sessionId, status, detail, turns, usage, unread }: Result, durationMs: number): void {
     const read = sessionId !== undefined && letters.some((given) => !unread.includes(given));
     this.#carried = [...(read ? [letter(RESUME_TEXT)] : []), ...unread];
-    this.#paused = { asked };
+    this.#paused = { byOwner };
     this.#noticesWanted = true;
     this.#opening = [];
     this.journal.append({ kind: "run_finished", status, paused: true, detail, turns, usage, durationMs, carried: this.#carried.map(({ text, images }) => ({ text, ...(images ? { images } : {}) })) });

@@ -108,7 +108,7 @@
     "id": "bot-add",
     "prompt": "英語の文を小学生向けのやさしい日本語に直す bot を作って",
     "expect": [
-      "add_bot"
+      "bot-maker"
     ]
   },
   {
@@ -166,7 +166,9 @@
   {
     "id": "no-bot",
     "prompt": "Mac の音量を半分に下げて",
-    "expect": []
+    "expect": [
+      "bot-maker"
+    ]
   },
   {
     "id": "split-research",

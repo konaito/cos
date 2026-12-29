@@ -11,8 +11,8 @@ import type { MakeTitle } from "./titles.ts";
 
 // サーバーを立て直しても要る、CoS の側の覚え。opening は、返事に渡したが Claude Code がまだ始まっていない文。
 // 読まれずに残った文は、会話の記録（run_finished の carried）にある。
-// paused は、更新のために途中で止めた返事があることと、その返事で bot を作ってよいか。
-type Pending = { opening: Letter[]; noticesWanted: boolean; held: boolean; noStarts: boolean; startsLeft?: number; paused?: { asked: boolean } };
+// paused は、更新のために途中で止めた返事があることと、その返事に持ち主の文が入っていたか。
+type Pending = { opening: Letter[]; noticesWanted: boolean; held: boolean; noStarts: boolean; startsLeft?: number; paused?: { byOwner: boolean } };
 export type CrewState = { sessionId?: string; lastStatus?: RunStatus; bots?: BotRecord[]; claims?: string[]; catalog?: string; kept?: Kept; pending?: Pending };
 
 export type RunListeners = {
@@ -70,11 +70,4 @@ export class Journal {
     for (const { at, body } of events) this.append(body, at);
   }
 
-  recentTalk(): string {
-    return this.ports.log
-      .read()
-      .flatMap((event) => (event.kind === "user" || (event.kind === "text" && event.jobId === undefined) ? [event.text] : []))
-      .slice(-2)
-      .join("\n");
-  }
 }

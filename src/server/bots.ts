@@ -15,7 +15,8 @@ export class Bots {
     private readonly journal: Journal,
     private readonly members: Members,
     private readonly lives: BotLives,
-    private readonly front: Pick<Replies, "spendStart" | "botInterrupted">,
+    private readonly front: Pick<Replies, "spendStart" | "botInterrupted" | "ownerOnly">,
+    private readonly currentPolicy: () => Policy,
   ) {}
 
   // 前のサーバーと一緒に止まった bot を、止まったと分かる形で閉じる。続きは tell_bot で頼める。
@@ -111,10 +112,11 @@ export class Bots {
   #start(parentId: string | undefined, { bot, title, prompt }: NewJob, leadPolicy: Policy): Reply {
     const lead = parentId === undefined ? undefined : this.members.get(parentId);
     if (lead && !lead.life) return { ok: false, text: "立てていない。頼んだ側がもう終わっている" };
+    if (!leadPolicy.agents.some((agent) => agent.name === bot)) leadPolicy.admit(this.currentPolicy());
     const reason = delegationViolation({ agentType: lead ? lead.record.bot : ENTRANCE_AGENT }, bot, leadPolicy);
     if (reason) return { ok: false, text: `CoS の決まりで止めた: ${reason}` };
     if (prompt.trim() === "") return { ok: false, text: "立てていない。prompt が空" };
-    const refused = parentId === undefined ? this.front.spendStart() : undefined;
+    const refused = parentId === undefined ? (this.front.ownerOnly(bot) ?? this.front.spendStart()) : undefined;
     if (refused) return refused;
     const id = `b-${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}`;
     const record: BotRecord = { id, bot, title: oneLine(title, 80) || bot, parentId, startedAt: new Date().toISOString(), status: "running", made: [] };
@@ -130,6 +132,8 @@ export class Bots {
     const { record } = member;
     if (!member.life && record.sessionId === undefined && member.inbox.length === 0) return { ok: false, text: `${record.id} は動き出す前に止まったので、続きが無い。start_bot で立て直す` };
     const waiting = this.members.unstarted.has(record.id);
+    const blocked = record.parentId === undefined ? this.front.ownerOnly(record.bot) : undefined;
+    if (blocked) return blocked;
     const refused = !member.life && !waiting && record.parentId === undefined ? this.front.spendStart() : undefined;
     if (refused) return refused;
     this.journal.append({ kind: "job_message", jobId: record.id, text });

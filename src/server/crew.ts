@@ -1,6 +1,7 @@
 import type { StopScope } from "../shared/protocol.ts";
 import { BotLives } from "./botlives.ts";
 import { Bots } from "./bots.ts";
+import { currentPolicy } from "./claude.ts";
 import type { Config } from "./config.ts";
 import { CrewClaims } from "./crewclaims.ts";
 import type { TimedEvent } from "./events.ts";
@@ -31,7 +32,7 @@ export class Crew {
     this.#claims = new CrewClaims(id, config, ports, this.#members);
     this.#replies = new Replies(config, ports, this.#journal, turns, this.#members, (policy) => this.#bots.leadOf(undefined, policy));
     const lives = new BotLives(config, this.#journal, turns, this.#members, this.#claims, this.#replies, (jobId, policy) => this.#bots.leadOf(jobId, policy));
-    this.#bots = new Bots(this.#journal, this.#members, lives, this.#replies);
+    this.#bots = new Bots(this.#journal, this.#members, lives, this.#replies, () => currentPolicy(config));
   }
 
   get replying(): boolean {

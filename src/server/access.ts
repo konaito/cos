@@ -1,5 +1,5 @@
 import type { HookCallback } from "@anthropic-ai/claude-agent-sdk";
-import { ADD_BOT_TOOL, ENTRANCE_AGENT, LEAD_TOOLS, type BotAccess } from "../shared/protocol.ts";
+import { ADD_BOT_TOOL, BOT_MAKER, ENTRANCE_AGENT, LEAD_TOOLS, type BotAccess } from "../shared/protocol.ts";
 import { clashes, memoryDirOf, type AgentFile } from "./agents.ts";
 import { denyFinal, writeTarget } from "./hooks.ts";
 import { isInside } from "./paths.ts";
@@ -65,6 +65,16 @@ export class Policy {
     }
   }
 
+  // bot が動いている間に足した定義を、名前が新しいものだけ足す。前からある bot の許可は変えない。
+  admit(fresh: Policy): void {
+    for (const agent of fresh.agents) {
+      const grant = fresh.#grants.get(agent.name);
+      if (!grant || agent.origin !== "local" || this.agents.some((known) => known.name === agent.name)) continue;
+      this.agents.push(agent);
+      this.#grants.set(agent.name, grant);
+    }
+  }
+
   of(name: string | undefined): Grant {
     return this.#grants.get(name ?? "") ?? NOTHING;
   }
@@ -80,8 +90,8 @@ export class Policy {
 
 export function toolViolation(tool: string, input: unknown, cwd: string, bot: string | undefined, isMain: boolean, policy: Policy): string | undefined {
   if (DELEGATION.has(tool)) return `組み込みの ${tool} は使わない。bot を立てるのは start_bot`;
-  if (bot === ENTRANCE_AGENT && isMain) return LEADING.has(tool) || tool === ADD_BOT_TOOL ? undefined : `入口の CoS は ${tool} を使わない`;
-  if (tool === ADD_BOT_TOOL) return "bot を足せるのは入口の CoS だけ";
+  if (bot === ENTRANCE_AGENT && isMain) return LEADING.has(tool) ? undefined : `入口の CoS は ${tool} を使わない`;
+  if (tool === ADD_BOT_TOOL) return bot === BOT_MAKER ? undefined : `bot を足せるのは ${BOT_MAKER} だけ`;
   const { access, fenced, tools, memoryDir } = policy.of(bot);
   if (LEADING.has(tool)) return access === "manage" ? undefined : `${bot ?? "この bot"} は、ほかの bot を呼べない`;
   if (!fenced) return undefined;

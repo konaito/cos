@@ -26,7 +26,7 @@ describe("Agent(名前) の一覧の読み方", () => {
 describe("本番の定義で、誰が誰を呼べるか", () => {
   const verdict = (caller: { agentId?: string; agentType?: string }, target: string) => delegationViolation(caller, target, policy);
 
-  for (const target of ["progress", "researcher", "skill-publisher", "dev-manager"]) {
+  for (const target of ["progress", "researcher", "skill-publisher", "dev-manager", "bot-maker"]) {
     test(`CoS は ${target} を呼べる`, () => expect(verdict(cos, target)).toBeUndefined());
   }
   for (const worker of DEV_WORKERS.keys()) {
@@ -44,7 +44,7 @@ describe("本番の定義で、誰が誰を呼べるか", () => {
   });
   test("一覧にある名前は、全部定義がある", () => {
     const names = new Set(production.filter((agent) => agent.loadable).map((agent) => agent.name));
-    for (const agent of production) for (const name of callableBots(agent) ?? []) expect(names.has(name)).toBe(true);
+    for (const agent of production) for (const name of callableBots(agent) ?? []) if (name !== "local/*") expect(names.has(name)).toBe(true);
   });
   test("階層は、CoS の下に2段まで", () => {
     for (const first of botsFor("cos", policy)) for (const second of botsFor(first.name, policy)) expect(botsFor(second.name, policy)).toEqual([]);
@@ -82,11 +82,11 @@ describe("分からないときは止める", () => {
 });
 
 describe("bot を立てる道具", () => {
-  const LEADERS = ["cos", "dev-manager"];
+  const LEADERS = ["cos", "dev-manager", "bot-maker"];
   const names = production.map((agent) => agent.name);
 
   test("立てられる bot の一覧は、呼んでよい相手と同じ", () => {
-    expect(botsFor("cos", policy).map((bot) => bot.name).sort()).toEqual(["dev-manager", "progress", "researcher", "skill-publisher"]);
+    expect(botsFor("cos", policy).map((bot) => bot.name).sort()).toEqual(["bot-maker", "dev-manager", "progress", "researcher", "skill-publisher"]);
     expect(botsFor("dev-manager", policy).map((bot) => bot.name).sort()).toEqual(["implementer", "verifier"]);
     for (const name of names.filter((name) => !LEADERS.includes(name))) expect(botsFor(name, policy)).toEqual([]);
   });
@@ -96,8 +96,23 @@ describe("bot を立てる道具", () => {
       for (const tool of LEAD_TOOLS) expect(toolViolation(tool, {}, "/tmp", name, true, policy) === undefined).toBe(LEADERS.includes(name));
     }
   });
-  test("bot の定義を足せるのは CoS だけ", () => {
-    for (const name of names) expect(toolViolation(ADD_BOT_TOOL, {}, "/tmp", name, true, policy) === undefined).toBe(name === "cos");
+  test("bot の定義を足せるのは bot-maker だけ", () => {
+    for (const name of names) expect(toolViolation(ADD_BOT_TOOL, {}, "/tmp", name, true, policy) === undefined).toBe(name === "bot-maker");
+  });
+  test("bot-maker が立てられるのは足した bot だけで、足した bot は CoS からも直接呼べる", () => {
+    const rules = policyOf([...production, local("added", "tools: Read")]);
+    expect(delegationViolation(sub("bot-maker"), "added", rules)).toBeUndefined();
+    expect(delegationViolation(cos, "added", rules)).toBeUndefined();
+    for (const target of ["researcher", "implementer", "dev-manager", "bot-maker"]) expect(delegationViolation(sub("bot-maker"), target, rules)).toContain("足した bot だけ");
+    expect(delegationViolation(sub("dev-manager"), "added", rules)).toBeString();
+    expect(botsFor("bot-maker", rules).map((bot) => bot.name)).toEqual(["added"]);
+  });
+  test("動いている間に足した bot は名前が新しい分だけ加わり、前からある bot の許可は変わらない", () => {
+    const running = policyOf(production, { researcher: { access: "read" } });
+    running.admit(policyOf([...production, local("added", "tools: Read")], { added: { access: "read" } }));
+    expect(delegationViolation(sub("bot-maker"), "added", running)).toBeUndefined();
+    expect(running.of("added")).toMatchObject({ access: "read", fenced: true });
+    expect(running.of("researcher")).toMatchObject({ access: "read", fenced: true });
   });
   test("組み込みの Agent と Task は、誰も使えない", () => {
     for (const name of [...names, undefined]) for (const tool of AGENT_TOOL_NAMES) expect(toolViolation(tool, {}, "/tmp", name, true, policy)).toBeString();

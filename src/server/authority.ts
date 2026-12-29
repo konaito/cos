@@ -5,6 +5,7 @@ import type { Approvals } from "./approvals.ts";
 import { looseCommands, programOf } from "./commands.ts";
 import type { Github } from "./config.ts";
 import { createsRepo, createViolation } from "./creates.ts";
+import { callableBots } from "./delegation.ts";
 import { operands, readFlags, singleGh } from "./ghargs.ts";
 import { commandOf, denyFixable } from "./hooks.ts";
 import { isTrusted, NO_OWNER, ownedRepo, writableRepo } from "./owners.ts";
@@ -86,6 +87,9 @@ async function workerViolation(command: string, cwd: string, place: string, worl
   return (await pushViolation(command, cwd, world)) ?? (await postViolation(command, cwd, world));
 }
 
+// マージするのは、verifier を立てるマネージャーだけ。ほかのマネージャー（bot-maker）はマージしない。
+const mergers = (policy: Policy) => policy.agents.filter((agent) => policy.is(agent.name, "manage") && callableBots(agent)?.some((name) => policy.is(name, "verify"))).map((agent) => agent.name);
+
 export function guardAuthority(policy: Policy, space: string, approvals: Approvals, world: World): HookCallback {
   return async (input) => {
     if (input.hook_event_name !== "PreToolUse" || input.tool_name !== "Bash") return {};
@@ -94,7 +98,7 @@ export function guardAuthority(policy: Policy, space: string, approvals: Approva
     try {
       let reason: string | undefined;
       if (triesMerge(command)) {
-        reason = policy.is(bot, "manage") ? await mergeViolation(command, approvals, world) : `マージするのは ${policy.nameOf("manage")} だけ。${bot ?? "この bot"} はマージしない`;
+        reason = mergers(policy).includes(bot ?? "") ? await mergeViolation(command, approvals, world) : `マージするのは ${mergers(policy)[0] ?? "マネージャー"} だけ。${bot ?? "この bot"} はマージしない`;
       } else if (policy.is(bot, "implement")) {
         reason = await workerViolation(command, input.cwd, join(workRoot(space), bot!), world);
       }
