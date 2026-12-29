@@ -176,7 +176,7 @@ CoSの返事、botの会話、botの報告の本文に画像の絶対パスが�
 
 ```
 ブラウザ
-  │ Cloudflare Access（持ち主のログイン）
+  │ Cloudflare Access（人のログインとサービストークン）
 サイト   Worker。JWTを検証し、画面を配信し、/api/*だけを中継する
   │ Cloudflare Access（サービストークンだけ）
 サーバーの入口   Cloudflare Tunnel。cloudflaredがJWTを検証する
@@ -190,7 +190,11 @@ CoSの返事、botの会話、botの報告の本文に画像の絶対パスが�
 
 Voidで動かします。コードは`src/site/`、設定は`void.config.ts`と`vite.site.config.ts`です。`bun run build:site`は、画面を`dist/site-web`、Workerを`dist/ssr`と`dist/client`に出します。サーバーが配信する`dist/web`には触りません。
 
-- `src/site/middleware/01.access.ts`が、画面のファイルも含む全部の要求で`Cf-Access-Jwt-Assertion`を検証します。通すのは、人のログインと検証用のサービストークンです。デプロイ用のトークンは`/__void/`の下だけに通します
+- `src/site/middleware/01.access.ts`が、画面のファイルも含む全部の要求で`Cf-Access-Jwt-Assertion`を検証します。通すのは、持ち主のログインと検証用のサービストークンです。デプロイ用のトークンは`/__void/`の下だけに通します
+- 持ち主は、Workerのsecret`COS_OWNER_EMAIL`のメールアドレスです。照合で同じとみなすのは、ASCIIの大文字と小文字の違いと、設定の前後の空白だけです。未設定か空なら、人は誰も通しません
+- 持ち主でない人には、`/api/*`は403のJSON、ほかのパスは権限が無いことだけを書いた403の画面を返します。画面のファイルも会話のデータも返しません
+- `/__void/`の下は、voidがmiddlewareより先に自分で答えるので、middlewareもアプリもアセットも通りません。ログインできた人なら誰にでも、`/__void/ready`は固定の`{"ready":true}`、ほかは404を返します（void 1.21.1のビルドで2026-12-29に確かめた）。voidを上げるときや、cron、queue、emailを足すときは、確かめ直します
+- middlewareで断るときに404を返してはいけません。voidは404の応答を、静的アセットの配信に置き換えます
 - `src/site/lib/relay.ts`が中継します。サーバーに渡す見出しは`accept`、`content-type`、`last-event-id`、`origin`の4つと、Worker用のサービストークンだけです。`Origin`は補いません
 - 中継先やAccessの値は、`void.config.ts`がビルドのときに環境変数から読みます。値の無いサイトは、どの要求にも500を返します
 - サーバーの応答には`x-cos-server`の見出しが付きます。付いていない応答（Accessのログイン画面、トンネルの停止）と通信の失敗は、`code`が`server_unreachable`の503にそろえます。画面はこの`code`を見て「サーバーにつながりません」と出します
@@ -200,7 +204,7 @@ Voidで動かします。コードは`src/site/`、設定は`void.config.ts`と`
 
 本番のデプロイは、mainへのマージでCloudflare Workers Buildsが`scripts/deploy-workers-builds.sh`を流します。手元からの`void deploy`と、GitHub Actionsのデプロイ用workflowは使いません。`src/web/`だけのPRはdev-managerがマージできるので、そのマージでもサイトの画面が変わります。`src/site/`と`void.config.ts`は範囲の外なので、botはマージできません。botがマージできるサーバーのコードは、サイトに入りません。ただし、そのマージでもWorkers Buildsは動き、型検査が落ちればデプロイは止まります。
 
-Workerのsecret`COS_API_CLIENT_SECRET`は、デプロイでは変わりません。`void secret put`はVoidのログインを求めて止まりました（2026-12-28、Void 1.21.1）。
+Workerのsecret`COS_API_CLIENT_SECRET`と`COS_OWNER_EMAIL`は、デプロイでは変わりません。void 1.21.1は、前の版のsecretを引き継いでアップロードします。`void secret put`はVoidのログインを求めて止まりました（2026-12-28、Void 1.21.1）。
 
 ### 入口の守り
 
@@ -208,8 +212,8 @@ CoSのbotはPRのマージやpushができるので、認証なしで届くと�
 
 | 段 | 確かめること |
 | --- | --- |
-| サイト用のAccessのアプリ | 持ち主のログイン、検証用とデプロイ用のサービストークン |
-| WorkerのJWTの検証 | 署名、発行者、アプリ、期限、サービストークンの種類 |
+| サイト用のAccessのアプリ | 人のログイン（誰に許すかはポリシーで決める）、検証用とデプロイ用のサービストークン |
+| WorkerのJWTの検証 | 署名、発行者、アプリ、期限、人なら持ち主のメールアドレス、サービストークンの種類 |
 | サーバーの入口用のAccessのアプリ | Worker用と検証用のサービストークン |
 | cloudflaredの`originRequest.access` | 署名とアプリ。AUDを違う値にすると、正しいトークンでも403になる（2026-12-28に確かめた） |
 | サーバー | Hostが`127.0.0.1`か`COS_PUBLIC_HOSTS`の名前と完全に一致すること、Originが`COS_ALLOWED_ORIGINS`にあること |
@@ -219,6 +223,8 @@ CoSのbotはPRのマージやpushができるので、認証なしで届くと�
 | Worker用 | サーバーの入口 |
 | 検証用 | 両方 |
 | デプロイ用 | サイトの`/__void/` |
+
+サイト用のアプリを誰でもログインできる形にすると、持ち主とほかの人を分けるのはWorkerの照合だけになります。照合に使うのはAccessのJWTの`email`なので、サイト用のアプリに出すログインの方法は、そのアドレスを持っている本人だと確かめるものに限ります。サーバーの入口用のアプリは、サービストークンだけのまま変えません。
 
 ### 常駐
 

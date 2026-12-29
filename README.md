@@ -122,7 +122,7 @@ git pull && bun install && bun run build && bun run service install server && bu
 
 ## 外から使う
 
-Cloudflare WorkersとCloudflare Tunnelで、自分だけがログインできるサイトを出せます。常駐のしかたと合わせて、`docs/setup-site.md`にあります。
+Cloudflare WorkersとCloudflare Tunnelで、自分だけが使えるサイトを出せます。常駐のしかたと合わせて、`docs/setup-site.md`にあります。
 
 ## macOSのアプリで開く
 
