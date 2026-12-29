@@ -1,5 +1,5 @@
 import { Popover } from "@base-ui/react/popover";
-import { CircleCheckIcon, InfoIcon, TriangleAlertIcon } from "lucide-react";
+import { CircleArrowUpIcon, InfoIcon, TriangleAlertIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { useSidebar } from "@/components/ui/sidebar";
 import { cn } from "@/lib/utils";
@@ -27,7 +27,7 @@ const PROBLEM = {
 // 対応が要る物（error、warning）は、知らせるだけの物と色と印で見分ける。
 const TONE = {
   quiet: { icon: InfoIcon, chip: "border-border text-muted-foreground" },
-  done: { icon: CircleCheckIcon, chip: "border-border text-muted-foreground" },
+  done: { icon: CircleArrowUpIcon, chip: "border-border text-muted-foreground" },
   warning: { icon: TriangleAlertIcon, chip: "border-amber-500/60 bg-amber-500/15 font-medium text-amber-800 dark:text-amber-300" },
   error: { icon: TriangleAlertIcon, chip: "border-destructive bg-destructive/10 font-medium text-destructive" },
 } as const;
@@ -102,16 +102,23 @@ export function UpdateStatus({
   if (!top || (place === "sidebar") !== sidebarShown) return null;
   const { icon: Icon, chip } = TONE[top.tone];
   return (
-    <div className={cn("flex min-w-0", className)} data-part="update-status" data-place={place} data-status={top.key}>
+    <div className={cn("flex min-w-0", place === "header" && "max-sm:-ml-1", className)} data-part="update-status" data-place={place} data-status={top.key}>
       {connection && (
         <span role="alert" className="sr-only" data-part="connection-problem" data-problem={connection}>
           {CONNECTION[connection].text}
         </span>
       )}
       <Popover.Root>
-        <Popover.Trigger className={cn("flex h-6 min-w-0 cursor-pointer items-center gap-1 rounded-full border px-2 text-xs whitespace-nowrap", chip)}>
+        <Popover.Trigger
+          title={top.label}
+          className={cn(
+            "flex h-6 min-w-0 cursor-pointer items-center gap-1 rounded-full border px-2 text-xs whitespace-nowrap",
+            place === "header" && "max-sm:w-6 max-sm:justify-center max-sm:px-0",
+            chip,
+          )}
+        >
           <Icon aria-hidden className="size-3 shrink-0" />
-          <span className={cn("truncate", place === "header" && "max-[380px]:sr-only")}>{top.label}</span>
+          <span className={cn("truncate", place === "header" && "max-sm:sr-only")}>{top.label}</span>
         </Popover.Trigger>
         <Popover.Portal>
           <Popover.Positioner side="bottom" align="start" sideOffset={6} collisionPadding={8} className="z-50">
