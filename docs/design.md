@@ -495,22 +495,25 @@ worktree（`<本体>.wt/`）は入りません。`add_bot`はサーバーが書�
 **agyの許し。** 設定の`bots.<名前>.agy`にAntigravity CLIの絶対パスを書くと、`read`と`manage`のbotは、読むだけのまま次の3つの形を打てます（`agy.ts`）。`bots`は権限の設定なので、botは書き足せません。
 
 - `<agy> --help`と`<agy> models`
-- `cd <home>/agy-room && <agy> --no-server --disable-slash-commands --settings '<固定のJSON>' -p '<文章>'`。`-p`の前に足せるのは`--model`、`--effort`、`--output-format`、`--print-timeout`だけです
+- `cd <home>/agy-room && <agy> --no-server --disable-slash-commands --agent cos-text-only --settings '<固定のJSON>' -p '<文章>'`。`-p`の前に足せるのは`--model`、`--effort`、`--output-format`、`--print-timeout`だけです
 
 文の全体がこの形に一致するときだけ通します。文章は単引用符で書き、中の`'`は`'"'"'`と書きます。二重引用符、変数、コマンド置換、heredoc、リダイレクト、パイプ、2つ目のコマンドがあれば通しません。botがこの形を知らないときは、断る文で伝えます。
 
 固定の指定は次の理由で付けます（2026-12-30にagy 1.6.5で確かめた）。
 
 - 指定の無い`agy -p`は、確認なしでファイルを書き、シェルのコマンドを動かし、作業ディレクトリの外を読みます。`--sandbox`を付けても同じです。`--mode plan`は書かずに済ませますが、道具は残ります
-- 固定のJSONは、コマンド、読み書き、URL、MCPの全部をdenyにします。denyはagyの利用者の設定より先に効き、子のagent、swarm、予約した回にも効きます
+- denyだけでは、外のファイルを読む道具が残ります。画像の生成（`generate_image`）は、`read_file`をdenyにしていても、子のagent経由で渡されたパスの画像を読み、外のモデルへ送りました
+- `--agent cos-text-only`は、道具を1つも渡さないagentの指定です。定義は`tools: []`と`excludeDefaultComponents: true`を書いたもので、CoSが`<home>/agy-room/.agents/agents/`に置きます。指定した名前のagentが無いと、agyは既定のagentに替えずにエラーで終わります
+- 固定のJSONは、コマンド、読み書き、URL、MCPの全部をdenyにします。道具の指定がagyの更新で変わった場合の2段目です。画像の生成はこのdenyでは止まりません
 - `--no-server`が無いと共有サーバーにつなぐことがあり、道具がCoSの包みの外で動くおそれがあります
-- 作業ディレクトリの`.agents/`にある`hooks.json`と`mcp_config.json`は、denyの指定があっても実行されます。指定では切れないので、`.git`だけを置いた`<home>/agy-room/`で動かします。置き場に別の物があれば通しません
+- 作業ディレクトリの`.agents/`にある`hooks.json`と`mcp_config.json`は、denyの指定があっても実行されます。指定では切れないので、置き場には空の`.git`と上の定義だけを置きます。余分な物、symlink、中身の違う定義があれば、直さずに通しません
+
+この形で次のことを確かめました。置き場の外に置いた作り物の画像とテキストを、道具を名指しして読ませようとしても、道具の呼び出しは0回でした。文章に書いた`@<パス>`とファイルのリンクは、添付されませんでした。画像の生成、子のagent、workflow、URLの取得、Web検索も呼べませんでした。`stream-json`の最初の行の`tools`には、道具が無い状態でも全部の名前が出るので、判断には使えません。
 
 止まらないものも残ります。
 
-- agyの道具のうち、Web検索は動きます。手元のファイルは読むのをdenyにしていて、一覧と検索の道具とブラウザの道具は、この指定では渡りませんでした
-- 画像の生成と計画の書き出しは、agy自身の置き場（`~/.gemini/`）に書きます。持ち主の利用枠も使います
-- 持ち主がagyに入れているhook、MCPサーバー、pluginは、agyと一緒に起動します
+- 持ち主の利用枠を使います
+- 持ち主がagyに入れているhook、MCPサーバー、pluginは、agyと一緒に起動します。MCPサーバーを入れた状態で道具が渡らないことは確かめていません
 - agyは自分で更新します。版が変わって指定の意味が変わると、この確かめは当たらなくなります
 - ほかの柵は文章の中の語も読みます。`gh repo create --public`や鍵の置き場のパスを含む文章は、止まります
 

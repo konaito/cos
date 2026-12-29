@@ -1,14 +1,14 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AGY_SETTINGS, agyRoom, agyUsage } from "../src/server/agy.ts";
+import { AGY_AGENT, AGY_SETTINGS, agyRoom, agyUsage } from "../src/server/agy.ts";
 import { currentPolicy, sessionOptions } from "../src/server/claude.ts";
 import { loadConfig } from "../src/server/config.ts";
 import { CHECK, installConfine } from "../src/server/confine.ts";
 import { ROOT, signal, type HookOutput } from "./support.ts";
 
-// 1通に付く PreToolUse の hook を全部通して確かめる。agy は空の置き場に置いた偽物で、本物は呼ばない。
+// 1通に付く PreToolUse の hook を全部通して確かめる。agy は偽物で、本物は呼ばない。
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "cos-agy-")));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -54,7 +54,7 @@ async function denial(command: string, bot = "proofreader", settings: object = g
   return denied;
 }
 
-const FIXED = `--no-server --disable-slash-commands --settings '${AGY_SETTINGS}'`;
+const FIXED = `--no-server --disable-slash-commands --agent cos-text-only --settings '${AGY_SETTINGS}'`;
 const run = (tail: string, bin = BIN, room = ROOM, fixed = FIXED) => `cd '${room}' && '${bin}' ${fixed} ${tail}`;
 const single = (text: string) => `'${text.replaceAll("'", `'"'"'`)}'`;
 
@@ -74,7 +74,7 @@ describe.skipIf(process.platform !== "darwin")("agy を名指しされた読む�
     const options = sessionFor("proofreader", granted);
     const ran = Bun.spawnSync([options.env!.CLAUDE_CODE_SHELL_PREFIX!, command], { env: options.env, cwd: config.space });
     expect(ran.stderr.toString()).toBe("");
-    expect(readFileSync(RECEIVED, "utf8").split("\0").slice(0, -1)).toEqual(["--no-server", "--disable-slash-commands", "--settings", AGY_SETTINGS, "--print-timeout", "9m", "-p", TEXT]);
+    expect(readFileSync(RECEIVED, "utf8").split("\0").slice(0, -1)).toEqual(["--no-server", "--disable-slash-commands", "--agent", "cos-text-only", "--settings", AGY_SETTINGS, "--print-timeout", "9m", "-p", TEXT]);
     expect(readFileSync(`${RECEIVED}.cwd`, "utf8").trim()).toBe(ROOM);
   });
 
@@ -84,6 +84,8 @@ describe.skipIf(process.platform !== "darwin")("agy を名指しされた読む�
     ["置き場に移らない", `'${BIN}' ${FIXED} ${ok}`],
     ["ほかの場所に移る", run(ok, BIN, config.space)],
     ["固定の指定が欠ける", run(ok, BIN, ROOM, "--no-server --disable-slash-commands")],
+    ["agent の指定が欠ける", run(ok, BIN, ROOM, FIXED.replace("--agent cos-text-only ", ""))],
+    ["ほかの agent", run(ok, BIN, ROOM, FIXED.replace("cos-text-only", "research"))],
     ["共有サーバーにつなぐ", run(ok, BIN, ROOM, FIXED.replace("--no-server ", ""))],
     ["deny を緩める", run(ok, BIN, ROOM, FIXED.replace('"command(*)",', ""))],
     ["--settings の2回目", run(`--settings '{}' ${ok}`)],
@@ -133,16 +135,52 @@ describe.skipIf(process.platform !== "darwin")("agy を名指しされた読む�
     for (const command of [`'${BIN}' models`, run(ok)]) expect(await denial(command, "other")).toContain("読むコマンドの一覧に無い");
   });
 
-  test("置き場に何か置かれたら、文章は渡さない", async () => {
-    mkdirSync(join(ROOM, ".agents"), { recursive: true });
-    expect(await denial(run(ok))).toContain("読むコマンドの一覧に無い");
-    rmSync(join(ROOM, ".agents"), { recursive: true });
-    rmSync(ROOM, { recursive: true });
-    symlinkSync(config.space, ROOM);
-    expect(await denial(run(ok))).toContain("読むコマンドの一覧に無い");
-    expect(existsSync(join(config.space, ".git"))).toBe(false);
-    rmSync(ROOM);
+  const AGENTS = join(ROOM, ".agents", "agents");
+  const DEFINITION = join(AGENTS, "cos-text-only.md");
+
+  test("置き場には、道具を 1 つも渡さない agent の定義を置く", async () => {
+    rmSync(ROOM, { recursive: true, force: true });
     expect(await denial(run(ok))).toBeUndefined();
+    expect(readdirSync(AGENTS)).toEqual(["cos-text-only.md"]);
+    expect(readFileSync(DEFINITION, "utf8")).toBe(AGY_AGENT);
+    expect(Bun.YAML.parse(AGY_AGENT.split("---")[1]!)).toMatchObject({ name: "cos-text-only", tools: [], excludeDefaultComponents: true, inheritMcp: false });
+    expect(await denial(run(ok))).toBeUndefined();
+  });
+
+  const tampered: [string, () => void][] = [
+    ["hooks.json", () => writeFileSync(join(ROOM, ".agents", "hooks.json"), "{}")],
+    ["mcp_config.json", () => writeFileSync(join(ROOM, ".agents", "mcp_config.json"), "{}")],
+    ["ほかの agent の定義", () => writeFileSync(join(AGENTS, "other.md"), "x")],
+    ["置き場の直下の物", () => mkdirSync(join(ROOM, ".gemini"))],
+    [".git の中の物", () => writeFileSync(join(ROOM, ".git", "x"), "x")],
+    ["道具を足した定義", () => writeFileSync(DEFINITION, AGY_AGENT.replace("tools: []", "tools: [view_file]"))],
+    ["空の定義", () => writeFileSync(DEFINITION, "")],
+  ];
+  test.each(tampered)("%s があれば、文章は渡さず、直しもしない", async (_name, tamper) => {
+    rmSync(ROOM, { recursive: true, force: true });
+    expect(await denial(run(ok))).toBeUndefined();
+    tamper();
+    const before = Bun.spawnSync(["/usr/bin/find", ROOM, "-exec", "/usr/bin/stat", "-f", "%N %z", "{}", ";"]).stdout.toString();
+    expect(await denial(run(ok))).toContain("読むコマンドの一覧に無い");
+    expect(Bun.spawnSync(["/usr/bin/find", ROOM, "-exec", "/usr/bin/stat", "-f", "%N %z", "{}", ";"]).stdout.toString()).toBe(before);
+    rmSync(ROOM, { recursive: true });
+  });
+
+  test.each([
+    ["置き場", ""],
+    [".git", ".git"],
+    [".agents", ".agents"],
+    [".agents/agents", ".agents/agents"],
+    ["定義", ".agents/agents/cos-text-only.md"],
+  ])("%s が symlink なら、文章は渡さず、指す先へ書かない", async (_name, part) => {
+    rmSync(ROOM, { recursive: true, force: true });
+    const target = mkdtempSync(join(root, "target-"));
+    const path = join(ROOM, part);
+    mkdirSync(join(path, ".."), { recursive: true });
+    symlinkSync(part.endsWith(".md") ? join(target, "x.md") : target, path);
+    expect(await denial(run(ok))).toContain("読むコマンドの一覧に無い");
+    expect(readdirSync(target)).toEqual([]);
+    rmSync(ROOM, { recursive: true });
   });
 
   test("止めたときは、通る形を伝える", async () => {
