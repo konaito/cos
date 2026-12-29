@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 import type { BotBarState } from "./useBotBar.ts";
 
 const BAR_ID = "bot-bar";
-const accent = "text-violet-600 dark:text-violet-400";
+const accent = "text-done";
 
 export function BotBarToggle({ bar }: { bar: BotBarState }) {
   if (!bar.available) return null;
@@ -20,7 +20,7 @@ export function BotBarToggle({ bar }: { bar: BotBarState }) {
       aria-label={label}
       title={label}
       onClick={bar.toggle}
-      className="ms-auto rounded-full max-sm:gap-1 max-sm:px-2"
+      className="ms-auto max-sm:gap-1 max-sm:px-2"
     >
       <BotMessageSquareIcon aria-hidden className={accent} />
       {bar.count > 0 && (

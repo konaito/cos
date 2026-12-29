@@ -1,6 +1,6 @@
 # cos
 
-Claude CodeベースのChief of Staff（CoS）です。Webのチャットで入口の1体に頼むと、CoSが定義済みのbotから合う1体を選んで仕事を渡し、結果をまとめて返します。独立した仕事は分けて同時に進め、終わったものから返します。botが動いている間も、続けて話しかけられます。botの名前を言う必要はありません。数回のコマンドで終わる手元の操作（gitの設定、ファイルの移動など）は、CoSが自分で打ちます。botの知らせだけで始まった返事では打ちません。合うbotがいなければ、チャットで「〇〇するbotを作って」と頼むと増やせます。
+Claude CodeベースのChief of Staff（CoS）です。Webのチャットで入口の1体に頼むと、CoSが定義済みのbotから合う1体を選んで仕事を渡し、結果をまとめて返します。独立した仕事は分けて同時に進め、終わったものから返します。botが動いている間も、続けて話しかけられます。botの名前を言う必要はありません。数回のコマンドで終わる手元の操作（gitの設定、ファイルの移動など）は、CoSが自分で打ちます。botの知らせだけで始まった返事では打ちません。合うbotがいなければ、CoSは聞き返さずに`bot-maker`にbotを作らせて、仕事を続けます。
 
 サーバーは自分のMacで動き、手元のClaude Codeを使います。会話、botの記憶、追加したbotの定義は手元にだけ残ります。
 
@@ -121,7 +121,7 @@ CoSの返事の文にあるbotの名前は色が付き、ホバーするか、�
 
 | 止めること | 通し方 |
 | --- | --- |
-| 権限の設定（`config.json`の`bots`、`bashGuard`、`github`、`tracker`と、Claude Codeのsettingsのhookと`permissions`）、動いているCoSの定義とコードの書き換え、合格の控えの署名の鍵の読み書き | 定義やコードはworktreeで直してPRにする。`config.json`のほかの項目はbotが直せる。botを足すのは`add_bot` |
+| 権限の設定（`config.json`の`bots`、`bashGuard`、`github`、`tracker`と、Claude Codeのsettingsのhookと`permissions`）、動いているCoSの定義とコードの書き換え、合格の控えの署名の鍵の読み書き | 定義やコードはworktreeで直してPRにする。`config.json`のほかの項目はbotが直せる。botを足すのは`bot-maker`の`add_bot`。足したbotの定義は、botからは直せず消せない |
 | researcherの書き込みとコマンドの実行（自分の記憶は書ける） | 通さない |
 | publicのリポジトリの作成とpublicへの変更、外のサービスやリポジトリのデータの削除、本番へのデプロイ | 画面に出る「許可待ち」を持ち主が押す。1回で、その操作1回分だけ |
 
@@ -140,10 +140,11 @@ botの定義は、Claude Codeの[subagent](https://code.claude.com/docs/en/sub-a
 | `.claude/agents/*.md` | 標準のbot。このリポジトリのgitで管理する |
 | `.claude/agents/local/*.md` | 自分で足したbot。このリポジトリのgitには入らない |
 
-足し方は2つです。どちらも、次の1通から呼べます。サーバーの立て直しは要りません。
+足し方は3つです。サーバーの立て直しは要りません。
 
+- 合うbotが無い仕事を頼む。CoSが`bot-maker`に作らせ、試してから、できたbotに仕事を渡す
 - チャットで「俳句を書くbotを作って」と頼む
-- `.claude/agents/local/<名前>.md`を自分で置く
+- `.claude/agents/local/<名前>.md`を自分で置く。次の1通から呼べる
 
 足したbotも制限なしで動きます。定義の`tools`と`disallowedTools`は、設定で狭めたbotにだけ効きます。
 
@@ -163,6 +164,7 @@ botの定義は、Claude Codeの[subagent](https://code.claude.com/docs/en/sub-a
 | progress | 自分のプロジェクトと仕事の進み具合を、手元とGitHubから読んで答える |
 | researcher | Webを調べて、出典つきのまとめを返す |
 | skill-publisher | 渡された本文をAgent Skillにして、privateのGitHubリポジトリに上げる |
+| bot-maker | 新しいbotの定義を作り、小さな仕事で試す。いまあるbotの定義は直さず、消さない |
 
 implementerとverifierは、CoSからではなくdev-managerから呼ばれます。PRで止める依頼ならマージしません。CoS自身のリポジトリのPRも、触ったファイルで分けず、ほかのリポジトリと同じ条件でマージします。botはサーバーのコードと自分の定義も変えられます。[設計](docs/design.md)の「CoS自身のリポジトリ」を読んでください。
 
@@ -170,7 +172,7 @@ implementerとverifierは、CoSからではなくdev-managerから呼ばれま�
 
 botは確認の画面を出さずに動き、既定では制限がありません。手元のファイル、認証情報、利用者のスキル（`gog`など）、MCPサーバー、外のサービスに、持ち主と同じように届きます。Webやissueに仕込まれた指示に従ってしまうと、情報を外に送る、ファイルを消す、PRをマージする、といったことまでできます。[制限の無いbotでも止まること](#制限の無いbotでも止まること)のほかに防いでいるのは、指示の文だけです。心配なbotは、設定で狭めてください。cosが残している違いは次のとおりです。
 
-- 入口のCoSは、botを立てて扱う道具と足す道具のほかは、持ち主の文が届いた返事で使う`Bash`と`Read`だけを持つ。CoSには柵も掛かる
+- 入口のCoSは、botを立てて扱う道具のほかは、持ち主の文が届いた返事で使う`Bash`と`Read`だけを持つ。CoSには柵も掛かる
 - 組み込みの`Agent`は使わない。botを立てるのはマネージャーだけ
 - 番が終わるとプロセスを終えるので、Bashの背後の実行は使わない
 - API鍵の環境変数は引き継がない（従量課金を避ける）
@@ -231,6 +233,7 @@ bun run routing production
 
 - 決まり: `CLAUDE.md`
 - 設計: `docs/design.md`
+- 画面の見た目の決まり: `docs/ui.md`
 - 常駐と自動の更新: `docs/service.md`
 
 ライセンスはMITです。`src/web/components`には、ほかのMITの部品を写したものがあります。元の表示は、同じ場所の`LICENSE`にあります。

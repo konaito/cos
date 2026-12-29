@@ -66,13 +66,13 @@ export function ToolCall({
           if ((event.target as Element).closest("button") || window.getSelection()?.toString()) return;
           onOpenChange(!open);
         }}
-        className="text-muted-foreground hover:text-foreground/90 flex w-full cursor-pointer items-center gap-2 py-1 text-[13.5px] transition-colors"
+        className="text-muted-foreground hover:text-foreground flex w-full cursor-pointer items-center gap-2 py-1 text-sm transition-colors"
       >
         <CollapsibleTrigger
           aria-describedby={queryId}
-          className="group/trigger focus-visible:ring-ring/50 flex shrink-0 items-center gap-2 rounded-md outline-none focus-visible:ring-1"
+          className="group/trigger flex shrink-0 items-center gap-2 rounded-md"
         >
-          <ChevronRightIcon className="size-3.5 shrink-0 opacity-60 transition-transform duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] group-data-open/trigger:rotate-90 group-data-panel-open/trigger:rotate-90 motion-reduce:transition-none" />
+          <ChevronRightIcon className="size-3.5 shrink-0 transition-transform duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] group-data-open/trigger:rotate-90 group-data-panel-open/trigger:rotate-90 motion-reduce:transition-none" />
           <SwapLabel
             active={running ? 0 : 1}
             className="shrink-0 text-start whitespace-nowrap"
@@ -92,15 +92,15 @@ export function ToolCall({
             <XIcon
               role="img"
               aria-label="失敗"
-              className="size-3.5 text-red-500"
+              className="size-3.5 text-destructive"
             />
           ) : (
-            <CheckIcon className="size-3.5 text-emerald-500" />
+            <CheckIcon className="size-3.5 text-success" />
           )}
         </span>
       </div>
       <CollapsibleContent className={cn(collapsePanel, "outline-none")}>
-        <div className={cn(field, "mt-2 overflow-hidden rounded-2xl text-xs")}>
+        <div className={cn(field, "mt-2 overflow-hidden rounded-xl text-xs")}>
           {notice}
           <div className="px-3.5 pt-2.5 pb-2">
             <p className={cn(mono, "text-muted-foreground mb-1")}>渡した内容</p>
@@ -108,10 +108,10 @@ export function ToolCall({
               {request}
             </pre>
           </div>
-          <div className="bg-foreground/[0.06] mx-3.5 h-px" />
+          <div className="bg-border mx-3.5 h-px" />
           <div className="px-3.5 pt-2 pb-2.5">
             <p className={cn(mono, "text-muted-foreground mb-1")}>結果</p>
-            <pre className="text-foreground/90 max-h-80 overflow-y-auto font-mono break-words whitespace-pre-wrap">
+            <pre className="text-foreground max-h-80 overflow-y-auto font-mono break-words whitespace-pre-wrap">
               {result}
             </pre>
           </div>

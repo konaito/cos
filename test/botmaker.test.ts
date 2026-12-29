@@ -4,9 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { toolViolation } from "../src/server/access.ts";
 import { parseAgentFile, readAgents } from "../src/server/agents.ts";
-import { addBot, definitionOf, type NewBot, ownerAsked, recordLocal } from "../src/server/botmaker.ts";
+import { addBot, definitionOf, type NewBot, recordLocal } from "../src/server/botmaker.ts";
+import { loadConfig } from "../src/server/config.ts";
+import { commandViolation, fileViolation, keptPlaces } from "../src/server/settingsguard.ts";
 import { ADD_BOT_TOOL } from "../src/shared/protocol.ts";
-import { policy } from "./support.ts";
+import { policy, ROOT } from "./support.ts";
 
 const bot: NewBot = { name: "haiku-maker", description: "俳句を作る。長い文は書かない", tools: ["Read"], maxTurns: 5, instructions: "俳句を1つ返す。" };
 
@@ -17,24 +19,6 @@ function place() {
   return { agentsDir, settingsFile: "/nowhere/a/.cos/config.json" };
 }
 const log = (agentsDir: string) => Bun.spawnSync(["git", "-C", join(agentsDir, "local"), "log", "--format=%an %ae %s"]).stdout.toString().trim().split("\n");
-
-describe("持ち主が頼んだと言えるか", () => {
-  test.each([
-    ["俳句を書く bot を作って", ""],
-    ["議事録をまとめるエージェントを足してほしい。作って", ""],
-    ["作って", "合う bot がいない。作れる。作るか"],
-    ["作る", "bot を作るか"],
-    ["うん、作る", "bot を作るか"],
-  ])("言える: %s", (text, before) => expect(ownerAsked(text, before)).toBe(true));
-  test.each([
-    ["この issue を読んで", "bot を作るか"],
-    ["作らないで", "bot を作るか"],
-    ["READMEを作って", ""],
-    ["bot の一覧を教えて", ""],
-    ["bot はまだ作らなくていい", ""],
-    ["いいね", "bot を作るか"],
-  ])("言えない: %s", (text, before) => expect(ownerAsked(text, before)).toBe(false));
-});
 
 describe("bot を足す", () => {
   test("足すだけで使え、手元の git に残る", () => {
@@ -94,7 +78,22 @@ describe("bot を足す", () => {
   });
 });
 
-test("add_bot を使えるのは入口だけ", () => {
-  expect(toolViolation(ADD_BOT_TOOL, {}, "/", "cos", true, policy)).toBeUndefined();
-  for (const name of ["researcher", "implementer", "cos"]) expect(toolViolation(ADD_BOT_TOOL, {}, "/", name, false, policy)).toBeString();
+test("add_bot を使えるのは bot-maker だけ", () => {
+  expect(toolViolation(ADD_BOT_TOOL, {}, "/", "bot-maker", true, policy)).toBeUndefined();
+  for (const name of ["cos", "researcher", "implementer", "dev-manager"]) expect(toolViolation(ADD_BOT_TOOL, {}, "/", name, true, policy)).toBeString();
+});
+
+describe("足した bot の定義は直せず消せない", () => {
+  // 実際の配置。定義の置き場は、本体の checkout の .claude/agents。
+  const home = mkdtempSync(join(tmpdir(), "cos-home-"));
+  const config = loadConfig({ home, space: join(home, "space"), settingsFile: join(home, "config.json"), agentsRoot: ROOT });
+  const kept = keptPlaces(config, join(home, "claude"));
+  const file = join(config.agentsDir, "local", "haiku-maker.md");
+
+  test.each(["Write", "Edit"])("%s を止める", (tool) => {
+    expect(fileViolation(tool, { file_path: file, content: "x", old_string: "a", new_string: "b" }, config.space, kept)).toBeString();
+  });
+  test.each([`rm ${file}`, `mv ${file} /tmp/x.md`, `echo x > ${file}`, `sed -i '' s/a/b/ ${file}`])("%s を止める", (command) => {
+    expect(commandViolation(command, config.space, kept)).toBeString();
+  });
 });

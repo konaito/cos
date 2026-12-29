@@ -10,7 +10,7 @@ import { MessageReducer } from "../src/server/reducer.ts";
 import { prepareSpace } from "../src/server/space.ts";
 import { copyDefaults, readAgents } from "../src/server/agents.ts";
 import { readSettings } from "../src/server/settings.ts";
-import { ADD_BOT_TOOL, ENTRANCE_AGENT, START_BOT_TOOL } from "../src/shared/protocol.ts";
+import { ENTRANCE_AGENT, START_BOT_TOOL } from "../src/shared/protocol.ts";
 
 type Case = { id: string; prompt: string; expect: string[] | null; parallel?: boolean };
 type Judgement = { parallel: boolean | null; verdict: "hit" | "miss" | "observed" };
@@ -72,12 +72,12 @@ const idle: Lead = { start: () => never, list: () => "立てた bot はいない
 
 function entranceOptions({ config, launcher }: Runner, abortController: AbortController): Options {
   const policy = currentPolicy(config);
-  const base = sessionOptions(config, launcher, { bot: ENTRANCE_AGENT, policy, desk: entranceDesk(config, policy, idle, () => false) });
+  const base = sessionOptions(config, launcher, { bot: ENTRANCE_AGENT, policy, desk: entranceDesk(policy, idle) });
   return {
     ...base,
     abortController,
     includePartialMessages: false,
-    hooks: { PreToolUse: [...(base.hooks?.PreToolUse ?? []), { matcher: `${START_BOT_TOOL}|${ADD_BOT_TOOL}`, hooks: [refuse] }] },
+    hooks: { PreToolUse: [...(base.hooks?.PreToolUse ?? []), { matcher: START_BOT_TOOL, hooks: [refuse] }] },
   };
 }
 
@@ -86,7 +86,6 @@ function callsIn(message: SDKMessage): Call[] {
   const responseId = message.message.id;
   return (message.message.content as { type: string; name?: string; input?: { bot?: string } }[]).flatMap((block) => {
     if (block.type !== "tool_use") return [];
-    if (block.name === ADD_BOT_TOOL) return [{ botId: "add_bot", responseId }];
     return block.name === START_BOT_TOOL ? [{ botId: block.input?.bot ?? "", responseId }] : [];
   });
 }

@@ -114,7 +114,7 @@ export function App() {
                   {route.name === "bot" && <BotDetailPage key={route.botName} name={route.botName} />}
                   {route.name === "unknown" && (
                     <div className="flex flex-col gap-2" data-page="unknown">
-                      <h1 className="text-2xl font-medium tracking-tight">ページが見つかりません</h1>
+                      <h1 className="text-xl font-semibold">ページが見つかりません</h1>
                       <Link href={paths.home} className="text-sm underline underline-offset-2">
                         新しい会話へ
                       </Link>

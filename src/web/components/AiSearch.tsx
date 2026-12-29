@@ -17,7 +17,7 @@ export const AiSearch: FC<{ state: AiSearchState | undefined; onRun: () => void;
 
   return (
     <div ref={root} data-slot="aui_thread-list-ai" data-state={status} className="flex flex-col gap-0.5 pt-2">
-      <Button variant="ghost" data-testid="ai-search" disabled={state?.phase === "loading"} onClick={onRun} className="hover:bg-muted h-8 w-full justify-start gap-2 rounded-md px-2.5 text-sm font-normal">
+      <Button variant="ghost" data-testid="ai-search" disabled={state?.phase === "loading"} onClick={onRun} className="h-8 w-full justify-start gap-2 rounded-md px-2.5 text-sm font-normal">
         <SparklesIcon className="size-4 shrink-0" />
         AI で探す（Enter）
       </Button>
@@ -36,7 +36,8 @@ export const AiSearch: FC<{ state: AiSearchState | undefined; onRun: () => void;
           data-slot="aui_thread-list-ai-item"
           data-ai-result={hit.id}
           aria-current={hit.id === activeId ? "page" : undefined}
-          className="hover:bg-muted aria-[current=page]:bg-sidebar-active focus-visible:ring-ring/50 flex flex-col rounded-md px-2.5 py-1.5 outline-none focus-visible:ring-1"
+          data-active={hit.id === activeId ? "true" : undefined}
+          className="hover:bg-accent data-active:selected-marker data-active:hover:bg-sidebar-active flex flex-col rounded-md px-2.5 py-1.5"
         >
           <span className="truncate text-sm">{titles.get(hit.id)}</span>
           {hit.reason && <span className="text-muted-foreground line-clamp-2 text-xs">{hit.reason}</span>}

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Button } from "@/components/ui/button";
 import type { Permit } from "../../shared/protocol.ts";
 import { Notice } from "../components/Notice.tsx";
 import { api } from "../lib/api.ts";
@@ -13,12 +14,12 @@ export function PermitCard({ permit, onDecide }: { permit: Permit; onDecide: (al
       <pre className="mt-1 max-h-32 overflow-auto text-xs break-all whitespace-pre-wrap">{permit.command}</pre>
       <p className="mt-1 text-xs break-all">場所: {permit.cwd}</p>
       <div className="mt-2 flex gap-2">
-        <button type="button" className="rounded-md border px-3 py-1 text-sm" data-testid="permit-allow" onClick={() => onDecide(true)}>
+        <Button type="button" variant="outline" size="sm" className="text-destructive hover:text-destructive" data-testid="permit-allow" onClick={() => onDecide(true)}>
           1回だけ許可
-        </button>
-        <button type="button" className="rounded-md border px-3 py-1 text-sm" data-testid="permit-deny" onClick={() => onDecide(false)}>
+        </Button>
+        <Button type="button" variant="outline" size="sm" data-testid="permit-deny" onClick={() => onDecide(false)}>
           許可しない
-        </button>
+        </Button>
       </div>
     </Notice>
   );

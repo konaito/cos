@@ -5,21 +5,20 @@ import { useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { useIsomorphicLayoutEffect } from "../utils/useIsomorphicLayoutEffect";
 
-export const paper = "bg-background border border-border/60 dark:bg-popover";
+export const paper = "bg-card border border-border";
 
-export const floating = "bg-background border border-border/60 dark:bg-popover";
+export const floating = "bg-popover border border-border";
 
-export const field =
-  "bg-foreground/[0.04] forced-colors:border dark:bg-foreground/[0.06]";
+export const field = "bg-muted border border-border";
 
 export const fieldInteractive =
-  "bg-foreground/[0.04] transition-colors hover:bg-foreground/[0.07] forced-colors:border dark:bg-foreground/[0.06] dark:hover:bg-foreground/[0.09]";
+  "bg-muted transition-colors hover:bg-accent forced-colors:border";
 
 export const pressable =
   "transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.96] motion-reduce:transition-none";
 
 export const ghostButton =
-  "flex items-center justify-center rounded-full text-muted-foreground outline-hidden transition-[background-color,color,scale] duration-150 hover:bg-foreground/[0.06] hover:text-foreground/90 active:scale-[0.96] focus-visible:ring-1 focus-visible:ring-foreground/20 motion-reduce:transition-none dark:hover:bg-foreground/[0.09]";
+  "flex items-center justify-center rounded-full text-muted-foreground outline-hidden transition-[background-color,color,scale] duration-150 hover:bg-accent hover:text-foreground active:scale-[0.96] motion-reduce:transition-none";
 
 export const inkButton =
   "bg-foreground text-background transition-[opacity,scale] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:opacity-90 active:scale-[0.96] motion-reduce:transition-none forced-colors:border";
@@ -42,9 +41,9 @@ export const labelSwapOut =
 export const collapsePanel =
   "overflow-hidden ease-[cubic-bezier(0.32,0.72,0,1)] data-open:animate-collapsible-down data-closed:animate-collapsible-up data-closed:fill-mode-forwards motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none";
 
-export const live = "text-blue-500 dark:text-blue-400";
+export const live = "text-link";
 
-export const mono = "font-mono text-[11px] tracking-tight";
+export const mono = "font-mono text-xs tracking-tight";
 
 export function ShimmerLabel({
   active = true,

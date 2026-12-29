@@ -6,7 +6,7 @@ import type { BotSummary } from "../../shared/protocol.ts";
 import { formatDateTime } from "../lib/format.ts";
 import { Link, paths } from "../lib/router.tsx";
 
-export const chip = cn(mono, "bg-foreground/[0.06] text-foreground/70 rounded-md px-1.5 py-0.5");
+export const chip = cn(mono, "bg-secondary text-muted-foreground rounded-md px-1.5 py-0.5");
 
 function Tag({ children }: { children: ReactNode }) {
   return <span className="bg-secondary text-secondary-foreground rounded-md px-1.5 py-0.5 text-xs font-normal">{children}</span>;
@@ -37,9 +37,9 @@ function RunningJobs({ bot }: { bot: BotSummary }) {
     <Link
       key={`${job.conversationId}/${job.jobId}`}
       href={paths.conversation(job.conversationId, job.jobId)}
-      className="hover:text-foreground/80 flex items-center gap-2 text-sm"
+      className="hover:text-link flex items-center gap-2 rounded-md text-sm"
     >
-      <Loader2Icon aria-hidden className="size-3.5 shrink-0 animate-spin text-blue-500 motion-reduce:animate-none" />
+      <Loader2Icon aria-hidden className="size-3.5 shrink-0 animate-spin text-link motion-reduce:animate-none" />
       <span className="truncate">{job.description}</span>
     </Link>
   ));
@@ -95,7 +95,7 @@ export function BotOverview({ bot }: { bot: BotSummary }) {
   return (
     <>
       <RunningJobs bot={bot} />
-      <p className="text-foreground/80 text-sm leading-relaxed">{bot.description || "説明がありません"}</p>
+      <p className="text-sm leading-relaxed">{bot.description || "説明がありません"}</p>
       <SkipReason bot={bot} />
       <Clash bot={bot} />
       <Facts bot={bot} />

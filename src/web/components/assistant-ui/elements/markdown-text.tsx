@@ -93,7 +93,7 @@ const CodeHeader: FC<CodeHeaderProps> = ({ language, code }) => {
   };
 
   return (
-    <div className="aui-code-header-root border-border/50 bg-muted/50 mt-3 flex items-center justify-between rounded-t-xl border border-b-0 px-3.5 py-1.5 text-xs">
+    <div className="aui-code-header-root bg-muted mt-3 flex items-center justify-between rounded-t-xl border border-b-0 px-3.5 py-1.5 text-xs">
       <span className="aui-code-header-language text-muted-foreground font-medium lowercase">
         {language}
       </span>
@@ -122,7 +122,7 @@ const defaultComponents = memoizeMarkdownComponents({
   h2: ({ className, ...props }) => (
     <h2
       className={cn(
-        "aui-md-h2 mt-5 mb-2 scroll-m-20 text-lg font-semibold first:mt-0 last:mb-0",
+        "aui-md-h2 mt-5 mb-2 scroll-m-20 border-b pb-1 text-base font-semibold first:mt-0 last:mb-0",
         className,
       )}
       {...props}
@@ -140,7 +140,7 @@ const defaultComponents = memoizeMarkdownComponents({
   h4: ({ className, ...props }) => (
     <h4
       className={cn(
-        "aui-md-h4 mt-3.5 mb-1 scroll-m-20 text-base font-medium first:mt-0 last:mb-0",
+        "aui-md-h4 mt-3.5 mb-1 scroll-m-20 text-sm font-semibold first:mt-0 last:mb-0",
         className,
       )}
       {...props}
@@ -179,7 +179,7 @@ const defaultComponents = memoizeMarkdownComponents({
       target="_blank"
       rel="noreferrer noopener"
       className={cn(
-        "aui-md-a text-primary hover:text-primary/80 underline underline-offset-2",
+        "aui-md-a text-link underline underline-offset-2",
         className,
       )}
       {...props}
@@ -188,7 +188,7 @@ const defaultComponents = memoizeMarkdownComponents({
   blockquote: ({ className, ...props }) => (
     <blockquote
       className={cn(
-        "aui-md-blockquote border-muted-foreground/30 text-muted-foreground my-3 border-s-2 ps-4",
+        "aui-md-blockquote border-border text-muted-foreground my-3 border-s-2 ps-4",
         className,
       )}
       {...props}
@@ -214,7 +214,7 @@ const defaultComponents = memoizeMarkdownComponents({
   ),
   hr: ({ className, ...props }) => (
     <hr
-      className={cn("aui-md-hr border-muted-foreground/20 my-3", className)}
+      className={cn("aui-md-hr my-3", className)}
       {...props}
     />
   ),
@@ -241,7 +241,7 @@ const defaultComponents = memoizeMarkdownComponents({
   td: ({ className, ...props }) => (
     <td
       className={cn(
-        "aui-md-td border-muted-foreground/20 border-s border-b px-3 py-1.5 text-start last:border-e [[align=center]]:text-center [[align=right]]:text-right",
+        "aui-md-td border-s border-b px-3 py-1.5 text-start last:border-e [[align=center]]:text-center [[align=right]]:text-right",
         className,
       )}
       {...props}
@@ -274,7 +274,7 @@ const defaultComponents = memoizeMarkdownComponents({
   pre: ({ className, ...props }) => (
     <pre
       className={cn(
-        "aui-md-pre border-border/50 bg-muted/30 overflow-x-auto rounded-t-none rounded-b-xl border border-t-0 p-3.5 text-[13px] leading-relaxed",
+        "aui-md-pre bg-muted overflow-x-auto rounded-t-none rounded-b-xl border border-t-0 p-3.5 text-xs leading-relaxed",
         className,
       )}
       {...props}
@@ -289,7 +289,7 @@ const defaultComponents = memoizeMarkdownComponents({
         href={href}
         target="_blank"
         rel="noreferrer noopener"
-        className="aui-md-img-placeholder border-border/60 text-muted-foreground hover:bg-muted/50 inline-flex max-w-full items-center gap-1.5 rounded-md border px-2 py-1 align-middle text-xs"
+        className="aui-md-img-placeholder text-muted-foreground hover:bg-accent inline-flex max-w-full items-center gap-1.5 rounded-md border px-2 py-1 align-middle text-xs"
       >
         <ImageIcon aria-hidden className="size-3.5 shrink-0" />
         <span className="truncate">{alt || href || "画像"}</span>
@@ -302,7 +302,7 @@ const defaultComponents = memoizeMarkdownComponents({
       <code
         className={cn(
           !isCodeBlock &&
-            "aui-md-inline-code bg-muted rounded-md px-1.5 py-0.5 font-mono text-[0.85em]",
+            "aui-md-inline-code bg-secondary rounded-md px-1.5 py-0.5 font-mono text-[0.9285em]",
           className,
         )}
         {...props}

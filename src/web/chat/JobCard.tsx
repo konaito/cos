@@ -3,7 +3,7 @@ import { TaskCard, type TaskCardState } from "@/components/assistant-ui/elements
 import { firstLine, formatDuration, formatEstimate, STATUS_LABEL } from "../lib/format.ts";
 import { Link, paths } from "../lib/router.tsx";
 import { useNow } from "../lib/useResource.ts";
-import { childJobs, elapsedOf, hasJob, type Job, type JobStatus } from "../model/jobs.ts";
+import { childJobs, elapsedOf, hasJob, runningJobStepsFirst, type Job, type JobStatus } from "../model/jobs.ts";
 import { LiveActivity } from "./LiveActivity.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { Section } from "./Section.tsx";
@@ -53,8 +53,8 @@ function Transcript({ job, running }: { job: Job; running: boolean }) {
   }
   return (
     <ol className="flex flex-col gap-1.5 text-sm">
-      {job.steps.map((step) => (
-        <li key={step.seq}>
+      {runningJobStepsFirst(job.steps).map((step) => (
+        <li key={step.kind === "job" ? step.job.jobId : step.seq}>
           {step.kind === "tool" ? (
             <ToolStepView step={step} running={running} />
           ) : step.kind === "job" ? (
@@ -92,7 +92,7 @@ function useJobOpen(job: Job) {
 function Reply({ job, running }: { job: Job; running: boolean }) {
   if (running) {
     return (
-      <p data-part="reply" data-pending="true" className="text-muted-foreground ps-5.5 text-[13.5px]">
+      <p data-part="reply" data-pending="true" className="text-muted-foreground ps-5.5 text-sm">
         報告はまだ届いていません
       </p>
     );
@@ -127,7 +127,7 @@ export function JobCard({ job }: { job: Job }) {
       <RunningChildren job={job} />
     </>
   ) : (
-    summary !== "" && <p className="line-clamp-4 text-[13px] break-words">{summary}</p>
+    summary !== "" && <p className="line-clamp-4 text-xs break-words">{summary}</p>
   );
 
   return (
