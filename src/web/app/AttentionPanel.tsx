@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from "react";
-import { AttentionMark } from "@/components/AttentionMark";
+import { ATTENTION_NAME, AttentionMark } from "@/components/AttentionMark";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { ATTENTION_LABEL, type AttentionItem, type AttentionKind } from "../../shared/attention.ts";
+import type { AttentionItem, AttentionKind } from "../../shared/attention.ts";
 import type { ServerState } from "../../shared/protocol.ts";
 import { LimitBanner } from "../chat/LimitBanner.tsx";
 import { Notice } from "../components/Notice.tsx";
@@ -49,7 +49,7 @@ export function AttentionPanel({ summary, limit, open, onOpenChange, onAcked }: 
             </Group>
           )}
           {older.map(({ kind, items: group }) => (
-            <Group key={kind} name={kind} mark={kind} title={ATTENTION_LABEL[kind]} count={group.length}>
+            <Group key={kind} name={kind} mark={kind} title={ATTENTION_NAME[kind]} count={group.length}>
               {group.map((item) => (
                 <Row key={item.key} item={item} onNavigate={close} onAcked={onAcked} />
               ))}
@@ -74,7 +74,7 @@ function Group({ name, mark, title, count, children }: { name: string; mark?: At
   );
 }
 
-// リンクを開いただけでは消さない。消すのは、仕事が片付くか、ここのボタンだけ。
+// 未読は、会話の末尾を見ると消える。ほかは仕事が残っている印なので、片付くか、ここのボタンで消す。
 function Row({ item, showKind, onNavigate, onAcked }: { item: AttentionItem; showKind?: boolean; onNavigate: () => void; onAcked: () => void }) {
   const [failed, setFailed] = useState(false);
   const ack = () => {
@@ -89,7 +89,7 @@ function Row({ item, showKind, onNavigate, onAcked }: { item: AttentionItem; sho
       {showKind && (
         <p className="flex items-center gap-1.5 text-xs">
           <AttentionMark kind={item.kind} />
-          {ATTENTION_LABEL[item.kind]}
+          {ATTENTION_NAME[item.kind]}
         </p>
       )}
       <p className="text-muted-foreground line-clamp-3 break-words">{item.text}</p>
@@ -102,9 +102,11 @@ function Row({ item, showKind, onNavigate, onAcked }: { item: AttentionItem; sho
             PR を開く
           </a>
         )}
-        <Button variant="outline" size="sm" data-testid="attention-ack" className="ms-auto" onClick={ack}>
-          対応済みにする
-        </Button>
+        {item.kind !== "review" && (
+          <Button variant="outline" size="sm" data-testid="attention-ack" className="ms-auto" onClick={ack}>
+            対応済みにする
+          </Button>
+        )}
       </div>
       {failed && (
         <p role="alert" data-part="attention-ack-error" className="text-destructive text-xs">

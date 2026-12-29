@@ -2,6 +2,7 @@ import { AssistantRuntimeProvider, useExternalStoreRuntime } from "@assistant-ui
 import { useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { Thread, ThreadWelcome } from "@/components/assistant-ui/elements/thread.aui";
+import type { AttentionItem } from "../../shared/attention.ts";
 import type { ServerState } from "../../shared/protocol.ts";
 import { Notice } from "../components/Notice.tsx";
 import { useLocation } from "../lib/router.tsx";
@@ -21,6 +22,7 @@ import { StopButton } from "./StopButton.tsx";
 import { useAttaching } from "./useAttaching.ts";
 import { useChatScreen } from "./useChatScreen.ts";
 import { useDraftKeeping } from "./useDraftKeeping.ts";
+import { useMarkRead } from "./useMarkRead.ts";
 import { useOutgoing } from "./useOutgoing.ts";
 import { useStopping } from "./useStopping.ts";
 import { WaitingNote } from "./WaitingNote.tsx";
@@ -33,12 +35,16 @@ type ChatViewProps = {
   onActivity: () => void;
   // bot の稼働を出す右のバー。
   botBar: { host: HTMLElement | null; report: (conversationId: string | undefined) => void };
+  // この会話の未読。末尾が画面に出たら消して、onRead を呼ぶ。
+  unread?: AttentionItem;
+  onRead: () => void;
 };
 
-export function ChatView({ id, serverLimit, onActivity, botBar }: ChatViewProps) {
+export function ChatView({ id, serverLimit, onActivity, botBar, unread, onRead }: ChatViewProps) {
   const snapshot = useConversation(id);
   const { hash } = useLocation();
   const { timeline } = snapshot;
+  useMarkRead(unread, timeline.finishedAt, onRead);
   const status = conversationStatus(timeline);
   const run = lastRun(timeline);
   const runningJobs = runningJobsOf(timeline);

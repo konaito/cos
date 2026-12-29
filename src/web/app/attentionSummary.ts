@@ -1,4 +1,5 @@
-import { ATTENTION_KINDS, ATTENTION_LABEL, isFresh, type AttentionItem, type AttentionKind, type AttentionState } from "../../shared/attention.ts";
+import { ATTENTION_KINDS, isFresh, type AttentionItem, type AttentionKind, type AttentionState } from "../../shared/attention.ts";
+import { ATTENTION_NAME } from "../components/AttentionMark.tsx";
 import type { Resource } from "../lib/useResource.ts";
 
 export type AttentionSummary = {
@@ -23,7 +24,7 @@ export function summarizeAttention({ data, reason }: Pick<Resource<AttentionStat
   const bots = running?.bots ?? 0;
   const label = [
     unsure ? "対応待ちを確かめられません" : data ? `対応待ち${items.length}件` : "対応待ちを読み込み中",
-    ...counts.map(([kind, count]) => `${ATTENTION_LABEL[kind]}${count}件`),
+    ...counts.map(([kind, count]) => `${ATTENTION_NAME[kind]}${count}件`),
     fresh.length > 0 ? `この24時間に${fresh.length}件` : "",
     bots > 0 ? `全体で${bots}体のbotが実行中` : "",
   ]
