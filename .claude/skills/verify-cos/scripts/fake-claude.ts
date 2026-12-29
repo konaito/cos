@@ -391,7 +391,7 @@ function receive(input: Message): void {
   } else if (input.type === "control_request") {
     const request = input.request as { subtype: string; hooks?: Record<string, HookMatcher[]> };
     if (request.subtype === "initialize") hooks = request.hooks ?? {};
-    out({ type: "control_response", response: { subtype: "success", request_id: input.request_id, response: { hook_on_failure_supported: true, models: MODELS } } });
+    out({ type: "control_response", response: { subtype: "success", request_id: input.request_id, response: { hook_on_failure_supported: true, settings_applied: true, models: MODELS } } });
   } else if (input.type === "user") {
     inbox.push({ uuid: String(input.uuid), text: textOf(input) });
     wakeInbox();
