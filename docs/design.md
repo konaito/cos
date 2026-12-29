@@ -486,6 +486,7 @@ worktree（`<本体>.wt/`）は入りません。`add_bot`はサーバーが書�
 - hookは最大9分待ちます。待っている間に押すと、その呼び出しがそのまま通ります。過ぎた後に押すと、同じbotの、同じ場所の、同じコマンドが、1時間以内に1回だけ通ります
 - 許可待ちと許可は、サーバーのメモリにだけ置きます。立て直すと消えます
 - 押す要求は、手元の`Host`と`Origin`、`Sec-Fetch-Site`に加えて、つないできたプロセスを確かめ、ブラウザとCoSのアプリだけを通します（`commandcaller.ts`）。botが見出しを偽ったcurlでは押せません
+- ほかのサイトが画面を枠に埋めて押させることは、「入口の守り」の`frame-ancestors 'none'`で止めます
 - 作業用のフォルダの削除、privateのリポジトリの作成、ふつうのpushは止めません
 - 名前の終わりが`dry`か`dry-run`のスクリプト（`deploy:dry`など）は、試し実行とみなして止めません。中身は確かめません
 - 柵を掛けたbotのpublicの作成は`publicguard.ts`が断るので、許可を待たせません。入口のCoSは別で、押せば通ります
@@ -563,6 +564,7 @@ CoSに掛かるhookは、次のものを止めません。
 | --- | --- | --- |
 | Host | `127.0.0.1`か`localhost`だけ | DNS rebinding |
 | `Origin`と`Sec-Fetch-Site` | 同じOriginの画面からの要求 | 持ち主のブラウザで開いたほかのサイト |
+| 枠への埋め込み（`http.ts`） | 応答の`frame-ancestors 'none'`で、画面を枠に入れさせない | 画面を枠に埋めて再生ボタンを押させるサイト |
 | 接続元のプロセス（`commandcaller.ts`） | 接続の相手を`lsof`で調べ、サーバーの子孫でないこと、実行ファイルが`/Applications`のブラウザ（Chrome、Edge、Brave、Arc、Dia、Firefox、Zenなど）か、SafariかCoSのアプリ（`local.cos.mac`）のWebKitの通信プロセスであること、自動操作の指定（`-headless`、`--remote-debugging-port`など。`-`が1つでも2つでも）が無いこと。分からなければ断る | botの`curl`やスクリプト、`agent-browser`などで起こした自動操作のブラウザ、ほかのOSユーザー |
 | 中身（`conversations.ts`） | 画面は本文の番号とブロックの位置を指定し、サーバーは読み込んである控えのCoSの本文から取り出して動かす。画面が送る中身は、一致の確かめにだけ使う | 任意の文字列、botの報告や持ち主の文のブロック |
 
