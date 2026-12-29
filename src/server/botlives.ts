@@ -81,7 +81,6 @@ export class BotLives {
   async #live(member: Member, life: Life): Promise<void> {
     const { record } = member;
     const { signal } = life.abort;
-    const timer = setTimeout(() => life.abort.abort("timeout"), this.config.timeoutMs);
     const ending: Ending = { status: "done", detail: "", text: "" };
     const cut = (status: RunStatus, detail: string) => Object.assign(ending, { status, detail });
     try {
@@ -114,10 +113,7 @@ export class BotLives {
       }
     } catch (error) {
       if (!signal.aborted) cut("error", String(error));
-      else if (signal.reason === "timeout") cut("timeout", "時間の上限に達したので止めた");
       else cut("aborted", "止められた");
-    } finally {
-      clearTimeout(timer);
     }
     await this.#retire(member, life, ending);
   }

@@ -26,7 +26,7 @@ const PR_URL = /https:\/\/github\.com\/([\w.-]+)\/[\w.-]+\/pull\/\d+/g;
 const PR_CREATE = /\bgh\s+pr\s+create\b/;
 const WORKTREE_ADD = /\bgit\b[^\n;&|]*\bworktree\s+add\b([^\n;&|]*)/g;
 const WORKTREE_PATH = /[^\s"'=]+\.wt\/[^\s"']+/;
-// 返事の無いコマンドは、時間の上限までに終わったことにする。
+// 返事の無いコマンドは、Bash の時間の上限（最長10分）までに終わったことにする。
 const UNANSWERED_MS = 10 * 60_000;
 
 // git worktree add の引数から、作る先とブランチを読む。

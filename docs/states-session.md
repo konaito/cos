@@ -25,7 +25,7 @@ CoSとbot（下のワーカーを含む）の1回の番は、同じ`runTurn`（`
 | `startup_failure_reason`（`SDKStartupFailureReason`の全部） | 理由の名前と`errors`を詳細に出す。種類ごとの案内はしない | 対応済み（テストあり: R） |
 | `terminal_reason`が`completed`以外の`success`（`blocking_limit`、`rapid_refill_breaker`、`prompt_too_long`、`image_error`、`model_error`、`api_error`、`malformed_tool_use_exhausted`、`stop_hook_prevented`、`hook_stopped`、`tool_deferred`、`tool_deferred_unavailable`、`conversation_ended`、`budget_exhausted`、`five_hour_line_reached`、`structured_output_retry_exhausted`、`turn_setup_failed`） | 以前は`done`。理由を書いたエラーにする | 対応済み（テストあり: R） |
 | `terminal_reason`が`max_turns` | ターン数の上限 | 対応済み（テストあり: R） |
-| `terminal_reason`が`aborted_streaming`、`aborted_tools` | こちらから止めたときに出る。止めた理由（`aborted`か`timeout`）で上書きする | 対応済み（テストあり: T） |
+| `terminal_reason`が`aborted_streaming`、`aborted_tools` | こちらから止めたときに出る。`aborted`で上書きする | 対応済み（テストあり: T） |
 | `terminal_reason`が`background_requested` | ターミナルの操作で出る値 | 未対応（こちらからは起こせない。`done`のまま） |
 | `permission_denials` | 断った呼び出しは、道具の失敗の結果として画面に出ている | 対応済み（テストなし、表示は道具の結果と同じ道） |
 | 1回の起動でresultが2回 | ターン数を足し、失敗は後の成功で消さない | 対応済み（テストなし、今回変えていない） |
@@ -109,14 +109,14 @@ CoSとbot（下のワーカーを含む）の1回の番は、同じ`runTurn`（`
 | 状態 | 扱い | 判定 |
 | --- | --- | --- |
 | 持ち主の停止、`stop_bot` | `aborted` | 対応済み（テストあり: `crew.test.ts`、C） |
-| 時間の上限 | `timeout` | 対応済み（テストあり: `crew.test.ts`） |
+| 長く動き続ける | 経過時間では止めない。`timeout`は前の版の記録にだけある | 対応済み（テストあり: `crew.test.ts`） |
 | 止めても流れが閉じない | 以前は終わらないまま。10秒で見切る。残ったプロセスは、次にサーバーを立てたときに止める | 対応済み（テストあり: T。プロセスを強制で止める所は未対応で、`processes.ts`の担当） |
 | claudeの異常終了（終了コード、シグナル）、起動の失敗 | 例外の文とstderrの末尾を持つエラー | 対応済み（テストあり: T） |
 | resultの無いまま流れが閉じる | エラー。渡した文は読まれていない扱い | 対応済み（テストあり: T） |
 | エラーのresultの後にSDKが投げる | resultの中身を残す | 対応済み（テストあり: T） |
 | 流れている途中で止まる、切れる | 以前は画面から消えた。流れた分を発言として記録する | 対応済み（テストあり: R、T） |
 | APIの接続が切れる、返らない | Claude Codeの再試行と時間切れに任せる（`API_TIMEOUT_MS`など。[errors](https://code.claude.com/docs/en/errors)の「Automatic retries」） | 対応済み（テストなし、Claude Codeの中の動き） |
-| 何も届かないまま固まる | 時間の上限（既定90分）で止まる | 未対応（もっと早く見つける仕組みは無い。長い道具の実行と見分けられない） |
+| 何も届かないまま固まる | 持ち主が停止ボタンか`stop_bot`で止めるまで、動いている扱いのまま | 未対応（自動で見つける仕組みは無い。長い道具の実行と見分けられない） |
 
 ## resumeとMCP
 
@@ -145,7 +145,7 @@ CoSとbot（下のワーカーを含む）の1回の番は、同じ`runTurn`（`
 | botの終わり際に指示が届く | 続きから動かす。始められないときは、前の報告と届いていない数を添えて、頼んだ側に知らせる | 対応済み（テストあり: C） |
 | 返事の後始末で例外（控えを保存できないなど） | 以前は処理されない例外。記録して待つ | 対応済み（テストあり: C） |
 | 止まったbotに届いていない指示 | 読まれなかった分も数えて知らせる | 対応済み（テストあり: C） |
-| 同時の数の空き待ちで止める、時間切れ | 待ちから外す | 対応済み（テストあり: `slots.test.ts`、C） |
+| 同時の数の空き待ちで止める | 待ちから外す | 対応済み（テストあり: `slots.test.ts`、C） |
 | 会話のログを書けない | `EventLog`の側 | 未対応（`events.ts`の担当の範囲） |
 
 ## 確かめられていない範囲

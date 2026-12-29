@@ -71,7 +71,6 @@ function spawnServer({ agentsRoot, home, settingsFile }: Place, port: number, en
       COS_AGENTS_ROOT: agentsRoot,
       COS_PORT: String(port),
       COS_MODEL: process.env.COS_MODEL ?? "haiku",
-      COS_TIMEOUT_MIN: process.env.COS_TIMEOUT_MIN ?? "5",
       ...env,
     },
     stdout: "ignore",

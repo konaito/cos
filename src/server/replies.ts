@@ -159,7 +159,6 @@ export class Replies {
   async #reply(cause: Cause, abort: AbortController): Promise<void> {
     const started = Date.now();
     const draft = this.#gather(cause);
-    const timer = setTimeout(() => abort.abort("timeout"), this.config.timeoutMs);
     let result: Result;
     try {
       const policy = this.turns.prepare();
@@ -180,8 +179,6 @@ export class Replies {
       result = { ...result, unread: result.unread.filter((unread) => unread !== update) };
     } catch (error) {
       result = { status: "error", detail: String(error), unread: draft.letters };
-    } finally {
-      clearTimeout(timer);
     }
     this.#conclude(draft, result, Date.now() - started);
   }
