@@ -1,5 +1,5 @@
 import type { AckRequest } from "../shared/attention.ts";
-import type { CancelMessageResponse, ModelChoice, SendMessageRequest, SendMessageResponse, StopRequest, StopResponse } from "../shared/protocol.ts";
+import type { CancelMessageResponse, ModelChoice, RunCommandRequest, RunCommandResponse, SendMessageRequest, SendMessageResponse, StopRequest, StopResponse } from "../shared/protocol.ts";
 import type { App } from "./app.ts";
 import { toolDetail } from "./brief.ts";
 import { imageFile } from "./images.ts";
@@ -8,7 +8,7 @@ import { workImage } from "./workimage.ts";
 import { workRoot } from "./workplace.ts";
 
 // /api の1つの要求。path は /api より後ろを / で分けた物。
-type Call = { app: App; request: Request; url: URL; path: string[] };
+type Call = { app: App; request: Request; url: URL; path: string[]; clientPort?: number };
 
 export function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -144,10 +144,37 @@ async function chooseModel(app: App, body: ModelChoice | null | undefined): Prom
   }
 }
 
-async function writeConversation({ app, request, path }: Call): Promise<Response> {
+// コマンドを動かす口は、手元の画面だけ。公開の Host からは通さず、ブラウザ自身が付ける見出しと、つないできたプロセスを確かめる。
+async function refusedCommand({ app, request, clientPort }: Call): Promise<string | undefined> {
+  const { port } = app.config;
+  const host = request.headers.get("host");
+  if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) return "コマンドは、サーバーの Mac で開いた画面からだけ動かせる";
+  if (request.headers.get("origin") !== `http://${host}` || request.headers.get("sec-fetch-site") !== "same-origin") return "この画面の操作ではないので動かせない";
+  return app.commandCaller(clientPort);
+}
+
+async function writeCommand(call: Call): Promise<Response> {
+  const { app, request, path } = call;
+  const [, id, , commandId, action] = path;
+  const refused = await refusedCommand(call);
+  if (refused) return json({ error: refused }, 403);
+  if (!commandId) {
+    const body = await bodyOf<RunCommandRequest>(request);
+    if (!Number.isInteger(body?.textSeq) || !Number.isInteger(body?.offset) || typeof body?.code !== "string") return json({ error: "textSeq、offset、code が要る" }, 400);
+    const result = await app.conversations.runCommand(id!, body!.textSeq, body!.offset, body!.code);
+    return "reason" in result ? json({ error: result.reason }, 409) : json(result satisfies RunCommandResponse, 202);
+  }
+  if (action === "stop") return json({ stopped: app.conversations.stopCommand(id!, commandId) } satisfies StopResponse);
+  if (action === "clear") return json({ cleared: app.conversations.clearCommand(id!, commandId) });
+  return notFound();
+}
+
+async function writeConversation(call: Call): Promise<Response> {
+  const { app, request, path } = call;
   const { conversations } = app;
   const [, id, action, target, targetAction] = path;
   if (!id) return json(conversations.create(), 201);
+  if (action === "commands") return writeCommand(call);
   if (action === "messages" && target && targetAction === "cancel") {
     return json({ canceled: conversations.cancel(id, target) } satisfies CancelMessageResponse);
   }

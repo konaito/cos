@@ -3,6 +3,13 @@ export const UNREACHABLE_CODE = "server_unreachable";
 
 export type RunStatus = "done" | "error" | "usage_limit" | "timeout" | "max_turns" | "aborted";
 
+// lost は、サーバーが止まって、どう終わったか分からない。
+export type CommandStatus = "done" | "failed" | "stopped" | "lost";
+// 画面が指定するのは、控えにあるブロックだけ。code は、画面に出ている中身が控えと同じかの確かめに使う。動かすのは控えの側。
+export type RunCommandRequest = { textSeq: number; offset: number; code: string };
+export type RunCommandResponse = { commandId: string };
+export const commandsPath = (conversationId: string) => `/api/conversations/${conversationId}/commands`;
+
 export type LimitInfo = {
   limitType?: string;
   resetsAt?: number;
@@ -45,7 +52,14 @@ export type EventBody =
   // during は、CoS の返事の途中で渡したことを示す。
   | { kind: "user"; text: string; images?: string[]; messageId?: string; during?: true }
   // 終わった bot の結果を CoS に渡した。持ち主の文が無くても、ここから CoS の返事が始まる。
-  | { kind: "notices"; jobIds: string[]; during?: true }
+  // commandIds は、持ち主が再生ボタンで動かして終わったコマンド。
+  | { kind: "notices"; jobIds: string[]; commandIds?: string[]; during?: true }
+  // 持ち主が会話のコードブロックを動かした。textSeq はその本文の出来事の番号、offset は本文の中のブロックの位置。
+  | { kind: "command_started"; commandId: string; textSeq: number; offset: number; code: string }
+  | { kind: "command_output"; commandId: string; chunk: string }
+  // tail は、控えの上限を超えたときの最後の部分。omitted は、その間の省いた字数。
+  | { kind: "command_finished"; commandId: string; status: CommandStatus; exitCode?: number; reason?: string; durationMs: number; tail?: string; omitted?: number }
+  | { kind: "command_cleared"; commandId: string }
   | { kind: "run_started"; profile: string; model?: string; sessionId?: string; agents: string[] }
   | { kind: "text"; text: string; jobId?: string }
   | { kind: "text_delta"; delta: string; jobId?: string }

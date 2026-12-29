@@ -8,6 +8,7 @@ import { floorOf } from "./floor.ts";
 import { Journal, type CrewPorts } from "./journal.ts";
 import { Members } from "./members.ts";
 import { Replies } from "./replies.ts";
+import { MAX_RUNNING, ShellRuns } from "./shellruns.ts";
 import { Turns } from "./turns.ts";
 
 export type { CrewState } from "./journal.ts";
@@ -19,6 +20,7 @@ export class Crew {
   readonly #claims: CrewClaims;
   readonly #replies: Replies;
   readonly #bots: Bots;
+  readonly #shell: ShellRuns;
 
   constructor(
     readonly id: string,
@@ -32,6 +34,10 @@ export class Crew {
     this.#replies = new Replies(config, ports, this.#journal, turns, this.#members, (policy) => this.#bots.leadOf(undefined, policy));
     const lives = new BotLives(config, this.#journal, turns, this.#members, this.#claims, this.#replies, (jobId, policy) => this.#bots.leadOf(jobId, policy));
     this.#bots = new Bots(this.#journal, this.#members, lives, this.#replies);
+    this.#shell = new ShellRuns(floorOf(config).processes, {
+      append: (body) => this.#journal.append(body),
+      ended: (stopped) => this.#replies.commandEnded(stopped),
+    });
   }
 
   get replying(): boolean {
@@ -47,6 +53,35 @@ export class Crew {
     return this.busy || this.#members.unstarted.size > 0;
   }
 
+  // 持ち主のコマンドが動いている。更新は、これが終わるのを待つ。
+  get commanding(): boolean {
+    return this.#shell.running;
+  }
+
+  // 同じブロックは、終わるまで重ねて動かさない。
+  runCommand(textSeq: number, offset: number, code: string): { commandId: string } | { reason: string } {
+    const open = [...this.#journal.ledger.openCommands.keys()].filter((id) => this.#shell.has(id));
+    if (open.length >= MAX_RUNNING) return { reason: `同時に動かせるコマンドは${MAX_RUNNING}個まで` };
+    if (this.#shell.holds(textSeq, offset)) return { reason: "このコマンドは動いている" };
+    const commandId = `x-${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}`;
+    this.#shell.start(commandId, textSeq, offset, code);
+    return { commandId };
+  }
+
+  stopCommand(commandId: string): boolean {
+    return this.#shell.stop(commandId);
+  }
+
+  clearCommand(commandId: string): boolean {
+    if (this.#shell.has(commandId)) return false;
+    this.#journal.append({ kind: "command_cleared", commandId });
+    return true;
+  }
+
+  async commandsSettled(): Promise<void> {
+    await this.#shell.settled();
+  }
+
   isRunning(jobId: string): boolean {
     return this.#members.isRunning(jobId);
   }
@@ -55,6 +90,9 @@ export class Crew {
     this.#replies.closeInterrupted();
     this.#replies.restore();
     this.#bots.closeInterrupted();
+    for (const commandId of [...this.#journal.ledger.openCommands.keys()]) {
+      if (!this.#shell.has(commandId)) this.#journal.append({ kind: "command_finished", commandId, status: "lost", reason: "サーバーが止まった", durationMs: 0 });
+    }
     this.#replies.save();
     this.release();
   }
