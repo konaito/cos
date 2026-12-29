@@ -58,6 +58,7 @@ export async function driveSearch(run: Run): Promise<void> {
   const asked = calls();
   ask("ゆっくり あいまい 見守り 二度目");
   await becomes("loading", "遅い問い合わせを始める");
+  for (let waited = 0; calls() === asked && waited < 40; waited++) await sleep(100);
   browser.fill(INPUT, "別の文");
   await becomes("idle", "文を書き換えると、待ちが消える");
   await sleep(5500);
