@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SETTINGS_PATH, type SettingsView } from "../../../../../src/shared/settings.ts";
 import { probe } from "../lib/browser.ts";
@@ -26,10 +26,11 @@ const has = (selector: string) => probe<boolean>(`document.querySelector('${sele
 export async function driveSettings(run: Run): Promise<void> {
   const { browser, state } = run;
   const file = join(state.home, "config.json");
-  const backups = () => readdirSync(state.home).filter((name) => name.startsWith("config.json.bak-"));
+  const backupDir = join(state.home, "config-backups");
+  const backups = () => (existsSync(backupDir) ? readdirSync(backupDir) : []);
   const clear = () => {
     rmSync(file, { force: true });
-    for (const name of backups()) rmSync(join(state.home, name));
+    rmSync(backupDir, { recursive: true, force: true });
   };
   clear();
   writeFileSync(file, SAMPLE);
@@ -61,7 +62,7 @@ export async function driveSettings(run: Run): Promise<void> {
     await browser.until("保存の表示", has('[data-part="settings-saved"]'), (shown) => shown);
     run.same("保存の表示が出た時点で、入力欄は保存した値のまま", browser.eval(MAX_BOTS).value, "5");
     run.same("該当のキーだけが変わる", JSON.parse(readFileSync(file, "utf8")), { ...JSON.parse(SAMPLE), maxBots: 5 });
-    run.same("前の版が残る", backups().map((name) => readFileSync(join(state.home, name), "utf8") === SAMPLE), [true]);
+    run.same("前の版が残る", backups().map((name) => readFileSync(join(backupDir, name), "utf8") === SAMPLE), [true]);
     await browser.until("保存した値と、再起動の前の違い", MAX_BOTS, (seen) => seen.file === "5" && seen.pending === "true" && seen.value === "5");
     browser.screenshot("03-saved");
 

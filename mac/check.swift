@@ -365,7 +365,7 @@ enum Check {
         await js("window.kept = 1")
         stage = await press(",", kVK_ANSI_Comma, .command)
         await arrive("⌘, で設定が開く", "/settings", stage)
-        expect("設定の画面が出る", await yes("document.querySelector('[data-page=settings]')"))
+        expect("設定の画面に移る", await yes("document.querySelector('[data-page=settings]')"))
         let kept = await js("return window.kept") as? Int
         expect("読み込み直さずに移る", kept == 1)
         await snapshot("keys-settings")

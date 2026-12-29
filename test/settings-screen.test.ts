@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { CONFINED } from "../scripts/update/confine.ts";
 import { App } from "../src/server/app.ts";
 import { callerCheck, macos, type CallerCheck } from "../src/server/commandcaller.ts";
 import { loadConfig } from "../src/server/config.ts";
+import { confineProfile } from "../src/server/confine.ts";
+import { isProtected, settingsBackupDir } from "../src/server/guard.ts";
 import { createFetch } from "../src/server/http.ts";
 import { SETTING_KEYS } from "../src/server/settings.ts";
 import { CONFIG_KEYS } from "../src/server/settingsguard.ts";
@@ -35,7 +38,8 @@ beforeEach(() => {
 afterEach(() => rmSync(home, { recursive: true, force: true }));
 
 const configFor = (port: number) => loadConfig({ home, space: join(home, "space"), settingsFile: file, agentsRoot: ROOT, port, allowedOrigins: [`http://127.0.0.1:${port}`] });
-const backups = () => readdirSync(home).filter((name) => name.startsWith("config.json."));
+const backupDir = () => settingsBackupDir(home);
+const backups = () => (existsSync(backupDir()) ? readdirSync(backupDir()) : []);
 const untouched = (before = ORIGINAL) => {
   expect(readFileSync(file, "utf8")).toBe(before);
   expect(backups()).toEqual([]);
@@ -96,8 +100,8 @@ describe("保存する", () => {
     expect(got.json.maxBots).toMatchObject({ file: 5, running: null });
     expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ ...WRITTEN, maxBots: 5 });
     expect(backups()).toHaveLength(1);
-    expect(readFileSync(join(home, backups()[0]!), "utf8")).toBe(ORIGINAL);
-    for (const name of ["config.json", ...backups()]) expect(statSync(join(home, name)).mode & 0o777).toBe(0o600);
+    expect(readFileSync(join(backupDir(), backups()[0]!), "utf8")).toBe(ORIGINAL);
+    for (const path of [file, join(backupDir(), backups()[0]!)]) expect(statSync(path).mode & 0o777).toBe(0o600);
   });
 
   test("null はキーを消し、変わらない値は書き直さない", async () => {
@@ -118,6 +122,18 @@ describe("保存する", () => {
     expect((await screen().save({ maxBots: 3 })).status).toBe(200);
     expect(lstatSync(file).isSymbolicLink()).toBe(true);
     expect(JSON.parse(readFileSync(real, "utf8")).maxBots).toBe(3);
+    expect(readdirSync(join(home, "dotfiles"))).toEqual(["config.json"]);
+    expect(backups()).toHaveLength(1);
+  });
+
+  test.skipIf(process.platform !== "darwin" || process.env[CONFINED] !== undefined)("前の版は、設定と同じく柵の bot に開かせない", async () => {
+    await screen().save({ maxBots: 5 });
+    const backup = join(backupDir(), backups()[0]!);
+    const places = { agentsRoot: ROOT, home, space: join(home, "space"), settingsFile: file };
+    expect(isProtected(backup, places)).toBe(true);
+    const read = Bun.spawnSync(["/usr/bin/sandbox-exec", "-p", confineProfile(places), "/bin/cat", backup], { stdout: "pipe", stderr: "ignore" });
+    expect(read.exitCode).not.toBe(0);
+    expect(read.stdout.toString()).toBe("");
   });
 
   test("ファイルが無ければ作る", async () => {

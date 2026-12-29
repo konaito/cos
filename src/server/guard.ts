@@ -50,9 +50,12 @@ function isTranscript(path: string): boolean {
 // 画面で選んだ CoS のモデルの控え。書くのはサーバーだけ。
 export const modelChoiceFile = (home: string) => join(home, "model-choice.json");
 
+// 設定画面で書き換える前の版。中身は設定ファイルの写しなので、同じように守る。
+export const settingsBackupDir = (home: string) => join(home, "config-backups");
+
 export function isProtected(path: string, { agentsRoot, home, space, settingsFile }: Places): boolean {
   const inside = (root: string) => isInside(root, path, "/");
-  if (inside(agentsRoot) || inside(settingsFile) || inside(modelChoiceFile(home)) || inside(confineScript(home)) || inside(join(home, "conversations")) || isTranscript(path) || inside(runningDir(home)) || inside(join(home, ".claude"))) return true;
+  if (inside(agentsRoot) || inside(settingsFile) || inside(modelChoiceFile(home)) || inside(settingsBackupDir(home)) || inside(confineScript(home)) || inside(join(home, "conversations")) || isTranscript(path) || inside(runningDir(home)) || inside(join(home, ".claude"))) return true;
   if (INSTRUCTION_FILES.some((name) => inside(join(space, name)) || inside(join(home, name)))) return true;
   return inside(join(space, ".claude")) && !MEMORIES.some((name) => inside(join(space, ".claude", name)));
 }

@@ -1,9 +1,9 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import type { BotPermission, SettingRow, SettingsChange, SettingsView } from "../shared/settings.ts";
-import { Policy } from "./access.ts";
-import { readAgents } from "./agents.ts";
+import { currentPolicy } from "./claude.ts";
 import type { Config } from "./config.ts";
+import { settingsBackupDir } from "./guard.ts";
 import { parseSettings, type Settings } from "./settings.ts";
 
 export const EDITABLE_KEYS = ["maxBots"] as const satisfies readonly (keyof SettingsChange)[];
@@ -70,8 +70,8 @@ function rows(raw: Raw): SettingRow[] {
   ];
 }
 
-function bots(config: Config, settings: Settings, raw: Raw): BotPermission[] {
-  const policy = new Policy(readAgents(config.agentsDir), settings.bots, config.space);
+function bots(config: Config, raw: Raw): BotPermission[] {
+  const policy = currentPolicy(config);
   const written = (isRecord(raw.bots) ? raw.bots : {}) as Record<string, { access?: string; notes?: string; scripts?: string[] }>;
   const names = new Set([...policy.agents.filter((agent) => agent.loadable).map((agent) => agent.name), ...Object.keys(written)]);
   return [...names].sort().map((name) => {
@@ -87,7 +87,7 @@ export function settingsView(config: Config): SettingsView {
   return {
     maxBots: { file: settings.maxBots ?? null, running: config.maxBots ?? null, envOverride: env("COS_MAX_BOTS") !== undefined },
     rows: rows(raw),
-    bots: bots(config, settings, raw),
+    bots: bots(config, raw),
   };
 }
 
@@ -98,7 +98,7 @@ function changeOf(body: unknown): SettingsChange {
   return body as SettingsChange;
 }
 
-const backupName = (file: string) => `${file}.bak-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+const backupName = (home: string) => join(settingsBackupDir(home), `config-${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
 
 // 生の JSON の該当キーだけを直す。知らないキーがあるファイルは load が断るので、書き換えない。
 export function saveSettings(config: Config, body: unknown): void {
@@ -120,11 +120,12 @@ export function saveSettings(config: Config, body: unknown): void {
   const target = existsSync(config.settingsFile) ? realpathSync(config.settingsFile) : config.settingsFile;
   const mode = text === undefined ? 0o600 : statSync(target).mode & 0o777;
   mkdirSync(dirname(target), { recursive: true });
+  mkdirSync(settingsBackupDir(config.home), { recursive: true, mode: 0o700 });
   const write = (path: string, content: string) => {
     writeFileSync(path, content, { mode, flag: "wx" });
     chmodSync(path, mode);
   };
-  if (text !== undefined) write(backupName(target), text);
+  if (text !== undefined) write(backupName(config.home), text);
   // 返事のたびに読むファイルなので、書きかけを見せない。
   const draft = `${target}.tmp-${process.pid}-${Date.now()}`;
   write(draft, `${JSON.stringify(next, null, 2)}\n`);
