@@ -1,14 +1,8 @@
-import { query } from "@anthropic-ai/claude-agent-sdk";
-import { mkdirSync } from "node:fs";
+import type { query } from "@anthropic-ai/claude-agent-sdk";
 import type { LogEvent } from "../shared/protocol.ts";
 import type { Config } from "./config.ts";
-import { sessionEnv } from "./env.ts";
-import { floorOf } from "./floor.ts";
-import { deny } from "./hooks.ts";
-import { chooseProfile } from "./profile.ts";
-import { MessageReducer } from "./reducer.ts";
+import { askOnce } from "./oneshot.ts";
 
-// 会話の題を作る。返事とは別の1回の呼び出しで、道具は持たせず、記録も残さない。
 
 // Claude Code の記録の ai-title は、最初の文から付くだけで、中身が見えた後に付け直せないので使わない。
 const TITLE_MODEL = "haiku";
@@ -56,47 +50,8 @@ export function titleFrom(answer: string): string | undefined {
   return line === "" || /^none\b/i.test(line) || line.length > TITLE_LIMIT ? undefined : line;
 }
 
-export async function askTitle(config: Config, material: string, { ask = query, timeoutMs = TIMEOUT_MS }: { ask?: typeof query; timeoutMs?: number } = {}): Promise<string | undefined> {
-  const floor = floorOf(config);
-  const profile = await chooseProfile(config, floor.load);
-  if (!profile.ok) throw new Error(profile.limit.message);
-  mkdirSync(config.space, { recursive: true });
-  const abort = new AbortController();
-  const timer = setTimeout(() => abort.abort(), timeoutMs);
-  const reducer = new MessageReducer();
-  try {
-    for await (const message of ask({
-      prompt: material,
-      options: {
-        cwd: config.space,
-        systemPrompt: SYSTEM_PROMPT,
-        model: TITLE_MODEL,
-        thinking: { type: "disabled" },
-        maxTurns: 1,
-        // 会話の文に何が書かれていても、できることが無いようにする。
-        tools: [],
-        skills: [],
-        settingSources: [],
-        strictMcpConfig: true,
-        mcpServers: {},
-        permissionMode: "dontAsk",
-        hooks: { PreToolUse: [{ hooks: [async () => deny("題を作る呼び出しに、道具は無い")], onFailure: "block" }] },
-        // ターミナルの会話の一覧に、題を作るためのセッションを残さない。
-        persistSession: false,
-        env: sessionEnv(process.env, config.camHome === undefined),
-        pathToClaudeCodeExecutable: profile.launcher,
-        spawnClaudeCodeProcess: (spawning) => floor.processes.spawn(spawning, () => {}),
-        abortController: abort,
-      },
-    })) {
-      // 利用上限と API 鍵での起動は、返事と同じ所で止める。
-      if (reducer.handle(message).stop) break;
-    }
-  } finally {
-    clearTimeout(timer);
-    abort.abort();
-  }
-  const { outcome } = reducer;
+export async function askTitle(config: Config, material: string, { ask, timeoutMs = TIMEOUT_MS }: { ask?: typeof query; timeoutMs?: number } = {}): Promise<string | undefined> {
+  const outcome = await askOnce(config, { model: TITLE_MODEL, systemPrompt: SYSTEM_PROMPT, prompt: material, refusal: "題を作る呼び出しに、道具は無い", timeoutMs, ask });
   if (outcome?.status !== "done") throw new Error(outcome?.detail ?? "題の答えが届かなかった");
   return titleFrom(outcome.text);
 }
