@@ -106,7 +106,7 @@ export function sessionOptions(config: Config, launcher: string | undefined, { b
     { matcher: "Bash", hooks: [guardTracker(policy, config.tracker, claims, world, id)], timeout: 200, onFailure: "block" },
     {
       matcher: "Write|Edit|NotebookEdit|Bash",
-      hooks: [denyReadOnlyWrites(policy, config.tracker, config.home), denyDevWorker(policy, config.space, config.projectsDir, id), denyAgentsDirWrites(policy, config, confined?.covers), guardMemory(policy, config.space, id)],
+      hooks: [denyReadOnlyWrites(policy, config.tracker), denyDevWorker(policy, config.space, config.projectsDir, id), denyAgentsDirWrites(policy, config, confined?.covers), guardMemory(policy, config.space, id)],
       onFailure: "block",
     },
     ...(readsByBash ? [{ matcher: "Bash", hooks: [requireKeyWall(() => keyWall?.active() === true)], onFailure: "block" as const }] : []),

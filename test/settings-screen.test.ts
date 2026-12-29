@@ -68,7 +68,7 @@ describe("見る", () => {
     expect(row("projectsDir")).toEqual(["~/projects"]);
     expect(row("github.privatePatterns")).toEqual(WRITTEN.github.privatePatterns);
     expect(row("service.notify")).toEqual(["設定済み"]);
-    expect(got.json.bots.find((bot) => bot.name === "progress")).toMatchObject({ access: "read", fenced: true, configured: "read", scripts: ["~/bin/report"], notes: "事情" });
+    expect(got.json.bots.find((bot) => bot.name === "progress")).toMatchObject({ access: "write", fenced: false, configured: "read", scripts: ["~/bin/report"], notes: "事情" });
     expect(got.text).not.toContain(SECRET);
   });
 

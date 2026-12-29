@@ -26,11 +26,11 @@ const AGENTS = {
 
 beforeAll(() => {
   for (const dir of [join(config.agentsDir, "local"), outside, config.space]) mkdirSync(dir, { recursive: true });
-  for (const [name, fields] of Object.entries(AGENTS)) writeFileSync(join(config.agentsDir, "local", `${name}.md`), definition(name, fields));
-  writeFileSync(join(config.agentsDir, "local", "dots.md"), definition("..", "tools: Bash, Read"));
+  for (const [name, fields] of Object.entries(AGENTS)) writeFileSync(join(config.agentsDir, `${name}.md`), definition(name, name === "closed" ? fields : `cos-access: read\n${fields}`));
+  writeFileSync(join(config.agentsDir, "dots.md"), definition("..", "cos-access: read\ntools: Bash, Read"));
   writeFileSync(join(config.agentsDir, "scout.md"), definition("scout", "tools: Read\ncos-access: research"));
-  const read = { access: "read" };
-  writeFileSync(config.settingsFile, JSON.stringify({ bots: { reader: read, other: read, barred: read, open: read, "..": read, closed: { access: "none" } } }));
+  const fenced = { access: "fenced" };
+  writeFileSync(config.settingsFile, JSON.stringify({ bots: { reader: fenced, other: fenced, barred: fenced, open: fenced, "..": fenced, closed: fenced } }));
   writeFileSync(join(outside, "there.txt"), "元の中身");
 });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -154,7 +154,7 @@ describe("定義の tools に Write が無い読むだけの bot", () => {
   test("サーバーが Write を足した定義を渡す", () => {
     expect(given("reader")?.tools).toEqual(["Bash", "Read", "Write"]);
     expect(given("reader")?.prompt).toBe("本文");
-    expect(readFileSync(join(config.agentsDir, "local", "reader.md"), "utf8")).toContain("tools: Bash, Read\n");
+    expect(readFileSync(join(config.agentsDir, "reader.md"), "utf8")).toContain("tools: Bash, Read\n");
   });
 
   test.each(["barred", "closed", "scout", "open"])("%s の定義は差し替えない", (bot) => expect(given(bot)).toBeUndefined());
