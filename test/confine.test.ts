@@ -183,7 +183,20 @@ describe("包みが効くと確かめられないとき", () => {
     expect(await session("implementer", { started: false }).denied(`cd ${tree}; cat CLAUDE.md`)).toContain("指示の置き場");
   });
 
-  test.skipIf(nested)("Bash を書き込みに使えない bot は包まない", () => {
-    expect(session("progress").env.CLAUDE_CODE_SHELL_PREFIX).toBeUndefined();
+  test.skipIf(nested)("読むだけの bot は、確かめが届くまで Bash を使えない", async () => {
+    expect(await session("progress", { started: false }).denied("ls")).toContain("包みが効いていると確かめられない");
+    expect(await session("progress").denied("ls")).toBeUndefined();
+  });
+});
+
+describe.skipIf(process.platform !== "darwin" || nested)("読むだけの bot の Bash は、署名の鍵の置き場だけを OS が閉じる", () => {
+  test.each(["progress", "dev-manager"])("%s: hook の判定が無くても鍵を読めず、書けず、ほかは読める", (bot) => {
+    const { shell } = session(bot);
+    const key = join(home, "approvals", "key");
+    for (const command of [`cat ${key}`, `echo x > ${key}`, `cp ${key} ${top}/copied && cat ${top}/copied`]) {
+      expect(shell(command)).not.toContain(SECRET.trim());
+    }
+    expect(readFileSync(key, "utf8")).toBe(SECRET);
+    for (const open of [join(home, "config.json"), join(main, "server.ts")]) expect(shell(`cat ${open}`)).toContain(SECRET.trim());
   });
 });

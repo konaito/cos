@@ -127,6 +127,17 @@ CoSの返事、botの会話、botの報告の本文に画像の絶対パスが�
 
 Claude Codeの記録の`ai-title`は使いません。最初の文から付くもので、中身が見えた後に付け直せないためです。
 
+### 会話のAI検索
+
+題の一致は画面の中で絞り込みます。言い方が違う聞き方には、`POST /api/search`がClaudeを1回呼んで答えます（`src/server/search.ts`）。呼び方は会話の題と同じです（`src/server/oneshot.ts`。道具なし、設定ファイルなし、`persistSession: false`）。
+
+- 材料は画面用の控え（`<会話>.jsonl`）だけです。控えも会話のJSONも書き換えません。大きさと更新時刻が同じ控えは、読み直しません
+- 会話には番号を振って渡し、答えの番号をサーバーがIDと題に戻します。無い番号は捨てます
+- 理由の文に、鍵の形か20字以上の英数字の並びがあれば、理由を出しません。短いパスワードのような形の無い認証情報は、この確かめでは止められません。プロンプトで書かないように指示しているだけです
+- 渡す量は約12万字までです。会話が増えると1件に割り当てる分が減り、長い会話は真ん中を落とします。400件を超える分は、古い方から渡しません
+- 手元の全文検索の道具は使いません。言い換えに当たらず、ほかの利用者の環境には無いためです
+- モデルは`sonnet`です。作り物の47会話に7つの聞き方を5回ずつ尋ねると、期待どおりだったのは`sonnet`が35回中35回、`haiku`が30回でした。`haiku`の2回は、答えの形が崩れました（2026-12-30）
+
 ### 会話の記録の正本
 
 会話の記録の正本は、Claude Codeの保存場所（`~/.claude/projects/`）にあるセッションのファイルです。サーバーはこの記録を読むだけで、書くのはClaude Codeです。続きに使うIDは、会話ごとの`~/.cos/conversations/<会話>.json`に控えます。CoSのIDは`sessionId`、botのIDは`bots[].sessionId`です。
@@ -477,7 +488,7 @@ Claude Codeの`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`は使いません。上限�
 - 本体のcheckout（定義の置き場と、サーバーが動いている場所）の`.claude/`、`src/`、`scripts/`、`dist/`と、そこの作業ツリーを書き換える`git`
 - `~/.cos/space/.claude/agents/`
 
-worktree（`<本体>.wt/`）は入りません。`add_bot`はサーバーが書くので、そのまま使えます。合格の控えと鍵の置き場は、読むことも止めます。`Grep`と`Glob`は、置き場の中を指す形と、`~/.cos`を起点にした`Grep`を止め、ホームや`/`からの検索は通します。
+worktree（`<本体>.wt/`）は入りません。`add_bot`はサーバーが書くので、そのまま使えます。合格の控えと鍵の置き場は、読むことも止めます。`Grep`と`Glob`は、置き場の中を指す形と、`~/.cos`を起点にした`Grep`を止め、ホームや`/`からの検索は通します。`read`、`none`、researcher、柵を掛けた`manage`のbotでは、置き場より上のどのフォルダを起点にした`Grep`も止めます。このうちBashを使える`read`と`manage`のbotは、置き場を閉じた包みでBashを動かします（「Bashの包み」）。
 
 **researcherは読むだけ。** 定義の`cos-access: research`の役は、設定に何を書いても広がらず、`read`の柵に加えて`Bash`と`Skill`も止めます。自分の記憶への書き込みは、ほかの`read`のbotと同じです。設定の`bots.researcher.scripts`のスクリプトは動きません。
 
@@ -537,7 +548,8 @@ CoSに掛かるhookは、次のものを止めません。
 - `guard.ts`は、このリポジトリ、設定ファイル、画面で選んだモデルの控え（`~/.cos/model-choice.json`）、会話の記録（`~/.cos/conversations/`と、正本の`~/.claude/projects/`）、`~/.cos/space`の`CLAUDE.md`と`.claude/`（記憶を除く）への書き込みを止めます。`~/.claude/projects/`のうち、Claude Codeが長い出力を置く`tool-results/`は除きます。`write`、`implement`、`verify`のbotは、Bashでは読むコマンドでも正本を指せません。読むときは`Read`を使います。`read`と`manage`のbotは、読むコマンドの一覧にある形なら、Bashでも読めます
 - `guard.ts`がBashの相対パスを解く起点は、呼び出しのcwdと、`cd`と`-C`の先の全部です。居場所が確実に決まる形だけは、そのフォルダを起点にします。`git`では、`git rev-parse --show-toplevel`で聞いた作業ツリーの根も起点に足し、根を聞けなければ全部の起点で調べます。cwdが守る場所の中のときも、全部の起点で調べます。区切りが`&&`だけ、`cd`は先頭に1回まで、行き先（`cd`と`git -C`）はsymlinkと`..`を含まない実在の絶対パス、`..`を含む語が無く、コマンドは`git`の`add` `commit` `status` `diff` `log`と、`cat` `head` `tail` `wc` `ls` `grep` `pwd` `echo`だけ、の形です。ほかの形は、今までどおり全部の起点で調べます
 - `confine.ts`は、入口のCoSと、`write`、`implement`、`verify`のbotのBashのうち、指示のファイルの名前（`CLAUDE.md`、`.claude`など）が文に出てくるものを、macOSの`sandbox-exec`で包みます。中身は「Bashの包み」にあります
-- `approvals.ts`は、合格の控えと署名の鍵の置き場を指すBash、Read、Write、Edit、NotebookEdit、Grep、Globを止めます
+- `approvals.ts`は、合格の控えと署名の鍵の置き場を指すBash、Read、Write、Edit、NotebookEdit、Grep、Globを止めます。読むだけに狭めたbotでは、置き場より上のフォルダを起点にした`Grep`も止めます
+- `claude.ts`は、`read`と柵を掛けた`manage`のbotのBashを、包みが効いていると確かめられるまで止めます
 - `updateguard.ts`は、更新の指示と状態の置き場を指すファイルの道具とBash、更新役を動かすBash（`bun run updater`、`scripts/update/`のファイル）を止めます。`cd`で移った先からの相対パスも読みます。中身は「自動の更新と柵」にあります
 - `authority.ts`は、マージ、push、PR、新しいリポジトリの作成に条件を付けます。マージの条件はこのファイルにあり、pushは`pushes.ts`、PRとissueは`posts.ts`、リポジトリの作成は`creates.ts`にあります。条件に使うGitHubとgitの事実は、`world.ts`が読みます
 - `trust.ts`は、持ち主でない人が書いた文を抜きます
@@ -599,6 +611,12 @@ botのcwdは指示の置き場（`~/.cos/space`）です。そのため、worktr
 - hookが判定をゆずるのは、相対パスをcwdから解いたときだけ指示の置き場に当たる文です。絶対パス、`cd`と`-C`の先、行き先が確実に決まる形で当たる文は、今までどおりhookが理由をつけて止めます
 - 外で動いているプログラムにファイルを開かせられる道具（`agent-browser`、`tmux`、`screen`、`docker`、`podman`、`ssh`）を打つ文と、名前を引用符で切った文も、今までどおりhookが止めます。`agent-browser`の`close`は通します
 - 包みが効いているかは、セッションの始まりに確かめます。`SessionStart`のhookのコマンドが包みを通ると、印のファイルができます。印が無ければ、hookは判定をゆずりません。macOSのほかの環境でも同じです
+
+`read`と柵を掛けた`manage`のbotは、上とは別の包みで、Bashを文の中身に関係なく全部動かします。閉じるのは合格の控えと署名の鍵の置き場だけで、ほかの読み方は変えません。hookが文を読んで置き場を見つけられなくても、OSが開かせないためです。researcherはBashを使えません。
+
+- 始まりの確かめが届くまで、このbotのBashはhookが止めます。macOSのほかの環境と、`sandbox-exec`が無い環境では、Bashを使えません
+- 設定の`bots.<名前>.scripts`のスクリプトも包みの中で動きます。自分で`sandbox-exec`を使うスクリプトは動きません
+- この包みは、外のプログラムの起動を止めません。スクリプトが包みの外でプログラムを起こすか、先に動いているプログラムにファイルを開かせる形は、閉じられません
 
 包みの中では、自分で`sandbox-exec`を使うプログラム（`swift build`など）が起動できません。指示のファイルの名前を含まない、別のBashで打ってください。Chromeも自分のsandboxを作れないので、`agent-browser`には`--no-sandbox`を渡します。
 
@@ -678,13 +696,13 @@ verifierの合格は、`~/.cos/approvals/heads.sqlite`に、リポジトリとPR
 | 書くとき | SQLiteの1つのトランザクションで書く。途中で落ちると前の控えが残り、同時の書き込みは順に通る |
 | 書けないとき | 控えと鍵を消し、いまの判定だけで作り直す。取り消しだけが書けずに前の合格が残ることを避けるため。作り直せなければマージを止め、理由を返す。鍵と控えのどちらも消せなかったときは、立て直すと前の合格が戻る |
 | 件数 | 新しい順に200件。超えた分は古いものから捨て、検証からやり直す |
-| botの読み書き | `src/server/approvals.ts`のhookが、置き場を指すBash、Read、Write、Edit、NotebookEdit、Grep、Globを止める |
+| botの読み書き | `src/server/approvals.ts`のhookが、置き場を指すBash、Read、Write、Edit、NotebookEdit、Grep、Globを止める。読むだけに狭めたbotは、OSの包みと`Grep`の起点の制限も掛かる |
 
 控えが残っても、マージのほかの条件は変わりません。いまのheadとの一致とCIは、マージのたびに確かめます。
 
-見つけられるのは、控えのファイルだけを書き足すか書き換えた場合です。botはサーバーと同じOSのユーザーで動くので、次のことは防げません。
+見つけられるのは、控えのファイルだけを書き足すか書き換えた場合です。botはサーバーと同じOSのユーザーで動きます。`read`、`none`、researcher、柵を掛けた`manage`のbotには鍵を読ませませんが、柵の無いbot、柵を掛けた`write`、`implement`、`verify`のbot、入口のCoSについては、次のことを防げません。
 
-- hookに見えない形で鍵を読み、自分で署名を作ること。hookが見ないのは、botが書いたスクリプトの中身、変数に入れたパス、上の階層を指したGrepです
+- hookに見えない形で鍵を読み、自分で署名を作ること。hookが見ないのは、botが書いたスクリプトの中身、変数に入れたパス、上の階層を指した検索です。入口のCoSのBashも同じです
 - 鍵と控えの両方を、自分で作ったものに差し替えること。この手は、元の鍵を読まなくても通ります
 - 署名の付いた古い控えを写しておき、取り消しの後に同じ場所へ戻すこと
 

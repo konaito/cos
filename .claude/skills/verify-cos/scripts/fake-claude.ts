@@ -224,8 +224,20 @@ async function finish(text: string): Promise<void> {
   out(result(text));
 }
 
+// 「あいまい <語>」には、その語がある会話の番号を返す。
+async function search(prompt: string): Promise<void> {
+  const [, query = "", material = ""] = /^<query>(.*?)<\/query>\n([\s\S]*)$/.exec(prompt) ?? [];
+  log(`search ${query}`);
+  if (query.includes("ゆっくり")) await pause(4000);
+  if (query.includes("上限")) return replay("sdk-usage-limit.jsonl", resetsLater);
+  const word = /あいまい (\S+)/.exec(query)?.[1];
+  const found = material.split(/^## /m).slice(1).flatMap((block) => (word && block.includes(word) ? [`${parseInt(block, 10)}|偽の理由`] : []));
+  out(result(found.slice(0, 5).join("\n") || "NONE"));
+}
+
 async function replyAsCos(letters: Letter[]): Promise<void> {
   const text = letters.at(-1)!.text;
+  if (TITLING && text.startsWith("<query>")) return search(text);
   // 会話の題を作る呼び出し。記録を残さない指定で来る。「題の確かめ」を含む会話にだけ題を返し、ほかは今の題のままにする。
   if (TITLING) return void out(result(text.includes("題の確かめ") ? "偽の題" : "NONE"));
   await pause(200);

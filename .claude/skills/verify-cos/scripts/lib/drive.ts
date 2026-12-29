@@ -11,6 +11,7 @@ import { drivePipeline } from "../features/pipeline.ts";
 import { driveRecords } from "../features/records.ts";
 import { driveRunning } from "../features/running.ts";
 import { driveScroll } from "../features/scroll.ts";
+import { driveSearch } from "../features/search.ts";
 import { driveSending } from "../features/sending.ts";
 import { driveShortcuts } from "../features/shortcuts.ts";
 import { browserUse } from "./browser.ts";
@@ -41,6 +42,7 @@ const DRIVERS: Record<string, (run: Run) => Promise<void>> = {
   attention: driveAttention,
   sending: driveSending,
   ack: driveAck,
+  search: driveSearch,
   shortcuts: driveShortcuts,
 };
 export const FEATURES = Object.keys(DRIVERS);
