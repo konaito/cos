@@ -60,3 +60,7 @@ export const FLOW = probe<string[]>(`[...document.querySelectorAll("[data-role]"
 
 export const CONNECTION = probe<Connection>(`({ state: document.querySelector("[data-conversation-id]")?.dataset.connection ?? null, notice: document.querySelector('[data-part="connection-lost"]') !== null })`);
 export type Connection = { state: string | null; notice: boolean };
+
+// 見出しの、対応待ちのボタン。
+export type Badge = { count: number | null; top: string; unsure: boolean; title: string } | null;
+export const ATTENTION = probe<Badge>(`(() => { const b = document.querySelector('[data-testid="attention-button"]'); return b ? { count: b.dataset.count === "" ? null : Number(b.dataset.count), top: b.dataset.top, unsure: b.dataset.unsure === "true", title: document.title } : null; })()`);

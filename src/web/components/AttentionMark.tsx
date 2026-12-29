@@ -1,6 +1,9 @@
 import { CircleCheckIcon, CircleXIcon, GitBranchIcon, GitPullRequestIcon, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
-import type { AttentionKind } from "../../shared/attention.ts";
+import { ATTENTION_LABEL, type AttentionKind } from "../../shared/attention.ts";
+
+// 画面に出す名前。review は、手で確かめた印ではなく、まだ読んでいないこと。
+export const ATTENTION_NAME: Record<AttentionKind, string> = { ...ATTENTION_LABEL, review: "未読" };
 
 // 色だけに頼らず、形でも分かるようにする。
 export const ATTENTION_LOOK: Record<AttentionKind, { Icon: LucideIcon; color: string }> = {

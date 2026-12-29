@@ -1,10 +1,10 @@
 import { InboxIcon, LoaderCircleIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { AttentionMark } from "@/components/AttentionMark";
+import { ATTENTION_NAME, AttentionMark } from "@/components/AttentionMark";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
-import { ATTENTION_KINDS, ATTENTION_LABEL, isFresh, type AttentionItem, type AttentionKind, type AttentionState } from "../../shared/attention.ts";
+import { ATTENTION_KINDS, isFresh, type AttentionItem, type AttentionKind, type AttentionState } from "../../shared/attention.ts";
 import type { ServerState } from "../../shared/protocol.ts";
 import { LimitBanner } from "../chat/LimitBanner.tsx";
 import { Notice } from "../components/Notice.tsx";
@@ -28,7 +28,7 @@ export function AttentionButton({ attention, limit }: { attention: Resource<Atte
   const fresh = items.filter((item) => isFresh(item));
   const label = [
     unsure ? "対応待ちを確かめられません" : data ? `対応待ち${items.length}件` : "対応待ちを読み込み中",
-    ...counts.map(([kind, count]) => `${ATTENTION_LABEL[kind]}${count}件`),
+    ...counts.map(([kind, count]) => `${ATTENTION_NAME[kind]}${count}件`),
     fresh.length > 0 ? `この24時間に${fresh.length}件` : "",
     bots > 0 ? `全体で${bots}体のbotが実行中` : "",
   ]
@@ -99,7 +99,7 @@ export function AttentionButton({ attention, limit }: { attention: Resource<Atte
               const group = items.filter((item) => item.kind === kind && !fresh.includes(item));
               if (group.length === 0) return null;
               return (
-                <Group key={kind} name={kind} mark={kind} title={ATTENTION_LABEL[kind]} count={group.length}>
+                <Group key={kind} name={kind} mark={kind} title={ATTENTION_NAME[kind]} count={group.length}>
                   {group.map((item) => (
                     <Row key={item.key} item={item} onNavigate={() => setOpen(false)} onAcked={refresh} />
                   ))}
@@ -126,7 +126,7 @@ function Group({ name, mark, title, count, children }: { name: string; mark?: At
   );
 }
 
-// リンクを開いただけでは消さない。消すのは、仕事が片付くか、ここのボタンだけ。
+// 未読は、会話の末尾を見ると消える。ほかは仕事が残っている印なので、片付くか、ここのボタンで消す。
 function Row({ item, showKind, onNavigate, onAcked }: { item: AttentionItem; showKind?: boolean; onNavigate: () => void; onAcked: () => void }) {
   const [failed, setFailed] = useState(false);
   const ack = () => {
@@ -141,7 +141,7 @@ function Row({ item, showKind, onNavigate, onAcked }: { item: AttentionItem; sho
       {showKind && (
         <p className="flex items-center gap-1.5 text-xs">
           <AttentionMark kind={item.kind} />
-          {ATTENTION_LABEL[item.kind]}
+          {ATTENTION_NAME[item.kind]}
         </p>
       )}
       <p className="text-muted-foreground line-clamp-3 break-words">{item.text}</p>
@@ -154,9 +154,11 @@ function Row({ item, showKind, onNavigate, onAcked }: { item: AttentionItem; sho
             PR を開く
           </a>
         )}
-        <Button variant="outline" size="sm" data-testid="attention-ack" className="ms-auto" onClick={ack}>
-          対応済みにする
-        </Button>
+        {item.kind !== "review" && (
+          <Button variant="outline" size="sm" data-testid="attention-ack" className="ms-auto" onClick={ack}>
+            対応済みにする
+          </Button>
+        )}
       </div>
       {failed && (
         <p role="alert" data-part="attention-ack-error" className="text-destructive text-xs">

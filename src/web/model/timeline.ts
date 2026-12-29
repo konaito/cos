@@ -47,9 +47,11 @@ export type QueuedMessage = { messageId: string; text: string; images?: string[]
 
 const pictured = (names: string[] | undefined) => (names?.length ? { images: names.map(imagePath) } : {});
 
-export type Timeline = { items: Item[]; queued: readonly QueuedMessage[]; canceled: readonly string[]; lastSeq: number };
+// finishedAt は、受け取った返事と bot の終わりの時刻。未読の元の完了が画面に届いたかを、消すときに使う。
+// 端末で続けた分は古い時刻のまま後から届くので、時刻の新しさでは分からない。
+export type Timeline = { items: Item[]; queued: readonly QueuedMessage[]; canceled: readonly string[]; lastSeq: number; finishedAt: readonly string[] };
 
-export const EMPTY_TIMELINE: Timeline = { items: [], queued: [], canceled: [], lastSeq: 0 };
+export const EMPTY_TIMELINE: Timeline = { items: [], queued: [], canceled: [], lastSeq: 0, finishedAt: [] };
 
 function openRunIndex(items: Item[]): number {
   const last = items.length - 1;
@@ -161,8 +163,9 @@ export function applyEvent(timeline: Timeline, event: StreamEvent): Timeline {
   }
 
   if (event.seq <= timeline.lastSeq) return timeline;
-  const next: Timeline = { ...timeline, lastSeq: event.seq };
   const { seq, at } = event;
+  const finished = event.kind === "run_finished" || event.kind === "job_finished";
+  const next: Timeline = { ...timeline, lastSeq: seq, finishedAt: finished ? [...timeline.finishedAt, at] : timeline.finishedAt };
 
   switch (event.kind) {
     case "user_queued": {

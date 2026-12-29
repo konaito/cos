@@ -1,13 +1,13 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Fit } from "../lib/page.ts";
+import { ATTENTION, type Fit } from "../lib/page.ts";
 import { GH_ANSWER } from "../lib/place.ts";
 import { sh, sleep } from "../lib/process.ts";
 import { Run } from "../lib/run.ts";
 import { restartServer } from "../lib/server.ts";
 import { probe } from "../lib/browser.ts";
+import { driveRead, finishedElsewhere } from "./read.ts";
 
-const ATTENTION = probe<Badge>(`(() => { const b = document.querySelector('[data-testid="attention-button"]'); return b ? { count: b.dataset.count === "" ? null : Number(b.dataset.count), top: b.dataset.top, unsure: b.dataset.unsure === "true", title: document.title } : null; })()`);
 const PANEL = probe<Entry[]>(`[...document.querySelectorAll("[data-attention-item]")].map((e) => ({ key: e.dataset.attentionItem, kind: e.dataset.attentionKind, check: e.dataset.check, href: e.querySelector("a").getAttribute("href") }))`);
 const KINDS = probe<string[]>(`[...document.querySelectorAll("[data-attention-count]")].filter((e) => e.offsetParent !== null).map((e) => e.dataset.attentionCount)`);
 const HEADER = probe<{ bots: number; kinds: string[] }>(`(() => ({ bots: Number(document.querySelector('[data-testid="attention-button"]').dataset.runningBots), kinds: ${KINDS} }))()`);
@@ -29,7 +29,6 @@ const CROWD_HEADER = probe<{ readable: number; apart: boolean; inside: boolean; 
 })()`);
 const RESTORE_HEADER = probe<boolean>(`(() => { for (const [node, data] of window.__restoreHeader) node.data = data; return true; })()`);
 const PANEL_LAYOUT = probe<Fit>(`(() => { const panel = document.querySelector('[data-part="attention-panel"]').getBoundingClientRect(); return { inside: panel.left >= -1 && panel.right <= innerWidth + 1, overflow: document.documentElement.scrollWidth - innerWidth }; })()`);
-type Badge = { count: number | null; top: string; unsure: boolean; title: string } | null;
 type Entry = { key: string; kind: string; check: string; href: string };
 
 const kindsOf = (list: Entry[]) => list.map((entry) => entry.kind);
@@ -79,12 +78,13 @@ function leaveUnshippedWork(home: string): { projects: string; worktree: string 
 }
 
 async function listFinished(panel: Panel): Promise<void> {
-  const { run } = panel;
+  const { run, id } = panel;
   const { browser } = run;
   await panel.open();
   const first = await panel.entries("終わった仕事が3件出る", (list) => list.length === 3 && list.every((entry) => entry.check !== "pending"), 20_000);
-  run.same("PR にしていない変更、PR、確認待ちの順に出る", kindsOf(first), ["unshipped", "pr", "review"]);
+  run.same("PR にしていない変更、PR、未読の順に出る", kindsOf(first), ["unshipped", "pr", "review"]);
   run.same("gh が失敗したら、PR は確かめられないとして残る", first.find((entry) => entry.kind === "pr")?.check, "unknown");
+  run.same("未読の行には「対応済みにする」が無く、ほかの行にはある", browser.eval<string[]>(`[...document.querySelectorAll("[data-attention-item]")].filter((e) => e.querySelector("a").getAttribute("href").startsWith("/c/${id}") && e.querySelector('[data-testid="attention-ack"]')).map((e) => e.dataset.attentionKind)`), ["unshipped", "pr"]);
   browser.screenshot("01-panel");
   await panel.close();
 }
@@ -92,28 +92,22 @@ async function listFinished(panel: Panel): Promise<void> {
 async function countOutside(panel: Panel): Promise<void> {
   const { run, id } = panel;
   const { browser } = run;
-  await run.newConversation();
   const badge = await browser.until("会話を開いていない画面でも数が出る", ATTENTION, (value) => (value?.count ?? 0) >= 3);
   run.same("広い画面では、見出しに種類ごとの数が並ぶ", browser.eval(KINDS).slice(-3), ["unshipped", "pr", "review"]);
   run.check("タブの題にも数が出る", badge!.title.startsWith(`(${badge!.count}) `), badge!.title);
-  run.check("一覧の行に印が出る", browser.eval<boolean>(`document.querySelector('[data-conversation-link="${id}"] [data-attention-mark]') !== null`));
+  run.check("一覧の行に印が出て、未読を含む", browser.eval<boolean>(`document.querySelector('[data-conversation-link="${id}"] [data-attention-mark]')?.getAttribute("aria-label")?.includes("未読") === true`));
   browser.screenshot("02-home");
   browser.open("/bots");
   await browser.until("bot の一覧の画面でも数が出る", ATTENTION, (value) => (value?.count ?? 0) >= 3);
   run.check("bot の一覧の画面でも数が出る", true);
 }
 
-async function acknowledge(panel: Panel): Promise<void> {
+async function readToEnd(panel: Panel): Promise<void> {
   const { run, id } = panel;
-  const { browser } = run;
-  browser.open(`/c/${id}`);
-  await browser.until("読み込み直しても残る", ATTENTION, (value) => (value?.count ?? 0) >= 3);
+  await driveRead(run, id);
   await panel.open();
-  await panel.entries("会話を開いて読んでも3件のまま", (list) => list.length === 3);
-  run.check("会話を開いて読んだだけでは消えない", true);
-  browser.click(`[data-attention-item="review:${id}"] [data-testid="attention-ack"]`);
-  await panel.entries("対応済みにした確認待ちだけが消える", (list) => list.length === 2);
-  run.same("対応済みは、押した1件だけに効く", kindsOf(await panel.entries("残りの2件", (list) => list.length === 2)), ["unshipped", "pr"]);
+  await panel.entries("読んだ後は、仕事が残っている2件になる", (list) => list.length === 2);
+  run.same("読んでも、PR と変更は残る", kindsOf(await panel.entries("残りの2件", (list) => list.length === 2)), ["unshipped", "pr"]);
   await panel.close();
 }
 
@@ -124,7 +118,7 @@ async function keepAfterRestart(panel: Panel): Promise<void> {
   browser.open("/");
   await browser.until("立て直した後", ATTENTION, (value) => (value?.count ?? 0) >= 2);
   await panel.open();
-  run.same("立て直しても残り、対応済みは戻らない", kindsOf(await panel.entries("立て直し後の一覧", (list) => list.length === 2)), ["unshipped", "pr"]);
+  run.same("立て直しても、読んだ分は戻らず、ほかは残る", kindsOf(await panel.entries("立て直し後の一覧", (list) => list.length === 2)), ["unshipped", "pr"]);
 
   for (const [width, height, name] of [[390, 700, "narrow"], [900, 800, "middle"]] as const) {
     browser.viewport(width, height, 2);
@@ -198,7 +192,7 @@ async function resolve(panel: Panel, worktree: string): Promise<void> {
   writeFileSync(GH_ANSWER, JSON.stringify({ state: "MERGED", headRefOid: "0".repeat(40) }));
   rmSync(worktree, { recursive: true, force: true });
   await panel.open();
-  // 返事と bot の確認待ちは、片付けでは消えない。
+  // 返事と bot の未読は、片付けでは消えない。
   await browser.until("マージと worktree の片付けで消える", PANEL, (value) => !value.some((entry) => entry.kind === "pr" || entry.kind === "unshipped"), 100_000);
   run.check("PR がマージされ、worktree が消えると、対応待ちから消える", true);
   browser.screenshot("06-resolved");
@@ -210,11 +204,13 @@ export async function driveAttention(run: Run): Promise<void> {
   await run.openHome();
   await run.send(`出荷して ${projects}`);
   const panel = new Panel(run, await run.createdId());
-  await run.settled();
+  // 開いたままだと読んだことになるので、終わる前に離れる。
+  await run.newConversation();
+  await finishedElsewhere(run, panel.id);
 
   await listFinished(panel);
   await countOutside(panel);
-  await acknowledge(panel);
+  await readToEnd(panel);
   await keepAfterRestart(panel);
   await loseList(run);
   await putFailureFirst(run);
