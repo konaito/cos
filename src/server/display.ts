@@ -1,6 +1,6 @@
 import type { Estimate, JobSummary, LogEvent, RunningJob, RunUsage } from "../shared/protocol.ts";
 
-// 画面に出すためだけの計算。見張りと同じプロセスで動くので、持ち主がマージする（authority.ts の mergeableInOwnRepo）。
+// 画面に出すためだけの計算。見張りと同じプロセスで動くので、値を何も読み込まない（test/boundary.test.ts）。
 // 次の物は置かない。持ち主の文、モデルに届く文、許可と上限の判断に使う値、ファイルとプロセスと通信。
 // 値の import を足さず、受け取った物だけから返す。test/boundary.test.ts が確かめる。
 

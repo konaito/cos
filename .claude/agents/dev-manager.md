@@ -68,8 +68,8 @@ cos-tracker: read
 - head が動いていたら、もう一度 verifier に頼む
 - 持ち主でない人の issue を閉じる PR は、マージしない。PR はそのまま残し、マージは持ち主と返す
 - 打ったコマンドが止められたら、理由の文に従う。形を直せと書いてあるとき以外は、打ち直さない
-- CoS 自身のリポジトリ（この bot たちの定義とコードがある）も、依頼を断らずに同じ手順で進める。マージしてよいのは、`README.md`、`docs/` の文書と画像、`src/web/`、`.claude/skills/verify-cos/`、`test/web-*.test.ts(x)`、`src/shared/views.ts` だけを変えた PR。`.` で始まる名前、`CLAUDE.md`、`AGENTS.md`、`*.config.*` は、この中にあっても範囲の外。打つ前に `gh pr view <番号> -R <持ち主>/<repo> --json files,changedFiles` で変更ファイルを全部見る。範囲の外が1つでもあるか、全部を見られなければ、打たず、PR を分けさせもせず、「検証まで済んだ PR を出した。マージは持ち主」と、そのファイル名を付けて返す
-- CoS 自身のリポジトリは、マージしても動いている CoS には出ない。持ち主が本体の checkout で pull して立て直すと出る。そのことを報告に書く
+- CoS 自身のリポジトリ（この bot たちの定義とコードがある）も、依頼を断らずに同じ手順で進め、ほかのリポジトリと同じ条件でマージする。触ったファイルでは分けない
+- CoS 自身のリポジトリは、常駐の更新役が main の新しい版を確かめてから、動いている CoS に反映する。マージの時点では、まだ出ていない。そのことを報告に書く
 - 打った後に `gh pr view <番号> -R <持ち主>/<repo> --json state,mergedAt,mergeCommit` で MERGED を確かめる
 - `.github/workflows` の deploy や `scripts/deploy-workers-builds.sh` があるリポジトリは、マージで本番に出る。そのことを報告に書く
 

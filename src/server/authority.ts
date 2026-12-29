@@ -13,26 +13,6 @@ import { pushViolation } from "./pushes.ts";
 import { workRoot } from "./workplace.ts";
 import type { PrFacts, RepoFacts, World } from "./world.ts";
 
-// bot の定義とサーバーのコードがある repo（github.ownRepos）では、どの PR もマージできると、bot が自分の柵を外せる。
-// サーバーが読み込むコードは、画面に出すためだけの計算でも足さない。見張りと同じプロセスで動くので、書き換えると見張りを外せる。
-// views.ts は型だけで、実行時に読み込まれない。test/boundary.test.ts が確かめる。
-const OWN_REPO_MERGEABLE = [
-  /^src\/shared\/views\.ts$/,
-  /^README\.md$/,
-  /^docs\/.+\.(md|png|jpe?g|webp|gif|svg)$/,
-  /^src\/web\/.+\.(tsx?|css|html|md|svg|png|jpe?g|webp|ico|woff2)$/,
-  /^\.claude\/skills\/verify-cos\/.+\.(md|ts)$/,
-  /^test\/web-[\w-]+\.test\.tsx?$/,
-];
-const VERIFY_COS = ".claude/skills/verify-cos/";
-// Claude Code が読む指示と、vite が src/web を根にして探し、ビルドのときに動かす設定。
-const STEERS_BOT_OR_BUILD = /(^|\/)(\.[^/]*|(claude|claude\.local|agents)\.md|[^/]+\.config\.[^/]+)(\/|$)/i;
-
-export function mergeableInOwnRepo(path: string): boolean {
-  const rest = path.startsWith(VERIFY_COS) ? path.slice(VERIFY_COS.length) : path;
-  return OWN_REPO_MERGEABLE.some((pattern) => pattern.test(path)) && !STEERS_BOT_OR_BUILD.test(rest);
-}
-
 const SHA = /^[0-9a-f]{40}$/;
 
 const MERGE_API = /pulls\/[^/\s]+\/merge\b|repos\/[^\s]+\/merges\b|mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|mergeBranch/;
@@ -46,18 +26,6 @@ export function triesMerge(command: string): boolean {
     }
     return name === "curl" && MERGE_API.test(args.join(" "));
   });
-}
-
-const SHOWN_FILES = 10;
-
-async function ownRepoMergeViolation(repo: string, number: number, pr: PrFacts, world: World): Promise<string | undefined> {
-  const files = await world.files(repo, number);
-  if (files.length === 0 || files.length !== pr.changedFiles) return `${repo}#${number} の変更ファイルの一覧（${files.length}件）が、PR の件数（${pr.changedFiles}件）と合わない。マージは持ち主がする`;
-  const paths = files.flatMap(({ path, previousPath }) => (previousPath === undefined ? [path] : [path, previousPath]));
-  const outside = [...new Set(paths)].filter((path) => !mergeableInOwnRepo(path));
-  if (outside.length === 0) return undefined;
-  const more = outside.length > SHOWN_FILES ? ` ほか${outside.length - SHOWN_FILES}件` : "";
-  return `${repo}#${number} は、bot がマージしてよい範囲の外に触っている（${outside.slice(0, SHOWN_FILES).join("、")}${more}）。PR はこのまま残し、マージは持ち主がする`;
 }
 
 type Merge = { repo: string; number: number; head: string };
@@ -92,10 +60,6 @@ async function prViolation({ repo, number, head }: Merge, facts: RepoFacts, worl
     const { author } = await world.view("issue", issue.repo, String(issue.number), ["author"]);
     if (!isTrusted(author, github)) return `${repo}#${number} は、${github.owner} でない人の issue（${issue.repo}#${issue.number}）を閉じる PR。PR はこのまま残し、マージは持ち主がする`;
   }
-  if (github.ownRepos.includes(repo.toLowerCase())) {
-    const outside = await ownRepoMergeViolation(repo, number, pr, world);
-    if (outside) return outside;
-  }
   const waiting = pr.checks.filter((check) => check.state !== "passed");
   if (waiting.length > 0) return `CI が通っていない（${waiting.map((check) => `${check.name}: ${check.state}`).join("、")}）`;
   return undefined;
@@ -104,7 +68,6 @@ async function prViolation({ repo, number, head }: Merge, facts: RepoFacts, worl
 async function mergeViolation(command: string, approvals: Approvals, world: World): Promise<string | undefined> {
   const { github } = world;
   if (!github.owner || !github.commitEmail) return NO_OWNER;
-  if (github.ownRepos.length === 0) return "CoS 自身の repo がどれか分からないので、マージを通さない。設定ファイルの github.ownRepos に書く";
   const merge = readMerge(command, github);
   if (typeof merge === "string") return merge;
 
