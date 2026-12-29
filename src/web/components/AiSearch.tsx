@@ -37,7 +37,7 @@ export const AiSearch: FC<{ state: AiSearchState | undefined; onRun: () => void;
           data-ai-result={hit.id}
           aria-current={hit.id === activeId ? "page" : undefined}
           data-active={hit.id === activeId ? "true" : undefined}
-          className="hover:bg-accent data-active:selected-marker data-active:hover:bg-sidebar-active flex flex-col rounded-md px-2.5 py-1.5"
+          className="hover:bg-accent data-active:bg-sidebar-active data-active:hover:bg-sidebar-active flex flex-col rounded-md px-2.5 py-1.5"
         >
           <span className="truncate text-sm">{titles.get(hit.id)}</span>
           {hit.reason && <span className="text-muted-foreground line-clamp-2 text-xs">{hit.reason}</span>}

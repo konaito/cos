@@ -108,7 +108,7 @@ function Row({ item, showKind, onNavigate, onAcked }: { item: AttentionItem; sho
         )}
       </div>
       {failed && (
-        <p role="alert" data-part="attention-ack-error" className="text-destructive text-xs">
+        <p role="alert" data-part="attention-ack-error" className="text-destructive text-xs font-medium">
           保存できませんでした。もう一度押してください。
         </p>
       )}

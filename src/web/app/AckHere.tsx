@@ -31,7 +31,7 @@ function AckHereButton({ items, onAcked }: { items: AttentionItem[]; onAcked: ()
         <span className="max-lg:hidden">対応済みにする</span>
       </Button>
       {failed && (
-        <p role="alert" data-part="attention-ack-here-error" className="bg-card text-destructive absolute top-full right-2 z-20 mt-1 rounded-xl border px-3 py-2 text-xs shadow-sm">
+        <p role="alert" data-part="attention-ack-here-error" className="bg-card text-destructive font-medium absolute top-full right-2 z-20 mt-1 rounded-xl border px-3 py-2 text-xs shadow-sm">
           保存できませんでした。もう一度押してください。
         </p>
       )}

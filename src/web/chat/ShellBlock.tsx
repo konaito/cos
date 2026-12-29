@@ -60,7 +60,7 @@ export function ShellBlock({ node, language, code }: SyntaxHighlighterProps) {
         <code>{revealHidden(source).text}</code>
       </pre>
       {blocked && blocked.reason !== "placeholder" && blocked.reason !== "empty" && (
-        <p data-part="shell-blocked" className={cn("mt-1 text-xs", blocked.reason === "hidden" ? "text-destructive" : "text-muted-foreground")}>
+        <p data-part="shell-blocked" className={cn("mt-1 text-xs", blocked.reason === "hidden" ? "text-destructive font-medium" : "text-muted-foreground")}>
           {blocked.message}
         </p>
       )}
@@ -72,7 +72,7 @@ export function ShellBlock({ node, language, code }: SyntaxHighlighterProps) {
 function StatusMark({ command }: { command: CommandState }) {
   const label = STATUS_TEXT[command.status];
   if (command.status === "running") return <span data-part="command-mark" role="status" aria-label={label} className="border-input border-t-foreground size-3.5 animate-spin rounded-full border-2 motion-reduce:animate-none" />;
-  return command.status === "done" ? <CheckIcon data-part="command-mark" aria-label={label} className="text-success size-4" /> : <XIcon data-part="command-mark" aria-label={label} className="text-destructive size-4" />;
+  return command.status === "done" ? <CheckIcon data-part="command-mark" aria-label={label} className="text-icon-success size-4" /> : <XIcon data-part="command-mark" aria-label={label} className="text-icon-failed size-4" />;
 }
 
 function useElapsed(command: CommandState): string {
@@ -106,7 +106,7 @@ function OutputCell({ command, onClear }: { command: CommandState; onClear: () =
         <TooltipIconButton tooltip={open ? "出力をたたむ" : "出力を開く"} aria-expanded={open} data-testid="toggle-output" onClick={() => setOpen(!open)}>
           {open ? <ChevronDownIcon /> : <ChevronRightIcon />}
         </TooltipIconButton>
-        <span data-part="command-facts" className={cn("min-w-0 flex-1 break-words", command.status === "failed" ? "text-destructive" : "text-muted-foreground")}>
+        <span data-part="command-facts" className={cn("min-w-0 flex-1 break-words", command.status === "failed" ? "text-destructive font-medium" : "text-muted-foreground")}>
           {facts.join(" · ")}
         </span>
         {!running && (
