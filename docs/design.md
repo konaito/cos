@@ -195,6 +195,8 @@ CoSのbotはPRのマージやpushができるので、ほかのページやほ�
 - Hostが`127.0.0.1:<ポート>`か`localhost:<ポート>`と完全に一致すること
 - Originが許した手元のOriginであること。Originの無い要求は、GETとHEADだけを通す
 
+サーバーの応答には、全部に`Content-Security-Policy: frame-ancestors 'none'`と`X-Frame-Options: DENY`を付けます。ほかのサイトが画面を枠に埋めると、枠の中の操作は手元のOriginから届くので、OriginとHostの確かめでは止められません。枠に入れさせないことで、再生ボタンや許可のボタンを押させる攻撃を防ぎます。`bun run dev:web`が配る画面は、サーバーの応答ではないので付きません。
+
 `COS_ALLOWED_ORIGINS`で足せるOriginは、`http://127.0.0.1:<ポート>`と`http://localhost:<ポート>`の形だけです。`bun run dev:web`で開いた画面から送るときは、`COS_ALLOWED_ORIGINS=http://127.0.0.1:5174`を付けてサーバーを起動します。
 
 ### 常駐

@@ -41,14 +41,23 @@ function createHandler(app: App, webRoot: string) {
   };
 }
 
+// ほかのサイトが画面を枠に埋めて、再生ボタンや許可のボタンを押させないようにする。
+function unframeable(response: Response): Response {
+  // 応答が自分の CSP を持つときは、置き換えずに足す。両方が効く。
+  response.headers.append("content-security-policy", "frame-ancestors 'none'");
+  response.headers.set("x-frame-options", "DENY");
+  return response;
+}
+
 export function createFetch(app: App, webRoot: string) {
   const handle = createHandler(app, webRoot);
   return async (request: Request, server?: { requestIP: (request: Request) => { port: number } | null }): Promise<Response> => {
     const clientPort = server?.requestIP(request)?.port;
     // 投げたままにすると、画面に理由が出ない。
-    return handle(request, clientPort).catch((error) => {
+    const response = await handle(request, clientPort).catch((error) => {
       console.error(`${request.method} ${new URL(request.url).pathname} に失敗した: ${String(error)}`);
       return json({ error: `サーバーの中で失敗した（${String(error).slice(0, 300)}）` }, 500);
     });
+    return unframeable(response);
   };
 }
