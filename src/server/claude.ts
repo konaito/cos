@@ -35,6 +35,8 @@ type Who = {
   // 定義の文の後ろに足す、共通の決まりと置き場。
   rules?: string;
   maxTurns?: number;
+  // 入口の CoS の返事に、持ち主の文が届いているか。道具を使うたびに読む。
+  byOwner?: () => boolean;
   // 画面で選んだモデルと effort。入口の CoS にだけ使う。
   chosen?: { model?: string; effort?: Effort };
 };
@@ -65,13 +67,13 @@ export function currentPolicy(config: Config): Policy {
   return new Policy(readAgents(config.agentsDir), readSettings(config.settingsFile).bots, config.space, readGrants(config.home));
 }
 
-export function sessionOptions(config: Config, launcher: string | undefined, { bot, id, policy, claims, desk, rules, maxTurns, chosen }: Who): Options {
+export function sessionOptions(config: Config, launcher: string | undefined, { bot, id, policy, claims, desk, rules, maxTurns, chosen, byOwner }: Who): Options {
   const world = realWorld(config);
   const { approvals } = floorOf(config);
   const model = policy.agents.find((agent) => agent.name === bot)?.model;
   const ownModel = model === "inherit" ? undefined : model;
   const choice = bot === ENTRANCE_AGENT ? chosen : undefined;
-  const confined = ["write", "implement", "verify"].includes(policy.of(bot).access) ? confinement(config) : undefined;
+  const confined = bot === ENTRANCE_AGENT || ["write", "implement", "verify"].includes(policy.of(bot).access) ? confinement(config) : undefined;
   const shellHooks = {
     ...(confined && { SessionStart: [{ hooks: [{ type: "command" as const, command: CHECK }] }] }),
     ...(config.bashGuard && {
@@ -94,7 +96,7 @@ export function sessionOptions(config: Config, launcher: string | undefined, { b
     mcpServers: desk ? { cos: desk } : {},
     hooks: {
       PreToolUse: [
-        { hooks: [gateTools(policy)], onFailure: "block" },
+        { hooks: [gateTools(policy, byOwner)], onFailure: "block" },
         { matcher: "Bash|Read|Write|Edit|NotebookEdit|Grep|Glob", hooks: [denyApprovalsAccess(config.home)], onFailure: "block" },
         { matcher: "Bash|Read|Write|Edit|NotebookEdit|Grep|Glob", hooks: [denyKeptDir(grantsDir(config.home), "足した bot の許可の控え")], onFailure: "block" },
         { matcher: "Bash|Read|Write|Edit|NotebookEdit|Grep|Glob", hooks: [denyUpdateAccess(config.home)], onFailure: "block" },
