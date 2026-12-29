@@ -91,7 +91,7 @@ function MaxBots({ view, onSaved }: { view: SettingsView; onSaved: () => void })
         </p>
       )}
       {outcome?.error && (
-        <p role="alert" data-part="settings-error" className="text-destructive text-sm">
+        <p role="alert" data-part="settings-error" className="text-destructive text-sm font-medium">
           {outcome.error}
         </p>
       )}

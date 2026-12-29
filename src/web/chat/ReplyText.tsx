@@ -31,7 +31,7 @@ function BotName({ name }: { name: string }) {
         data-part="bot-name"
         data-bot={name}
         aria-description={role}
-        className="text-done cursor-help rounded-sm"
+        className="cursor-help rounded-sm underline decoration-dotted underline-offset-4"
       >
         {name}
       </TooltipTrigger>
@@ -48,7 +48,7 @@ const COMPONENTS = { span: Span };
 const noHeader = () => null;
 const SHELL_BLOCKS = Object.fromEntries(SHELL_LANGUAGES.map((language) => [language, { CodeHeader: noHeader, SyntaxHighlighter: ShellBlock }]));
 
-// CoS の返事の本文。bot の名前に色を付け、役割を出せるようにする。
+// CoS の返事の本文。bot の名前に点線の下線を付け、役割を出せるようにする。
 export function ReplyText() {
   const roles = useContext(BotRolesContext);
   const plugins = useMemo(() => [remarkBotNames([...roles.keys()])], [roles]);

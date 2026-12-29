@@ -168,7 +168,7 @@ const ThreadScrollToBottom: FC = () => {
       <TooltipIconButton
         tooltip="一番下へ移動"
         variant="outline"
-        className="aui-thread-scroll-to-bottom border-input absolute -top-12 z-10 self-center p-4 disabled:invisible"
+        className="aui-thread-scroll-to-bottom border-border-subtle hover:bg-[color-mix(in_oklab,var(--foreground)_8%,var(--background))] absolute -top-10 z-10 size-8 self-center rounded-full shadow-sm after:absolute after:-inset-1 disabled:invisible"
       >
         <ArrowDownIcon />
       </TooltipIconButton>
@@ -191,7 +191,7 @@ const Composer: FC<{ queue: ReactNode; actions: ReactNode }> = ({ queue, actions
     <ComposerPrimitive.Root className="aui-composer-root relative flex w-full flex-col">
       <div
         data-slot="aui_composer-shell"
-        className="border-input has-[textarea:focus-visible]:border-ring has-[textarea:focus-visible]:outline-ring has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:-outline-offset-1 flex w-full cursor-text flex-col gap-2 rounded-(--composer-radius) border bg-(--composer-bg) p-(--composer-padding) transition-[border-color]"
+        className="border-border-subtle has-[textarea:focus-visible]:border-composer-focus flex w-full cursor-text flex-col gap-2 rounded-(--composer-radius) border bg-(--composer-bg) p-(--composer-padding) transition-[border-color]"
       >
         {queue}
         <div data-part="composer-images" className="flex flex-wrap gap-2 px-1 empty:hidden">

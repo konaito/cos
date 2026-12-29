@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 import type { BotBarState } from "./useBotBar.ts";
 
 const BAR_ID = "bot-bar";
-const accent = "text-done";
+const accent = "text-icon-bot";
 
 export function BotBarToggle({ bar }: { bar: BotBarState }) {
   if (!bar.available) return null;

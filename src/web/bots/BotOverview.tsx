@@ -37,9 +37,9 @@ function RunningJobs({ bot }: { bot: BotSummary }) {
     <Link
       key={`${job.conversationId}/${job.jobId}`}
       href={paths.conversation(job.conversationId, job.jobId)}
-      className="hover:text-link flex items-center gap-2 rounded-md text-sm"
+      className="hover:underline flex items-center gap-2 rounded-md text-sm"
     >
-      <Loader2Icon aria-hidden className="size-3.5 shrink-0 animate-spin text-link motion-reduce:animate-none" />
+      <Loader2Icon aria-hidden className="size-3.5 shrink-0 animate-spin text-icon-review motion-reduce:animate-none" />
       <span className="truncate">{job.description}</span>
     </Link>
   ));
@@ -48,7 +48,7 @@ function RunningJobs({ bot }: { bot: BotSummary }) {
 function SkipReason({ bot }: { bot: BotSummary }) {
   if (bot.loadable || !bot.skipReason) return null;
   return (
-    <p className="text-destructive text-sm" data-part="skip-reason">
+    <p className="text-destructive text-sm font-medium" data-part="skip-reason">
       {bot.skipReason}
     </p>
   );
@@ -57,7 +57,7 @@ function SkipReason({ bot }: { bot: BotSummary }) {
 function Clash({ bot }: { bot: BotSummary }) {
   if (!bot.clash) return null;
   return (
-    <p className="text-destructive text-sm" data-part="clash">
+    <p className="text-destructive text-sm font-medium" data-part="clash">
       {bot.clash}
     </p>
   );
