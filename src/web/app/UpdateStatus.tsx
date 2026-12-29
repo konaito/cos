@@ -111,7 +111,7 @@ export function UpdateStatus({
       <Popover.Root>
         <Popover.Trigger className={cn("flex h-6 min-w-0 cursor-pointer items-center gap-1 rounded-full border px-2 text-xs whitespace-nowrap", chip)}>
           <Icon aria-hidden className="size-3 shrink-0" />
-          <span className="truncate">{top.label}</span>
+          <span className={cn("truncate", place === "header" && "max-[380px]:sr-only")}>{top.label}</span>
         </Popover.Trigger>
         <Popover.Portal>
           <Popover.Positioner side="bottom" align="start" sideOffset={6} collisionPadding={8} className="z-50">
