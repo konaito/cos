@@ -1,4 +1,4 @@
-// 更新役の入口。tick は LaunchAgent が1分ごとに打つ。approve は持ち主が端末で打つ。
+// 更新役の入口。tick は LaunchAgent が1分ごとに打つ。approve は持ち主がターミナルで打つ。
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -80,9 +80,9 @@ function lock(): (() => void) | undefined {
 }
 
 function approve(sha: string): void {
-  // bot の Bash には端末が無い。
+  // bot の Bash にはターミナルが無い。
   if (!process.stdin.isTTY) {
-    console.error("端末で打ってください");
+    console.error("ターミナルで打ってください");
     process.exit(1);
   }
   const found = Bun.spawnSync(["git", "-C", repo, "rev-parse", "--verify", "--quiet", `${sha}^{commit}`], { stdout: "pipe" });
