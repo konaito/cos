@@ -38,6 +38,8 @@ export function mainCheckout(): string {
   return dirname(common.stdout);
 }
 
+export const evidenceRoot = () => process.env.COS_VERIFY_EVIDENCE ?? join(mainCheckout(), "artifacts", "verify");
+
 export function readState(): State {
   if (!existsSync(STATE_FILE)) die(`起動していない（${STATE_FILE} が無い）。先に launch を流す`);
   return JSON.parse(readFileSync(STATE_FILE, "utf8")) as State;

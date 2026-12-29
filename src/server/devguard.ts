@@ -38,7 +38,36 @@ function gitViolation(args: string[], role: Role): string | undefined {
   return undefined;
 }
 
+const ASSIGNMENT = /(?<![\w$-])([A-Za-z_]\w*)=("(?:[^"\\]|\\.)*"|'[^']*'|[^\s;&|()]*)/g;
+const LOOP = /\bfor\s+([A-Za-z_]\w*)\s+in\s+([^;\n]*)/g;
+
+// 台本の場所は V=…; bun $V all のように変数で渡されることが多いので、同じ文の中で決まる変数だけを値に戻す。
+function expandVariables(command: string): string {
+  const values = new Map<string, string>();
+  const fill = (text: string) => text.replace(/\$(?:\{(\w+)\}|(\w+))/g, (whole, braced?: string, bare?: string) => values.get(braced ?? bare ?? "") ?? whole);
+  for (const [, name, value] of [...command.matchAll(ASSIGNMENT), ...command.matchAll(LOOP)]) values.set(name!, fill(value!.replace(/^(["'])(.*)\1$/s, "$2")));
+  return fill(command);
+}
+
+const VERIFY_SKILL = /(^|\/)\.claude\/skills\/verify-[^/]+(\/|$)/;
+const NOT_RUNNERS = new Set(["git", "gh", "pgrep", "pkill", "agent-browser"]);
+
+function runsWholeVerification(command: string): boolean {
+  let inSkill = false;
+  for (const words of looseCommands(expandVariables(command))) {
+    const name = programOf(words[0] ?? "");
+    if (name === "cd") inSkill = VERIFY_SKILL.test(words[1] ?? "");
+    if (TEXT_COMMANDS.has(name) || NOT_RUNNERS.has(name)) continue;
+    const script = inSkill ? 0 : words.findIndex((word) => VERIFY_SKILL.test(word));
+    if (script >= 0 && words.slice(script + 1).some((word) => word === "all" || word === "--all")) return true;
+  }
+  return false;
+}
+
 export function devViolation(command: string, role: Role): string | undefined {
+  if (role === "implement" && runsWholeVerification(command)) {
+    return "実装する bot は、検証の台本を全部流す指定（all）を使わない。SKILL.md にある機能の一覧から、変更に関係する機能の名前だけを渡して流す。全部を流すのは、検証する bot が PR ごとに1回まで";
+  }
   for (const [path = "", ...args] of looseCommands(command)) {
     const name = programOf(path);
     if (name === "git") {

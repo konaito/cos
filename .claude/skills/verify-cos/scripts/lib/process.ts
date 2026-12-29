@@ -2,8 +2,8 @@ import { type AddressInfo, createServer } from "node:net";
 
 export const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
-export function sh(cmd: string[], options: { cwd?: string; timeoutMs?: number } = {}): { code: number; stdout: string; stderr: string } {
-  const result = Bun.spawnSync(cmd, { cwd: options.cwd, timeout: options.timeoutMs ?? 120_000, stdout: "pipe", stderr: "pipe" });
+export function sh(cmd: string[], options: { cwd?: string; timeoutMs?: number; env?: Record<string, string | undefined> } = {}): { code: number; stdout: string; stderr: string } {
+  const result = Bun.spawnSync(cmd, { cwd: options.cwd, env: options.env, timeout: options.timeoutMs ?? 120_000, stdout: "pipe", stderr: "pipe" });
   return { code: result.exitCode ?? 1, stdout: result.stdout.toString().trim(), stderr: result.stderr.toString().trim() };
 }
 

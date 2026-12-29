@@ -1,5 +1,3 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { driveAttention } from "../features/attention.ts";
 import { driveBots } from "../features/bots.ts";
 import { driveChat } from "../features/chat.ts";
@@ -16,12 +14,13 @@ import { NetworkWatch } from "./network.ts";
 import { PAGE_DIAGNOSTICS } from "./page.ts";
 import { readState, type State } from "./place.ts";
 import { die } from "./process.ts";
+import { type Retried, type Took, writeReport } from "./report.ts";
 import { type Check, Run } from "./run.ts";
 import { guard } from "./server.ts";
 
 const FEATURE_ATTEMPTS = 2;
 
-// drive all は、この順に流す。前の機能がサーバーに残した状態（利用上限など）を、後ろの機能が前提にしている。
+// drive に何を渡しても、この順に流す。
 const DRIVERS: Record<string, (run: Run) => Promise<void>> = {
   chat: driveChat,
   delegation: driveDelegation,
@@ -31,16 +30,16 @@ const DRIVERS: Record<string, (run: Run) => Promise<void>> = {
   pipeline: drivePipeline,
   records: driveRecords,
   open: driveOpen,
-  scroll: driveScroll,
+  "scroll-wide": (run) => driveScroll(run, 1440, 900),
+  "scroll-narrow": (run) => driveScroll(run, 390, 844),
   site: driveSite,
   attention: driveAttention,
   sending: driveSending,
 };
 export const FEATURES = Object.keys(DRIVERS);
-
-type Retried = { feature: string; interfaceChanges: number; failedSteps: string[] };
-type Took = { feature: string; seconds: number; browserCalls: number; browserSeconds: number };
-type Report = { url: string; startedAt: string; writtenAt: string; retried?: Retried[]; took?: Took[]; checks: Check[] };
+const GROUPS: Record<string, string[]> = { scroll: ["scroll-wide", "scroll-narrow"] };
+// 並べて流すとき、長くかかる機能を後に残すと全体が延びるので、先に始める。
+const LONG = ["attention", "scroll-wide", "scroll-narrow", "delegation", "pipeline", "running", "sending"];
 
 const seconds = (ms: number) => Math.round(ms / 100) / 10;
 
@@ -82,27 +81,21 @@ async function driveFeature(state: State, feature: string, retried: Retried[], t
   }
 }
 
-// 同じ launch で前に流した、ほかの機能の結果は残す。
-function writeReport(state: State, features: string[], checks: Check[], retried: Retried[], took: Took[]): void {
-  const file = join(state.evidenceDir, "report.json");
-  const earlier: Partial<Report> = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Report) : {};
-  const report: Report = {
-    url: state.url,
-    startedAt: state.startedAt,
-    writtenAt: new Date().toISOString(),
-    retried: [...(earlier.retried ?? []), ...retried],
-    took: [...(earlier.took ?? []).filter(({ feature }) => !features.includes(feature)), ...took],
-    checks: [...(earlier.checks ?? []).filter((check) => !features.includes(check.feature)), ...checks],
-  };
-  writeFileSync(file, JSON.stringify(report, null, 2));
+export function checkFeatures(names: string[]): string[] {
+  if (names.length === 0) die(`流す機能の名前を渡す（使えるのは ${FEATURES.join(", ")}）`);
+  const wanted = names.flatMap((name) => (name === "all" ? FEATURES : (GROUPS[name] ?? [name])));
+  const unknown = wanted.filter((name) => !FEATURES.includes(name));
+  if (unknown.length > 0) die(`知らない機能: ${unknown.join(", ")}（使えるのは ${[...Object.keys(GROUPS), ...FEATURES].join(", ")}, all）`);
+  return FEATURES.filter((name) => wanted.includes(name));
 }
 
+export const longestFirst = (features: string[]) => features.toSorted((a, b) => rank(a) - rank(b));
+const rank = (feature: string) => (LONG.includes(feature) ? LONG.indexOf(feature) : LONG.length);
+
 export async function drive(names: string[]): Promise<boolean> {
+  const features = checkFeatures(names);
   const state = readState();
   guard(state);
-  const features = names.length === 0 || names.includes("all") ? FEATURES : names;
-  const unknown = features.filter((name) => !FEATURES.includes(name));
-  if (unknown.length > 0) die(`知らない機能: ${unknown.join(", ")}（使えるのは ${FEATURES.join(", ")}, all）`);
 
   const checks: Check[] = [];
   const retried: Retried[] = [];

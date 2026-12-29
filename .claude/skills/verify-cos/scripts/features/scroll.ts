@@ -69,7 +69,7 @@ async function driveLatePictures(direct: Run, width: number): Promise<void> {
   const seed = longSeed(id);
   writeSeed(direct.state.home, { ...seed, title: "画像の多い会話", events: seed.events.map((event) => (event.kind === "user" ? { ...event, images: [name] } : event)) });
   const route = await spawnSlowRoute({ target: direct.state.url, web: process.env.COS_VERIFY_WEB, kbps: 100_000, delayMs: 0 });
-  const run = new Run({ ...direct.state, url: route.url }, "scroll", direct.checks);
+  const run = new Run({ ...direct.state, url: route.url }, direct.feature, direct.checks);
   const { browser } = run;
   try {
     for (const up of [0, 120, 1500]) {
@@ -334,24 +334,22 @@ async function keepPageStill({ run, width }: Reader): Promise<void> {
   browser.screenshot(`07-page-${width}`);
 }
 
-export async function driveScroll(run: Run): Promise<void> {
+export async function driveScroll(run: Run, width: number, height: number): Promise<void> {
   const { browser } = run;
-  for (const [width, height] of [[1440, 900], [390, 844]] as const) {
-    browser.viewport(width, height);
-    await driveLatePictures(run, width);
-    const reader = new Reader(run, width);
-    await openLong(reader);
-    await receiveInPieces(reader);
-    await growComposer(reader);
-    await followOwnReply(reader);
-    await stayWhileOthersWrite(reader);
-    await stayWhileComposerGrows(reader);
-    await stayWhileBotsReport(reader);
-    await jumpToEnd(reader);
-    await openWhileBotsRun(reader);
-    await followJobLink(reader);
-    await keepPageStill(reader);
-  }
+  browser.viewport(width, height);
+  await driveLatePictures(run, width);
+  const reader = new Reader(run, width);
+  await openLong(reader);
+  await receiveInPieces(reader);
+  await growComposer(reader);
+  await followOwnReply(reader);
+  await stayWhileOthersWrite(reader);
+  await stayWhileComposerGrows(reader);
+  await stayWhileBotsReport(reader);
+  await jumpToEnd(reader);
+  await openWhileBotsRun(reader);
+  await followJobLink(reader);
+  await keepPageStill(reader);
   browser.viewport(1440, 900);
   run.noErrors();
   run.offline();

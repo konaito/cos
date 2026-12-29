@@ -13,13 +13,35 @@ CoSの画面を、利用者と同じ操作で通して証拠を残す台本。�
 
 ```sh
 V=.claude/skills/verify-cos/scripts/cos-verify.ts
-caffeinate -i bun $V launch
-bun $V doctor
-caffeinate -i bun $V drive bots
-bun $V cleanup
+bun $V run bots chat
 ```
 
-ふだんは、変えた所に当たる機能だけを`drive`に渡す。機能の一覧と手順は[features/README.md](features/README.md)にある。全部を流す`drive all`と`all`は、PRを出す前の1回にする。
+`run`には、変えた所に当たる機能だけを渡す。機能の一覧と手順は[features/README.md](features/README.md)にある。
+
+全部を流す`all`は、PRを検証する人が、1つのPRにつき1回まで流す。変更が画面全体に及ぶときや、当たる機能を絞れないときに使う。実装した人は流さない。CoSの実装のbotが`all`を渡すと、サーバーのhookが止める。
+
+## Run
+
+```sh
+bun $V run <機能…>
+bun $V wait
+```
+
+`run`は、ビルドを1回だけして、機能ごとに別のサーバーとブラウザを立て、4つまで並べて流す。機能ごとに`launch`、`doctor`、`drive`、`cleanup`を済ませるので、ほかに打つ物は無い。Macがスリープしないように、自分で`caffeinate`を立てる。
+
+台本は呼んだコマンドから切り離されて流れる。Bashの1回の上限（10分）で切れないように、`run`は9分たつと`wait: まだ流れている`と出して終わる。そのときは流し直さずに`wait`を打つ。Bashのtimeoutは600000にする。短いtimeoutで`run`が切れても台本は流れ続けるので、`wait`で続きを待てる。
+
+| 終了コード | 意味 |
+| --- | --- |
+| 0 | 全部通った |
+| 1 | 外れた判定があるか、途中で止まった |
+| 3 | まだ流れている。`wait`を打つ |
+
+`run`と`wait`は、外れた判定、やり直し、`TIME`（機能ごとの所要時間）と最後のまとめだけを出す。通った判定も含む全部の出力は、証拠の置き場の`run.log`に残る。途中でやめるときは`cleanup`を流す。
+
+同時に流れる機能の数は、同じMacの全部のworktreeを合わせて8つまでにしている。空きが無い間は、空くのを待ってから始める。
+
+1つの機能を直しながら何度も流すときは、下の`launch`、`drive`、`cleanup`を自分で打つ。サーバーを立てたままにできる。`launch`、`doctor`、`drive`、`cleanup`は、1つのサーバーを相手にする。
 
 ## Launch
 
@@ -64,8 +86,10 @@ bun .claude/skills/verify-cos/scripts/cos-verify.ts doctor
 ## Drive
 
 ```sh
-caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|delegation|limits|bots|running|pipeline|records|open|scroll|site|attention|sending|all>
+caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|delegation|limits|bots|running|pipeline|records|open|scroll|site|attention|sending>
 ```
+
+`scroll`は、広い画面の`scroll-wide`と狭い画面の`scroll-narrow`をまとめた名前。片方だけも渡せる。機能を渡さない`drive`は、使い方を出して終わる。
 
 ブラウザは`agent-browser`を、`launch`ごとに新しいセッション名で使う。判定は画面の文言ではなく、次のdata属性とAPIの返事、保存された記録（`home/conversations/<id>.jsonl`）を突き合わせて行う。
 
@@ -130,8 +154,10 @@ botが終わると、サーバーが知らせを渡し、CoSはまとめの返�
 証拠は本体のcheckoutの`artifacts/verify/<launchの日時>/`に置く。worktreeを消しても残る。
 
 - `<機能>-<番号>-<名前>.png` 操作の途中と終わりの画面
-- `report.json` 判定の一覧。機能、手順、通ったか、画面の値と期待した値を持つ
+- `report.json` 判定の一覧。機能、手順、通ったか、画面の値と期待した値を持つ。`took`に機能ごとの所要時間が残る
 - `server.log`、`site.log`、`fake-claude.log` `cleanup`のときに一時ディレクトリから写す
+
+`run`では、画面とログは`<機能>/`の下に機能ごとに分かれ、全部をまとめた`report.json`と`run.log`が上に置かれる。
 
 証拠として数えるのは次のものにする。
 
@@ -150,15 +176,17 @@ bun .claude/skills/verify-cos/scripts/cos-verify.ts cleanup
 
 `launch`が記録した2つのpid（サーバーとサイト）のコマンドを確かめてから、そのpidだけを止める。ブラウザのセッションを閉じ、一時ディレクトリを消す。プロセス名やポートで止めることはしない。証拠の置き場は消さず、残ったファイルの数を出す。
 
-`drive`が外れたときも`cleanup`を流す。`all`は外れても最後に`cleanup`まで進む。
+`drive`が外れたときも`cleanup`を流す。`run`は外れても自分で片付ける。`run`が途中で止まったときの`cleanup`は、流れている台本と、機能ごとのサーバーを全部止める。
 
 ## Helpers
 
 | ファイル | 役目 |
 | --- | --- |
-| `scripts/cos-verify.ts` | `launch`、`doctor`、`drive`、`cleanup`、`all`を持つ入口 |
+| `scripts/cos-verify.ts` | `run`、`wait`、`all`、`launch`、`doctor`、`drive`、`cleanup`を持つ入口 |
 | `scripts/features/<機能>.ts` | 機能ごとの操作と判定。場面ごとの関数に分けてある |
-| `scripts/lib/drive.ts` | 機能の一覧と流す順、やり直し、`report.json`。機能を足すときは、ここの`DRIVERS`に足す |
+| `scripts/lib/background.ts` | `run`と`wait`。台本の切り離し、機能ごとのサーバー、同時に流す数 |
+| `scripts/lib/drive.ts` | 機能の一覧と流す順、やり直し。機能を足すときは、ここの`DRIVERS`に足す |
+| `scripts/lib/report.ts` | `report.json`を書く、機能ごとの報告をまとめる |
 | `scripts/lib/run.ts` | 送信、会話の作成、待ち合わせなど、どの機能でも使う操作と、判定の記録 |
 | `scripts/lib/page.ts` | 2つ以上の機能が使うセレクタと、画面の状態を読む式 |
 | `scripts/lib/browser.ts` | `agent-browser`の呼び出しと、画面を読む式に返り値の型を付ける`probe` |
@@ -180,19 +208,20 @@ bun .claude/skills/verify-cos/scripts/cos-verify.ts cleanup
 bunx tsc --noEmit -p .claude/skills/verify-cos/scripts
 ```
 
-変えられる環境変数は次の5つ。
+変えられる環境変数は次の6つ。
 
 | 変数 | 既定 | 意味 |
 | --- | --- | --- |
 | `COS_VERIFY_RUN` | `/tmp/cos-verify/<ハッシュ>` | 一時ディレクトリ |
 | `COS_VERIFY_EVIDENCE` | 本体のcheckoutの`artifacts/verify` | 証拠の置き場 |
 | `COS_VERIFY_RECORDS` | 本体のcheckoutの`artifacts/ui-fixture-home` | 写す本物の記録 |
+| `COS_VERIFY_LANES` | `4` | 1回の`run`で同時に流す機能の数 |
 | `COS_VERIFY_WEB` | 無し | `open`で配る画面のビルド。直す前の`dist/web`を渡すと、前の画面で同じ判定を流せる |
 | `FAKE_CLAUDE_SPEED` | `1` | 偽のclaudeが流す速さの倍率 |
 
 ## 気をつけること
 
-- 時間のかかる`launch`、`drive`、`all`は`caffeinate -i`で包む。Macがスリープをまたぐと結果が狂う。変な結果が出たら`pmset -g log | grep -E "\s(Sleep|Wake|DarkWake)\s" | tail`を先に見る
+- 時間のかかる`launch`と`drive`は`caffeinate -i`で包む（`run`は自分で立てる）。Macがスリープをまたぐと結果が狂う。変な結果が出たら`pmset -g log | grep -E "\s(Sleep|Wake|DarkWake)\s" | tail`を先に見る
 - Macのネットワークのインターフェースが増減すると、Chromeは127.0.0.1への通信も`net::ERR_NETWORK_CHANGED`で落とし、その後しばらく通信が詰まることがある。ほかのセッションの仮想マシンが`vmenet`と`bridge`を作るたびに起きる。台本は2段で備えている。ページの読み込み、読み取り、撮影は6回まで間隔を伸ばして試し直す。機能が外れ、その間に`ifconfig -a`のインターフェースかアドレスが変わっていたときは、その機能だけを最初から1回やり直す。どちらも`RETRY`と出し、やり直した機能と外れた手順は`report.json`の`retried`に残る。インターフェースが変わっていないのに外れたときは、やり直さない
 - `limits`を流すと、サーバーが利用上限を覚える。その`launch`の間は、どの画面にも利用上限の表示が出る。表示が無いことを見たいときは`cleanup`して立て直す
 - 本物の`~/.cos`と`~/.claude`には何も置かない。偽の起動コマンドは一時ディレクトリの中にだけ作る
