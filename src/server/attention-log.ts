@@ -37,9 +37,35 @@ function targetOf(args: string): { path: string; branch?: string } | undefined {
   return { path, ...(branch ? { branch } : {}) };
 }
 
+type Job = { label: string; top: boolean; at: string; failed?: Mark; done: boolean; endedOnce: boolean };
+type BashCall = { command: string; at: string; jobId?: string; answered?: string };
+
+export const startedJobs = (events: readonly LogEvent[]): string[] => [...new Set(events.flatMap((event) => (event.kind === "job_started" || event.kind === "job_resumed" ? [event.jobId] : [])))];
+
+function jobFailures(jobs: ReadonlyMap<string, Job>, isRunning: LogContext["isRunning"]): Mark[] {
+  return [...jobs].flatMap(([jobId, job]) => {
+    if (job.top && !job.done && !isRunning(jobId)) return [{ at: job.at, text: `${job.label}が終わりを残さずに止まった`, jobId }];
+    return job.failed ? [job.failed] : [];
+  });
+}
+
+function runFailure(status: keyof typeof FAILURE, detail: string | undefined, at: string): Mark {
+  const reason = detail?.split("\n")[0]?.slice(0, 160);
+  return { at, text: `CoS の返事が${FAILURE[status]}${reason ? `（${reason}）` : ""}` };
+}
+
+function addOf({ command, at, jobId, answered }: BashCall, jobs: ReadonlyMap<string, Job>, isRunning: LogContext["isRunning"]): Add | undefined {
+  if (!/\bworktree\s+add\b/.test(command)) return undefined;
+  const job = jobId === undefined ? undefined : jobs.get(jobId);
+  const targets = [...command.matchAll(WORKTREE_ADD)].flatMap(([, args]) => targetOf(args!) ?? []);
+  // 作った bot が動いていて、まだ一度も終わっていない間だけ、作業の途中とみなす。
+  const working = job !== undefined && !job.endedOnce && isRunning(jobId!);
+  return { from: at, to: answered ?? new Date(Date.parse(at) + UNANSWERED_MS).toISOString(), working, targets };
+}
+
 export function readLog(events: readonly LogEvent[], { isRunning, owner }: LogContext): FromLog {
-  const jobs = new Map<string, { label: string; top: boolean; at: string; failed?: Mark; done: boolean; endedOnce: boolean }>();
-  const commands = new Map<string, { command: string; at: string; jobId?: string; answered?: string }>();
+  const jobs = new Map<string, Job>();
+  const commands = new Map<string, BashCall>();
   const prs = new Map<string, string>();
   const canceled = new Set(events.flatMap((event) => (event.kind === "user_canceled" ? [event.messageId] : [])));
   const runFailures: Mark[] = [];
@@ -103,32 +129,17 @@ export function readLog(events: readonly LogEvent[], { isRunning, owner }: LogCo
       case "run_finished":
         if (event.status === "done") finished = { at, text: "返事が終わった" };
         // それ以外の aborted は、持ち主が自分で止めた返事。
-        else if (event.status !== "aborted" || event.interrupted) {
-          const reason = event.detail?.split("\n")[0]?.slice(0, 160);
-          runFailures.push({ at, text: `CoS の返事が${FAILURE[event.status]}${reason ? `（${reason}）` : ""}` });
-        }
+        else if (event.status !== "aborted" || event.interrupted) runFailures.push(runFailure(event.status, event.detail, at));
         break;
       default:
         break;
     }
   }
 
-  const failed = [...jobs].flatMap(([jobId, job]) => {
-    if (job.top && !job.done && !isRunning(jobId)) return [{ at: job.at, text: `${job.label}が終わりを残さずに止まった`, jobId }];
-    return job.failed ? [job.failed] : [];
-  });
-  const adds = [...commands.values()].flatMap(({ command, at, jobId, answered }): Add[] => {
-    if (!/\bworktree\s+add\b/.test(command)) return [];
-    const job = jobId === undefined ? undefined : jobs.get(jobId);
-    const targets = [...command.matchAll(WORKTREE_ADD)].flatMap(([, args]) => targetOf(args!) ?? []);
-    // 作った bot が動いていて、まだ一度も終わっていない間だけ、作業の途中とみなす。
-    const working = job !== undefined && !job.endedOnce && isRunning(jobId!);
-    return [{ from: at, to: answered ?? new Date(Date.parse(at) + UNANSWERED_MS).toISOString(), working, targets }];
-  });
   return {
-    failed: [...failed, ...runFailures].sort((a, b) => a.at.localeCompare(b.at)),
+    failed: [...jobFailures(jobs, isRunning), ...runFailures].sort((a, b) => a.at.localeCompare(b.at)),
     review: finished,
     prs: [...prs].map(([value, at]) => ({ value, at })),
-    adds,
+    adds: [...commands.values()].flatMap((call) => addOf(call, jobs, isRunning) ?? []),
   };
 }
