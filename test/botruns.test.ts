@@ -20,7 +20,7 @@ let count = 0;
 function setup() {
   const base = join(root, String(++count));
   const space = join(base, "home", "space");
-  const places = { home: join(base, "home"), projectsDir: join(base, "projects"), agentsRoot: join(base, "projects", "cos") };
+  const places = { home: join(base, "home"), space, projectsDir: join(base, "projects"), agentsRoot: join(base, "projects", "cos") };
   mkdirSync(places.projectsDir, { recursive: true });
   const policy = new Policy([...defaults, define("writer", "tools: Bash, Read, Write, Edit\nmemory: project\ncos-access: write")], {}, space);
   const memoryDir = policy.of("writer").memoryDir!;

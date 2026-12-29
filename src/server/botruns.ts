@@ -3,11 +3,11 @@ import { basename, join } from "node:path";
 import type { Policy } from "./access.ts";
 import type { Config } from "./config.ts";
 import { keptMemory, leftoverMemories, mergeMemory, openMemory } from "./memory.ts";
-import { runningDir, verifyWorktreeName, verifyWorktreeOf } from "./workplace.ts";
+import { ownWorkDir, runningDir, verifyWorktreeName, verifyWorktreeOf } from "./workplace.ts";
 
 const BOT_ID = /^[\w-]{1,64}$/;
 
-type BotRunPlaces = Pick<Config, "home" | "projectsDir" | "agentsRoot">;
+type BotRunPlaces = Pick<Config, "home" | "space" | "projectsDir" | "agentsRoot">;
 type Run = { memoryDir?: string; verifies: boolean };
 
 // bot 1体の始まりと終わり。サーバーが落ちて終わりが来なかった分は、次に立てたときに recover で片付ける。
@@ -21,6 +21,8 @@ export class BotRuns {
     const { memoryDir, access } = policy.of(bot);
     const verifies = access === "verify";
     this.#runs.set(id, { memoryDir, verifies });
+    const own = ownWorkDir(this.places.space, bot, id);
+    if (own !== undefined) mkdirSync(own, { recursive: true });
     const lines: string[] = [];
     if (memoryDir !== undefined) {
       lines.push(
