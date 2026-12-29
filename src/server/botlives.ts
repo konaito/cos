@@ -4,11 +4,11 @@ import { currentPolicy, type TurnResult } from "./claude.ts";
 import type { Config } from "./config.ts";
 import { botContract, ownPlace } from "./contract.ts";
 import type { CrewClaims } from "./crewclaims.ts";
-import { finalReport, RESUME_TEXT, notStartedReport, noticeText, oneLine, stillRunningText, type Ending } from "./crewtext.ts";
+import { finalReport, notStartedReport, noticeText, oneLine, RESUME_TEXT, stillRunningText, type Ending } from "./crewtext.ts";
 import { managerDesk, mayLead, type Lead } from "./desk.ts";
 import { floorOf, type Floor } from "./floor.ts";
-import type { Journal } from "./journal.ts";
 import { PAUSED, type Pause } from "./gate.ts";
+import type { Journal } from "./journal.ts";
 import type { FinishedJob } from "./ledger.ts";
 import { letter } from "./mail.ts";
 import type { Life, Member, Members, PausedBot } from "./members.ts";
@@ -121,7 +121,8 @@ export class BotLives {
         const result = await this.#oneTurn(member, life, rules, turnsLeft, pause);
         turnsLeft -= result.rounds;
         record.made = [...new Set([...record.made, ...result.made])];
-        if (result.text !== "") ending.text = result.text;
+        // 途中で止めた番の文は、報告にも合否の判定にもならない。
+        if (result.text !== "" && !result.paused) ending.text = result.text;
         // 読まれなかった文は、続くなら次の回に渡し、止まるなら届いていないと数える。
         const read = result.sessionId !== undefined && result.unread.length < result.handed;
         member.inbox.unshift(...(result.paused && read ? [letter(RESUME_TEXT)] : []), ...result.unread);
