@@ -61,9 +61,23 @@ describe("読むだけの bot に掛かる柵をまとめて", () => {
   for (const command of allowed) test(`通す: ${command}`, async () => expect(await verdict(command)).toBe("pass"));
 
   // trust.ts は読むだけでない bot にも掛かる。変数を書き換える組み込みがあれば、書いてある値を信じない。
-  for (const command of ["n=1; read n; gh pr view $n -R alice/x", "n=1; export n=2; gh pr view $n -R alice/x", "n=1; command read n; gh pr view $n -R alice/x", "for n in 1; do eval n=2; gh pr view $n -R alice/x; done"]) {
-    test(`値を信じない: ${command}`, async () => expect((await trustRuling(command, "/w", world)).kind).toBe("deny"));
-  }
+  const rewrites = [
+    "n=1; read n; gh pr view $n -R alice/x",
+    "n=1; export n=2; gh pr view $n -R alice/x",
+    "n=1; command read n; gh pr view $n -R alice/x",
+    "for n in 1; do eval n=2; gh pr view $n -R alice/x; done",
+    // 代入の前置きの / は、コマンドの場所ではない
+    "n=1; echo 2 | x=/ read n; gh pr view $n -R alice/x",
+    "n=1; x=/ eval n=2; gh pr view $n -R alice/x",
+    "n=1; x=/ export n=2; gh pr view $n -R alice/x",
+    "n=1; x=/ typeset n=2; gh pr view $n -R alice/x",
+    "n=1; x=/ n[1]=2; gh pr view $n -R alice/x",
+    // for の最初の gh は、do の後ろにある
+    "n=1; echo 2 | read n; for m in 1; do gh pr view $n -R alice/x; done",
+    "n=1; x=/ eval n=2; for m in 1; do\n  env gh pr view $n -R alice/x\ndone",
+    "for n in 1; do x=/ eval n=2; gh pr view $n -R alice/x; done",
+  ];
+  for (const command of rewrites) test(`値を信じない: ${command}`, async () => expect((await trustRuling(command, "/w", world)).kind).toBe("deny"));
 
   test("for の中でも、持ち主でない人の文を見つける", async () => {
     expect((await trustRuling("for n in 1 2; do gh pr view $n -R alice/x --json title; done", "/w", world)).kind).toBe("deny");

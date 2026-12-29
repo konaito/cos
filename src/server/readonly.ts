@@ -180,7 +180,7 @@ const COMMANDS: Record<string, Check> = {
   comm: anyArgs,
   shasum: anyArgs,
   // -l は pr を起動する。
-  diff: without(/^(-[a-zA-Z]*l|--pa)/),
+  diff: without(/^(-[a-zA-Z0-9]*l|--pa)/),
   // -C はファイルを作り、-z と -Z は展開のプログラムを起動する。
   file: without(/^(-[a-zA-Z0-9]*[CzZS]|--(c|unc|no-s))/),
   test: checkTest,
@@ -191,7 +191,7 @@ const COMMANDS: Record<string, Check> = {
   jq: anyArgs,
   date: (args) => (args.every((arg) => /^[+-]/.test(arg)) ? undefined : "date は表示だけ"),
   uniq: (args) => (args.every((arg) => arg.startsWith("-")) ? undefined : "uniq はパイプの中だけで使う"),
-  sort: without(/^(-[a-zA-Z]*o|--o|--co|--fi|-T|--te)/),
+  sort: without(/^(-[a-zA-Z0-9]*o|--o|--co|--fi|-T|--te)/),
   rg: without(/^--(pre|hostname-bin)/),
   find: without(/^-(exec|execdir|ok|okdir|delete|fls|fprint.*)$/),
   git: checkGit,
@@ -338,15 +338,13 @@ function unroll(command: string): Run | { reason: string } {
 
 const quote = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`;
 
-// read や export などのシェルの組み込みは、変数を書き換える。読むコマンドと別のプロセスで動くものは書き換えない。
-const keepsVariables = ({ words }: Unrolled) => segmentViolation(words) === undefined || RUNNERS.has(words[0]!) || words[0]!.includes("/");
-
 // 変数か for を使う文を、開いた後の文にする。開けない文と、使わない文は undefined。
 // exact は、開いた値のとおりに動くと言えること。言えないときは、開く前の文も調べる。
+// read、eval、export などは変数を書き換えるので、全部が読むコマンドの一覧にある形のときだけ言える。
 export function unrolledCommand(command: string): { text: string; exact: boolean } | undefined {
   const result = unroll(command);
   if ("reason" in result || !result.expanded) return undefined;
-  return { text: result.commands.map(({ words }) => words.map(quote).join(" ")).join("\n"), exact: result.commands.every(keepsVariables) };
+  return { text: result.commands.map(({ words }) => words.map(quote).join(" ")).join("\n"), exact: result.commands.every(({ words }) => segmentViolation(words) === undefined) };
 }
 
 export function writeViolation(command: string, extras: Extras = {}): string | undefined {

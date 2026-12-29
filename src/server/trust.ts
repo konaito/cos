@@ -183,14 +183,15 @@ export async function trustRuling(command: string, cwd: string, world: World): P
   if (triesMerge(command)) return PASS;
   // 変数と for は開いてから見る。開く前は、番号が読めず、for の中の最初のコマンドは do に隠れる。
   const unrolled = unrolledCommand(command);
-  const calls = unrolled === undefined ? looseCommands(command) : [...looseCommands(unrolled.text), ...(unrolled.exact ? [] : looseCommands(command))];
+  // 開いた値を信じられない文は、開く前の文も、do を外して調べる。
+  const calls = unrolled === undefined ? looseCommands(command) : [...looseCommands(unrolled.text), ...(unrolled.exact ? [] : looseCommands(command.replace(/(?<=(^|[;\n])\s*)do(?=\s)/g, ";")))];
   const rulings = await Promise.all(calls.map((call) => callRuling(call, cwd, world)));
   const denied = rulings.find((ruling) => ruling.kind === "deny");
   if (denied) return denied;
   const replaced = rulings.find((ruling) => ruling.kind === "replace");
   if (!replaced) return PASS;
   const parsed = parseSimpleCommands(command);
-  const gh = unrolled === undefined && "segments" in parsed ?parsed.segments.filter(([name]) => name === "gh").length : 0;
+  const gh = unrolled === undefined && "segments" in parsed ? parsed.segments.filter(([name]) => name === "gh").length : 0;
   // jq などへつないだ形なら、抜いた後の全体を見せれば足りる。ほかの gh も混ざると、その分が消える。
   return gh === 1 && calls.every(([name]) => name === "gh" || name === "jq" || name === "head" || name === "tail")
     ? replaced
