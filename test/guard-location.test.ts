@@ -16,6 +16,11 @@ mkdirSync(join(work, "sub"), { recursive: true });
 mkdirSync(join(space, ".claude", "agent-memory"), { recursive: true });
 mkdirSync(repo);
 mkdirSync(outside);
+const git = (...args: string[]) => {
+  const { exitCode, stderr } = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { stdout: "ignore", stderr: "pipe" });
+  if (exitCode !== 0) throw new Error(stderr.toString());
+};
+git("init", "-q", work);
 writeFileSync(join(work, "CLAUDE.md"), "project");
 writeFileSync(join(space, "CLAUDE.md"), "settings");
 symlinkSync(space, join(outside, "to-space"));
@@ -41,13 +46,57 @@ describe("居場所が決まるコマンドは、そのフォルダから相対�
     `git -C ${work} add ${work}/CLAUDE.md`,
     `git -C ${work} commit -m first CLAUDE.md`,
     `cd ${work} && git add CLAUDE.md && git commit -m 'first commit'`,
-    `cd ${work} && git init -b main && git add CLAUDE.md && git commit -qm first && git status`,
+    `cd ${work} && git add CLAUDE.md && git commit -qm first && git status`,
     `cd ${work}/ && git add ./CLAUDE.md AGENTS.md .mcp.json`,
     `cd "${work}" && cat CLAUDE.md`,
     `cd ${outside} && cat CLAUDE.md 2>/dev/null && ls`,
     `git -C ${work} status && git -C ${work} log --oneline -3 -- CLAUDE.md`,
   ];
   test.each(allowed)("通す: %s", async (command) => expect(await denied(command)).toBe(false));
+});
+
+describe("git は、作業ツリーの根からもパスを解く", () => {
+  const made = (name: string) => {
+    const dir = join(root, name);
+    mkdirSync(dir);
+    return dir;
+  };
+
+  test("別の場所の worktree でも通す", async () => {
+    const main = made("linked-main");
+    git("init", "-q", main);
+    git("-C", main, "commit", "-q", "--allow-empty", "-m", "first");
+    git("-C", main, "worktree", "add", "-q", join(root, "linked"));
+    mkdirSync(join(root, "linked", "sub"));
+    expect(await denied(`git -C ${root}/linked add CLAUDE.md .claude/skills/a.md`)).toBe(false);
+    expect(await denied(`cd ${root}/linked/sub && git add CLAUDE.md`)).toBe(false);
+  });
+
+  test.each([["space", "CLAUDE.md"], ["home", "config.json"], ["symlink", "CLAUDE.md"]])("根が守る場所を含む repo は止める: %s", async (kind, file) => {
+    const dir = made(`root-${kind}`);
+    git("init", "-q", dir);
+    git("-C", dir, "config", "core.worktree", { space, home, symlink: join(outside, "to-space") }[kind]!);
+    expect(await denied(`git -C ${dir} add ${file}`)).toBe(true);
+    expect(await denied(`cd ${dir} && git add ${file} && git diff --cached`)).toBe(true);
+    expect(await denied(`git -C ${dir} add ${file}`, outside)).toBe(true);
+  });
+
+  test("上のフォルダが repo なら、その根からも解く", async () => {
+    const top = made("nested");
+    const nestedSpace = join(top, "space");
+    const plain = join(nestedSpace, "work", "plain");
+    mkdirSync(plain, { recursive: true });
+    git("init", "-q", nestedSpace);
+    const where = { ...places, home: top, space: nestedSpace };
+    expect(await denied(`git -C ${plain} diff HEAD:README.md HEAD:CLAUDE.md`, nestedSpace, where)).toBe(true);
+  });
+
+  test("根を聞けないフォルダと、同じ文の中で作る repo は、全部の起点で調べる", async () => {
+    const dir = made("no-repo");
+    expect(await denied(`git -C ${dir} add CLAUDE.md`)).toBe(true);
+    expect(await denied(`cd ${dir} && git init -q && git add CLAUDE.md`)).toBe(true);
+    expect(await denied(`cd ${dir} && git init -q`)).toBe(false);
+  });
 });
 
 describe("守りは緩めない", () => {

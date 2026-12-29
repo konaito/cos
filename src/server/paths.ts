@@ -84,20 +84,28 @@ function fixedDir(path: string): string | undefined {
 
 // フォルダや symlink を作らず、差し替えず、居場所も移さないコマンドだけ。
 const STAYS = new Set(["cat", "head", "tail", "wc", "ls", "grep", "pwd", "echo"]);
-const GIT_STAYS = new Set(["add", "commit", "status", "diff", "log", "init"]);
+const GIT_STAYS = new Set(["add", "commit", "status", "diff", "log"]);
 const UP = /(^|\/)\.\.(\/|$)/;
 
-// コマンドごとの語と、相対パスの起点。起点が1つに決まらない形が1つでもあれば undefined。
-function located(command: string, cwd: string): { words: string[]; dir: string }[] | undefined {
+// git は、作業ツリーの根からもパスを解く。根は、設定や上のフォルダで決まるので、git に聞く。
+function worktreeRoot(dir: string): string | undefined {
+  const result = Bun.spawnSync(["git", "-C", dir, "rev-parse", "--show-toplevel"], { stdout: "pipe", stderr: "ignore", timeout: 5_000 });
+  const root = result.stdout.toString().replace(/\n$/, "");
+  return result.exitCode === 0 && isAbsolute(root) ? root : undefined;
+}
+
+// コマンドごとの語と、相対パスの起点。起点が決まらない形が1つでもあれば undefined。
+function located(command: string, cwd: string): { words: string[]; dirs: string[] }[] | undefined {
   const parsed = parseSimpleCommands(command);
   if ("unreadable" in parsed || parsed.operators.some((operator) => operator !== "&&")) return undefined;
   let here = cwd;
-  const result: { words: string[]; dir: string }[] = [];
+  const result: { words: string[]; dirs: string[] }[] = [];
   for (const [index, words] of parsed.segments.entries()) {
     const parts = partsOf(words);
     if (parts.some((part) => UP.test(part) || part.startsWith("~"))) return undefined;
     const [name = "", ...args] = words;
     let dir: string | undefined = here;
+    let root: string | undefined;
     if (name === "cd") {
       dir = index === 0 && args.length === 1 ? fixedDir(args[0]!) : undefined;
       if (dir !== undefined) here = dir;
@@ -105,22 +113,23 @@ function located(command: string, cwd: string): { words: string[]; dir: string }
       const moved = args[0] === "-C";
       if (moved) dir = fixedDir(args[1] ?? "");
       const [sub = "", ...rest] = moved ? args.slice(2) : args;
-      // --output は、起点と違う場所にファイルを書く。init は、行き先や雛形を指せる。
+      // --output は、起点と違う場所にファイルを書く。
       if (!GIT_STAYS.has(sub) || rest.some((arg) => arg.startsWith("--ou"))) return undefined;
-      if (sub === "init" && !/^(-q|-b [\w./-]+)?( (-q|-b [\w./-]+))?$/.test(rest.join(" "))) return undefined;
+      root = dir === undefined ? undefined : worktreeRoot(dir);
+      if (root === undefined) return undefined;
     } else if (!STAYS.has(name)) return undefined;
     if (dir === undefined) return undefined;
-    result.push({ words: parts, dir });
+    result.push({ words: parts, dirs: root === undefined ? [dir] : [dir, root] });
   }
   return result;
 }
 
-// findPath と同じ。ただし、cd <フォルダ> && と git -C <フォルダ> で居場所が確実に決まる形は、そこだけを起点にする。
+// findPath と同じ。ただし、cd <フォルダ> && と git -C <フォルダ> で居場所が確実に決まる形は、そこと、git の作業ツリーの根だけを起点にする。
 export function findPathFromLocation(command: string, cwd: string, wanted: (path: string) => boolean): string | undefined {
   const segments = located(command, cwd);
   if (segments === undefined) return findPath(command, cwd, wanted);
-  for (const { words, dir } of segments) {
-    const hit = hitIn(words, [dir], wanted);
+  for (const { words, dirs } of segments) {
+    const hit = hitIn(words, dirs, wanted);
     if (hit !== undefined) return hit;
   }
   return undefined;
