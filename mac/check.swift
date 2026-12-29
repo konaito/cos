@@ -93,6 +93,16 @@ enum Check {
         }
     }
 
+    static var fullScreenToggles = 0
+
+    // 本当にフルスクリーンにすると本人の画面を奪うので、届いた回数だけを数える。
+    static func countFullScreenToggles() {
+        swizzle(NSWindow.self, #selector(NSWindow.toggleFullScreen(_:))) { _ in
+            let block: @convention(block) (AnyObject, AnyObject?) -> Void = { _, _ in fullScreenToggles += 1 }
+            return block
+        }
+    }
+
     static func useFakeInputMethod() {
         typealias Handle = @convention(c) (AnyObject, Selector, NSEvent, @escaping @convention(block) (Bool) -> Void) -> Void
         let selector = NSSelectorFromString("handleEventByInputMethod:completionHandler:")
@@ -105,10 +115,10 @@ enum Check {
         }
     }
 
-    static func key(_ characters: String, _ code: UInt16, _ modifiers: NSEvent.ModifierFlags = []) -> NSEvent {
+    static func key(_ characters: String, _ code: UInt16, _ modifiers: NSEvent.ModifierFlags = [], ignoring: String? = nil) -> NSEvent {
         NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,
-            windowNumber: app.window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters,
+            windowNumber: app.window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: ignoring ?? characters,
             isARepeat: false, keyCode: code)!
     }
 
@@ -176,6 +186,9 @@ enum Check {
         await snapshot("1-composed")
 
         inputMethod = nil
+        countFullScreenToggles()
+        for _ in 1...2 { NSApp.sendEvent(key("\u{06}", 3, [.command, .control], ignoring: "f")) }
+        expect("入力欄にいるときも ⌃⌘F が2回ともフルスクリーンの切り替えに届く", await wait(3) { fullScreenToggles == 2 }, fullScreenToggles)
         expect("⌘A と ⌘C が効く", command("a") && command("c"))
         expect("写した文が入る", await wait(3) { NSPasteboard(name: .general).string(forType: .string) == "日本語" })
         expect("本人のクリップボードには触らない", NSPasteboard.general.string(forType: .string) != "日本語")
