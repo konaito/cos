@@ -3,13 +3,14 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { copyDefaults } from "../src/server/agents.ts";
-import type { Letter, TurnRequest, TurnResult } from "../src/server/claude.ts";
+import type { TurnRequest, TurnResult } from "../src/server/claude.ts";
 import { loadConfig, type Config } from "../src/server/config.ts";
 import { ConversationManager } from "../src/server/conversations.ts";
 import { EventLogs } from "../src/server/events.ts";
 import { floorOf } from "../src/server/floor.ts";
 import { Ledger } from "../src/server/ledger.ts";
 import type { LogEvent, PersistedBody } from "../src/shared/protocol.ts";
+import type { Letter } from "../src/server/mail.ts";
 
 const roots: string[] = [];
 afterAll(() => {

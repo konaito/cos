@@ -1,13 +1,13 @@
-import { ENTRANCE_AGENT } from "../shared/protocol.ts";
+import { ENTRANCE_AGENT, type Said } from "../shared/protocol.ts";
 import type { Policy } from "./access.ts";
 import { ownerAsked } from "./botmaker.ts";
-import { letter, type Letter, type TurnRequest, type TurnResult } from "./claude.ts";
+import type { TurnRequest, TurnResult } from "./claude.ts";
 import type { Config } from "./config.ts";
 import { noticeText, stillRunningText } from "./crewtext.ts";
 import { catalogOf, entranceDesk, type Lead, type Reply } from "./desk.ts";
 import { floorOf } from "./floor.ts";
 import type { CrewPorts, Journal } from "./journal.ts";
-import type { Said } from "./ledger.ts";
+import { letter, type Letter } from "./mail.ts";
 import type { Members } from "./members.ts";
 import { NOTICE_HEAD } from "./notice.ts";
 import type { Turns } from "./turns.ts";

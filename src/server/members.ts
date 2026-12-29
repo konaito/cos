@@ -1,7 +1,7 @@
 import type { RunStatus } from "../shared/protocol.ts";
 import type { Policy } from "./access.ts";
 import type { Claims } from "./claims.ts";
-import type { Letter } from "./claude.ts";
+import type { Letter } from "./mail.ts";
 
 export type BotRecord = {
   id: string;

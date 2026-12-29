@@ -62,7 +62,7 @@ const DEFAULT_MAX_BOTS = 8;
 
 const GITHUB_REMOTE = /github\.com[:/]([\w-]+\/[\w.-]+?)(?:\.git)?\/?$/i;
 
-export function repoOfCheckout(dir: string): string | undefined {
+function repoOfCheckout(dir: string): string | undefined {
   if (!existsSync(join(dir, ".git")) || !Bun.which("git")) return undefined;
   const result = Bun.spawnSync(["git", "-C", dir, "remote", "get-url", "origin"], { stdout: "pipe", stderr: "ignore" });
   return result.exitCode === 0 ? GITHUB_REMOTE.exec(result.stdout.toString().trim())?.[1] : undefined;

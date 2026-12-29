@@ -8,7 +8,7 @@ import { findSession, readSession } from "./transcript.ts";
 export type Seen = Record<string, { stamp?: string; until?: string }>;
 export type Linked = { sessionId?: string; bots?: BotRecord[]; kept?: Kept; seen?: Seen };
 
-export type Rebuilt = { events: TimedEvent[]; seen: Seen };
+type Rebuilt = { events: TimedEvent[]; seen: Seen };
 
 // Claude Code の記録と、会話の JSON に残した物から、画面の控えを作り直す。
 export async function rebuild(space: string, { sessionId, bots = [], kept }: Linked, keep?: KeepImage): Promise<Rebuilt | "missing" | "unreadable"> {
@@ -35,7 +35,7 @@ export async function rebuild(space: string, { sessionId, bots = [], kept }: Lin
   return { events: mergeByTime(lists), seen };
 }
 
-export type News = { events: TimedEvent[]; seen: Seen };
+type News = { events: TimedEvent[]; seen: Seen };
 
 // 端末で続けた分のうち、控えにまだ無い物。大きさと更新の時刻が前と同じ記録は読まない。
 export async function newsFrom(space: string, { sessionId, bots = [], seen = {} }: Linked, keep?: KeepImage): Promise<News> {

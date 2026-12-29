@@ -1,11 +1,11 @@
 import { ENTRANCE_AGENT } from "../shared/protocol.ts";
 import type { Policy } from "./access.ts";
 import type { BotLives } from "./botlives.ts";
-import { letter } from "./claude.ts";
 import { interruptedReport, listingText, oneLine, STATUS_WORD, stillRunningText } from "./crewtext.ts";
 import { delegationViolation } from "./delegation.ts";
 import type { Lead, NewJob, Reply } from "./desk.ts";
 import type { Journal } from "./journal.ts";
+import { letter } from "./mail.ts";
 import type { BotRecord, Member, Members } from "./members.ts";
 import type { Replies } from "./replies.ts";
 

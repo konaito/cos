@@ -1,4 +1,4 @@
-import { query, type HookCallback, type McpSdkServerConfigWithInstance, type Options, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import { query, type HookCallback, type McpSdkServerConfigWithInstance, type Options } from "@anthropic-ai/claude-agent-sdk";
 import { ENTRANCE_AGENT, type EventBody, type RunStatus } from "../shared/protocol.ts";
 import { gateTools, Policy } from "./access.ts";
 import { readAgents } from "./agents.ts";
@@ -10,7 +10,7 @@ import { denyDevWorker } from "./devguard.ts";
 import { sessionEnv } from "./env.ts";
 import { floorOf } from "./floor.ts";
 import { denyAgentsDirWrites, denyPublicRepo } from "./guard.ts";
-import { imageBlock } from "./images.ts";
+import { Mail, type Letter } from "./mail.ts";
 import { guardMemory } from "./memory.ts";
 import { denyReadOnlyWrites } from "./readonly.ts";
 import { MessageReducer, type Outcome } from "./reducer.ts";
@@ -19,19 +19,7 @@ import { guardTracker } from "./trackerguard.ts";
 import { denyUpdateAccess } from "./updateguard.ts";
 import { withholdOutsiders } from "./trust.ts";
 
-// 受信箱の1件。持ち主の文、bot への依頼、bot が終わった知らせのどれか。
-export type Letter = { id: string; text: string; images?: string[] };
-export const letter = (text: string, images?: string[]): Letter => ({ id: crypto.randomUUID(), text, ...(images?.length ? { images } : {}) });
-
-// 画像は文の前に置く。画像だけの1通には、文の block を足さない（空の文は API が断る）。
-export function contentOf(home: string, letters: Letter[]) {
-  return letters.flatMap(({ text, images = [] }) => [
-    ...images.map((name) => imageBlock(home, name) ?? { type: "text" as const, text: `（添えた画像 ${name} が手元に無く、渡せなかった）` }),
-    ...(text === "" ? [] : [{ type: "text" as const, text }]),
-  ]);
-}
-
-export type Who = {
+type Who = {
   // 定義の name。
   bot: string;
   // bot 1体ごとの ID。入口の CoS には無い。
@@ -126,39 +114,6 @@ export function sessionOptions(config: Config, launcher: string | undefined, { b
   };
 }
 
-// 返事の間、後から文を足せる入力。
-class Mail implements AsyncIterable<SDKUserMessage> {
-  readonly sent: { uuid: string; letters: Letter[] }[] = [];
-  #waiting: { uuid: string; letters: Letter[] }[] = [];
-  #closed = false;
-  #wake = () => {};
-
-  constructor(private readonly home: string) {}
-
-  // 同時に渡す文は1つのメッセージにまとめる。分けると、1つめだけを読んで返事を始めることがある。
-  add(letters: Letter[]): void {
-    if (letters.length === 0) return;
-    const message = { uuid: crypto.randomUUID(), letters };
-    this.sent.push(message);
-    this.#waiting.push(message);
-    this.#wake();
-  }
-
-  close(): void {
-    this.#closed = true;
-    this.#wake();
-  }
-
-  async *[Symbol.asyncIterator](): AsyncGenerator<SDKUserMessage> {
-    for (;;) {
-      const next = this.#waiting.shift();
-      if (next) yield { type: "user", uuid: next.uuid, message: { role: "user", content: contentOf(this.home, next.letters) }, parent_tool_use_id: null } as SDKUserMessage;
-      else if (this.#closed) return;
-      else await new Promise<void>((resolve) => { this.#wake = resolve; });
-    }
-  }
-}
-
 // 1体を、受信箱に届いた文で1回動かす。続きは resume で同じセッションから動く。
 export async function runTurn(config: Config, request: TurnRequest, { ask = query, graceMs = STOP_GRACE_MS }: { ask?: typeof query; graceMs?: number } = {}): Promise<TurnResult> {
   const started = Date.now();
@@ -192,7 +147,6 @@ export async function runTurn(config: Config, request: TurnRequest, { ask = quer
   let announced = false;
   let replied = false;
   let over = false;
-  const noted = new Set<string>();
   const consume = async () => {
     for await (const message of ask({ prompt: mail, options })) {
       // 見切った後に届いた分は、終わった返事に足さない。
@@ -203,18 +157,15 @@ export async function runTurn(config: Config, request: TurnRequest, { ask = quer
         announced = true;
         request.onSession?.({ sessionId: reducer.sessionId, model: reducer.model, agents: reducer.agents });
       }
-      const read = mail.sent.filter(({ uuid }) => reducer.read.has(uuid) && !noted.has(uuid));
-      if (read.length > 0) {
-        for (const { uuid } of read) noted.add(uuid);
-        request.onRead?.(read.flatMap(({ letters }) => letters));
-      }
+      const read = mail.newlyRead(reducer.read);
+      if (read.length > 0) request.onRead?.(read);
       for (const event of events) request.onEvent(event);
       if (stop) {
         stopped = true;
         abort.abort();
         break;
       }
-      if (message.type === "result" && mail.sent.every(({ uuid }) => reducer.read.size === 0 || reducer.read.has(uuid))) mail.close();
+      if (message.type === "result" && mail.allRead(reducer.read)) mail.close();
     }
   };
   // 止めても流れが閉じないと、返事も bot も終わらなくなるので、少し待って見切る。
@@ -254,8 +205,6 @@ export async function runTurn(config: Config, request: TurnRequest, { ask = quer
   reducer.settle();
   if (reducer.outcome!.status !== "done") for (const event of reducer.flushDrafts()) request.onEvent(event);
 
-  // 読んだ印は、読んだ直後の出来事と結果に付いて届く。途中で止まって印が無いときは、途中で足した文を読まれていないと見なす。消えるより、2回届くほうがよい。
-  const wasRead = (uuid: string, index: number) => (reducer.read.size > 0 ? reducer.read.has(uuid) : replied && (index === 0 || reducer.outcome?.status === "done"));
-  const unread = mail.sent.filter(({ uuid }, index) => !wasRead(uuid, index)).flatMap(({ letters }) => letters);
+  const unread = mail.unread(reducer.read, replied, reducer.outcome!.status === "done");
   return { ...reducer.outcome!, sessionId: reducer.sessionId, durationMs: Date.now() - started, rounds: reducer.rounds, made: reducer.made, unread };
 }

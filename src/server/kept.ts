@@ -1,7 +1,9 @@
-import type { LimitInfo, LogEvent, RunStatus, RunUsage } from "../shared/protocol.ts";
+import type { LogEvent, PersistedBody, Said } from "../shared/protocol.ts";
+
+type Finished = Omit<Extract<PersistedBody, { kind: "run_finished" }>, "kind">;
 
 // Claude Code の記録に無いので、会話の JSON に残す物。
-export type KeptRun = {
+export type KeptRun = Finished & {
   startedAt: string;
   endedAt: string;
   // Claude Code が始まる前に終わった1通の文。始まっていれば、文は記録の側にある。
@@ -10,18 +12,8 @@ export type KeptRun = {
   profile?: string;
   model?: string;
   agents?: string[];
-  status: RunStatus;
-  interrupted?: true;
-  detail?: string;
-  limit?: LimitInfo;
-  turns?: number;
-  usage?: RunUsage;
-  durationMs: number;
-  // 待たせている印と、読まれずに残った文。
-  held?: true;
-  carried?: { text: string; images?: string[] }[];
 };
-export type KeptLetter = { messageId: string; text: string; images?: string[]; at: string };
+type KeptLetter = Said & { messageId: string; at: string };
 export type Kept = { runs: KeptRun[]; waiting: KeptLetter[] };
 
 export function keptOf(events: Iterable<LogEvent>): Kept {

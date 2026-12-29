@@ -32,6 +32,9 @@ export const REPLAY_STARTED = "replay";
 export const REPLAY_ENDED = "ready";
 export const toolPath = (conversationId: string, toolId: string) => `/api/conversations/${conversationId}/tools/${encodeURIComponent(toolId)}`;
 
+// CoS に渡す1通の中身。
+export type Said = { text: string; images?: string[] };
+
 export type EventBody =
   // 送った文は、まず待ちに入る（user_queued）。CoS に渡ると user、渡る前に取り消すと user_canceled が続く。
   | { kind: "user_queued"; messageId: string; text: string; images?: string[] }
@@ -64,7 +67,7 @@ export type EventBody =
       // 待っている文や bot の知らせがあるのに、持ち主が次に送るまで始めないことを示す。
       held?: true;
       // Claude Code が読む前に終わった文。サーバーを立て直しても、次の返事で渡し直す。
-      carried?: { text: string; images?: string[] }[];
+      carried?: Said[];
     };
 
 // CoS と bot を合わせた1通ぶんの消費。costUsd は API の定価に直した目安で、サブスクリプションの請求額ではない。

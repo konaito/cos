@@ -3,10 +3,11 @@ import type { query, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { currentPolicy, letter, runTurn } from "../src/server/claude.ts";
+import { currentPolicy, runTurn } from "../src/server/claude.ts";
 import { loadConfig, type Config } from "../src/server/config.ts";
 import { floorOf } from "../src/server/floor.ts";
 import type { EventBody } from "../src/shared/protocol.ts";
+import { letter } from "../src/server/mail.ts";
 
 const root = mkdtempSync(join(tmpdir(), "cos-turn-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));

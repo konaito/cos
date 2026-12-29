@@ -1,15 +1,16 @@
 import type { EventBody, LimitInfo, PersistedBody, RunStatus } from "../shared/protocol.ts";
-import type { Letter, runTurn } from "./claude.ts";
+import type { runTurn } from "./claude.ts";
 import type { EventLog, TimedEvent } from "./events.ts";
 import { keptOf, type Kept } from "./kept.ts";
 import { Ledger } from "./ledger.ts";
 import type { linkOf } from "./links.ts";
+import type { Letter } from "./mail.ts";
 import type { BotRecord } from "./members.ts";
 import type { ModelChoices } from "./models.ts";
 
 // サーバーを立て直しても要る、CoS の側の覚え。opening は、返事に渡したが Claude Code がまだ始まっていない文。
 // 読まれずに残った文は、会話の記録（run_finished の carried）にある。
-export type Pending = { opening: Letter[]; noticesWanted: boolean; held: boolean; noStarts: boolean };
+type Pending = { opening: Letter[]; noticesWanted: boolean; held: boolean; noStarts: boolean };
 export type CrewState = { sessionId?: string; lastStatus?: RunStatus; bots?: BotRecord[]; claims?: string[]; catalog?: string; kept?: Kept; pending?: Pending };
 
 export type RunListeners = {

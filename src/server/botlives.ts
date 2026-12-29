@@ -1,6 +1,6 @@
 import type { RunStatus } from "../shared/protocol.ts";
 import type { Policy } from "./access.ts";
-import { currentPolicy, letter, type TurnResult } from "./claude.ts";
+import { currentPolicy, type TurnResult } from "./claude.ts";
 import type { Config } from "./config.ts";
 import { botContract, ownPlace } from "./contract.ts";
 import type { CrewClaims } from "./crewclaims.ts";
@@ -9,6 +9,7 @@ import { managerDesk, mayLead, type Lead } from "./desk.ts";
 import { floorOf, type Floor } from "./floor.ts";
 import type { Journal } from "./journal.ts";
 import type { FinishedJob } from "./ledger.ts";
+import { letter } from "./mail.ts";
 import type { Life, Member, Members } from "./members.ts";
 import type { Replies } from "./replies.ts";
 import type { Turns } from "./turns.ts";

@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import type { ConversationSessions, ConversationSummary, ImageUpload, JobSummary, LogEvent, RunStatus, StopScope } from "../shared/protocol.ts";
+import type { ConversationSessions, ConversationSummary, ImageUpload, JobSummary, LogEvent, RunStatus, SendMessageResponse, StopScope } from "../shared/protocol.ts";
 import type { Config } from "./config.ts";
 import { ConversationStore, reasonOf, type ConversationRecord } from "./conversationstore.ts";
 import { Crew } from "./crew.ts";
@@ -12,8 +12,6 @@ import { keptOf } from "./kept.ts";
 import { blockedBy, linkOf } from "./links.ts";
 import type { BotRecord } from "./members.ts";
 import { newsFrom, rebuild } from "./records.ts";
-
-export type SendResult = { accepted: true; messageId: string } | { accepted: false; reason: string };
 
 const NEW_TITLE = "新しい会話";
 const MESSAGE_ID = /^[\w-]{1,64}$/;
@@ -123,7 +121,7 @@ export class ConversationManager {
   }
 
   // 動いている間に送った文も受ける。渡すまでは待ちに入り、送った順に1回ずつ渡る。
-  send(id: string, text: string, messageId: string = crypto.randomUUID(), uploads: ImageUpload[] = []): SendResult {
+  send(id: string, text: string, messageId: string = crypto.randomUUID(), uploads: ImageUpload[] = []): SendMessageResponse {
     const record = this.#store.read(id);
     if (!record) return { accepted: false, reason: "会話が無い" };
     if (!MESSAGE_ID.test(messageId)) return { accepted: false, reason: "messageId に使えない文字がある" };
@@ -146,7 +144,7 @@ export class ConversationManager {
   }
 
   // 外から届いた文を受ける。端末で続けた分を先に会話へ足し、続きを始められないときは、待ちに入れずに理由を返す。
-  async receive(id: string, text: string, messageId?: string, images?: ImageUpload[]): Promise<SendResult> {
+  async receive(id: string, text: string, messageId?: string, images?: ImageUpload[]): Promise<SendMessageResponse> {
     if (!this.#store.read(id)) return { accepted: false, reason: "会話が無い" };
     if (messageId !== undefined && this.#accepted(id, messageId)) return { accepted: true, messageId };
     await this.catchUp(id);

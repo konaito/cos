@@ -77,7 +77,7 @@ export type Outcome = {
   usage?: RunUsage;
 };
 
-export type Reduced = { events: EventBody[]; stop: boolean };
+type Reduced = { events: EventBody[]; stop: boolean };
 
 type ContentBlock = { type: string; [key: string]: unknown };
 type SystemMessage = Extract<SDKMessage, { type: "system" }>;

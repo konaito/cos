@@ -7,7 +7,7 @@ import { MessageReducer } from "./reducer.ts";
 import type { Entry, Transcript } from "./transcript.ts";
 
 // until は、端末で続けた分をここまで控えに写したという印。skipped は、画面に出さなかった知らない形の数。
-export type Replay = { events: TimedEvent[]; until?: string; held: boolean; skipped: Record<string, number> };
+type Replay = { events: TimedEvent[]; until?: string; held: boolean; skipped: Record<string, number> };
 
 export const TERMINAL = "端末";
 // 端末で動いている途中の1通は、終わるまで写さない。強制終了で終わりが書かれないこともあるので、この時間で打ち切る。
@@ -287,7 +287,7 @@ export function replaySession(transcript: Transcript, { runs = [], jobs = new Se
   return { events: mergeByTime([replayer.events, unstarted.flatMap(withoutLines)]), until: replayer.until, held, skipped };
 }
 
-export type ReplayedBot = { id: string; bot: string; title: string; parentId?: string; startedAt: string; status: RunStatus | "running" };
+type ReplayedBot = { id: string; bot: string; title: string; parentId?: string; startedAt: string; status: RunStatus | "running" };
 
 // 同じ記録を、bot の仕事の中の出来事として読む。
 function insideJob(jobId: string, events: TimedEvent[]): TimedEvent[] {

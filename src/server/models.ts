@@ -11,7 +11,7 @@ import { chooseProfile } from "./profile.ts";
 const CACHE_MS = 60 * 60_000;
 const LIST_TIMEOUT_MS = 30_000;
 
-export type ListModels = () => Promise<ModelInfo[]>;
+type ListModels = () => Promise<ModelInfo[]>;
 
 // 使える値は、動かす Claude Code に聞く。文を1つも送らないので、利用枠は使わない。
 async function askClaude(config: Config): Promise<ModelInfo[]> {
