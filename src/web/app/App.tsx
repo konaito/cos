@@ -25,7 +25,6 @@ const PROBLEM_GRACE_MS = 5000;
 
 const PROBLEM_TEXT: Record<ConnectionProblem, string> = {
   unreachable: "サーバーにつながりません。Macのスリープか、サーバーの停止が考えられます。戻ると自動でつなぎ直します。",
-  session_expired: "ログインの期限が切れました。ページを読み込み直してください。",
 };
 
 function titleOf(route: Route, conversations: ConversationSummary[] | undefined): string {

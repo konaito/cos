@@ -1,8 +1,9 @@
 import { networkInterfaces } from "node:os";
 import { withTestServer } from "./lib/server.ts";
 
-const PUBLIC_HOST = "cos-api.example";
-const SITE_ORIGIN = "https://cos.example";
+// 前の版の常駐の環境変数が残っていても、通らないことを見る。
+const OUTSIDE_HOST = "cos-api.example";
+const OUTSIDE_ORIGIN = "https://cos.example";
 
 async function sh(cmd: string[]): Promise<{ out: string; code: number }> {
   const proc = Bun.spawn(cmd, { stdout: "pipe", stderr: "pipe" });
@@ -15,7 +16,7 @@ async function status(args: string[]): Promise<string> {
   return out.trim();
 }
 
-const exitCode = await withTestServer({ label: "http", env: { COS_PUBLIC_HOSTS: PUBLIC_HOST, COS_ALLOWED_ORIGINS: SITE_ORIGIN } }, async (server) => {
+const exitCode = await withTestServer({ label: "http", env: { COS_PUBLIC_HOSTS: OUTSIDE_HOST, COS_ALLOWED_ORIGINS: OUTSIDE_ORIGIN } }, async (server) => {
   const port = new URL(server.base).port;
   const listen = (await sh(["lsof", "-nP", `-iTCP:${port}`, "-sTCP:LISTEN"])).out
     .split("\n")
@@ -38,17 +39,10 @@ const exitCode = await withTestServer({ label: "http", env: { COS_PUBLIC_HOSTS: 
   ];
   if (lanAddress) checks.push([`LAN のアドレス ${lanAddress} からの接続`, await status([`http://${lanAddress}:${port}/api/state`]), "000"]);
 
-  const asPublic = ["-H", `Host: ${PUBLIC_HOST}`];
   checks.push(
-    ["公開 Host の GET", await status([...asPublic, `${server.base}/api/state`]), "200"],
-    ["公開 Host に似た Host の GET", await status(["-H", `Host: x.${PUBLIC_HOST}`, `${server.base}/api/state`]), "403"],
-    ["公開 Host で Origin の無い POST", await status([...asPublic, ...json, `${server.base}/api/conversations`]), "403"],
-    ["公開 Host でよその Origin の POST", await status([...asPublic, "-H", "Origin: http://evil.example", ...json, `${server.base}/api/conversations`]), "403"],
-    ["公開 Host でサイトの Origin の POST", await status([...asPublic, "-H", `Origin: ${SITE_ORIGIN}`, ...json, `${server.base}/api/conversations`]), "201"],
+    ["手元でない Host の GET", await status(["-H", `Host: ${OUTSIDE_HOST}`, `${server.base}/api/state`]), "403"],
+    ["手元でない Origin の POST", await status(["-H", `Origin: ${OUTSIDE_ORIGIN}`, ...json, `${server.base}/api/conversations`]), "403"],
   );
-  await withTestServer({ label: "http-default" }, async (plain) => {
-    checks.push(["公開 Host を設定しないときの GET", await status([...asPublic, `${plain.base}/api/state`]), "403"]);
-  });
 
   let ok = true;
   for (const [name, got, want] of checks) {
