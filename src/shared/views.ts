@@ -1,4 +1,4 @@
-// サーバーが画面に返す形。型だけを置く。このファイルは bot がマージできる（authority.ts の mergeableInOwnRepo）。
+// サーバーが画面に返す形。型だけを置く。サーバーもサイトも、実行時には読み込まない（test/boundary.test.ts）。
 // サーバーに届く形、ログのイベント、権限の型は protocol.ts に置く。値を足さず、ここからの import は import type だけにする。
 import type { BotAccess, BotOrigin, Effort, LimitInfo, MemoryFile, MemoryScope, ModelChoice, RunningJob, RunStatus } from "./protocol.ts";
 

@@ -212,7 +212,7 @@ Voidで動かします。コードは`src/site/`、設定は`void.config.ts`と`
 - `global_fetch_strictly_public`を付けています。付けないと、同じゾーンにあるサーバーの入口へのfetchがAccessを通りません（[Compatibility flags](https://developers.cloudflare.com/workers/configuration/compatibility-flags/)）
 - `workers.dev`とプレビューのURLは出しません
 
-本番のデプロイは、mainへのマージでCloudflare Workers Buildsが`scripts/deploy-workers-builds.sh`を流します。手元からの`void deploy`と、GitHub Actionsのデプロイ用workflowは使いません。`src/web/`だけのPRはdev-managerがマージできるので、そのマージでもサイトの画面が変わります。`src/site/`と`void.config.ts`は範囲の外なので、botはマージできません。botがマージできるサーバーのコードは、サイトに入りません。ただし、そのマージでもWorkers Buildsは動き、型検査が落ちればデプロイは止まります。
+本番のデプロイは、mainへのマージでCloudflare Workers Buildsが`scripts/deploy-workers-builds.sh`を流します。手元からの`void deploy`と、GitHub Actionsのデプロイ用workflowは使いません。dev-managerはCoS自身のどのPRもマージできるので、そのマージでサイトの画面、`src/site/`、デプロイのスクリプトも変わります。型検査が落ちればデプロイは止まります。
 
 Workerのsecret`COS_API_CLIENT_SECRET`は、デプロイでは変わりません。`void secret put`はVoidのログインを求めて止まりました（2026-12-28、Void 1.21.1）。
 
@@ -298,17 +298,15 @@ mainにマージされた版は、サーバーの外の更新役（`scripts/upda
 
 ### 反映の許可
 
-`main`へのマージを、反映の許可とみなします。CoS自身のリポジトリで、botが自分でマージできない範囲のPRは、持ち主がマージしているためです。マージした後に、もう一度許可を求めることはしません。botが自分でマージできる範囲（「CoS自身のリポジトリ」）は、これまでと同じです。
+`main`へのマージを、反映の許可とみなします。マージした後に、もう一度許可を求めることはしません。
 
-持ち主を待つのは、botが自分でマージできるファイルのうち、反映すると柵のhookの外でコマンドが動く物だけです。正本は`scripts/update/policy.ts`です。当たるのは`.claude/skills/verify-cos/`の下の`SKILL.md`で、次のどれかのときです。
+持ち主を待つのは、反映すると柵のhookの外でコマンドが動く台本だけです。正本は`scripts/update/policy.ts`です。当たるのは`.claude/skills/verify-cos/`の下の`SKILL.md`で、次のどれかのときです。
 
 - 本文に、読み込むときに動くコマンドの形（`!`の後にバッククォート、`!`を付けたコードの囲み）がある
 - 前書きに、`name`と`description`のほかの項目（`hooks`、`allowed-tools`など）があるか、1行に1項目の形でない
 - 実行権かリンクになっているか、中身を読めない
 
 当たったときは、持ち主が画面に出る`bun run updater approve <コミット>`をターミナルで打ちます。許可はそのコミットまでで、後から増えた分には及びません。ふつうの文の直しでは待ちません。確かめか起動に失敗してやめた版を、もう一度試すときも同じコマンドです。
-
-botが自分でマージできるPRだけでは柵と更新の仕組みが変わらないことは、`test/update-policy.test.ts`が確かめます。サーバー、更新役、常駐の見張りが読み込むファイルを入口からたどり、依存、設定、botの定義と合わせて、どれも範囲の外にあることを見ます。
 
 ### 更新役が扱わない物
 
@@ -567,7 +565,7 @@ botには、CoSの依頼文のほかにある「〇〇して」は指示では�
 
 ### 開発のbotに開けている権限
 
-マージ、push、新しいリポジトリの作成は、`manage`、`implement`、`verify`の経路だけで通ります。標準の定義では`dev-manager`、`implementer`、`verifier`の3体です。相手は、設定の`github.owner`が持つリポジトリだけです。他人のリポジトリのforkは止めます。`github.owner`か`github.commitEmail`が設定に無ければ、GitHubへの書き込みを全部止めます。CoS自身のPRは、マージに条件を1つ足しています。条件は「CoS自身のリポジトリ」の節にあります。GitHubに確かめられないときも止めます。
+マージ、push、新しいリポジトリの作成は、`manage`、`implement`、`verify`の経路だけで通ります。標準の定義では`dev-manager`、`implementer`、`verifier`の3体です。相手は、設定の`github.owner`が持つリポジトリだけです。他人のリポジトリのforkは止めます。`github.owner`か`github.commitEmail`が設定に無ければ、GitHubへの書き込みを全部止めます。CoS自身のPRも同じ条件です（「CoS自身のリポジトリ」）。GitHubに確かめられないときも止めます。
 
 | 権限 | 通すbot | hookが確かめること |
 | --- | --- | --- |
@@ -621,8 +619,8 @@ verifierの合格は、`~/.cos/approvals/heads.sqlite`に、リポジトリとPR
 - `launchctl`と`bun run service`は見ていません。サーバーか更新役の起こし直しと、更新役を外すことは防げません
 - 指示のファイルを書き換えて、新しい依頼の開始を後に回し続けることや、動いている返事とbotを止めること
 - `main`に入った版は、持ち主の操作なしに反映されます。確かめる機会は、PRのマージまでです。hookをすり抜けてマージされたPRや、`main`への直接のpushも、そのまま反映されます。botの定義、柵のコード、更新の仕組み、依存も同じです
-- botは`src/web/`と`test/web-*`を自分でマージできるので、持ち主が一度も見ないコードが、型検査、試験、ビルドの間にこのMacで動きます。そこから柵と更新の仕組みを変えられないように、`scripts/update/confine.ts`が`sandbox-exec`で書ける場所を絞ります。書けるのは、ビルドの出力、空の置き場、`/tmp`と`/var/tmp`だけです。設定、許可のファイル、合格の控え、確かめた後に入れ替える`node_modules`、依存の控えには書けません。`~/.cos/`の中身は、取り出した版と空の置き場を除いて読めません。途中のフォルダ（`~/.cos`と`~/.cos/update`）は、中の名前の一覧だけ読めます。`sandbox-exec`が無ければ、確かめを失敗にします
-- 隔離は、書くことと`~/.cos/`を読むことだけを止めます。通信、`~/.cos/`の外を読むこと、ほかのプロセスを止めること、macOSのほかのサービスに頼んで隔離の外でコマンドを動かすことは、全部は止めません。依存の導入は隔離の外で動きます。依存を決める`package.json`と`bun.lock`は、botは自分でマージできません
+- botが自分でマージできるので、持ち主が一度も見ないコードが、型検査、試験、ビルドの間にこのMacで動きます。確かめの最中に手元を書き換えられないように、`scripts/update/confine.ts`が`sandbox-exec`で書ける場所を絞ります。書けるのは、ビルドの出力、空の置き場、`/tmp`と`/var/tmp`だけです。設定、許可のファイル、合格の控え、確かめた後に入れ替える`node_modules`、依存の控えには書けません。`~/.cos/`の中身は、取り出した版と空の置き場を除いて読めません。途中のフォルダ（`~/.cos`と`~/.cos/update`）は、中の名前の一覧だけ読めます。`sandbox-exec`が無ければ、確かめを失敗にします
+- 隔離は、書くことと`~/.cos/`を読むことだけを止めます。通信、`~/.cos/`の外を読むこと、ほかのプロセスを止めること、macOSのほかのサービスに頼んで隔離の外でコマンドを動かすことは、全部は止めません。依存の導入は隔離の外で動きます。依存を決める`package.json`と`bun.lock`も、botが自分でマージできます
 - 画面のコードは、反映の後に持ち主のブラウザで動きます。持ち主が打っていない文を送れることは、「CoS自身のリポジトリ」に書いたとおりです
 - 柵を緩める間違いは、試験が見つけなければ反映されます。反映の後に見るのは、版の一致、画面が配れること、プロセスが動き続けることだけです。起動できない版は前の版に戻りますが、柵が効いていない版は戻りません
 - 更新役とやり取りするサーバーの側（`gate.ts`、`version.ts`、`index.ts`）に間違いがあると、止まったと正しく返さず、動いている仕事の途中で起こし直すことや、直した版まで反映されなくなることがあります。後のほうは、持ち主が手で反映します
@@ -631,75 +629,39 @@ verifierの合格は、`~/.cos/approvals/heads.sqlite`に、リポジトリとPR
 
 ### CoS自身のリポジトリ
 
-botの定義とサーバーのコードがあるリポジトリです。checkoutのoriginと、設定の`github.ownRepos`で見分けます。どれか分からないときは、マージを止めます。
+botの定義とサーバーのコードがあるリポジトリです。checkoutのoriginと、設定の`github.ownRepos`で見分けます。見分けた名前は、`implementer`のほかのbotのpushを止めることと、botに渡す文に使います。
 
-担当、push、PRは、持ち主のほかのリポジトリと同じ条件で通します。マージは、前の節の条件に加えて、PRの変更ファイルが全部、次の範囲にあるときだけ通します。botが自分の柵を外してマージできる状態を避けるためです。標準のbotの定義を変えるPRも、持ち主がマージします。
+担当、push、PR、マージは、持ち主のほかのリポジトリと同じ条件で通します。触ったファイルでは分けません。サーバーのコード、`scripts/`、設定の見本、hook、botの定義、`authority.ts`も、botがマージできます。持ち主が、CoSの変更を自分の手を借りずに進めると決めたためです。
 
-| 範囲 | 種類 |
-| --- | --- |
-| `README.md` | |
-| `docs/`の下 | Markdownと画像 |
-| `src/web/`の下 | TypeScript、CSS、HTML、Markdown、画像、フォント |
-| `.claude/skills/verify-cos/`の下 | MarkdownとTypeScript |
-| `test/web-*.test.ts`、`test/web-*.test.tsx` | 画面の試験 |
-| `src/shared/views.ts` | サーバーが画面に返す形の型。実行時の中身は無い |
+botがマージできるのは、持ち主のアカウントが同じリポジトリのブランチから出したPRだけです。ほかの人のPRと、forkからのPRは止めます。
 
-`src/server/`は、全部のファイルを持ち主がマージします。画面に出すためだけの計算でも、マージを止めるhookと同じプロセスで動くので、書き換えると柵を外せるためです。ファイルごとの理由は次のとおりです。
-
-| 持ち主がマージする理由 | `src/server/`のファイル |
-| --- | --- |
-| 許可と拒否を決める | `access.ts`、`approvals.ts`、`authority.ts`、`confine.ts`、`creates.ts`、`devguard.ts`、`guard.ts`、`leaks.ts`、`memory.ts`、`owners.ts`、`posts.ts`、`publicguard.ts`、`pushes.ts`、`readonly.ts`、`trackerguard.ts`、`trust.ts` |
-| 上のファイルが読み込む | `agents.ts`、`claims.ts`、`commands.ts`、`config.ts`、`ghargs.ts`、`hooks.ts`、`paths.ts`、`settings.ts`、`transcript.ts`、`workplace.ts`、`world.ts`、`src/shared/protocol.ts`（持ち主の文のイベント、権限、道具の名前、画像の上限） |
-| hookの登録、claudeの起動と環境変数、起動するアカウント | `claude.ts`、`env.ts`、`processes.ts`、`profile.ts`、`models.ts`（CoSのモデルとeffortを決める）、`turns.ts`（始める前の確かめ）、`reducer.ts`（API鍵での起動を止める）、`titles.ts`（会話の題を作るclaudeの起動） |
-| 何が持ち主の文かを決める材料と、持ち主の文に添える画像 | `events.ts`、`kept.ts`、`records.ts`、`replay.ts`、`notice.ts`、`mail.ts`、`images.ts` |
-| 同時に動くbotの数の上限 | `slots.ts` |
-| HTTPの入口と、設定を配る | `http.ts`、`routes.ts`、`sse.ts`、`index.ts`、`app.ts`、`conversations.ts`、`conversationstore.ts` |
-| 画面に出すためだけの計算（仕事の一覧と件数、会話の題、道具の出力の切り詰め、消費の合計、所要時間の見込み）。柵と同じプロセスで動く | `display.ts` |
-| 記録が無いセッションの続きを止め、ターミナルで続けるコマンドを返す。コマンドは持ち主がターミナルに貼り、止める理由の文はCoSやマネージャーに届く。柵と同じプロセスで動く | `links.ts` |
-| 権限、合格の控え、botへの指示、後片付けを扱う | `botlives.ts`、`botmaker.ts`、`botruns.ts`、`bots.ts`、`contract.ts`、`crew.ts`、`crewclaims.ts`、`crewtext.ts`、`delegation.ts`、`desk.ts`、`floor.ts`、`journal.ts`、`ledger.ts`、`members.ts`、`replies.ts`、`space.ts` |
-
-`test/`の残りは持ち主がマージします。柵の試験と、そうしたコードも読み込む共通の部品があるためです。`scripts/`と`src/site/`も持ち主がマージします。
-
-#### 通る側と持ち主がマージする側の境目
-
-`src/shared/`でbotがマージできるのは、`views.ts`だけです。書き換えてもサーバーの動きが変わらないように、次の形にしています。境目の試験は`test/boundary.test.ts`で、持ち主がマージします。
-
-- `views.ts`は型だけです。値、`enum`、副作用のための`import`を足すと、境目の試験が落ちます
-- `protocol.ts`が`export type *`で出すので、サーバーもサイトも実行時には`views.ts`を読み込みません。マージのhookは試験を流しませんが、実行時のコードが混ざったままマージされても、サーバーでは動きません
-- 持ち主の文のイベント（`EventBody`）の型と、サーバーが受け取る要求の型は`protocol.ts`に残します
-
-`display.ts`も、画面に向けた計算だけを分けたファイルです。持ち主がマージしますが、間違いが持ち主の文や権限の判断に届かないように、次の形を同じ試験で確かめています。
-
-- `display.ts`は、値を何もimportしません。受け取った物だけから返します
-- 会話のログのイベントは、写しを渡します。渡すのは仕事のイベントだけです
-- 呼ぶ側は、戻り値を項目の名指しで受けます。botの名前や権限の表示に混ざりません
-
-次のファイルは、`display.ts`に分けていません。
-
-| ファイル | 分けない理由 |
-| --- | --- |
-| `crewtext.ts` | 状態の言葉、経過時間、一覧の文、知らせの文は、表示に見えてもCoSとマネージャーに文として届く |
-| `crew.ts`、`replies.ts`、`bots.ts`、`botlives.ts`、`crewclaims.ts`、`journal.ts`、`members.ts`、`turns.ts` | 持ち主の文、起動の数の上限、担当、合格の控えを扱う |
-| `claude.ts`、`mail.ts` | hookの登録、起動の設定、持ち主の文を渡す形、読まれたかの判定。返事の流れを受け取る`reducer.ts`は、API鍵での起動を止め、verifierの報告になる文を作る |
-| `http.ts`、`routes.ts`、`sse.ts` | 経路を書く側に`app`を渡すと、持ち主の文を送れる。`GET`はOriginが無くても通るので、読むだけの経路も、入口の確認と一緒に持ち主が見る |
-| `events.ts`、`kept.ts`、`records.ts`、`replay.ts`、`notice.ts` | 作るイベントが`Ledger`を通って持ち主の文になる。botの報告はCoSへの知らせになる |
-| `slots.ts` | 全体が上限 |
-
-- 正本は`src/server/authority.ts`の`mergeableInOwnRepo`です。一覧に無いファイルは止めます
-- 範囲の中でも、`CLAUDE.md`、`AGENTS.md`、`.`で始まる名前、`*.config.*`は止めます。Claude Codeが指示として読むか、viteがビルドのときに動かすからです
-- 変更ファイルはGitHubから読みます。改名は元の名前も見ます。読めないとき、0件のとき、PRの`changedFiles`と件数が合わないときは止めます
-- 止めたPRは、検証まで済んだ状態で残ります。hookは外れたファイルの名前を返し、dev-managerは「マージは持ち主」と返します
-- 本体のcheckout（動いているサーバーのディレクトリ）で`implementer`と`verifier`に通すBashは、読むコマンド、`git -C <本体> fetch origin`、`git -C <本体> worktree add`だけです。worktreeの置き先は`<本体>.wt/`の直下に限ります。`cd`、`checkout`、`pull`、ほかの操作とつないだ形は止めます
+本体のcheckout（動いているサーバーのディレクトリ）で`implementer`と`verifier`に通すBashは、読むコマンド、`git -C <本体> fetch origin`、`git -C <本体> worktree add`だけです。worktreeの置き先は`<本体>.wt/`の直下に限ります。`cd`、`checkout`、`pull`、ほかの操作とつないだ形は止めます
 
 mainに入った変更は、本体のcheckoutに反映してサーバーを起こし直すまで、動いているCoSには効きません。pullと立て直しはbotがしません。するのは、botではない更新役（「自動の更新」）か持ち主です。
 
-ファイルの名前だけでは防げないことが5つあります。どれも、verifierが差分を読んで見つけることに頼っています。
+botは、自分を縛る仕組みも変えてマージできます。マージのhook、verifierの定義と合格の控え、停止ボタン、更新役、この節の条件も例外ではありません。防いでいるのは、次の2つだけです。
 
-- `views.ts`の型を`any`にするか、`declare global`を足すと、その後のPRの型検査が弱まります。動いているサーバーの判断は変わりません
-- `test/web-*`の試験は、試験を流す手元で任意のコードを動かせます
+- 条件を緩める変更も、verifierの合格、headの一致、CIを通らないとマージできません。見るのは、変更の前の版のhookと定義です。緩めた後の版が反映されると、その後のPRは緩んだ条件で通ります
+- 依頼に無い緩めは、verifierが差分を読んで見つけることに頼ります
+
+次の変更は、とくに影響が大きいので、verifierが差分を読むときの対象です。
+
+- `package.json`と`bun.lock`。更新役の依存の導入は隔離の外で動くので、導入のときに動くコードは持ち主の権限で動きます
+- `scripts/deploy-workers-builds.sh`、`void.config.ts`、`src/site/`。マージすると、デプロイ用のトークンを持つWorkers Buildsで動くか、公開のサイトに出ます
+- `test/`と`src/web/`のCSSの`@plugin`、`@config`。試験やビルドを流す手元で任意のコードを動かせます
 - `src/web/`は持ち主の文を送る画面です。ここを書き換えると、持ち主が打っていない文を、持ち主の文としてサーバーに送れます
-- `src/web/`のCSSに`@plugin`か`@config`と書くと、そこで指したTypeScriptがビルドのときに手元で動きます。マージすると、デプロイ用のトークンを持つWorkers Buildsの中でも動きます
-- `.claude/skills/verify-cos/`は、`implementer`と`verifier`が読んで従う台本です。ここの判定を緩めると、その後の検証も緩みます
+- `.claude/`、`CLAUDE.md`。botが指示として読みます。verifierの定義や検証の台本を緩めると、その後の検証も緩みます
+
+#### 画面に出すためだけのコードと型
+
+`src/shared/views.ts`と`src/server/display.ts`は、残りから離しておきます。境目の試験は`test/boundary.test.ts`です。
+
+- `views.ts`は型だけです。値、`enum`、副作用のための`import`を足すと、境目の試験が落ちます
+- `protocol.ts`が`export type *`で出すので、サーバーもサイトも実行時には`views.ts`を読み込みません
+- 持ち主の文のイベント（`EventBody`）の型と、サーバーが受け取る要求の型は`protocol.ts`に残します
+- `display.ts`は、値を何もimportしません。受け取った物だけから返します
+- 会話のログのイベントは、写しを渡します。渡すのは仕事のイベントだけです
+- 呼ぶ側は、戻り値を項目の名指しで受けます。botの名前や権限の表示に混ざりません
 
 ### 仕事の担当
 
