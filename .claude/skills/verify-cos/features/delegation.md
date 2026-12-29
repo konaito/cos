@@ -9,6 +9,7 @@ CoSがbotに仕事を渡すたびに、右のアクティビティにカード�
 - `job-prompt` 渡した依頼文の全文を開いて読める
 - `job-transcript` botの発言と、道具の呼び出しと結果を開いて読める
 - `job-reply` 返ってきた報告を開いて読める
+- `job-command-line` 作業の履歴のコマンドやパスは、折り返さず1行で出る。はみ出した分は箱の中だけを横に動かして、最後まで読める
 - `job-parallel` 同時に動く2枚が、どちらも動いている状態で出る
 - `job-nested` マネージャーが呼んだワーカーは、マネージャーのカードの中に同じ部品のカードで出る
 - `job-deep` 孫がいても同じ入れ子で出る。実行中も終了後も、状態、経過時間、直近の操作、追加の指示が読め、狭い画面でも切れない
@@ -44,10 +45,11 @@ Preconditions:
 - **リンク。** 別の画面から`/c/<会話のID>#job-<終わったワーカーのID>`を開く。アクティビティが開き、親のカードが開いて、そのワーカーのカードが強調されて見える。幅390pxでも入力欄を塞がず、閉じられる
 - **断られた呼び出し。** 続けて同じ会話で「bot が止められる依頼」を送る。カードは増えず、`[data-tool-name="mcp__cos__start_bot"][data-tool-state="error"]`が1つ出る
 - **失敗。** 続けて「失敗する bot に頼む」を送る。`[data-job-status="error"]`のカードが出て、その`[data-part="reply"]`が開いた状態で本文を持つ
+- **長いコマンド。** 新しい会話で「長いコマンドを頼む」を送る。改行を含む長いコマンドの箱（`[data-part="scroll-line"]`）が、畳んだカードに途中まで出る。選ぶと全文になり、矢印キーで横に動く。位置を決めて待ち、履歴が増えても位置が変わらない。開き直して「botの会話」の行を横に動かすだけで全文になる。箱を押すと行が開く。広い幅と390pxで、どの箱も同じ高さの1行で、カードもパネルも横にはみ出さない。箱の上の縦の送りはパネルに届く
 - **3段。** 新しい会話で「三段で頼む」を送る。`deep-director`の中に`deep-manager`、その中に`deep-worker`が出る。実行中と終了後のそれぞれで、畳んだ状態と開いた状態を、広い幅と390pxで見る。末端には`Write`と`Bash`の操作と`[data-part="job-message"]`が出る。横のはみ出しと、省略記号で切れた行が無い
 - **通信の宛先。** ページが読み込んだURLが、すべて検証のサーバーである
 
-証拠は`delegation-10-nested3-*.png`と、`delegation-01-record.png`から`delegation-09-linked-narrow.png`に残る。
+証拠は`delegation-10-nested3-*.png`、`delegation-11-command-*.png`、`delegation-12-command-end.png`と、`delegation-01-record.png`から`delegation-09-linked-narrow.png`に残る。
 
 ## Gotchas
 
