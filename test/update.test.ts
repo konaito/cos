@@ -249,8 +249,34 @@ describe("更新役", () => {
     TIMEOUT,
   );
 
+  test(
+    "test/、src/web/、src/shared/ の新しいファイルが混ざる版も、許可なしで反映する",
+    async () => {
+      const w = await world();
+      const next = commit(w.origin, {
+        "src/shared/extra.ts": "export const extra = 1;\n",
+        "src/shared/views.ts": 'export { extra } from "./extra.ts";\nexport function boot() {}\n',
+        "src/web/extra.css": "a { color: red }\n",
+        "src/web/page.html": "two",
+        "test/extra.test.ts": 'import { expect, test } from "bun:test";\nimport { extra } from "../src/shared/extra.ts";\ntest("extra", () => expect(extra).toBe(1));\n',
+      });
+      await tick(w.options);
+      expect(w.status()).toMatchObject({ phase: "current", applied: { version: next } });
+      expect([w.head(), w.page(), (await w.served()).version, existsSync(approvalFile(w.home))]).toEqual([next, "two", next, false]);
+
+      rmSync(join(w.origin, "src/shared/extra.ts"));
+      rmSync(join(w.origin, "test/extra.test.ts"));
+      const deleted = commit(w.origin, { "src/shared/views.ts": "export function boot() {}\n" });
+      await tick(w.options);
+      expect(w.status()).toMatchObject({ phase: "current", applied: { version: deleted } });
+    },
+    TIMEOUT,
+  );
+
   test.each([
     [".claude/agents/x.md", "x"],
+    ["src/web/x.css", '@plugin "./x.ts";\n'],
+    ["test/tsconfig.json", "{}"],
     ["scripts/x.ts", ""],
     ["src/server/updatefiles.ts", `${readFileSync(join(ROOT, "src/server/updatefiles.ts"), "utf8")}// changed\n`],
   ])(
