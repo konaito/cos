@@ -1,4 +1,4 @@
-import { Claims, claimRunner } from "./claims.ts";
+import { Claims, claimRunner, type HeldClaims } from "./claims.ts";
 import type { Config } from "./config.ts";
 import { floorOf } from "./floor.ts";
 import type { CrewPorts } from "./journal.ts";
@@ -15,7 +15,13 @@ export class CrewClaims {
     private readonly members: Members,
   ) {}
 
-  of(member: Member): Claims {
+  // held は、更新のために止める前に、この bot が持っていた担当。
+  of(member: Member, held?: HeldClaims): Claims {
+    if (held) {
+      const claims = this.#open(held.id);
+      claims.resume(held);
+      return claims;
+    }
     return this.members.parentOf(member)?.life?.claims ?? this.#open(`${this.#ownId(member.record)}${Date.now().toString(36)}`);
   }
 
@@ -27,7 +33,7 @@ export class CrewClaims {
   // サーバーが落ちた、通信が切れた、で外せなかった担当を外し直す。先に外さないと、同じ issue を頼み直したときに、自分の残りをほかの担当と読んで断る。
   releaseLeftovers(): Promise<void> {
     this.#releasing = this.#releasing.then(async () => {
-      const live = this.members.live.map((member) => member.life.claims.id);
+      const live = this.members.all.flatMap(({ record, life }) => life?.claims.id ?? record.paused?.claims?.id ?? []);
       const left = (this.ports.load().claims ?? []).filter((session) => !live.some((id) => session.startsWith(`${id}:`)));
       if (left.length > 0) await this.#open(`cos:${this.crewId}:leftover`, left).releaseAll();
     });

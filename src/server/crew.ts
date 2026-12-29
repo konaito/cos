@@ -38,8 +38,13 @@ export class Crew {
     return this.#replies.running;
   }
 
-  get running(): boolean {
+  // 返事か bot のプロセスか後片付けが、いま進んでいる。後回しで止めてある分は数えない。
+  get busy(): boolean {
     return this.replying || this.#members.live.length > 0;
+  }
+
+  get running(): boolean {
+    return this.busy || this.#members.unstarted.size > 0;
   }
 
   isRunning(jobId: string): boolean {
@@ -84,7 +89,7 @@ export class Crew {
   }
 
   async settled(): Promise<void> {
-    while (this.running) await Promise.all([this.#replies.done, ...this.#members.live.map((member) => member.life.ended)]);
+    while (this.busy) await Promise.all([this.#replies.done, ...this.#members.live.map((member) => member.life.ended)]);
   }
 
   // 端末で続けた分を、会話に足す。

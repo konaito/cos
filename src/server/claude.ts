@@ -9,6 +9,7 @@ import type { Config, Effort } from "./config.ts";
 import { denyDevWorker } from "./devguard.ts";
 import { sessionEnv } from "./env.ts";
 import { floorOf } from "./floor.ts";
+import { PAUSED, type Pause } from "./gate.ts";
 import { denyAgentsDirWrites } from "./guard.ts";
 import { Mail, type Letter } from "./mail.ts";
 import { guardMemory } from "./memory.ts";
@@ -46,12 +47,14 @@ export type TurnRequest = Who & {
   resume?: string;
   // abort の理由は timeout か aborted。
   signal: AbortSignal;
+  // サーバーの更新のために、続きから動かせる形で止める合図。
+  pause?: Pause;
   onEvent: (event: EventBody) => void;
   onSession?: (info: { sessionId: string; model?: string; agents: string[] }) => void;
 };
 
 // unread は、渡したが Claude Code が読む前に終わった文。
-export type TurnResult = Outcome & { sessionId?: string; durationMs: number; rounds: number; made: string[]; unread: Letter[] };
+export type TurnResult = Outcome & { sessionId?: string; durationMs: number; rounds: number; made: string[]; unread: Letter[]; paused?: true };
 
 const STDERR_TAIL = 2000;
 // 止めてから、Claude Code の流れが閉じるのを待つ長さ。
@@ -119,18 +122,40 @@ export function sessionOptions(config: Config, launcher: string | undefined, { b
 // 1体を、受信箱に届いた文で1回動かす。続きは resume で同じセッションから動く。
 export async function runTurn(config: Config, request: TurnRequest, { ask = query, graceMs = STOP_GRACE_MS }: { ask?: typeof query; graceMs?: number } = {}): Promise<TurnResult> {
   const started = Date.now();
-  const { signal, more } = request;
+  const { signal, more, pause } = request;
+  if (pause?.asked.aborted && !signal.aborted) return { status: "aborted", detail: PAUSED.message, text: "", durationMs: 0, rounds: 0, made: [], unread: request.letters, paused: true };
   const reducer = new MessageReducer();
   const abort = new AbortController();
   const onStop = () => abort.abort();
   let stopped = false;
+  // 道具の区切りで番を終えさせたか、更新のために打ち切ったか。
+  let pausing = false;
+  const onCut = () => {
+    pausing = true;
+    abort.abort();
+  };
+  pause?.cut.addEventListener("abort", onCut, { once: true });
   let stderrTail = "";
   if (signal.aborted) onStop();
   signal.addEventListener("abort", onStop, { once: true });
 
   const mail = new Mail(config.home);
   mail.add(request.letters);
+  const holdNext: HookCallback = async () => {
+    if (!pause?.asked.aborted) return {};
+    pausing = true;
+    // continue だけでは、この道具は動いてしまう（2026-12-29、2.1.358）。
+    return {
+      continue: false,
+      stopReason: PAUSED.message,
+      hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: `${PAUSED.message}ので、この操作はまだ動かしていない。続きを始める知らせが届いたら、もう一度行ってよい` },
+    };
+  };
   const takeMore: HookCallback = async () => {
+    if (pause?.asked.aborted) {
+      pausing = true;
+      return { continue: false, stopReason: PAUSED.message };
+    }
     if (more && !signal.aborted) mail.add(more());
     return {};
   };
@@ -138,7 +163,7 @@ export async function runTurn(config: Config, request: TurnRequest, { ask = quer
   const base = sessionOptions(config, request.launcher, request);
   const options: Options = {
     ...base,
-    hooks: { ...base.hooks, PostToolUse: [{ hooks: [takeMore] }], PostToolUseFailure: [{ hooks: [takeMore] }] },
+    hooks: { ...base.hooks, PreToolUse: [...base.hooks!.PreToolUse!, { hooks: [holdNext] }], PostToolUse: [{ hooks: [takeMore] }], PostToolUseFailure: [{ hooks: [takeMore] }] },
     abortController: abort,
     resume: request.resume,
     spawnClaudeCodeProcess: (spawning) => floorOf(config).processes.spawn(spawning, (data) => {
@@ -167,6 +192,7 @@ export async function runTurn(config: Config, request: TurnRequest, { ask = quer
         abort.abort();
         break;
       }
+      if (message.type === "result" && pausing) break;
       if (message.type === "result" && mail.allRead(reducer.read)) mail.close();
     }
   };
@@ -182,7 +208,7 @@ export async function runTurn(config: Config, request: TurnRequest, { ask = quer
       await Promise.race([consume(), gaveUp.promise]);
     }
   } catch (error) {
-    if (!signal.aborted && !stopped && (!reducer.outcome || reducer.outcome.status === "done")) {
+    if (!signal.aborted && !stopped && !pausing && (!reducer.outcome || reducer.outcome.status === "done")) {
       const tail = stderrTail.trim();
       reducer.fail("error", `${String(error)}${tail ? `\n${tail}` : ""}`);
     }
@@ -192,13 +218,16 @@ export async function runTurn(config: Config, request: TurnRequest, { ask = quer
     abort.signal.removeEventListener("abort", giveUpLater);
     mail.close();
     signal.removeEventListener("abort", onStop);
+    pause?.cut.removeEventListener("abort", onCut);
   }
 
-  if (signal.aborted) {
+  // 合図の後でも、最後まで終えた返事と、利用上限で止まった返事は、そのままの結果にする。
+  const paused = pausing && !signal.aborted && !stopped && reducer.outcome?.status !== "done" && reducer.outcome?.status !== "usage_limit";
+  if (signal.aborted || paused) {
     const status: RunStatus = signal.reason === "timeout" ? "timeout" : "aborted";
     const usage = reducer.outcome?.usage;
     reducer.outcome = undefined;
-    reducer.fail(status, status === "timeout" ? "時間の上限に達したので止めた" : "止められた");
+    reducer.fail(status, paused ? PAUSED.message : status === "timeout" ? "時間の上限に達したので止めた" : "止められた");
     reducer.outcome!.usage = usage;
   } else if (!reducer.outcome) {
     reducer.fail("error", `結果が届かないまま終わった${stderrTail ? `\n${stderrTail.trim()}` : ""}`);
@@ -208,5 +237,5 @@ export async function runTurn(config: Config, request: TurnRequest, { ask = quer
   if (reducer.outcome!.status !== "done") for (const event of reducer.flushDrafts()) request.onEvent(event);
 
   const unread = mail.unread(reducer.read, replied, reducer.outcome!.status === "done");
-  return { ...reducer.outcome!, sessionId: reducer.sessionId, durationMs: Date.now() - started, rounds: reducer.rounds, made: reducer.made, unread };
+  return { ...reducer.outcome!, sessionId: reducer.sessionId, durationMs: Date.now() - started, rounds: reducer.rounds, made: reducer.made, unread, ...(paused ? { paused } : {}) };
 }

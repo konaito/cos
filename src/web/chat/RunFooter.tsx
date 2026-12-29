@@ -51,8 +51,10 @@ export function RunNotice({ run }: { run: RunItem }) {
       data-part="run-notice"
       data-status={run.status}
       data-interrupted={run.interrupted ? "true" : undefined}
-      title={run.interrupted ? "サーバーが停止したため、この依頼は途中で終わりました" : NOTICE_TITLE[run.status]}
+      data-paused={run.paused ? "true" : undefined}
+      title={run.paused ? "サーバーの更新のために、途中で止めました" : run.interrupted ? "サーバーが停止したため、この依頼は途中で終わりました" : NOTICE_TITLE[run.status]}
     >
+      {run.paused && <p>続きは、更新の後に自動で始まります。</p>}
       {run.interrupted && <p>同じ内容をもう一度送信してください。</p>}
       {run.held && <p>自動では再開しません。まだ渡せていない文や bot の知らせは、次に何か送ったときに渡します。</p>}
       {run.status === "error" && detail && (
