@@ -5,24 +5,65 @@ export const TEXT_COMMANDS = new Set(["echo", "printf", "cat", "grep", "rg", "ls
 export const programOf = (path: string) => path.split("/").at(-1)!;
 
 const REDIRECTS = [/^2>&1(?=$|[\s;|&])/, /^[12]?>\s?\/dev\/null(?=$|[\s;|&])/];
+// 読むだけの判定だけが読む形。どれもファイルを作らない。
+const READ_REDIRECTS = [...REDIRECTS, /^1?>&2(?=$|[\s;|&])/, /^(&|[12])?>>?\s?\/dev\/null(?=$|[\s;|&])/, /^0?<\s?\/dev\/null(?=$|[\s;|&])/];
 const OPERATORS = ["&&", "||", ";", "|", "\n"];
 
+export type Part = { text: string; quoted: boolean } | { variable: string; quoted: boolean };
+export type Word = Part[];
+// before は、前の文との間にある区切り。
+export type Clause = { words: Word[]; before: string[] };
+
 type Parsed = { segments: string[][]; operators: string[] } | { unreadable: string };
+type Scanned = { clauses: Clause[]; operators: string[] } | { unreadable: string };
 
 // シェルの文のうち、引用符と && || ; | と /dev/null への出力だけを読む。読めない形は通さない側に倒す。
 export function parseSimpleCommands(command: string): Parsed {
-  const segments: string[][] = [];
+  const scanned = scan(command, false);
+  if ("unreadable" in scanned) return scanned;
+  const segments = scanned.clauses.map(({ words }) => words.map((word) => word.map((part) => ("text" in part ? part.text : "")).join("")));
+  return { segments, operators: scanned.operators };
+}
+
+// 上に加えて、$name と ${name} を値を決めないまま残す。値が決まるかどうかは呼んだ側が確かめる。
+export const parseWithVariables = (command: string): Scanned => scan(command, true);
+
+function scan(command: string, variables: boolean): Scanned {
+  const clauses: Clause[] = [];
   const operators: string[] = [];
-  let words: string[] = [];
-  let word: string | undefined;
+  const redirects = variables ? READ_REDIRECTS : REDIRECTS;
+  let words: Word[] = [];
+  let word: Word | undefined;
+  let before: string[] = [];
+  const add = (text: string, quoted: boolean) => {
+    word ??= [];
+    const last = word.at(-1);
+    if (last && "text" in last && last.quoted === quoted) last.text += text;
+    else word.push({ text, quoted });
+  };
   const endWord = () => {
     if (word !== undefined) words.push(word);
     word = undefined;
   };
-  const endSegment = () => {
+  const endClause = () => {
     endWord();
-    if (words.length > 0) segments.push(words);
+    if (words.length === 0) return;
+    clauses.push({ words, before });
     words = [];
+    before = [];
+  };
+  // i の位置の $ を読んで、使った長さを返す。
+  const dollar = (i: number, quoted: boolean): number | { unreadable: string } => {
+    const rest = command.slice(i);
+    const home = /^\$(HOME\b|\{HOME\})/.exec(rest);
+    const found = home ?? (variables ? /^\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))/.exec(rest) : null);
+    if (!found) return { unreadable: "コマンド置換か変数の展開" };
+    const length = found[0].length;
+    // zsh は "$a[x]" の添字の中を計算し、"$a:h" は値を書き換える。
+    if (variables && !found[0].endsWith("}") && (home ? /^\[/ : /^(\[|:[A-Za-z&])/).test(command.slice(i + length))) return { unreadable: "変数の後ろに [ や :h を続ける形（${名前} と書く）" };
+    if (home) add(homedir(), quoted);
+    else (word ??= []).push({ variable: (found[1] ?? found[2])!, quoted });
+    return length;
   };
 
   for (let i = 0; i < command.length; ) {
@@ -31,23 +72,23 @@ export function parseSimpleCommands(command: string): Parsed {
     if (char === "'") {
       const end = command.indexOf("'", i + 1);
       if (end < 0) return { unreadable: "閉じていない引用符" };
-      word = (word ?? "") + command.slice(i + 1, end);
+      add(command.slice(i + 1, end), true);
       i = end + 1;
       continue;
     }
     if (char === '"') {
-      word ??= "";
+      add("", true);
       i++;
       while (i < command.length && command[i] !== '"') {
-        if (command[i] === "`" || command[i] === "$") {
-          const home = /^\$(HOME\b|\{HOME\})/.exec(command.slice(i));
-          if (!home) return { unreadable: "コマンド置換か変数の展開" };
-          word += homedir();
-          i += home[0].length;
+        if (command[i] === "`") return { unreadable: "コマンド置換か変数の展開" };
+        if (command[i] === "$") {
+          const used = dollar(i, true);
+          if (typeof used !== "number") return used;
+          i += used;
           continue;
         }
         if (command[i] === "\\" && /["\\$`]/.test(command[i + 1] ?? "")) i++;
-        word += command[i] ?? "";
+        add(command[i] ?? "", true);
         i++;
       }
       if (i >= command.length) return { unreadable: "閉じていない引用符" };
@@ -55,7 +96,7 @@ export function parseSimpleCommands(command: string): Parsed {
       continue;
     }
     if (word === undefined) {
-      const redirect = REDIRECTS.map((pattern) => pattern.exec(rest)).find((match) => match !== null);
+      const redirect = redirects.map((pattern) => pattern.exec(rest)).find((match) => match !== null);
       if (redirect) {
         i += redirect[0].length;
         continue;
@@ -63,8 +104,9 @@ export function parseSimpleCommands(command: string): Parsed {
     }
     const operator = OPERATORS.find((candidate) => rest.startsWith(candidate));
     if (operator) {
-      endSegment();
+      endClause();
       operators.push(operator);
+      before.push(operator);
       i += operator.length;
       continue;
     }
@@ -74,24 +116,23 @@ export function parseSimpleCommands(command: string): Parsed {
       continue;
     }
     if (char === "$") {
-      const home = /^\$(HOME\b|\{HOME\})/.exec(rest);
-      if (!home) return { unreadable: "コマンド置換か変数の展開" };
-      word = (word ?? "") + homedir();
-      i += home[0].length;
+      const used = dollar(i, false);
+      if (typeof used !== "number") return used;
+      i += used;
       continue;
     }
     if (char === "~" && word === undefined && /^~(?=$|[\s/;|&])/.test(rest)) {
-      word = homedir();
+      add(homedir(), false);
       i++;
       continue;
     }
     if (char === "#" && word === undefined) return { unreadable: "コメント" };
     if ("`<>&(){}\\\r".includes(char)) return { unreadable: `「${char === "\r" ? "CR" : char}」を使う形` };
-    word = (word ?? "") + char;
+    add(char, false);
     i++;
   }
-  endSegment();
-  return { segments, operators };
+  endClause();
+  return { clauses, operators };
 }
 
 const WRAPPERS = new Set(["env", "command", "nohup", "exec", "time", "caffeinate", "timeout", "sudo", "xargs"]);

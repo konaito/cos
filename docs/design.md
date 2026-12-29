@@ -496,7 +496,10 @@ Claude Codeの`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`は使いません。上限�
 - `updateguard.ts`は、更新の指示と状態の置き場を指すファイルの道具とBash、更新役を動かすBash（`bun run updater`、`scripts/update/`のファイル）を止めます。`cd`で移った先からの相対パスも読みます。中身は「自動の更新と柵」にあります
 - `authority.ts`は、マージ、push、PR、新しいリポジトリの作成に条件を付けます。マージの条件はこのファイルにあり、pushは`pushes.ts`、PRとissueは`posts.ts`、リポジトリの作成は`creates.ts`にあります。条件に使うGitHubとgitの事実は、`world.ts`が読みます
 - `trust.ts`は、持ち主でない人が書いた文を抜きます
-- `readonly.ts`は、`read`と`manage`のBashを、読むコマンドの一覧にある形だけに絞ります。変数、コマンド置換、ファイルへのリダイレクトなど、読めない形も止めます。設定の`bots.<名前>.scripts`にあるスクリプトだけは通します
+- `readonly.ts`は、`read`と`manage`のBashを、読むコマンドの一覧にある形だけに絞ります。設定の`bots.<名前>.scripts`にあるスクリプトだけは、一覧に無くても通します
+  - 変数は、同じ文の中で値がそのまま書いてあるもの（`for n in 1 2`の一覧、`;`か改行で区切った`R=owner/repo`の代入）だけを展開し、展開した後のコマンドを同じ一覧で確かめます。`for`は値の数だけ繰り返して確かめます。環境変数（`$HOME`を除く）、コマンド置換、グロブを含む値、`&&`、`||`、パイプ、ループの中の代入、大文字（1文字、`REPO`、`PR`を除く）や`_`を含む名前、`path`などzshが特別に扱う名前は止めます
+  - リダイレクトは、`2>&1`、`>&2`と、`/dev/null`が相手のものだけを通します
+  - `test`と`[`は、zshが引数の中のコマンドを実行する`-v`、`-R`、`-t`を止めます。`sed`は`-n '1,20p'`の形だけです
 - `delegation.ts`は、botを立てる相手を、定義の`Agent(...)`の一覧に絞ります。確かめるのは`start_bot`を受けたサーバーです。`access.ts`は、4つの道具をCoSと`manage`のbotだけに通し、組み込みの`Agent`を全員に止めます
 - `devguard.ts`は、`implement`と`verify`を絞ります。mainへのpush、強制のpush、マージ、デプロイ、ブランチとworktreeの削除を止めます。`verify`が作れるworktreeは、自分のIDの付いた名前だけです。`implement`が`.claude/skills/verify-<app>/`の台本に`all`か`--all`を渡すことも止めます。同じ文の中で決まる変数と`for`の値は読みます。引数を省くと全部を流す台本、スクリプトのファイルの中、別の呼び出しで決めた変数は見つけられません。`implement`がファイルを書けるのは、`<projectsDir>/<repo>.wt/<名前>/`、作業の置き場、一時ディレクトリだけです
 - `memory.ts`は、記憶への書き込みを、その呼び出しの写しだけに絞ります
