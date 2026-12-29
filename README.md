@@ -1,6 +1,6 @@
 # cos
 
-Claude CodeベースのChief of Staff（CoS）です。Webのチャットで入口の1体に頼むと、CoSが定義済みのbotから合う1体を選んで仕事を渡し、結果をまとめて返します。独立した仕事は分けて同時に進め、終わったものから返します。botが動いている間も、続けて話しかけられます。botの名前を言う必要はありません。合うbotがいなければ、チャットで「〇〇するbotを作って」と頼むと増やせます。
+Claude CodeベースのChief of Staff（CoS）です。Webのチャットで入口の1体に頼むと、CoSが定義済みのbotから合う1体を選んで仕事を渡し、結果をまとめて返します。独立した仕事は分けて同時に進め、終わったものから返します。botが動いている間も、続けて話しかけられます。botの名前を言う必要はありません。合うbotがいなければ、CoSは聞き返さずに`bot-maker`にbotを作らせて、仕事を続けます。
 
 サーバーは自分のMacで動き、手元のClaude Codeを使います。会話、botの記憶、追加したbotの定義は手元にだけ残ります。
 
@@ -93,10 +93,11 @@ botの定義は、Claude Codeの[subagent](https://code.claude.com/docs/en/sub-a
 | `.claude/agents/*.md` | 標準のbot。このリポジトリのgitで管理する |
 | `.claude/agents/local/*.md` | 自分で足したbot。このリポジトリのgitには入らない |
 
-足し方は2つです。どちらも、次の1通から呼べます。サーバーの立て直しは要りません。
+足し方は3つです。サーバーの立て直しは要りません。
 
-- チャットで「俳句を書くbotを作って」と頼む
-- `.claude/agents/local/<名前>.md`を自分で置く
+- 合うbotが無い仕事を頼む。CoSが`bot-maker`に作らせ、試してから、できたbotに仕事を渡す
+- チャットで「俳句を書くbotを作って」と頼む。直すときも「あのbotを直して」と頼む
+- `.claude/agents/local/<名前>.md`を自分で置く。次の1通から呼べる
 
 足したbotも制限なしで動きます。定義の`tools`と`disallowedTools`は、設定で狭めたbotにだけ効きます。
 
@@ -116,6 +117,7 @@ botの定義は、Claude Codeの[subagent](https://code.claude.com/docs/en/sub-a
 | progress | 自分のプロジェクトと仕事の進み具合を、手元とGitHubから読んで答える |
 | researcher | Webを調べて、出典つきのまとめを返す |
 | skill-publisher | 渡された本文をAgent Skillにして、privateのGitHubリポジトリに上げる |
+| bot-maker | botの定義を作り、小さな仕事で試し、直す。標準のbotは直さない |
 
 implementerとverifierは、CoSからではなくdev-managerから呼ばれます。PRで止める依頼ならマージしません。CoS自身のリポジトリのPRも、触ったファイルで分けず、ほかのリポジトリと同じ条件でマージします。botはサーバーのコードと自分の定義も変えられます。[設計](docs/design.md)の「CoS自身のリポジトリ」を読んでください。
 
