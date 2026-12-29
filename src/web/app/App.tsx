@@ -8,6 +8,7 @@ import { BotsPage } from "../bots/BotsPage.tsx";
 import { ChatView } from "../chat/ChatView.tsx";
 import { LimitBanner } from "../chat/LimitBanner.tsx";
 import { api, connectionProblem } from "../lib/api.ts";
+import { SettingsPage } from "../settings/SettingsPage.tsx";
 import { conversationIdOf, Link, parseRoute, paths, useLocation, type Route } from "../lib/router.tsx";
 import { CONVERSATIONS_KEY, parseConversations, useRemembered } from "../lib/remembered.ts";
 import { useResource, useSteady } from "../lib/useResource.ts";
@@ -31,6 +32,8 @@ function titleOf(route: Route, conversations: ConversationSummary[] | undefined)
       return "新しい会話";
     case "conversation":
       return conversations?.find((conversation) => conversation.id === route.id)?.title ?? "会話";
+    case "settings":
+      return "設定";
     case "bots":
       return "botの一覧";
     case "bot":
@@ -110,6 +113,7 @@ export function App() {
               <div className="h-full overflow-y-auto">
                 <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-6 py-8">
                   <LimitBanner serverLimit={state.data?.limit} />
+                  {route.name === "settings" && <SettingsPage />}
                   {route.name === "bots" && <BotsPage bots={bots} agentsDir={state.data?.agentsDir} />}
                   {route.name === "bot" && <BotDetailPage key={route.botName} name={route.botName} />}
                   {route.name === "unknown" && (

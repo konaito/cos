@@ -3,6 +3,7 @@ import { useCallback, useSyncExternalStore, type AnchorHTMLAttributes, type Mous
 export type Route =
   | { name: "home" }
   | { name: "conversation"; id: string }
+  | { name: "settings" }
   | { name: "bots" }
   | { name: "bot"; botName: string }
   | { name: "unknown"; path: string };
@@ -11,6 +12,7 @@ export function parseRoute(pathname: string): Route {
   const parts = pathname.split("/").filter((part) => part !== "");
   if (parts.length === 0) return { name: "home" };
   if (parts[0] === "c" && parts.length === 2) return { name: "conversation", id: parts[1]! };
+  if (parts[0] === "settings" && parts.length === 1) return { name: "settings" };
   if (parts[0] === "bots" && parts.length === 1) return { name: "bots" };
   if (parts[0] === "bots" && parts.length === 2) return { name: "bot", botName: decodeURIComponent(parts[1]!) };
   return { name: "unknown", path: pathname };

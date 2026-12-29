@@ -362,6 +362,17 @@ enum Check {
         await arrive("⌘O で新しい会話が開く", "/", stage)
         expect("書きかけの文が残る", await wait(3) { await draft() == "書きかけ" })
 
+        await js("window.kept = 1")
+        stage = await press(",", kVK_ANSI_Comma, .command)
+        await arrive("⌘, で設定が開く", "/settings", stage)
+        expect("設定の画面が出る", await yes("document.querySelector('[data-page=settings]')"))
+        let kept = await js("return window.kept") as? Int
+        expect("読み込み直さずに移る", kept == 1)
+        await snapshot("keys-settings")
+        stage = await press("o", kVK_ANSI_O, .command)
+        await arrive("設定から ⌘O で戻る", "/", stage)
+        expect("設定を開いても書きかけの文が残る", await wait(3) { await draft() == "書きかけ" })
+
         stage = await press("n", kVK_ANSI_N, .command)
         expect("⌘N で対応待ちの一覧が開く", await yes("document.querySelector('[data-part=attention-panel]')"), "受けた段=\(stage)")
         await snapshot("keys-attention")
