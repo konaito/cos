@@ -49,9 +49,9 @@ const expandHome = (path: string) => path.replace(/^(~|\$HOME|\$\{HOME\})(?=$|\/
 export const isKept = (dir: string, target: string, cwd: string) => under(dir, resolve(cwd, expandHome(target)));
 
 const WILD = /[*?[{]/;
-const CLIMBS = /(^|[/{,])\.\.($|[/},])/;
 
-// Grep と Glob が dir の中を読めるか。起点が dir の中のときに加えて、親のフォルダのときも中まで届く。
+// Grep と Glob が dir の中を指すか。Grep は中身を出すので、dir のすぐ上（COS_HOME）を起点にした形も含める。
+// それより上のフォルダは、ふだんの検索なので通す。
 export function searchReaches(dir: string, tool: "Grep" | "Glob", input: { path?: unknown; pattern?: unknown }, cwd: string): boolean {
   let base = resolve(cwd, expandHome(String(input.path ?? "")));
   if (tool === "Glob") {
@@ -59,10 +59,11 @@ export function searchReaches(dir: string, tool: "Grep" | "Glob", input: { path?
     const parts = expandHome(String(input.pattern ?? "")).split("/");
     const wild = parts.findIndex((part) => WILD.test(part));
     const fixed = wild === -1 ? parts : parts.slice(0, wild);
-    if (wild !== -1 && CLIMBS.test(parts.slice(wild).join("/"))) return true;
     if (fixed.length > 0) base = resolve(base, fixed.join("/") || "/");
   }
-  return under(dir, base) || under(base, dir);
+  if (under(dir, base)) return true;
+  const home = dirname(dir);
+  return tool === "Grep" && under(home, base) && under(base, home);
 }
 
 const PATH_END = /[\s"'`/;|&()<>]/;

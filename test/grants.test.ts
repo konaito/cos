@@ -181,28 +181,46 @@ describe("add_bot で足した bot", () => {
   });
 });
 
-describe("控えの置き場を親のフォルダから探す", () => {
-  test("権限の無い bot の Grep と Glob は、置き場の親を指しても止まる", async () => {
+describe("控えの置き場を検索で指す", () => {
+  function handMade() {
     const config = place();
     write(config, "hand-made", "tools: Read, Grep, Glob");
     mkdirSync(join(config.home, "grants"));
     mkdirSync(join(config.home, "approvals"));
+    return config;
+  }
+
+  test("COS_HOME を起点にした Grep と、置き場の中を指す Grep と Glob は止まる", async () => {
+    const config = handMade();
     for (const [tool, input] of [
       ["Grep", { pattern: ".", path: config.home }],
+      ["Grep", { pattern: ".", path: `${config.home}/` }],
       ["Grep", { pattern: ".", path: ".." }],
-      ["Grep", { pattern: ".", path: join(config.home, "..") }],
-      ["Grep", { pattern: ".", path: "/" }],
-      ["Glob", { pattern: "**/key", path: config.home }],
-      ["Glob", { pattern: "../**/key" }],
-      ["Glob", { pattern: `${config.home}/**/key` }],
-      ["Glob", { pattern: "*/../../grants/*" }],
+      ["Grep", { pattern: ".", path: join(config.home, "grants") }],
+      ["Grep", { pattern: ".", path: "../approvals" }],
+      ["Glob", { pattern: "*", path: join(config.home, "grants") }],
+      ["Glob", { pattern: "../grants/*" }],
+      ["Glob", { pattern: `${config.home}/approvals/*` }],
     ] as const) {
       expect([tool, input, await denied(config, "hand-made", tool, input)]).not.toEqual([tool, input, undefined]);
     }
+  });
+
+  test("ホーム、/、上のフォルダからの検索と、名前を並べるだけの Glob は通る", async () => {
+    const config = handMade();
     for (const [tool, input] of [
       ["Grep", { pattern: "x" }],
-      ["Glob", { pattern: "**/*.md" }],
+      ["Grep", { pattern: "x", path: "/" }],
+      ["Grep", { pattern: "x", path: "~" }],
+      ["Grep", { pattern: "x", path: join(config.home, "..") }],
       ["Grep", { pattern: "x", path: join(config.home, "projects") }],
+      ["Glob", { pattern: "**/*.md" }],
+      ["Glob", { pattern: "**/*.md", path: "/" }],
+      ["Glob", { pattern: "**/*.md", path: "~" }],
+      ["Glob", { pattern: "**/key", path: config.home }],
+      ["Glob", { pattern: "../**/key" }],
+      ["Glob", { pattern: `${config.home}/**/key` }],
+      ["Glob", { pattern: "*/../*.md" }],
     ] as const) {
       expect([tool, input, await denied(config, "hand-made", tool, input)]).toEqual([tool, input, undefined]);
     }
