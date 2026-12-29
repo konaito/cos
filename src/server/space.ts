@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { readAgents, type AgentFile } from "./agents.ts";
 import type { Config } from "./config.ts";
+import { installConfine } from "./confine.ts";
 import { workRoot } from "./workplace.ts";
 
 type SkillLinks = { linked: string[]; missing: string[] };
@@ -29,6 +30,7 @@ export function foreignAgents(space: string, home = homedir()): string[] {
 // 本人設定（user）は読まないので、こうしないと bot は本人のスキルを使えない。
 export function prepareSpace(config: Config, agents: AgentFile[], sources: string[] = skillSources()): SkillLinks {
   mkdirSync(workRoot(config.space), { recursive: true });
+  installConfine(config.home);
   const skillsDir = join(config.space, ".claude", "skills");
   mkdirSync(skillsDir, { recursive: true });
 

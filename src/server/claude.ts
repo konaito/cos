@@ -6,6 +6,7 @@ import { denyApprovalsAccess } from "./approvals.ts";
 import { guardAuthority } from "./authority.ts";
 import type { Claims } from "./claims.ts";
 import type { Config, Effort } from "./config.ts";
+import { CHECK, confinement } from "./confine.ts";
 import { denyDevWorker } from "./devguard.ts";
 import { sessionEnv } from "./env.ts";
 import { floorOf } from "./floor.ts";
@@ -69,6 +70,13 @@ export function sessionOptions(config: Config, launcher: string | undefined, { b
   const model = policy.agents.find((agent) => agent.name === bot)?.model;
   const ownModel = model === "inherit" ? undefined : model;
   const choice = bot === ENTRANCE_AGENT ? chosen : undefined;
+  const confined = ["write", "implement", "verify"].includes(policy.of(bot).access) ? confinement(config) : undefined;
+  const shellHooks = {
+    ...(confined && { SessionStart: [{ hooks: [{ type: "command" as const, command: CHECK }] }] }),
+    ...(config.bashGuard && {
+      PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command" as const, command: `/usr/bin/python3 ${JSON.stringify(config.bashGuard)}` }] }],
+    }),
+  };
   return {
     cwd: config.space,
     additionalDirectories: [config.agentsRoot],
@@ -76,16 +84,8 @@ export function sessionOptions(config: Config, launcher: string | undefined, { b
     // 利用者の設定（user）を読むと、利用者の hook が道具を止めることがあり、plugin の agent と道具が混ざる。
     settingSources: ["project"],
     settingsDelivery: "initialize",
-    settings: config.bashGuard
-      ? {
-          hooks: {
-            PreToolUse: [
-              { matcher: "Bash", hooks: [{ type: "command", command: `/usr/bin/python3 ${JSON.stringify(config.bashGuard)}` }] },
-            ],
-          },
-        }
-      : undefined,
-    env: sessionEnv(process.env, config.camHome === undefined),
+    settings: Object.keys(shellHooks).length > 0 ? { hooks: shellHooks } : undefined,
+    env: { ...sessionEnv(process.env, config.camHome === undefined), ...confined?.env },
     pathToClaudeCodeExecutable: launcher,
     systemPrompt: rules === undefined ? undefined : { type: "preset", preset: "claude_code", append: rules },
     disallowedTools: ["Agent", "Task"],
@@ -103,7 +103,7 @@ export function sessionOptions(config: Config, launcher: string | undefined, { b
         { matcher: "Bash", hooks: [guardTracker(policy, config.tracker, claims, world, id)], timeout: 200, onFailure: "block" },
         {
           matcher: "Write|Edit|NotebookEdit|Bash",
-          hooks: [denyReadOnlyWrites(policy, config.tracker), denyDevWorker(policy, config.space, config.projectsDir, id), denyAgentsDirWrites(policy, config), guardMemory(policy, config.space, id)],
+          hooks: [denyReadOnlyWrites(policy, config.tracker), denyDevWorker(policy, config.space, config.projectsDir, id), denyAgentsDirWrites(policy, config, confined?.covers), guardMemory(policy, config.space, id)],
           onFailure: "block",
         },
       ],
