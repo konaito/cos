@@ -139,7 +139,8 @@ export function readLog(events: readonly LogEvent[], { isRunning, owner }: LogCo
     }
   }
 
-  const unresolved = runFailures.filter((failure) => failure.at > lastSuccess);
+  // サーバーの知らせは返事の直後に足すので、成功した返事と同じ時刻になることがある。
+  const unresolved = runFailures.filter((failure) => failure.at >= lastSuccess);
 
   return {
     failed: [...jobFailures(jobs, isRunning), ...unresolved].sort((a, b) => a.at.localeCompare(b.at)),

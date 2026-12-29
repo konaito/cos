@@ -326,6 +326,21 @@ describe("解消した失敗は、一覧から消える", () => {
     expect(await kinds(setup(world))).toContain("failed");
   });
 
+  test("成功した返事と同じ時刻に足された失敗は、消えない", async () => {
+    const [success, failure] = events(replied(), replied("error"));
+    const world: World = { log: [success!, { ...failure!, at: success!.at }], running: false };
+    expect(await kinds(setup(world))).toContain("failed");
+  });
+
+  test("知らせで始まった返事の成功でも、前の返事の失敗は消える", async () => {
+    const world: World = { log: events(ask(), started("j"), replied("error"), finished("j"), { kind: "notices", jobIds: ["j"] }, replied()), running: false };
+    expect(await kinds(setup(world))).toEqual(["review"]);
+  });
+
+  test("持ち主が止めた返事は、失敗に数えない", async () => {
+    expect(await kinds(setup({ log: events(ask(), replied("aborted")), running: false }))).toEqual([]);
+  });
+
   test("返事の成功では、bot の失敗は消えない", async () => {
     const world: World = { log: events(started("j"), finished("j", "error"), replied("error"), ask(), replied()), running: false };
     const item = (await setup(world).look()).find((candidate) => candidate.kind === "failed");
