@@ -1,7 +1,5 @@
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
 import type { LogEvent } from "../src/shared/protocol.ts";
-import { claudesUnder, finishOf, withTestServer } from "./lib/server.ts";
+import { claudesUnder, endOf, report, textsOf, withTestServer } from "./lib/server.ts";
 
 // 同じ bot を1つの会話で3体、別の会話で1体、同時に動かす。その間に話しかけ、1体を止める。
 const SECONDS = 40;
@@ -20,8 +18,8 @@ const started = (events: LogEvent[]) => events.flatMap((event) => (event.kind ==
 const statusOf = (events: LogEvent[], jobId: string) => events.flatMap((event) => (event.kind === "job_finished" && event.jobId === jobId ? [event.status] : [])).at(-1);
 const TOKEN = /(?:ALFA|BRAVO)-\d/g;
 
-const code = await withTestServer("parallel", async (server) => {
-  writeFileSync(join(server.agentsDir, "slow-echo.md"), slow);
+const code = await withTestServer({ label: "parallel" }, async (server) => {
+  server.define("slow-echo", slow);
   const [a, b] = [(await server.newConversation()).id, (await server.newConversation()).id];
   const replied = async (id: string) => {
     for (let i = 0; i < 240; i++) {
@@ -43,7 +41,7 @@ const code = await withTestServer("parallel", async (server) => {
   await replied(a);
   const waited = (Date.now() - askedAt) / 1000;
   const during = await server.log(a, before);
-  const answer = during.flatMap((event) => (event.kind === "text" && event.jobId === undefined ? [event.text] : [])).join("\n");
+  const answer = textsOf(during).join("\n");
   const early = !(await server.log(a)).some((event) => event.kind === "job_finished");
 
   const target = jobs.a.find((job) => job.prompt.includes("ALFA-2"))!;
@@ -51,7 +49,7 @@ const code = await withTestServer("parallel", async (server) => {
   await Promise.all([server.settled(a), server.settled(b)]);
   const afterAll = await claudesUnder(server.pid);
   const [endA, endB] = [await server.log(a), await server.log(b)];
-  const last = [endA, endB].map((events) => finishOf(events)).map((event) => (event?.kind === "run_finished" ? event.status : "なし"));
+  const last = [endA, endB].map(endOf);
 
   console.log(`返事までの時間=${waited.toFixed(1)}秒 返事=${JSON.stringify(answer.slice(0, 300))}`);
   console.log(`会話A=${JSON.stringify(jobs.a.map((job) => [job.jobId, statusOf(endA, job.jobId)]))} 会話B=${JSON.stringify(jobs.b.map((job) => [job.jobId, statusOf(endB, job.jobId)]))}`);
@@ -66,7 +64,6 @@ const code = await withTestServer("parallel", async (server) => {
     ["残りの3体は最後まで動いた", [...jobs.a.filter((job) => job !== target).map((job) => statusOf(endA, job.jobId)), ...jobs.b.map((job) => statusOf(endB, job.jobId))].every((status) => status === "done")],
     ["終わった知らせを受けた返事が done", last.every((status) => status === "done") && [endA, endB].every((events) => events.some((event) => event.kind === "notices"))],
   ];
-  for (const [name, ok] of checks) console.log(`${ok ? "OK" : "NG"}: ${name}`);
-  return checks.every(([, ok]) => ok) ? 0 : 1;
+  return report(checks);
 });
 process.exit(code);

@@ -15,6 +15,8 @@ export type TestServer = {
   readonly pid: number;
   agentsDir: string;
   home: string;
+  // 試験用の bot の定義を置く。同じ名前の定義は上書きする。
+  define: (name: string, text: string) => void;
   alive: () => boolean;
   // サーバーを止め、間に頼まれたことをしてから、同じ置き場とポートで立て直す。
   restart: (between?: () => void) => Promise<void>;
@@ -28,6 +30,8 @@ export type TestServer = {
   // CoS の返事も bot も終わるまで待つ。
   settled: (conversationId: string) => Promise<void>;
   send: (conversationId: string, text: string) => Promise<LogEvent[]>;
+  // 新しい会話を作って1通送る。
+  ask: (text: string) => Promise<LogEvent[]>;
   bots: () => Promise<BotSummary[]>;
 };
 
@@ -39,33 +43,32 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-// 本番の定義の写しと空の記録の置き場でサーバーを立てる。本番の ~/.cos と .claude/agents/ には触らない。
-export async function withTestServer<T>(
-  label: string,
-  run: (server: TestServer) => Promise<T>,
-  env: Record<string, string> = {},
-  settings: Record<string, unknown> = {},
-): Promise<T> {
+type Options = { label: string; env?: Record<string, string>; settings?: Record<string, unknown> };
+
+type Place = { agentsRoot: string; agentsDir: string; home: string; settingsFile: string };
+
+function makePlace(label: string, settings: Record<string, unknown>): Place {
   const root = mkdtempSync(join(tmpdir(), `cos-${label}-`));
-  const defs = join(root, "defs");
-  const agentsDir = join(defs, ".claude", "agents");
+  const agentsRoot = join(root, "defs");
+  const agentsDir = join(agentsRoot, ".claude", "agents");
   const home = join(root, "home");
   mkdirSync(agentsDir, { recursive: true });
   copyDefaults(join(serverRoot, ".claude", "agents"), agentsDir);
   mkdirSync(home, { recursive: true });
   const settingsFile = join(home, "config.json");
   writeFileSync(settingsFile, JSON.stringify(settings));
+  return { agentsRoot, agentsDir, home, settingsFile };
+}
 
-  const port = await freePort();
-  const base = `http://127.0.0.1:${port}`;
-  const spawn = () => Bun.spawn(["bun", "run", "src/server/index.ts"], {
+function spawnServer({ agentsRoot, home, settingsFile }: Place, port: number, env: Record<string, string>) {
+  return Bun.spawn(["bun", "run", "src/server/index.ts"], {
     cwd: serverRoot,
     env: {
       ...process.env,
       COS_HOME: home,
       COS_CONFIG: settingsFile,
       CAM_HOME: process.env.CAM_HOME ?? readSettings().cam ?? "",
-      COS_AGENTS_ROOT: defs,
+      COS_AGENTS_ROOT: agentsRoot,
       COS_PORT: String(port),
       COS_MODEL: process.env.COS_MODEL ?? "haiku",
       COS_TIMEOUT_MIN: process.env.COS_TIMEOUT_MIN ?? "5",
@@ -74,76 +77,86 @@ export async function withTestServer<T>(
     stdout: "ignore",
     stderr: "inherit",
   });
-  let child = spawn();
+}
 
+type Client = Pick<TestServer, "sessions" | "newConversation" | "post" | "log" | "stop" | "stopBot" | "get" | "settled" | "send" | "ask" | "bots">;
+
+function clientOf(base: string): Client {
   const headers = { "content-type": "application/json", origin: base };
   const api = async <R>(path: string, init?: RequestInit): Promise<R> => {
     const response = await fetch(`${base}${path}`, init);
     if (!response.ok) throw new Error(`${path} が ${response.status} を返した: ${await response.text()}`);
     return (await response.json()) as R;
   };
+  const stopAt = async (path: string, body: object) => (await api<{ stopped: boolean }>(path, { method: "POST", headers, body: JSON.stringify(body) })).stopped;
 
-  const untilReady = async () => {
-    let ready = false;
-    for (let i = 0; i < 50 && !ready; i++) {
-      ready = await api("/api/state").then(
-        () => true,
-        () => false,
-      );
-      if (!ready) await Bun.sleep(200);
-    }
-    if (!ready) throw new Error("サーバーが立たなかった");
-  };
-
-  try {
-    await untilReady();
-
-    const log = (conversationId: string, after = 0) => api<LogEvent[]>(`/api/conversations/${conversationId}/log?after=${after}`);
-    const post = async (conversationId: string, text: string) => {
+  const client: Client = {
+    sessions: (conversationId) => api(`/api/conversations/${conversationId}/sessions`),
+    newConversation: () => api("/api/conversations", { method: "POST", headers, body: "{}" }),
+    bots: () => api("/api/bots"),
+    get: (conversationId) => api(`/api/conversations/${conversationId}`),
+    log: (conversationId, after = 0) => api(`/api/conversations/${conversationId}/log?after=${after}`),
+    post: async (conversationId, text) => {
       const response = await fetch(`${base}/api/conversations/${conversationId}/messages`, { method: "POST", headers, body: JSON.stringify({ text }) });
       return response.status;
-    };
-
-    const get = (conversationId: string) => api<ConversationSummary>(`/api/conversations/${conversationId}`);
-    const settled = async (conversationId: string) => {
+    },
+    settled: async (conversationId) => {
       for (let i = 0; i < 2400; i++) {
-        if (!(await get(conversationId)).running) return;
+        if (!(await client.get(conversationId)).running) return;
         await Bun.sleep(500);
       }
       throw new Error("20分たっても、返事か bot が動いている");
-    };
-    const stopAt = async (path: string, body: object) => (await api<{ stopped: boolean }>(path, { method: "POST", headers, body: JSON.stringify(body) })).stopped;
+    },
+    stop: (conversationId, scope = "all") => stopAt(`/api/conversations/${conversationId}/stop`, { scope }),
+    stopBot: (conversationId, jobId) => stopAt(`/api/conversations/${conversationId}/jobs/${jobId}/stop`, {}),
+    send: async (conversationId, text) => {
+      const before = (await client.log(conversationId)).length;
+      const status = await client.post(conversationId, text);
+      if (status !== 202) throw new Error(`送信が ${status} で断られた`);
+      await client.settled(conversationId);
+      return client.log(conversationId, before);
+    },
+    ask: async (text) => client.send((await client.newConversation()).id, text),
+  };
+  return client;
+}
 
+async function untilReady(base: string): Promise<void> {
+  for (let i = 0; i < 50; i++) {
+    const ready = await fetch(`${base}/api/state`).then(
+      (response) => response.ok,
+      () => false,
+    );
+    if (ready) return;
+    await Bun.sleep(200);
+  }
+  throw new Error("サーバーが立たなかった");
+}
+
+// 本番の定義の写しと空の記録の置き場でサーバーを立てる。本番の ~/.cos と .claude/agents/ には触らない。
+export async function withTestServer<T>({ label, env = {}, settings = {} }: Options, run: (server: TestServer) => Promise<T>): Promise<T> {
+  const place = makePlace(label, settings);
+  const port = await freePort();
+  const base = `http://127.0.0.1:${port}`;
+  let child = spawnServer(place, port, env);
+  try {
+    await untilReady(base);
     return await run({
+      ...clientOf(base),
       base,
       get pid() {
         return child.pid;
       },
-      agentsDir,
-      home,
+      agentsDir: place.agentsDir,
+      home: place.home,
+      define: (name, text) => writeFileSync(join(place.agentsDir, `${name}.md`), text),
       alive: () => child.exitCode === null,
       restart: async (between) => {
         child.kill();
         await child.exited;
         between?.();
-        child = spawn();
-        await untilReady();
-      },
-      sessions: (conversationId) => api<ConversationSessions>(`/api/conversations/${conversationId}/sessions`),
-      newConversation: () => api<ConversationSummary>("/api/conversations", { method: "POST", headers, body: "{}" }),
-      bots: () => api<BotSummary[]>("/api/bots"),
-      post,
-      log,
-      get,
-      settled,
-      stop: (conversationId, scope = "all") => stopAt(`/api/conversations/${conversationId}/stop`, { scope }),
-      stopBot: (conversationId, jobId) => stopAt(`/api/conversations/${conversationId}/jobs/${jobId}/stop`, {}),
-      send: async (conversationId, text) => {
-        const before = (await log(conversationId)).length;
-        const status = await post(conversationId, text);
-        if (status !== 202) throw new Error(`送信が ${status} で断られた`);
-        await settled(conversationId);
-        return log(conversationId, before);
+        child = spawnServer(place, port, env);
+        await untilReady(base);
       },
     });
   } finally {
@@ -176,5 +189,19 @@ export async function claudesOf(home: string): Promise<number> {
 }
 
 export const jobsOf = (events: LogEvent[]) => events.flatMap((event) => (event.kind === "job_started" ? [event.botId] : []));
-export const finishOf = (events: LogEvent[]) => events.findLast((event) => event.kind === "run_finished");
+export const replyStatuses = (events: LogEvent[]) => events.flatMap((event) => (event.kind === "run_finished" ? [event.status] : []));
+export const endOf = (events: LogEvent[]) => replyStatuses(events).at(-1) ?? "なし";
+export const openJobs = (events: LogEvent[]) => {
+  const finished = new Set(events.flatMap((event) => (event.kind === "job_finished" ? [event.jobId] : [])));
+  return events.flatMap((event) => (event.kind === "job_started" && !finished.has(event.jobId) ? [event] : []));
+};
+// jobId を渡さなければ CoS の文、渡せばその bot の文。
+export const textsOf = (events: LogEvent[], jobId?: string) => events.flatMap((event) => (event.kind === "text" && event.jobId === jobId ? [event.text] : []));
+export const commandOf = (event: Extract<LogEvent, { kind: "tool_call" }>) => (event.input as { command?: unknown }).command;
 export const loadedOf = (events: LogEvent[]) => events.flatMap((event) => (event.kind === "run_started" ? event.agents : []));
+
+// 1件ずつ結果を出し、全部通れば0、1件でも外れれば1を返す。
+export function report(checks: [string, boolean][]): number {
+  for (const [name, ok] of checks) console.log(`${ok ? "OK" : "NG"}: ${name}`);
+  return checks.every(([, ok]) => ok) ? 0 : 1;
+}
