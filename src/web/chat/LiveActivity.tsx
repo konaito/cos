@@ -21,8 +21,8 @@ const LIVE_STEPS = 3;
 type OwnStep = Exclude<Step, JobStep>;
 
 function LiveStep({ step, active }: { step: OwnStep; active: boolean }) {
-  if (step.kind === "text") return <p className="line-clamp-4 break-words">{firstLine(step.text, 160)}</p>;
-  if (step.kind === "message") return <p className="line-clamp-4 break-words">追加の指示 {firstLine(step.text, 160)}</p>;
+  if (step.kind === "text") return <p className="text-foreground line-clamp-4 break-words">{firstLine(step.text, 160)}</p>;
+  if (step.kind === "message") return <p className="text-foreground line-clamp-4 break-words">追加の指示 {firstLine(step.text, 160)}</p>;
   return <LiveTool step={step} active={active} />;
 }
 
