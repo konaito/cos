@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import Darwin
 import WebKit
 
@@ -28,7 +29,9 @@ enum Check {
             case "time": await time()
             case "drive": await drive()
             case "look": await look()
-            case "restart": await restart()
+            case "restart":
+                await restart()
+                await keys()
             case "unreachable": await unreachable()
             default: break
             }
@@ -299,6 +302,140 @@ enum Check {
         app.home = URL(string: environment["COS_CHECK_REAL"]!)!
         (app.failure.arrangedSubviews[1] as! NSButton).performClick(nil)
         expect("届くようになると、ボタンで戻る", await wait { let ready = await composerReady(); return ready && app.failure.isHidden })
+    }
+
+    // NSApplication がキーを渡すのと同じ順に、窓のキー相当、メニュー、窓の順で渡す。返すのは、受けた段。
+    @discardableResult
+    static func press(_ characters: String, _ code: Int, _ flags: NSEvent.ModifierFlags, repeated: Bool = false) async -> String {
+        let event = NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: app.window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters,
+            isARepeat: repeated, keyCode: UInt16(code))!
+        let stage: String
+        if app.window.performKeyEquivalent(with: event) { stage = "窓" }
+        else if NSApp.mainMenu!.performKeyEquivalent(with: event) { stage = "メニュー" }
+        else { app.window.sendEvent(event); stage = "keyDown" }
+        await pause(0.4)
+        return stage
+    }
+
+    static func control(_ down: Bool) async {
+        app.window.sendEvent(NSEvent.keyEvent(
+            with: .flagsChanged, location: .zero, modifierFlags: down ? .control : [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: app.window.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "",
+            isARepeat: false, keyCode: UInt16(kVK_Control))!)
+        await pause(0.2)
+    }
+
+    static func yes(_ expression: String) async -> Bool {
+        await wait(5) { await js("return !!(\(expression))") as? Bool == true }
+    }
+
+    static func path() async -> String { await js("return location.pathname") as? String ?? "" }
+
+    static func arrive(_ name: String, _ expected: String, _ stage: String) async {
+        _ = await wait(5) { await path() == expected }
+        let actual = await path()
+        expect(name, actual == expected, "受けた段=\(stage) \(actual == expected ? "" : "\(actual) != \(expected)")")
+    }
+
+    static func keys() async {
+        expect("入力欄が出る", await wait(for: composerReady))
+        _ = await wait { webView.inputContext != nil }
+        let taken = Set(NSApp.mainMenu!.items.flatMap { $0.submenu!.items }.filter { $0.keyEquivalentModifierMask == .command }.map(\.keyEquivalent))
+        expect("メニューは、画面のショートカットのキーを使わない", taken.isDisjoint(with: ["n", "o", "f", "s", "d", "1", "2", "3", "4", "5", "6", "7", "8"]))
+
+        await js("window.keys = []; for (const t of ['keydown', 'keyup']) addEventListener(t, (e) => keys.push([t, e.key, e.metaKey, e.ctrlKey, e.shiftKey, e.isComposing, e.keyCode].join()), true)")
+        _ = await yes("document.querySelectorAll('[data-slot=aui_thread-list-item]').length >= 8")
+        let listed = await js("return [...document.querySelectorAll('[data-slot=aui_thread-list-item]')].map((e) => '/c/' + e.dataset.conversationLink)") as? [String] ?? []
+        guard listed.count >= 8 else { return expect("会話が8件以上ある", false, listed.count) }
+
+        let userInput = webView as! any NSTextInputClient
+        userInput.insertText("書きかけ", replacementRange: NSRange(location: NSNotFound, length: 0))
+        _ = await wait(3) { await draft() == "書きかけ" }
+
+        var stage = await press("2", kVK_ANSI_2, .command)
+        await arrive("⌘2 で2番目が開く", listed[1], stage)
+        stage = await press("8", kVK_ANSI_8, .command)
+        await arrive("⌘8 で8番目が開く", listed[7], stage)
+        stage = await press("o", kVK_ANSI_O, .command)
+        await arrive("⌘O で新しい会話が開く", "/", stage)
+        expect("書きかけの文が残る", await wait(3) { await draft() == "書きかけ" })
+
+        stage = await press("n", kVK_ANSI_N, .command)
+        expect("⌘N で対応待ちの一覧が開く", await yes("document.querySelector('[data-part=attention-panel]')"), "受けた段=\(stage)")
+        await snapshot("keys-attention")
+        stage = await press("o", kVK_ANSI_O, .command)
+        expect("⌘O で一覧が閉じる", await yes("!document.querySelector('[data-part=attention-panel]')"), "受けた段=\(stage)")
+
+        for index in 0..<3 {
+            await press(String(index + 1), [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3][index], .command)
+        }
+        await arrive("順に3つ開く", listed[2], "-")
+        await control(true)
+        stage = await press("\t", kVK_Tab, .control)
+        await arrive("Ctrl+Tab で直前へ", listed[1], stage)
+        stage = await press("\t", kVK_Tab, .control)
+        await arrive("押したままもう一度で、その前へ", listed[0], stage)
+        await control(false)
+        await control(true)
+        stage = await press("\t", kVK_Tab, .control)
+        await arrive("Ctrl を離すと順番が確定する", listed[2], stage)
+        stage = await press("\u{19}", kVK_Tab, [.control, .shift])
+        await arrive("Ctrl+Shift+Tab は逆向き", listed[0], stage)
+        await control(false)
+
+        let sidebar = "document.querySelector('[data-slot=sidebar][data-state]').dataset.state"
+        stage = await press("s", kVK_ANSI_S, .command)
+        expect("⌘S でサイドバーが閉じる", await yes("\(sidebar) === 'collapsed'"), "受けた段=\(stage)")
+        stage = await press("f", kVK_ANSI_F, .command)
+        let search = "document.activeElement === document.querySelector('[data-slot=aui_thread-list-search] input')"
+        expect("⌘F でサイドバーが開いて検索欄に移る", await yes("\(sidebar) === 'expanded' && \(search)"), "受けた段=\(stage)")
+
+        app.window.setFrame(NSRect(x: 140, y: 160, width: 420, height: 700), display: true)
+        await pause(1)
+        stage = await press("f", kVK_ANSI_F, .command)
+        let sheet = "document.querySelector('[data-slot=sidebar][data-mobile=true]')"
+        expect("狭い窓の ⌘F", await yes("\(sheet) && \(search)"), "受けた段=\(stage)")
+        await snapshot("keys-narrow")
+        await press("s", kVK_ANSI_S, .command)
+        expect("狭い窓の ⌘S で閉じる", await yes("!\(sheet)"))
+        stage = await press("3", kVK_ANSI_3, .command)
+        await arrive("狭い窓で閉じたままの ⌘3", listed[2], stage)
+        app.window.setFrame(NSRect(x: 140, y: 160, width: 1100, height: 800), display: true)
+        await pause(1)
+
+        await press("o", kVK_ANSI_O, .command)
+        _ = await wait(for: composerReady)
+        await js("\(composer).value = ''")
+        await js("\(composer).focus()")
+        await press("a", kVK_ANSI_A, .command)
+        userInput.insertText("失敗する仕事を頼む", replacementRange: NSRange(location: NSNotFound, length: 0))
+        _ = await wait(3) { await draft() == "失敗する仕事を頼む" }
+        await press("\r", kVK_Return, [])
+        let button = "document.querySelector('[data-testid=attention-ack-here]')"
+        expect("対応待ちのボタンが出る", await wait(30) { await js("return !!\(button)") as? Bool == true })
+        stage = await press("d", kVK_ANSI_D, .command, repeated: true)
+        await pause(1)
+        expect("押しっぱなしのくり返しの ⌘D は何もしない", await js("return !!\(button)") as? Bool == true, "受けた段=\(stage)")
+        stage = await press("d", kVK_ANSI_D, .command)
+        expect("⌘D で対応済みになる", await yes("!\(button)"), "受けた段=\(stage)")
+
+        useFakeInputMethod()
+        inputMethod = { _ in
+            userInput.setMarkedText("へんかん", selectedRange: NSRange(location: 4, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+            return true
+        }
+        app.window.sendEvent(key("h", UInt16(kVK_ANSI_H)))
+        _ = await wait(3) { await draft().contains("へんかん") }
+        inputMethod = { _ in false }
+        let before = await path()
+        stage = await press("o", kVK_ANSI_O, .command)
+        await pause(1)
+        let after = await path()
+        expect("変換中の ⌘O は動かない", before == after, "受けた段=\(stage)")
+        inputMethod = nil
+        print("    ", await js("return keys.slice(-6).join(' / ')") ?? "")
     }
 
     static var alerts = 0
