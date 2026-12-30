@@ -29,7 +29,7 @@ const TONE = {
   quiet: { icon: InfoIcon, chip: "border-border text-muted-foreground" },
   done: { icon: CircleArrowUpIcon, chip: "border-border text-muted-foreground" },
   warning: { icon: TriangleAlertIcon, chip: "border-border bg-warning-muted font-medium [&>svg]:text-icon-waiting" },
-  error: { icon: TriangleAlertIcon, chip: "border-input bg-destructive-muted font-medium [&>svg]:text-icon-failed" },
+  error: { icon: TriangleAlertIcon, chip: "border-border-strong bg-destructive-muted font-medium [&>svg]:text-icon-failed" },
 } as const;
 
 type Item = { key: string; tone: keyof typeof TONE; label: string; detail: ReactNode };
