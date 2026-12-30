@@ -108,7 +108,7 @@ describe("bot を立てる道具", () => {
     expect(botsFor("bot-maker", rules).map((bot) => bot.name)).toEqual(["added"]);
   });
   test("動いている間に足した bot は名前が新しい分だけ加わり、前からある bot の許可は変わらない", () => {
-    const running = policyOf(production, { researcher: { access: "read" } });
+    const running = policyOf([...production], { researcher: { access: "read" } });
     running.admit(policyOf([...production, local("added", "tools: Read")], { added: { access: "fenced" } }));
     expect(delegationViolation(sub("bot-maker"), "added", running)).toBeUndefined();
     expect(running.of("added")).toMatchObject({ access: "write", fenced: true });
