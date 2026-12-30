@@ -615,5 +615,5 @@ test("返事の後始末の例外は記録し、待っていた文は次に送�
   await crew.settled();
   expect(turns).toBe(0);
   expect(of(log.read(), "run_finished")).toMatchObject([{ status: "error" }]);
-  expect(of(log.read(), "run_finished")[0]!.detail).toContain("後処理に失敗した");
+  expect(of(log.read(), "run_finished")[0]!.detail).toContain("後処理に失敗しました");
 });

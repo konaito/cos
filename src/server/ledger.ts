@@ -35,18 +35,22 @@ export class Ledger {
   readonly openJobs = new Map<string, { botId: string; title: string; top: boolean }>();
   readonly #jobs = new Map<string, { botId: string; title: string; top: boolean }>();
 
-  // 読み込んだログで、まだ終わっていない bot が動いていた時間。止まっていた間は含めない。
+  // 読み込んだログで、まだ終わっていない bot が動いていた時間。止まっていた間と、寝ていた間は含めない。
   readonly ranMs = new Map<string, number>();
 
   constructor(events: Iterable<LogEvent>) {
     const begun = new Map<string, number>();
+    const slept = new Map<string, number>();
     let last = 0;
     for (const event of events) {
       this.apply(event);
       last = Date.parse(event.at);
-      if (event.kind === "job_started" || event.kind === "job_resumed") begun.set(event.jobId, last);
+      if (event.kind === "job_started" || event.kind === "job_resumed") {
+        begun.set(event.jobId, last);
+        slept.delete(event.jobId);
+      } else if (event.kind === "job_slept") slept.set(event.jobId, (slept.get(event.jobId) ?? 0) + event.ms);
     }
-    for (const jobId of this.openJobs.keys()) this.ranMs.set(jobId, Math.max(1, last - (begun.get(jobId) ?? last)));
+    for (const jobId of this.openJobs.keys()) this.ranMs.set(jobId, Math.max(1, last - (begun.get(jobId) ?? last) - (slept.get(jobId) ?? 0)));
   }
 
   // いまの返事が途中で終わったときに、残したまま次の1通を待つ文。引き継いだ文が無ければ空。

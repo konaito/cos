@@ -22,7 +22,7 @@ export function isSessionId(value: unknown): value is string {
 }
 
 export function resumeCommand(space: string, sessionId: string): string {
-  if (!isSessionId(sessionId)) throw new Error("sessionId の形式が違う");
+  if (!isSessionId(sessionId)) throw new Error("sessionId の形式が違います");
   return `cd '${space.replaceAll("'", `'\\''`)}' && claude --resume ${sessionId}`;
 }
 
@@ -48,10 +48,10 @@ function endsWithNewline(path: string, size: number): boolean {
 function inspect(path: string): Found {
   try {
     const { size, mtimeMs } = statSync(path);
-    if (size === 0) return { state: "unreadable", reason: "記録のファイルが空" };
+    if (size === 0) return { state: "unreadable", reason: "記録のファイルが空です" };
     return { state: "present", path, stamp: `${size}:${mtimeMs}`, whole: endsWithNewline(path, size) };
   } catch (error) {
-    return isAbsent(error) ? { state: "missing" } : { state: "unreadable", reason: `記録を開けない（${codeOf(error)}）` };
+    return isAbsent(error) ? { state: "missing" } : { state: "unreadable", reason: `記録を開けません（${codeOf(error)}）` };
   }
 }
 
@@ -59,7 +59,7 @@ const folders = new Map<string, string>();
 
 // 置き場の名前の付け方は Claude Code の内側の決まりなので、作らずに探す。
 export function findSession(sessionId: string): Found {
-  if (!isSessionId(sessionId)) return { state: "unreadable", reason: "sessionId の形式が違う" };
+  if (!isSessionId(sessionId)) return { state: "unreadable", reason: "sessionId の形式が違います" };
   const root = projectsDir();
   const known = folders.get(`${root}/${sessionId}`);
   if (known) {
@@ -70,7 +70,7 @@ export function findSession(sessionId: string): Found {
   try {
     names = readdirSync(root);
   } catch (error) {
-    return isAbsent(error) ? { state: "missing" } : { state: "unreadable", reason: `記録の保存先を開けない（${codeOf(error)}）` };
+    return isAbsent(error) ? { state: "missing" } : { state: "unreadable", reason: `記録の保存先を開けません（${codeOf(error)}）` };
   }
   let blocked: Found | undefined;
   for (const name of names) {
@@ -125,7 +125,7 @@ export async function readSession(sessionId: string, space: string): Promise<Loa
   } catch (error) {
     // ほかの作業場所にある記録は、ここから resume できない。
     if (/\bnot found\b/.test(String(error))) return { state: "missing" };
-    return { state: "unreadable", reason: `記録を読み込めない（${codeOf(error)}）` };
+    return { state: "unreadable", reason: `記録を読み込めません（${codeOf(error)}）` };
   }
   const subagents = [...agents].flatMap(([agentId, { toolUseId, entries }]) => (toolUseId === undefined ? [] : [{ agentId, toolUseId, entries }]));
   return { state: "present", transcript: { sessionId, entries, subagents }, stamp: found.stamp, whole: found.whole };

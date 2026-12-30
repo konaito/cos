@@ -78,25 +78,25 @@ export function parseAgentFile(raw: string, file: string): AgentFile {
   });
 
   const match = FRONTMATTER.exec(raw);
-  if (!match) return skipped("先頭に --- で囲んだ frontmatter が無い");
+  if (!match) return skipped("先頭に --- で囲んだ frontmatter がありません");
   let meta: Record<string, unknown>;
   try {
     const parsed = YAML.parse(match[1]!);
     if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return skipped("frontmatter がキーと値の形式になっていない");
+      return skipped("frontmatter がキーと値の形式になっていません");
     }
     meta = parsed as Record<string, unknown>;
   } catch (error) {
-    return skipped(`frontmatter の YAML を読み込めない（${String(error).slice(0, 120)}）`);
+    return skipped(`frontmatter の YAML を読み込めません（${String(error).slice(0, 120)}）`);
   }
 
   const name = typeof meta.name === "string" ? meta.name.trim() : "";
   const description = typeof meta.description === "string" ? meta.description.trim() : "";
-  if (name === "") return skipped("name が無い（Claude Code は文書として扱う）", fallbackName, description);
+  if (name === "") return skipped("name がありません（Claude Code は文書として扱います）", fallbackName, description);
   if (name.startsWith("-") || name.includes(":") || name.length > 256) {
-    return skipped("name が - で始まるか、: を含むか、256字を超えている", name, description);
+    return skipped("name が - で始まるか、: を含むか、256字を超えています", name, description);
   }
-  if (description === "") return skipped("description が無い", name);
+  if (description === "") return skipped("description がありません", name);
 
   const memory = typeof meta.memory === "string" && MEMORY_SCOPES.has(meta.memory) ? (meta.memory as MemoryScope) : undefined;
   return {

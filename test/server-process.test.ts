@@ -26,7 +26,7 @@ test("控えを書けないときは、claude を残さずに始めるのをや�
   mkdirSync(notes);
   chmodSync(notes, 0o500);
   const processes = new ClaudeProcesses(home);
-  expect(() => processes.spawn(sleeper(), () => {})).toThrow("控えを書けない");
+  expect(() => processes.spawn(sleeper(), () => {})).toThrow("保存データを書けない");
   expect(readdirSync(notes)).toEqual([]);
 });
 

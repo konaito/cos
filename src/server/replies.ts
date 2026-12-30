@@ -83,7 +83,7 @@ export class Replies {
     // 残す文は記録に書く。控えを作り直すと、途中の出来事からは読めない。
     const carried = ledger.holding;
     const left = carried.length > 0 ? { carried, ...(ledger.waiting.size === 0 ? { held: true as const } : {}) } : {};
-    this.journal.append({ kind: "run_finished", status: "aborted", interrupted: true, detail: "サーバーが停止したので、返事が途中で終わった", durationMs: 0, ...left });
+    this.journal.append({ kind: "run_finished", status: "aborted", interrupted: true, detail: "サーバーが停止したので、返事が途中で終わりました", durationMs: 0, ...left });
   }
 
   restore(): void {
@@ -159,7 +159,7 @@ export class Replies {
         console.error(`返事の後処理に失敗した: ${String(error)}`);
         this.#held = true;
         try {
-          if (this.journal.ledger.replyOpen) this.journal.append({ kind: "run_finished", status: "error", detail: `返事の後処理に失敗した: ${String(error)}`, durationMs: 0 });
+          if (this.journal.ledger.replyOpen) this.journal.append({ kind: "run_finished", status: "error", detail: `返事の後処理に失敗しました: ${String(error)}`, durationMs: 0 });
         } catch (again) {
           console.error(`返事の失敗を記録できなかった: ${String(again)}`);
         }

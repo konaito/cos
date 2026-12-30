@@ -1,6 +1,7 @@
 import type { query as sdkQuery } from "@anthropic-ai/claude-agent-sdk";
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { withReason } from "../shared/reason.ts";
 import type { ConversationSummary, LogEvent } from "../shared/protocol.ts";
 import type { SearchHit, SearchResponse } from "../shared/search.ts";
 import type { Config } from "./config.ts";
@@ -151,7 +152,7 @@ export class ConversationSearch {
       });
       if (deadline.aborted) return timedOut;
       if (outcome?.status === "usage_limit") return { status: "usage_limit", message: "利用上限に達しているので、AI の検索は使えません" };
-      if (outcome?.status !== "done") return { status: "error", message: `AI の検索に失敗しました（${outcome?.detail?.slice(0, 200) ?? "答えが届かなかった"}）` };
+      if (outcome?.status !== "done") return { status: "error", message: withReason("AI の検索に失敗しました", outcome?.detail?.slice(0, 200) ?? "答えが届きませんでした") };
       const hits = hitsFrom(outcome.text, searched);
       if (!hits) return { status: "error", message: "AI の答えを読み取れませんでした" };
       return { status: "ok", hits, searched: searched.length, total: candidates.length };

@@ -77,7 +77,7 @@ export class ConversationStore {
       this.write(record);
     } catch (error) {
       this.#unsaved.set(record.id, structuredClone(record));
-      this.warnOnce(record.id, `会話の控えをディスクに書けなかった（${reasonOf(error)}）。空き容量や権限を直すまでにサーバーを停止すると、続きを頼めなくなることがある`, error, "unsaved", { of: "record", failedAt: new Date().toISOString() });
+      this.warnOnce(record.id, `会話の保存データをディスクに書けませんでした（${reasonOf(error)}）。空き容量や権限を直すまでにサーバーを停止すると、続きを頼めなくなることがあります`, error, "unsaved", { of: "record", failedAt: new Date().toISOString() });
     }
   }
 
@@ -110,7 +110,7 @@ export class ConversationStore {
     // コピーではなくリンクなのは、ディスクがいっぱいでも残せるようにするため。
     linkSync(this.#path(id), kept);
     this.save(record);
-    this.warnOnce(id, `会話の控え（${id}.json）が壊れていたので、画面の控えから作り直した。bot の続きと、残っていた issue の担当は引き継げない。壊れたファイルは ${kept} に残した`);
+    this.warnOnce(id, `会話の保存データ（${id}.json）が壊れていたので、画面の保存データから作り直しました。bot の続きと、残っていた issue の担当は引き継げません。壊れたファイルは ${kept} に残しました`);
     return record;
   }
 }

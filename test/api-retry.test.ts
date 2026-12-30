@@ -81,7 +81,7 @@ describe("一時的なエラー", () => {
     reducer.handle(failed("API Error: Can't reach the API server (ENOTFOUND)") as unknown as SDKMessage);
     const detail = reducer.outcome!.detail!;
     expect(reducer.outcome!.status).toBe("error");
-    expect(detail).toContain("15回やり直した");
+    expect(detail).toContain("15回やり直しました");
     expect(detail).toContain("6分12秒");
     expect(detail).toContain("分類 unknown");
     expect(detail).toContain("エラーの種類 connection_failed");
@@ -100,7 +100,7 @@ describe("一時的なエラー", () => {
 
   test("過負荷で Claude Code が諦めた返事にも、回数が残る", () => {
     const { outcome } = feed(() => 0, ...range(2, "overloaded", 529), gaveUp("API Error: Repeated 529", { error: "overloaded", api_error_status: 529 }));
-    expect(outcome!.detail).toContain("2回やり直した");
+    expect(outcome!.detail).toContain("2回やり直しました");
     expect(outcome!.detail).toContain("HTTP 529");
   });
 
@@ -112,7 +112,7 @@ describe("一時的なエラー", () => {
     for (const message of range(2)) reducer.handle(message as unknown as SDKMessage);
     clock = 603_000;
     reducer.handle(failed("API Error") as unknown as SDKMessage);
-    expect(reducer.outcome!.detail).toContain("2回やり直した（最初の失敗から3秒）");
+    expect(reducer.outcome!.detail).toContain("2回やり直しました（最初の失敗から3秒）");
   });
 
   test("進んだ後の別の失敗に、前のやり直しを足さない", () => {
@@ -131,7 +131,7 @@ describe("一時的なエラー", () => {
       await hang();
     }, outer.signal);
     expect(turn.status).toBe("aborted");
-    expect(turn.detail).toBe("止められた");
+    expect(turn.detail).toBe("止められました");
     expect(Date.now() - started).toBeLessThan(2000);
     log.mockRestore();
   });
@@ -154,7 +154,7 @@ describe("待っても直らないエラー", () => {
     expect(stopped).toBe(true);
     expect(outcome!.detail).toContain(error);
     expect(outcome!.detail).toContain(`HTTP ${status}`);
-    expect(outcome!.detail).toContain("3回やり直した");
+    expect(outcome!.detail).toContain("3回やり直しました");
   });
 });
 

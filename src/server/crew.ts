@@ -29,7 +29,7 @@ export class Crew {
     ports: CrewPorts,
   ) {
     const turns = new Turns(config, ports);
-    this.#journal = new Journal(ports);
+    this.#journal = new Journal(ports, floorOf(config).awake);
     this.#members = new Members(ports.load().bots ?? [], (bots) => ports.save({ bots }));
     floorOf(config).members.add(this.#members);
     this.#claims = new CrewClaims(id, config, ports, this.#members);
@@ -63,8 +63,8 @@ export class Crew {
   // 同じブロックは、終わるまで重ねて動かさない。
   runCommand(textSeq: number, offset: number, code: string): { commandId: string } | { reason: string } {
     const open = [...this.#journal.ledger.openCommands.keys()].filter((id) => this.#shell.has(id));
-    if (open.length >= MAX_RUNNING) return { reason: `同時に実行できるコマンドは${MAX_RUNNING}個まで` };
-    if (this.#shell.holds(textSeq, offset)) return { reason: "このコマンドは実行中" };
+    if (open.length >= MAX_RUNNING) return { reason: `同時に実行できるコマンドは${MAX_RUNNING}個までです` };
+    if (this.#shell.holds(textSeq, offset)) return { reason: "このコマンドは実行中です" };
     const commandId = `x-${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}`;
     this.#shell.start(commandId, textSeq, offset, code);
     return { commandId };
@@ -130,6 +130,11 @@ export class Crew {
 
   async settled(): Promise<void> {
     while (this.busy) await Promise.all([this.#replies.done, ...this.#members.live.map((member) => member.life.ended)]);
+  }
+
+  // パソコンが寝ていた分を、終わっていない bot ごとに残す。画面と、立て直した後のサーバーが、この記録を引く。
+  slept(ms: number): void {
+    for (const jobId of this.#journal.ledger.openJobs.keys()) this.#journal.append({ kind: "job_slept", jobId, ms });
   }
 
   // ターミナルで続けた分を、会話に足す。

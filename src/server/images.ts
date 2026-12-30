@@ -42,13 +42,13 @@ export function keepImage(home: string, mediaType: string, data: string): string
 
 // 1枚でも受け付けられなければ、1枚も置かずに理由を返す。黙って減らさない。
 export function keepUploads(home: string, uploads: ImageUpload[]): { names: string[] } | { reason: string } {
-  if (uploads.length > MAX_IMAGES) return { reason: `画像は1通に${MAX_IMAGES}枚まで` };
+  if (uploads.length > MAX_IMAGES) return { reason: `画像は1通に${MAX_IMAGES}枚までです` };
   const checked: { type: ImageType; bytes: Buffer }[] = [];
   for (const { mediaType, data } of uploads) {
-    if (!isImageType(mediaType)) return { reason: "対応している画像形式は PNG、JPEG、GIF、WebP だけ" };
-    if (Buffer.byteLength(data, "base64") > MAX_IMAGE_BYTES) return { reason: `画像は1枚${MAX_IMAGE_BYTES / 1_000_000}MBまで` };
+    if (!isImageType(mediaType)) return { reason: "対応している画像形式は PNG、JPEG、GIF、WebP だけです" };
+    if (Buffer.byteLength(data, "base64") > MAX_IMAGE_BYTES) return { reason: `画像は1枚${MAX_IMAGE_BYTES / 1_000_000}MBまでです` };
     const bytes = Buffer.from(data, "base64");
-    if (!BASE64.test(data) || !looksLike(mediaType, bytes)) return { reason: "画像の中身が、指定された形式と違う" };
+    if (!BASE64.test(data) || !looksLike(mediaType, bytes)) return { reason: "画像の中身が、指定された形式と違います" };
     checked.push({ type: mediaType, bytes });
   }
   return { names: checked.map(({ type, bytes }) => store(home, type, bytes)) };

@@ -93,7 +93,7 @@ export class Bots {
     const unknown = (id: string): Reply => ({ ok: false, text: `${id} は、あなたが立てた bot ではない。list_bots で ID を確かめる` });
     return {
       start: (job) => this.#start(parentId, job, policy()),
-      list: () => listingText(this.members, parentId),
+      list: () => listingText(this.members, parentId, this.journal.now()),
       tell: (id, text) => {
         const member = own(id);
         return member ? this.#tell(member, text) : unknown(id);

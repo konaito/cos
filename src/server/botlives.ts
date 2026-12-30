@@ -71,7 +71,7 @@ export class BotLives {
       // 消した bot を続きから動かすと、定義の無い claude が立つ。
       if (!stopping && !policy.agents.some((agent) => agent.name === record.bot && agent.loadable)) throw new Error(`${record.bot} の定義が無い（消されたか、読めない）`);
       const claims = this.claims.of(member, paused?.claims);
-      life = { abort: new AbortController(), policy, claims, startedAt: Date.now() - (paused?.ranMs ?? 0), wake: () => {}, ended: ended.promise };
+      life = { abort: new AbortController(), policy, claims, startedAt: this.journal.now() - (paused?.ranMs ?? 0), wake: () => {}, ended: ended.promise };
     } catch (error) {
       // 定義や設定を読めないとき。始まったと書いたままにすると、動いているように見え続ける。
       const reply = notStartedReport(member, error, earlier ?? (paused?.text || undefined));
@@ -142,7 +142,7 @@ export class BotLives {
       else if (!signal.aborted) cut("error", String(error));
       else cut("aborted", "止められた");
     }
-    if (paused) this.#suspend(member, life, { ranMs: Date.now() - life.startedAt, turnsLeft, text: ending.text });
+    if (paused) this.#suspend(member, life, { ranMs: Math.max(0, this.journal.now() - life.startedAt), turnsLeft, text: ending.text });
     else await this.#retire(member, life, ending);
   }
 
@@ -251,7 +251,7 @@ export class BotLives {
   // 終わりを書く。終わり際に届いた指示があれば続きから動かし、そのときは何も返さない。
   #finish(member: Member, life: Life, status: RunStatus, reply: string): FinishedJob | undefined {
     const { record } = member;
-    const job: FinishedJob = { jobId: record.id, botId: record.bot, title: record.title, status, reply, durationMs: Date.now() - life.startedAt };
+    const job: FinishedJob = { jobId: record.id, botId: record.bot, title: record.title, status, reply, durationMs: Math.max(0, this.journal.now() - life.startedAt) };
     record.status = status;
     member.life = undefined;
     member.doing = "";

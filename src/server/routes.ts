@@ -22,7 +22,7 @@ export function json(body: unknown, status = 200): Response {
 }
 
 const notFound = () => json({ error: "not found" }, 404);
-const noConversation = () => json({ error: "会話が無い" }, 404);
+const noConversation = () => json({ error: "会話がありません" }, 404);
 
 const bodyOf = async <T>(request: Request) => (await request.json().catch(() => undefined)) as T | null | undefined;
 
@@ -56,7 +56,7 @@ async function read(call: Call): Promise<Response> {
   } else if (!action) {
     if (resource === "bots") {
       const bot = app.bot(decodeURIComponent(id));
-      return bot ? json(bot) : json({ error: "bot が無い" }, 404);
+      return bot ? json(bot) : json({ error: "bot がありません" }, 404);
     }
     if (resource === "images") return readImage(app, id);
   }
@@ -113,7 +113,7 @@ async function readConversation({ app, request, url, path }: Call): Promise<Resp
     await opened(app, id);
     // 控えを先に流す。ターミナルで続けた分は、読み終わりしだい同じ流れに足す。
     conversations.catchUp(id).catch((error) => console.error(`ターミナルで続けた分を読み込めなかった: ${String(error)}`));
-    return sse(conversations.log(id), cursor, request.signal, url.searchParams.get("brief") === "1");
+    return sse(conversations.log(id), cursor, request.signal, url.searchParams.get("brief") === "1", url.searchParams.get("slept") === "1");
   }
   if (action === "tools" && target && !targetAction) {
     if (!conversations.get(id)) return noConversation();
@@ -133,9 +133,9 @@ async function readConversation({ app, request, url, path }: Call): Promise<Resp
 async function refusedPress({ app, request, clientPort }: Call): Promise<string | undefined> {
   const { port } = app.config;
   const host = request.headers.get("host");
-  if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) return "サーバーの Mac で開いた画面からだけ押せる";
+  if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) return "サーバーの Mac で開いた画面からだけ押せます";
   // ブラウザは、同じ Origin の GET には Origin を付けない。
-  if ((request.method !== "GET" && request.headers.get("origin") !== `http://${host}`) || request.headers.get("sec-fetch-site") !== "same-origin") return "この画面の操作ではないので受け付けない";
+  if ((request.method !== "GET" && request.headers.get("origin") !== `http://${host}`) || request.headers.get("sec-fetch-site") !== "same-origin") return "この画面の操作ではないので受け付けません";
   return app.commandCaller(clientPort);
 }
 
@@ -170,7 +170,7 @@ async function decidePermit(call: Call, id: string): Promise<Response> {
   const body = await bodyOf<PermitDecision>(call.request);
   if (typeof body?.allow !== "boolean") return json({ error: "allow が要る" }, 400);
   const { permits } = floorOf(call.app.config);
-  return permits.decide(id, body.allow) ? json(permits.list()) : json({ error: "この許可待ちは、もう無い" }, 404);
+  return permits.decide(id, body.allow) ? json(permits.list()) : json({ error: "この許可待ちは、もうありません" }, 404);
 }
 
 async function write(call: Call): Promise<Response> {

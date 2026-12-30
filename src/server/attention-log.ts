@@ -1,4 +1,5 @@
 import type { LogEvent, Notice, RunStatus } from "../shared/protocol.ts";
+import { withReason } from "../shared/reason.ts";
 
 // 会話の控えから読める、次の手が要るかもしれない物。控えだけで決まるので、サーバーを立て直しても同じになる。
 
@@ -19,11 +20,11 @@ export type LogContext = {
 };
 
 const FAILURE: Record<Exclude<RunStatus, "done">, string> = {
-  error: "エラーで停止した",
-  usage_limit: "利用上限で停止した",
-  timeout: "時間切れで停止した",
-  max_turns: "ターン数の上限で停止した",
-  aborted: "中断した",
+  error: "エラーで停止しました",
+  usage_limit: "利用上限で停止しました",
+  timeout: "時間切れで停止しました",
+  max_turns: "ターン数の上限で停止しました",
+  aborted: "中断しました",
 };
 
 const PR_URL = /https:\/\/github\.com\/([\w.-]+)\/[\w.-]+\/pull\/\d+/g;
@@ -48,14 +49,14 @@ export const startedJobs = (events: readonly LogEvent[]): string[] => [...new Se
 
 function jobFailures(jobs: ReadonlyMap<string, Job>, isRunning: LogContext["isRunning"]): Mark[] {
   return [...jobs].flatMap(([jobId, job]) => {
-    if (job.top && !job.done && !isRunning(jobId)) return [{ at: job.at, text: `${job.label}が報告を残さずに停止した`, jobId }];
+    if (job.top && !job.done && !isRunning(jobId)) return [{ at: job.at, text: `${job.label}が報告を残さずに停止しました`, jobId }];
     return job.failed ? [job.failed] : [];
   });
 }
 
 function runFailure(status: keyof typeof FAILURE, detail: string | undefined, at: string): Mark {
-  const reason = detail?.split("\n")[0]?.slice(0, 160);
-  return { at, text: `CoS の返事が${FAILURE[status]}${reason ? `（${reason}）` : ""}` };
+  const reason = detail?.trim().split("\n")[0]?.trim() ?? "";
+  return { at, text: withReason(`CoS の返事が${FAILURE[status]}`, reason, 160) };
 }
 
 // 控えの知らせがディスクから読めるのは、その後に書けたから。書けていない間の知らせだけが残っている。
@@ -139,7 +140,7 @@ export function readLog(events: readonly LogEvent[], context: LogContext): FromL
         job.failed = undefined;
         // bot の下の bot は、上の bot が受け取って片付ける。
         if (!job.top) break;
-        if (event.status === "done") finished = { at, text: `${job.label}が終わった`, jobId: event.jobId };
+        if (event.status === "done") finished = { at, text: `${job.label}が終わりました`, jobId: event.jobId };
         else job.failed = { at, text: `${job.label}が${FAILURE[event.status]}`, jobId: event.jobId };
         break;
       }
@@ -147,7 +148,7 @@ export function readLog(events: readonly LogEvent[], context: LogContext): FromL
         if (event.notice) {
           if (unresolved(event.notice, event.seq, context)) notices.push({ at, text: event.detail?.split("\n")[0]?.slice(0, 160) ?? "サーバーの知らせ" });
         } else if (event.status === "done") {
-          finished = { at, text: "返事が終わった" };
+          finished = { at, text: "返事が終わりました" };
           // ターミナルで続けた分は、古い時刻のまま後から届く。
           if (at > lastSuccess) lastSuccess = at;
         }
