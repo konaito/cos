@@ -66,7 +66,7 @@ export function ToolCall({
           if ((event.target as Element).closest("button") || window.getSelection()?.toString()) return;
           onOpenChange(!open);
         }}
-        className="text-muted-foreground hover:text-foreground flex w-full cursor-pointer items-center gap-2 py-1 text-sm transition-colors"
+        className="text-muted-foreground hover:text-foreground flex w-full cursor-pointer flex-wrap items-center gap-x-2 gap-y-0.5 py-1 text-sm transition-colors"
       >
         <CollapsibleTrigger
           aria-describedby={queryId}
@@ -86,17 +86,19 @@ export function ToolCall({
             <>{label}</>
           </SwapLabel>
         </CollapsibleTrigger>
-        <ScrollLine id={queryId} text={query} more={queryMore} onWant={onQueryWant} />
-        <span className="ms-auto flex w-4 shrink-0 items-center justify-end">
-          {running ? null : failed ? (
-            <XIcon
-              role="img"
-              aria-label="失敗"
-              className="size-3.5 text-icon-failed"
-            />
-          ) : (
-            <CheckIcon className="size-3.5 text-icon-success" />
-          )}
+        <span className="flex min-w-0 grow basis-22 items-center gap-2">
+          <ScrollLine id={queryId} text={query} more={queryMore} onWant={onQueryWant} />
+          <span className="ms-auto flex w-4 shrink-0 items-center justify-end">
+            {running ? null : failed ? (
+              <XIcon
+                role="img"
+                aria-label="失敗"
+                className="size-3.5 text-icon-failed"
+              />
+            ) : (
+              <CheckIcon className="size-3.5 text-icon-success" />
+            )}
+          </span>
         </span>
       </div>
       <CollapsibleContent className={cn(collapsePanel, "outline-none")}>
