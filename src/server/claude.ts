@@ -97,11 +97,16 @@ export function sessionOptions(config: Config, launcher: string | undefined, { b
       PreToolUse: [...(redefined?.hooks?.PreToolUse ?? []), { matcher: "Bash", hooks: [{ type: "command" as const, command: `/usr/bin/python3 ${JSON.stringify(config.bashGuard)}` }] }],
     }),
   };
-  const fences: NonNullable<Options["hooks"]>["PreToolUse"] = [
+  // 柵の無い bot の中で動くもの（skill の fork など）は agent_type が違うので、セッションの bot の役で決める。
+  const asSession = (hook: HookCallback): HookCallback => fenced ? hook : (input, toolUseId, options) => hook(input.hook_event_name === "PreToolUse" ? { ...input, agent_type: bot } : input, toolUseId, options);
+  // どの bot にも掛ける4つの柵。
+  const shared: NonNullable<Options["hooks"]>["PreToolUse"] = [
     { matcher: "Bash|Read|Write|Edit|NotebookEdit|Grep|Glob", hooks: [denyUpdateAccess(config.home)], onFailure: "block" },
-    { matcher: "Bash", hooks: [denyPublicRepo(policy, config.github)], timeout: 120, onFailure: "block" },
-    { matcher: "Bash", hooks: [guardAuthority(policy, config.space, approvals, world)], timeout: 120, onFailure: "block" },
+    { matcher: "Bash", hooks: [asSession(denyPublicRepo(policy, config.github))], timeout: 120, onFailure: "block" },
+    { matcher: "Bash", hooks: [asSession(guardAuthority(policy, config.space, approvals, world))], timeout: 120, onFailure: "block" },
     { matcher: "Bash|WebFetch", hooks: [withholdOutsiders(world)], timeout: 120, onFailure: "block" },
+  ];
+  const fences: NonNullable<Options["hooks"]>["PreToolUse"] = [
     // 担当を取る CLI は gh を何回か呼ぶ。
     { matcher: "Bash", hooks: [guardTracker(policy, config.tracker, claims, world, id)], timeout: 200, onFailure: "block" },
     {
@@ -111,8 +116,8 @@ export function sessionOptions(config: Config, launcher: string | undefined, { b
     },
     ...(readsByBash ? [{ matcher: "Bash", hooks: [requireKeyWall(() => keyWall?.active() === true)], onFailure: "block" as const }] : []),
   ];
-  // 柵を掛けた bot の public の作成は denyPublicRepo が断るので、許可を待たせない。入口の CoS の分は、画面の許可で通す。
-  const refused = (command: string) => !entrance && fenced && publicRepoViolation(command) !== undefined;
+  // bot の public の作成は denyPublicRepo が断るので、許可を待たせない。入口の CoS の分は、画面の許可で通す。
+  const refused = (command: string) => !entrance && publicRepoViolation(command) !== undefined;
   // 持ち主が押すのを待つので、長くする。
   const release = guardRelease(permits, PERMIT_WAIT_MS, refused);
   // 知らせだけで始まった返事の CoS には、許可待ちを出さずに断る。hook は並べて動くので、gateTools が断るだけでは待たされる。
@@ -120,7 +125,7 @@ export function sessionOptions(config: Config, launcher: string | undefined, { b
     entrance && !byOwner?.() && input.hook_event_name === "PreToolUse" && releaseKind(input.tool_name, input.tool_input)
       ? denyFinal("この返事は bot の知らせだけで始まったので、公開、削除、本番反映は動かせない")
       : release(input, toolUseId, options);
-  // 柵の無い bot にも掛ける3つの止め。researcher の読むだけは access.ts の門が見る。
+  // どの bot にも掛ける3つの止め。researcher の読むだけは access.ts の門が見る。
   const stops: NonNullable<Options["hooks"]>["PreToolUse"] = [
     { matcher: "Bash|Read|Write|Edit|NotebookEdit|Grep|Glob", hooks: [denyApprovalsAccess(config.home, { fromAbove: narrowed })], onFailure: "block" },
     { matcher: "Bash|Write|Edit|NotebookEdit", hooks: [guardSettings(config)], onFailure: "block" },
@@ -149,6 +154,7 @@ export function sessionOptions(config: Config, launcher: string | undefined, { b
       PreToolUse: [
         { hooks: [gateTools(policy, bot, byOwner, id)], onFailure: "block" },
         ...stops,
+        ...shared,
         ...(fenced ? fences : [{ matcher: "Bash", hooks: [serveClaims(config.tracker, claims, id)], timeout: 200 }]),
       ],
     },

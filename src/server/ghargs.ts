@@ -31,11 +31,11 @@ export function readFlags(args: string[], valued: Record<string, string>, switch
     const name = at < 0 ? arg : arg.slice(0, at);
     if (Object.hasOwn(valued, name)) {
       const value = at < 0 ? args[++i] : arg.slice(at + 1);
-      if (value === undefined) return `${name} の値が無い`;
-      if (flags.values.has(valued[name]!)) return `${name} が2回ある`;
+      if (value === undefined) return `${name} の値がありません`;
+      if (flags.values.has(valued[name]!)) return `${name} が2回あります`;
       flags.values.set(valued[name]!, value);
     } else if (at < 0 && Object.hasOwn(switched, name)) flags.switches.add(switched[name]!);
-    else return `${arg} は付けない`;
+    else return `${arg} は付けないでください`;
   }
   return flags;
 }

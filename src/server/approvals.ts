@@ -40,7 +40,7 @@ export class SealedHeads {
       this.problem = undefined;
       return heads;
     } catch (error) {
-      this.#report("合格の控えを読めない", error);
+      this.#report("合格の控えを読めません", error);
       return new Map();
     }
   }
@@ -50,12 +50,12 @@ export class SealedHeads {
     try {
       this.#write(change);
     } catch (first) {
-      this.#report("合格の控えに書けないので、控えを捨てる", first);
+      this.#report("合格の控えに書けないので、控えを捨てます", first);
       try {
         this.#discard();
         this.#write(change);
       } catch (second) {
-        this.#report("合格の控えを作り直せない", second);
+        this.#report("合格の控えを作り直せません", second);
         return;
       }
     }

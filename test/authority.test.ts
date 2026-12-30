@@ -93,31 +93,31 @@ describe("マージ", () => {
   });
 
   const stopped: [string, string, Setup, string][] = [
-    ["合格の前", merge(), {}, "合格の控えが無い"],
-    ["不合格の後", merge(), { verdict: `判定: 不合格 alice/closed#3 ${HEAD}` }, "合格の控えが無い"],
-    ["判定できない", merge(), { verdict: `判定: 判定できない alice/closed#3 ${HEAD}` }, "合格の控えが無い"],
-    ["SHA の無い合格", merge(), { verdict: "判定: 合格 alice/closed#3" }, "合格の控えが無い"],
-    ["別の repo の合格", merge(), { verdict: passed("alice/open") }, "合格の控えが無い"],
+    ["合格の前", merge(), {}, "合格の控えがありません"],
+    ["不合格の後", merge(), { verdict: `判定: 不合格 alice/closed#3 ${HEAD}` }, "合格の控えがありません"],
+    ["判定できない", merge(), { verdict: `判定: 判定できない alice/closed#3 ${HEAD}` }, "合格の控えがありません"],
+    ["SHA の無い合格", merge(), { verdict: "判定: 合格 alice/closed#3" }, "合格の控えがありません"],
+    ["別の repo の合格", merge(), { verdict: passed("alice/open") }, "合格の控えがありません"],
     ["合格の後に head が動いた", merge(), { verdict: passed(), pr: { head: MOVED } }, "head が"],
     ["動いた後の head を指した", merge("alice/closed", MOVED), { verdict: passed(), pr: { head: MOVED } }, "合格にした head は"],
-    ["CI が落ちている", merge(), { verdict: passed(), pr: { checks: [{ name: "test", state: "failed" }] } }, "CI が通っていない"],
-    ["CI が動いている", merge(), { verdict: passed(), pr: { checks: [{ name: "test", state: "pending" }] } }, "CI が通っていない"],
-    ["他人の repo", merge("someone/lib"), { verdict: passed("someone/lib") }, "alice の repo ではない"],
+    ["CI が落ちている", merge(), { verdict: passed(), pr: { checks: [{ name: "test", state: "failed" }] } }, "CI が通っていません"],
+    ["CI が動いている", merge(), { verdict: passed(), pr: { checks: [{ name: "test", state: "pending" }] } }, "CI が通っていません"],
+    ["他人の repo", merge("someone/lib"), { verdict: passed("someone/lib") }, "alice の repo ではありません"],
     ["他人の repo の fork", merge("alice/forked"), { verdict: passed("alice/forked") }, "fork"],
-    ["ほかの owner に移った repo", merge("alice/moved"), { verdict: passed("alice/moved") }, "移っている"],
-    ["他人が出した PR", merge(), { verdict: passed(), pr: { author: "someone" } }, "PR ではない"],
-    ["fork から来た PR", merge(), { verdict: passed(), pr: { crossRepository: true } }, "PR ではない"],
+    ["ほかの owner に移った repo", merge("alice/moved"), { verdict: passed("alice/moved") }, "移っています"],
+    ["他人が出した PR", merge(), { verdict: passed(), pr: { author: "someone" } }, "PR ではありません"],
+    ["fork から来た PR", merge(), { verdict: passed(), pr: { crossRepository: true } }, "PR ではありません"],
     ["下書き", merge(), { verdict: passed(), pr: { isDraft: true } }, "下書き"],
     ["マージ済み", merge(), { verdict: passed(), pr: { state: "MERGED" } }, "MERGED"],
     ["base が既定のブランチでない", merge(), { verdict: passed(), pr: { base: "other" } }, "base"],
     ["名義の指定が無い", merge("alice/open").replace(/ --author-email .*/, ""), { verdict: passed("alice/open") }, "--author-email"],
-    ["--match-head-commit が無い", `gh pr merge 3 -R alice/closed --squash --author-email ${NOREPLY}`, { verdict: passed() }, "形が違う"],
+    ["--match-head-commit が無い", `gh pr merge 3 -R alice/closed --squash --author-email ${NOREPLY}`, { verdict: passed() }, "形が違います"],
     ["--admin", `${merge()} --admin`, { verdict: passed() }, "--admin は付けない"],
     ["--auto", `${merge()} --auto`, { verdict: passed() }, "--auto は付けない"],
     ["-R が無い", merge().replace("-R alice/closed ", ""), { verdict: passed() }, "-R"],
     ["ほかのコマンドとつないだ", `cd /tmp && ${merge()}`, { verdict: passed() }, "単独"],
     ["gh api のマージ", "gh api -X PUT repos/alice/closed/pulls/3/merge", { verdict: passed() }, "単独"],
-    ["公開範囲を確かめられない", merge(), { verdict: passed(), broken: true }, "確かめられなかった"],
+    ["公開範囲を確かめられない", merge(), { verdict: passed(), broken: true }, "確かめられませんでした"],
   ];
   for (const [label, command, setup, phrase] of stopped) {
     test(`止める: ${label}`, async () => expect(await reasonFor(MERGER, command, setup)).toContain(phrase));
@@ -169,12 +169,12 @@ describe("定義とコードの repo のマージ", () => {
     expect(await own({}, passed("alice/cos-app"), { github: { ...github, ownRepos: [] } })).toBeUndefined();
   });
   test("ほかの条件は、alice/cos-app でも緩まない", async () => {
-    expect(await own({}, "")).toContain("合格の控えが無い");
+    expect(await own({}, "")).toContain("合格の控えがありません");
     expect(await own({ head: MOVED })).toContain("head が");
-    expect(await own({ author: "someone" })).toContain("PR ではない");
-    expect(await own({ crossRepository: true })).toContain("PR ではない");
+    expect(await own({ author: "someone" })).toContain("PR ではありません");
+    expect(await own({ crossRepository: true })).toContain("PR ではありません");
     expect(await own({ base: "other" })).toContain("base");
-    expect(await own({ checks: [{ name: "test", state: "failed" }] })).toContain("CI が通っていない");
+    expect(await own({ checks: [{ name: "test", state: "failed" }] })).toContain("CI が通っていません");
     expect(await own({ closes: [{ repo: "alice/open", number: 5 }] })).toContain("alice でない人の issue");
   });
 });
@@ -199,10 +199,10 @@ describe("push と PR", () => {
   });
 
   const stopped: [string, string, Setup, string][] = [
-    ["変数のディレクトリへ移ってからの push", 'cd "$W" && git push origin 12-fix', {}, "ディレクトリを読めない"],
-    ["他人の repo", push, { url: "https://github.com/someone/lib.git" }, "alice の repo ではない"],
-    ["alice の名前で始まるだけの owner", push, { url: "https://github.com/alice-x/lib.git" }, "alice の repo ではない"],
-    ["GitHub でない宛先", push, { url: "https://evil.example/github.com/alice/closed.git" }, "GitHub の repo ではない"],
+    ["変数のディレクトリへ移ってからの push", 'cd "$W" && git push origin 12-fix', {}, "ディレクトリを読めません"],
+    ["他人の repo", push, { url: "https://github.com/someone/lib.git" }, "alice の repo ではありません"],
+    ["alice の名前で始まるだけの owner", push, { url: "https://github.com/alice-x/lib.git" }, "alice の repo ではありません"],
+    ["GitHub でない宛先", push, { url: "https://evil.example/github.com/alice/closed.git" }, "GitHub の repo ではありません"],
     ["他人の repo の fork", push, { url: "https://github.com/alice/forked" }, "fork"],
     ["定義とコードの repo の main", "git -C /w push origin main", { url: "https://github.com/alice/cos-app.git" }, "main"],
     ["定義とコードの repo への強制の push", "git -C /w push --force origin 12-fix", { url: "https://github.com/alice/cos-app.git" }, "--force"],
@@ -210,9 +210,9 @@ describe("push と PR", () => {
     ["main でない既定のブランチ", "git -C /w push origin next", { url: "https://github.com/alice/trunked" }, "既定のブランチ"],
     ["強制の push", "git -C /w push --force origin 12-fix", {}, "--force"],
     ["+ の強制の push", "git -C /w push origin +12-fix", {}, "強制"],
-    ["宛先を読めない", push, { url: "" }, "宛先を読めない"],
+    ["宛先を読めません", push, { url: "" }, "宛先を読めません"],
     ["URL の直書き", "git push https://github.com/alice/closed.git 12-fix", {}, "remote の名前"],
-    ["変数のディレクトリ", 'git -C "$W" push origin 12-fix', {}, "ディレクトリを読めない"],
+    ["変数のディレクトリ", 'git -C "$W" push origin 12-fix', {}, "ディレクトリを読めません"],
     ["同じコマンドでの宛先の付け替え", "git -C /w remote set-url origin https://github.com/someone/lib && git -C /w push origin 12-fix", {}, "同じコマンドで"],
     ["-c での宛先の付け替え", "git -c remote.origin.pushurl=https://github.com/someone/lib push origin 12-fix", {}, "-C のほか"],
     ["二重引用符の中の push", 'echo "$(git push origin main)"', {}, "main"],
@@ -223,13 +223,13 @@ describe("push と PR", () => {
     ["public で、本人のメール", push, { url: open, outgoing: { text: "+連絡先 someone@private.example" } }, "privatePatterns"],
     ["public で、private の repo の番号", push, { url: open, outgoing: { text: "+ alice/closed#4 の続き" } }, "alice/closed の番号"],
     ["public で、alice/secret の番号の URL", push, { url: open, outgoing: { text: "+ https://github.com/alice/secret/issues/9" } }, "alice/secret の番号"],
-    ["公開範囲を確かめられない", push, { broken: true }, "確かめられなかった"],
-    ["他人の repo への PR", "gh pr create -R someone/lib --head 12-fix --title x --body y", {}, "alice の repo ではない"],
+    ["公開範囲を確かめられない", push, { broken: true }, "確かめられませんでした"],
+    ["他人の repo への PR", "gh pr create -R someone/lib --head 12-fix --title x --body y", {}, "alice の repo ではありません"],
     ["宛先の無い PR", "gh pr create --head 12-fix --title x --body y", {}, "-R"],
     ["fork への PR", "gh pr create -R alice/forked --head 12-fix --title x --body y", {}, "fork"],
-    ["URL で指した他人の PR へのコメント", "gh pr comment https://github.com/someone/lib/pull/1 -R alice/closed --body x", {}, "番号で書く"],
+    ["URL で指した他人の PR へのコメント", "gh pr comment https://github.com/someone/lib/pull/1 -R alice/closed --body x", {}, "番号で書いて"],
     ["public の PR 本文に private の番号", "gh pr create -R alice/open --head 12-fix --title x --body-file /tmp/b.md", { existing: ["/tmp/b.md"], body: "Refs alice/secret#9" }, "alice/secret の番号"],
-    ["public の PR の、まだ無い本文", "gh pr create -R alice/open --head 12-fix --title x --body-file /tmp/b.md", {}, "読めない"],
+    ["public の PR の、まだ無い本文", "gh pr create -R alice/open --head 12-fix --title x --body-file /tmp/b.md", {}, "読めません"],
     ["public の PR の、変数の本文", 'gh pr create -R alice/open --head 12-fix --title x --body "$BODY"', {}, "変数を使わない"],
   ];
   for (const [label, command, setup, phrase] of stopped) {
@@ -269,16 +269,16 @@ describe("新しいプロジェクト", () => {
     ["公開範囲の指定が無い", create.replace(" --private", ""), {}, "private だけ"],
     ["ほかの owner", create.replace("alice/cos-new", "someone/cos-new"), {}, "作れるのは alice/"],
     ["owner の無い名前", create.replace("alice/cos-new", "cos-new"), {}, "作れるのは alice/"],
-    ["GitHub に同じ名前がある", create.replace("alice/cos-new", "alice/closed"), {}, "GitHub に既にある"],
-    ["手元に同じ名前がある", create, { existing: [`${HOME}/projects/cos-new`] }, "既にある"],
+    ["GitHub に同じ名前がある", create.replace("alice/cos-new", "alice/closed"), {}, "GitHub に既にあります"],
+    ["手元に同じ名前がある", create, { existing: [`${HOME}/projects/cos-new`] }, "既にあります"],
     ["コミットが2つ", create, { seed: { commits: 2 } }, "最初のコミット1つだけ"],
     ["main でない", create, { seed: { branch: "dev" } }, "最初のコミット1つだけ"],
     ["未コミットの変更", create, { seed: { dirty: true } }, "コミットしていない"],
     ["remote がある", create, { seed: { remotes: 1 } }, "もう remote"],
     [".env", create, { seed: { files: [".env"] } }, ".env"],
-    ["親の repo の中", create, { seed: { root: `${HOME}/other` } }, "根ではない"],
-    ["自分の置き場の外", create.replace(SEED, `${HOME}/Documents/cos`), {}, "の下で作る"],
-    ["--push が無い", create.replace(" --push", ""), {}, "形が違う"],
+    ["親の repo の中", create, { seed: { root: `${HOME}/other` } }, "根ではありません"],
+    ["自分の置き場の外", create.replace(SEED, `${HOME}/Documents/cos`), {}, "の下で作ってください"],
+    ["--push が無い", create.replace(" --push", ""), {}, "形が違います"],
     ["ほかのコマンドとつないだ", `${create} && git -C ${SEED} push origin main`, {}, "単独"],
     ["作った後の main への push", `git -C ${SEED} push origin main`, {}, "main"],
   ];

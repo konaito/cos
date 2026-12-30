@@ -65,7 +65,7 @@ describe("サーバーの立て直し", () => {
     expect(await merge(world(HEAD, "passed"))).toBe("{}");
     expect(await merge(world(MOVED, "passed"))).toContain("合格の後に head が");
     expect(await merge(world(MOVED, "passed"), MOVED)).toContain("合格にした head は");
-    expect(await merge(world(HEAD, "failed"))).toContain("CI が通っていない");
+    expect(await merge(world(HEAD, "failed"))).toContain("CI が通っていません");
   });
 });
 
