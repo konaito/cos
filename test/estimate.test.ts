@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { App } from "../src/server/app.ts";
+import { AwakeClock } from "../src/server/awake.ts";
 import { loadConfig } from "../src/server/config.ts";
 import { estimateOf, samplesOf } from "../src/server/display.ts";
 import { Journal } from "../src/server/journal.ts";
@@ -79,7 +80,7 @@ describe("会話をまたいだ見込み", () => {
       estimate: () => {
         throw new Error("読めない");
       },
-    });
+    }, new AwakeClock());
     expect(journal.estimate("w", false)).toBeUndefined();
   });
 });

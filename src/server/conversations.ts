@@ -364,6 +364,9 @@ export class ConversationManager {
       floorOf(this.config).gate.onRelease(() => {
         for (const each of this.#crews.values()) each.release();
       });
+      floorOf(this.config).awake.onSleep((ms) => {
+        for (const each of this.#crews.values()) each.slept(ms);
+      });
     }
     this.#crews.set(id, crew);
     return crew;

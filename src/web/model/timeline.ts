@@ -222,7 +222,9 @@ export function applyEvent(timeline: Timeline, event: StreamEvent): Timeline {
       return withJob(next, event.jobId, (job) => ({ ...job, steps: [...job.steps, step] }));
     }
     case "job_resumed":
-      return withJob(next, event.jobId, (job) => ({ ...job, status: "running", reply: "", startedAt: at, endedAt: undefined, durationMs: undefined, estimate: event.estimate ?? job.estimate }));
+      return withJob(next, event.jobId, (job) => ({ ...job, status: "running", reply: "", startedAt: at, endedAt: undefined, durationMs: undefined, sleptMs: undefined, estimate: event.estimate ?? job.estimate }));
+    case "job_slept":
+      return withJob(next, event.jobId, (job) => ({ ...job, sleptMs: (job.sleptMs ?? 0) + event.ms }));
     case "job_finished":
       return withJob(next, event.jobId, (job) => ({
         ...job,

@@ -1,4 +1,5 @@
 import { Approvals, approvalsDir } from "./approvals.ts";
+import { AwakeClock } from "./awake.ts";
 import { BotRuns } from "./botruns.ts";
 import type { ClaimBoard } from "./claims.ts";
 import type { Config } from "./config.ts";
@@ -21,6 +22,8 @@ export type Floor = {
   gate: Gate;
   // 持ち主の1回の許可を待つ操作。
   permits: Permits;
+  // bot の経過時間と所要時間を測る時計。
+  awake: AwakeClock;
 };
 
 const byHome = new Map<string, Floor>();
@@ -37,6 +40,7 @@ export function floorOf(config: Config): Floor {
     load: new Map(),
     gate: new Gate(config.home),
     permits: new Permits(),
+    awake: new AwakeClock(),
   };
   byHome.set(config.home, made);
   return made;

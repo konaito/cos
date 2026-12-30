@@ -56,6 +56,8 @@ function compare(log: LogEvent[], events: PersistedBody[]): Difference {
   const changed: string[] = [];
   for (const { seq, at, ...event } of log) {
     const body = event as PersistedBody;
+    // 寝た時間はサーバーが測った物で、Claude Code の記録からは作り直せない。
+    if (body.kind === "job_slept") continue;
     const match = rest.get(keyOf(body))?.shift();
     if (!match) lost.push(`#${seq} ${body.kind}${"jobId" in body && body.jobId ? "（botの中）" : ""}${lengthOf(body)}`);
     else if (clean(match) !== clean(body)) changed.push(`#${seq} ${body.kind}: ${changedFields(body, match).join("、")}`);

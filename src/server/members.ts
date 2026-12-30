@@ -24,6 +24,7 @@ export type BotRecord = {
   paused?: PausedBot;
 };
 
+// startedAt は、スリープを除く時計（awake.ts）の時刻。
 export type Life = { abort: AbortController; policy: Policy; claims: Claims; startedAt: number; wake: () => void; ended: Promise<void> };
 // handed は、claude に渡したが、読まれたと分かっていない文。サーバーが止まったら、次に渡し直す。
 export type Member = { record: BotRecord; inbox: Letter[]; handed: Letter[]; doing: string; waitingForSlot: boolean; quiet: boolean; life?: Life };
