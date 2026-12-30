@@ -46,10 +46,10 @@
   --color-warning-muted: var(--warning-muted);
   --color-link: var(--link);
   --color-border: var(--border);
-  --color-input: var(--input);
+  --color-border-strong: var(--border-strong);
   --color-ring: var(--ring);
   --color-border-subtle: var(--border-subtle);
-  --color-composer-focus: var(--composer-focus);
+  --color-field-focus: var(--field-focus);
   --color-icon-failed: var(--icon-failed);
   --color-icon-waiting: var(--icon-waiting);
   --color-icon-success: var(--icon-success);
@@ -107,8 +107,8 @@
   --link: var(--foreground);
   --border: #d8d8d8;
   --border-subtle: #e6e6e6;
-  --input: #8a8a8a;
-  --composer-focus: #c2c2c2;
+  --border-strong: #8a8a8a;
+  --field-focus: #c2c2c2;
   --ring: #555555;
   --selection: #d4d4d4;
   --image-backdrop: #d8d8d8;
@@ -124,7 +124,7 @@
   --icon-success: #1a7f37;
   --icon-review: #0969da;
   --icon-bot: #8250df;
-  --shadow-floating: 0 0 0 1px #d8d8d840, 0 6px 12px -3px #2929290a, 0 6px 18px 0 #2929291f;
+  --shadow-floating: 0 6px 12px -3px #2929290a, 0 6px 18px 0 #2929291f;
 }
 
 .dark {
@@ -149,8 +149,8 @@
   --link: var(--foreground);
   --border: #434343;
   --border-subtle: #282828;
-  --input: #6b6b6b;
-  --composer-focus: #4a4a4a;
+  --border-strong: #6b6b6b;
+  --field-focus: #4a4a4a;
   --ring: #b4b4b4;
   --selection: #4a4a4a;
   --image-backdrop: #6b6b6b;
@@ -166,7 +166,7 @@
   --icon-success: #3fb950;
   --icon-review: #4493f8;
   --icon-bot: #ab7df8;
-  --shadow-floating: 0 0 0 1px #434343, 0 6px 12px -3px #04040466, 0 6px 18px 0 #04040466;
+  --shadow-floating: 0 6px 12px -3px #04040466, 0 6px 18px 0 #04040466;
 }
 
 @layer base {
@@ -201,7 +201,7 @@
 }
 
 /* @layer の外に置く。中に置くと、部品の outline-none が勝つ。 */
-:focus-visible:not([tabindex="-1"], .aui-composer-input) {
+:focus-visible:not([tabindex="-1"], .aui-composer-input, [data-slot="input"]) {
   outline: 2px solid var(--ring);
   outline-offset: var(--focus-offset, -2px);
 }
