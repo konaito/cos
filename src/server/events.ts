@@ -104,7 +104,7 @@ export class EventLog {
       if (this.behindFrom !== undefined) return;
       this.behindFrom = event.seq;
       queue(this, {
-        detail: `会話の控えをディスクに書けなかった（${(error as { code?: string }).code ?? String(error)}）。空き容量や権限を直すと、次の書き込みで書き直す。それより前にサーバーを停止すると、この間の表示は欠けることがある`,
+        detail: `会話の保存データをディスクに書けませんでした（${(error as { code?: string }).code ?? String(error)}）。空き容量や権限を直すと、次の書き込みで書き直します。それより前にサーバーを停止すると、この間の表示は欠けることがあります`,
         notice: { of: "log" },
       });
     }

@@ -4,15 +4,15 @@ import { join, resolve } from "node:path";
 import { z } from "zod";
 
 const path = z.string().min(1).transform((value) => resolve(value.replace(/^~(?=$|\/)/, homedir())));
-const login = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]*(\[bot\])?$/, "GitHub のログイン名で書く");
-const repo = z.string().regex(/^[\w-]+\/[\w.-]+$/, "<持ち主>/<名前> で書く");
+const login = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]*(\[bot\])?$/, "GitHub のログイン名で書いてください");
+const repo = z.string().regex(/^[\w-]+\/[\w.-]+$/, "<持ち主>/<名前> で書いてください");
 const pattern = z.string().min(1).transform((value) => new RegExp(value, "i"));
 
 const schema = z.strictObject({
   github: z
     .strictObject({
       owner: login.optional(),
-      commitEmail: z.string().regex(/@users\.noreply\.github\.com$/, "GitHub の noreply のメールアドレスで書く").optional(),
+      commitEmail: z.string().regex(/@users\.noreply\.github\.com$/, "GitHub の noreply のメールアドレスで書いてください").optional(),
       trusted: z.array(login).default([]),
       ownRepos: z.array(repo).default([]),
       privatePatterns: z.array(pattern).default([]),

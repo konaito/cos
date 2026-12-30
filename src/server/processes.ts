@@ -47,7 +47,7 @@ export class ClaudeProcesses {
         // 控えの無い claude は、サーバーが落ちると止められず、同じ bot が2つになる。
         signalGroup(pid, "SIGKILL");
         child.once("error", () => {});
-        throw new Error(`claude の控えを書けないので、始めない（${(error as { code?: string }).code ?? String(error)}）`);
+        throw new Error(`claude の保存データを書けないので、始めません（${(error as { code?: string }).code ?? String(error)}）`);
       }
       this.#live.add(pid);
       child.once("exit", () => {

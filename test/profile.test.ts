@@ -51,7 +51,7 @@ describe("chooseProfile", () => {
 
   test("起動用コマンドが無いアカウントは使わずに止める", async () => {
     const config = fakeCam('{"best":"ghost","choice":"normal","next_available":null}', []);
-    await expect(chooseProfile(config)).rejects.toThrow("起動用コマンドが無い");
+    await expect(chooseProfile(config)).rejects.toThrow("起動用コマンドがありません");
   });
 
   test("cam が無ければ、手元の claude をそのまま使う", async () => {
@@ -83,5 +83,5 @@ test("同時に動いている数を足して、いちばん空いているア�
 test("cam が返らないときは、打ち切ってエラーにする", async () => {
   const config = fakeCam("{}", []);
   writeFileSync(join(config.camHome, "bin", "cam"), "#!/bin/sh\nsleep 5\n");
-  await expect(chooseProfile(config, new Map(), 100)).rejects.toThrow("返らなかった");
+  await expect(chooseProfile(config, new Map(), 100)).rejects.toThrow("返りませんでした");
 });

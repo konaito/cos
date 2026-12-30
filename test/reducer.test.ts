@@ -189,6 +189,6 @@ describe("認証の種類", () => {
     const { stop } = reducer.handle({ ...init, apiKeySource: "ANTHROPIC_API_KEY" } as SDKMessage);
     expect(stop).toBe(true);
     expect(reducer.outcome?.status).toBe("error");
-    expect(reducer.outcome?.detail).toContain("API キーでは実行しない");
+    expect(reducer.outcome?.detail).toContain("API キーでは実行しません");
   });
 });

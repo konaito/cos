@@ -98,7 +98,7 @@ test("返事の途中で書けなくなっても、返事は終わり、持ち�
   await manager.settled(id);
   const events = manager.log(id).read();
   expect(events.filter((event) => event.kind === "run_finished" && event.status === "done")).toHaveLength(2);
-  expect(notices(events).join()).toContain("会話の控えをディスクに書けなかった");
+  expect(notices(events).join()).toContain("会話の保存データをディスクに書けませんでした");
   expect(manager.get(id)).toMatchObject({ lastStatus: "done", running: false });
 });
 
@@ -107,7 +107,7 @@ test("ターミナルの分を読めなくても、持ち主の文は受けて�
   poison();
   expect(await manager.receive(id, "二")).toMatchObject({ accepted: true });
   await manager.settled(id);
-  expect(notices(manager.log(id).read()).join()).toContain("ターミナルで続けた分を読み込めなかった");
+  expect(notices(manager.log(id).read()).join()).toContain("ターミナルで続けた分を読み込めませんでした");
 });
 
 test("記録から画面を作り直せなくても、会話は開けて、直れば作り直す", async () => {
@@ -151,7 +151,7 @@ test("壊れた JSON の作り直しを書けなくても、立て直した後�
 
 test("会話の JSON を書けるようになった後、また書けなくなったら、もう一度知らせる", async () => {
   const { manager, id } = await talked();
-  const failures = () => notices(manager.log(id).read()).filter((detail) => detail.includes("会話の控えをディスクに書けなかった")).length;
+  const failures = () => notices(manager.log(id).read()).filter((detail) => detail.includes("会話の保存データをディスクに書けませんでした")).length;
   const fail = async (text: string) => {
     during = () => chmodSync(dir(), 0o500);
     expect(manager.send(id, text)).toMatchObject({ accepted: true });

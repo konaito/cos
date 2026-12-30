@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Attention, type AttentionSource } from "../src/server/attention.ts";
-import { checkWorktree, runCommand, type Command } from "../src/server/probe.ts";
+import { checkPr, checkWorktree, runCommand, type Command } from "../src/server/probe.ts";
 import type { LogEvent, PersistedBody } from "../src/shared/protocol.ts";
 
 const dirs: string[] = [];
@@ -599,5 +599,86 @@ describe("読めない会話と、サーバーの知らせ", () => {
   test("失敗の行には、理由を添える", async () => {
     const world: World = { log: events({ kind: "run_finished", status: "error", detail: "控えをディスクに書けなかった\n詳細", durationMs: 0 }), running: false };
     expect((await setup(world).look())[0]?.text).toContain("控えをディスクに書けなかった");
+  });
+});
+
+describe("画面に出る文", () => {
+  const failedRun = (detail?: string, status: "error" | "max_turns" = "error"): PersistedBody => ({ kind: "run_finished", status, detail, durationMs: 0 });
+  const failedRow = async (...bodies: PersistedBody[]) => (await setup({ log: events(...bodies), running: false }).look())[0];
+
+  test.each([
+    [undefined, "CoS の返事がエラーで停止しました"],
+    ["", "CoS の返事がエラーで停止しました"],
+    ["  \n詳細", "CoS の返事がエラーで停止しました（詳細）"],
+    ["HTTP 500\n詳細です", "CoS の返事がエラーで停止しました（HTTP 500）"],
+    ["サーバーが停止したので、返事が途中で終わりました", "CoS の返事がエラーで停止しました。サーバーが停止したので、返事が途中で終わりました。"],
+    ["ツールの接続（MCP）に失敗したので停止しました: cos（failed）", "CoS の返事がエラーで停止しました。ツールの接続（MCP）に失敗したので停止しました: cos（failed）。"],
+    ["モデルが依頼を断りました: I can't help with that.", "CoS の返事がエラーで停止しました。モデルが依頼を断りました: I can't help with that."],
+    ["返事の後処理に失敗しました: Error: boom", "CoS の返事がエラーで停止しました。返事の後処理に失敗しました: Error: boom。"],
+    ["ターン数の上限（50）に達した", "CoS の返事がエラーで停止しました。ターン数の上限（50）に達した。"],
+    [`${"長い理由です。".repeat(30)}`, `CoS の返事がエラーで停止しました。${"長い理由です。".repeat(30).slice(0, 160)}…`],
+  ])("失敗の理由 %j", async (detail, shown) => {
+    expect((await failedRow(failedRun(detail)))?.text).toBe(shown);
+  });
+
+  test.each([
+    [{ status: "aborted", interrupted: true, detail: "サーバーが停止したので、返事が途中で終わりました" }, "CoS の返事が中断しました。サーバーが停止したので、返事が途中で終わりました。"],
+    [{ status: "max_turns", detail: "ターン数の上限（50）に達しました" }, "CoS の返事がターン数の上限で停止しました。ターン数の上限（50）に達しました。"],
+  ] as const)("届く理由 %j", async (run, shown) => {
+    expect((await failedRow({ kind: "run_finished", durationMs: 0, ...run }))?.text).toBe(shown);
+  });
+
+  test("文の理由で終わる失敗が2件あっても、句点は重ならず、行の同一性は文に依らない", async () => {
+    const log = events(failedRun("ディスクに書けません"), failedRun("ターン数の上限（50）に達しました", "max_turns"));
+    const [item] = await setup({ log, running: false }).look();
+    expect(item?.text).toBe("CoS の返事がターン数の上限で停止しました。ターン数の上限（50）に達しました。ほか1件");
+    expect([item?.key.startsWith("failed:"), item?.fingerprint]).toEqual([true, log[1]!.at]);
+  });
+
+  test("未コミットと未 push の理由を、文にして並べる", async () => {
+    const { root, path, git, add, commit } = await makeRepo();
+    await add();
+    let pulls: unknown[] = [];
+    const why = async () => {
+      const found = await checkWorktree(answering(() => pulls), path, [root]);
+      return "why" in found ? found.why : found.state;
+    };
+    writeFileSync(join(path, "a.txt"), "a");
+    expect(await why()).toBe("fix にコミットしていない変更が1件あります");
+    await commit();
+    expect(await why()).toBe("fix に PR の無いコミットが1件あります。コミットしていない変更が1件あります");
+    const head = await git(path, "rev-parse", "HEAD");
+    pulls = [{ url: PR, state: "OPEN", headRefOid: head }];
+    expect(await why()).toBe("fix の PR に入っていない、コミットしていない変更が1件あります");
+    await commit();
+    rmSync(join(path, "a.txt"));
+    pulls = [{ url: PR, state: "OPEN", headRefOid: "0".repeat(40) }];
+    expect(await why()).toBe("fix に push していないコミットがあります");
+  }, 20_000);
+
+  test("ブランチの無い状態は、開いた PR があってもブランチの無い状態と出す", async () => {
+    const { root, path, git, main, commit } = await makeRepo();
+    await git(main, "worktree", "add", "--detach", path);
+    await commit();
+    let pulls: unknown[] = [];
+    const why = async () => {
+      const found = await checkWorktree(answering(() => pulls), path, [root]);
+      return "why" in found ? found.why : found.state;
+    };
+    expect(await why()).toBe("ブランチの無い状態で、PR の無いコミットが1件あります");
+    const head = await git(path, "rev-parse", "HEAD");
+    await git(main, "update-ref", "refs/remotes/origin/topic", head);
+    pulls = [{ url: PR, state: "OPEN", headRefOid: head }];
+    writeFileSync(join(path, "a.txt"), "a");
+    expect(await why()).toBe("ブランチの無い状態で、コミットしていない変更が1件あります");
+  });
+
+  test("確認できない理由に、Error: を付けない", async () => {
+    expect(await checkPr(gh("fail"), PR)).toEqual({ state: "unknown", why: "gh が失敗しました: HTTP 502" });
+    const { root, path, add } = await makeRepo();
+    await add();
+    writeFileSync(join(path, "a.txt"), "a");
+    const found = await checkWorktree(async (cmd) => (cmd.includes("rev-parse") ? { code: 1, stdout: "", stderr: "fatal: x" } : runCommand(cmd)), path, [root]);
+    expect(found).toMatchObject({ state: "unknown", why: "git が失敗しました: fatal: x" });
   });
 });

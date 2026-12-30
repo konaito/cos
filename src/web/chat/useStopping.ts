@@ -1,5 +1,6 @@
 import { useCallback } from "react";
 import { api } from "../lib/api.ts";
+import { withReason } from "../../shared/reason.ts";
 import { reasonText } from "../lib/format.ts";
 import { useLatest } from "../lib/useLatest.ts";
 import type { ChatScreen } from "./useChatScreen.ts";
@@ -16,7 +17,7 @@ export function useStopping(onActivity: () => void, { conversationId, showProble
         showProblem(stopped ? undefined : alreadyOver);
         return stopped;
       } catch (reason) {
-        showProblem(`停止できませんでした（${reasonText(reason)}）`);
+        showProblem(withReason("停止できませんでした", reasonText(reason)));
         return false;
       } finally {
         latestActivity.current();

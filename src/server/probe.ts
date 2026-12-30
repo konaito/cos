@@ -28,10 +28,11 @@ export const runCommand: Command = async (cmd) => {
 };
 
 const why = (text: string) => text.split("\n")[0]!.slice(0, 160);
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 async function ask(command: Command, cmd: string[]): Promise<string> {
   const { code, stdout, stderr } = await command(cmd);
-  if (code !== 0) throw new Error(`${cmd[0]} が失敗した: ${why(stderr || stdout || `終了コード ${code}`)}`);
+  if (code !== 0) throw new Error(`${cmd[0]} が失敗しました: ${why(stderr || stdout || `終了コード ${code}`)}`);
   return stdout;
 }
 
@@ -40,7 +41,7 @@ const STATES = new Set(["OPEN", "MERGED", "CLOSED"]);
 
 function pullOf(value: unknown): Pull {
   const pull = value as Partial<Pull> | null;
-  if (!pull || !STATES.has(pull.state ?? "") || typeof pull.headRefOid !== "string") throw new Error("gh の返事を解釈できない");
+  if (!pull || !STATES.has(pull.state ?? "") || typeof pull.headRefOid !== "string") throw new Error("gh の返事を解釈できません");
   return pull as Pull;
 }
 
@@ -49,7 +50,7 @@ export async function checkPr(command: Command, url: string): Promise<PrCheck> {
     const pull = pullOf(JSON.parse(await ask(command, ["gh", "pr", "view", url, "--json", "state,headRefOid"])));
     return { state: pull.state, head: pull.headRefOid };
   } catch (error) {
-    return { state: "unknown", why: why(String(error)) };
+    return { state: "unknown", why: why(messageOf(error)) };
   }
 }
 
@@ -63,10 +64,10 @@ const SAFE = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-
 async function withoutFilters(command: Command, dir: string): Promise<string[]> {
   const listed = await command(["git", ...SAFE, "-C", dir, "config", "--null", "--name-only", "--get-regexp", "^filter\\."]);
   // 1 は、当たる設定が無い。
-  if (listed.code !== 0 && listed.code !== 1) throw new Error(`git の設定を読み込めない: ${why(listed.stderr)}`);
+  if (listed.code !== 0 && listed.code !== 1) throw new Error(`git の設定を読み込めません: ${why(listed.stderr)}`);
   const names = new Set(listed.stdout.split("\0").flatMap((key) => (key.startsWith("filter.") ? [key.slice("filter.".length, key.lastIndexOf("."))] : [])));
   return [...names].flatMap((name) => {
-    if (name.includes("=")) throw new Error("無効にできない filter の設定があるので、git を実行しない");
+    if (name.includes("=")) throw new Error("無効にできない filter の設定があるので、git を実行しません");
     return ["clean=", "smudge=", "process=", "required=false"].flatMap((entry) => ["-c", `filter.${name}.${entry}`]);
   });
 }
@@ -91,17 +92,17 @@ type Place = { path: string; dir: string; exists: boolean };
 // git は置き場の設定でコマンドを動かせるので、bot の仕事の置き場（roots）と、そこに worktree を置くリポジトリの外では動かさない。
 function placeOf(written: string, roots: string[], repo: string | undefined): Place | WorktreeCheck {
   const path = expandHome(written);
-  if (!isAbsolute(path) || path.includes("$")) return { state: "unknown", why: "場所が絶対パスでないので確認できない" };
+  if (!isAbsolute(path) || path.includes("$")) return { state: "unknown", why: "場所が絶対パスでないので確認できません" };
   const exists = existsSync(path);
   // 消した worktree は、本体のリポジトリに残ったコミットを調べる。
   const found = exists ? real(path) : (repo ?? /^(.+?)\.wt\//.exec(path)?.[1]);
   if (!exists && (!found || !existsSync(join(found, ".git")))) {
     // 置き場ごと見えないときは、消したのか読めないのかが分からない。
-    return existsSync(dirname(path)) && !repo ? { state: "resolved" } : { state: "unknown", why: "場所が見つからない" };
+    return existsSync(dirname(path)) && !repo ? { state: "resolved" } : { state: "unknown", why: "場所が見つかりません" };
   }
   const dir = real(found!);
   const allowed = roots.some((root) => inside(real(root), dir) || (!exists && real(root) === `${dir}.wt`));
-  return allowed ? { path, dir, exists } : { state: "unknown", why: "bot の作業場所の外なので確認しない" };
+  return allowed ? { path, dir, exists } : { state: "unknown", why: "bot の作業場所の外なので確認しません" };
 }
 
 // run は終了コードも返す。read は、失敗したら投げる。
@@ -159,7 +160,7 @@ function pullFinder(command: Command, git: Git, base: string, branches: string[]
       let listed = asked.get(candidate);
       if (!listed) {
         const answer: unknown = JSON.parse(await ask(command, ["gh", "pr", "list", "-R", repo, "--head", candidate, "--state", "all", "--json", "url,state,headRefOid"]));
-        if (!Array.isArray(answer)) throw new Error("gh の返事を解釈できない");
+        if (!Array.isArray(answer)) throw new Error("gh の返事を解釈できません");
         asked.set(candidate, (listed = answer.map(pullOf)));
       }
       pulls.push(...listed);
@@ -194,14 +195,14 @@ async function commitsOf(command: Command, git: Git, tips: Tracked["tips"]): Pro
     if (!sha || checked.has(sha)) continue;
     checked.add(sha);
     const ahead = Number(await git.read("rev-list", "--count", `${base}..${sha}`));
-    if (!Number.isInteger(ahead)) throw new Error("コミット数を取得できない");
+    if (!Number.isInteger(ahead)) throw new Error("コミット数を取得できません");
     if (ahead === 0) continue;
     const pulls = await pullsWith(sha);
     const held = await holding(git, pulls, sha);
     for (const pull of held) if (pull.state === "OPEN") open.add(pull.url);
     if (held.length > 0) continue;
-    const name = branches.includes(key) ? key : "ブランチの無い状態";
-    loose.push(pulls.some((pull) => pull.state === "OPEN") ? `${name} に push していないコミットがある` : `${name} に PR の無いコミットが${ahead}件`);
+    const where = branches.includes(key) ? `${key} に ` : "ブランチの無い状態で、";
+    loose.push(pulls.some((pull) => pull.state === "OPEN") ? `${where}push していないコミットがあります` : `${where}PR の無いコミットが${ahead}件あります`);
   }
   return { loose, open: [...open] };
 }
@@ -220,14 +221,17 @@ export async function checkWorktree(command: Command, written: string, roots: st
     mark = `${[...new Set(Object.values(tips).filter(Boolean))].sort().join(",")}:${dirty}`;
     const { loose, open } = await commitsOf(command, git, tips);
 
-    const uncommitted = changed > 0 ? `コミットしていない変更が${changed}件` : "";
-    const unshipped = (reasons: string[]): WorktreeCheck => ({ state: "unshipped", why: [...reasons, uncommitted].filter(Boolean).join("、"), mark });
-    if (loose.length > 0) return unshipped(loose);
-    if (changed > 0) return unshipped([open.length > 0 ? `${branch} の PR に入っていない` : branch === "HEAD" ? "ブランチの無い状態" : `${branch} に`]);
+    const uncommitted = changed > 0 ? `コミットしていない変更が${changed}件あります` : "";
+    const unshipped = (reasons: string[]): WorktreeCheck => ({ state: "unshipped", why: reasons.filter(Boolean).join("。"), mark });
+    if (loose.length > 0) return unshipped([...loose, uncommitted]);
+    if (changed > 0) {
+      const lead = branch === "HEAD" ? "ブランチの無い状態で、" : open.length > 0 ? `${branch} の PR に入っていない、` : `${branch} に`;
+      return unshipped([lead + uncommitted]);
+    }
     const [url, ...more] = open;
     if (url) return { state: "in_pr", url, ...(more.length > 0 ? { more } : {}) };
     return { state: "resolved" };
   } catch (error) {
-    return { state: "unknown", why: why(String(error)), mark };
+    return { state: "unknown", why: why(messageOf(error)), mark };
   }
 }

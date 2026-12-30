@@ -1,6 +1,7 @@
 import type { ExternalStoreAdapter } from "@assistant-ui/react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { api, connectionProblem } from "../lib/api.ts";
+import { withReason } from "../../shared/reason.ts";
 import type { DraftImage } from "../lib/attach.ts";
 import { reasonText } from "../lib/format.ts";
 import { navigate, paths } from "../lib/router.tsx";
@@ -74,7 +75,7 @@ export function useOutgoing(id: string | undefined, timeline: Timeline, onActivi
           navigate(paths.conversation(created));
         },
         onFailed: (text, reason, images) => {
-          failure.current = `送信できませんでした（${reasonText(reason)}）`;
+          failure.current = withReason("送信できませんでした", reasonText(reason));
           giveBack({ text, images: restored(images) }, failure.current);
         },
       }),
@@ -114,7 +115,7 @@ export function useOutgoing(id: string | undefined, timeline: Timeline, onActivi
           giveBack({ text: found.text, images: restored(images ?? []) }, images ? undefined : "画像は読み直せなかったので、文だけを戻しました");
         }
       } catch (reason) {
-        keep(`取り消せませんでした（${reasonText(reason)}）`);
+        keep(withReason("取り消せませんでした", reasonText(reason)));
       }
     },
     [outbox, sent, giveBack, conversationId, latest, showProblem],

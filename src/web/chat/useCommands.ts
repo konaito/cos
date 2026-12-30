@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { api } from "../lib/api.ts";
+import { withReason } from "../../shared/reason.ts";
 import { reasonText } from "../lib/format.ts";
 import type { Commands } from "../model/commands.ts";
 import type { CommandsValue } from "./commandContext.ts";
@@ -13,7 +14,7 @@ export function useCommands(commands: Commands, { conversationId, showProblem }:
         await work(conversationId.current);
         showProblem(undefined);
       } catch (reason) {
-        showProblem(`${failure}（${reasonText(reason)}）`);
+        showProblem(withReason(failure, reasonText(reason)));
       }
     };
     return {

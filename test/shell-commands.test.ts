@@ -225,7 +225,7 @@ describe("会話から動かす", () => {
   test("止めると後の行は動かず、CoS は起こさない", async () => {
     const block = said(`echo 始め\nsleep 30\necho 続き > ${home}/next`);
     const { commandId } = (await run(block)) as { commandId: string };
-    expect(await run(block)).toEqual({ reason: "このコマンドは実行中" });
+    expect(await run(block)).toEqual({ reason: "このコマンドは実行中です" });
     expect(manager.busy()).toBe(true);
     for (let i = 0; i < 100 && !output(block.id).includes("始め"); i++) await Bun.sleep(50);
     expect(manager.stopCommand(block.id, commandId)).toBe(true);
@@ -254,7 +254,7 @@ describe("会話から動かす", () => {
     const owner = manager.log(id).append({ kind: "user", text: fence("echo ok") });
     for (const { seq } of [bot, owner]) expect(await manager.runCommand(id, seq, block.offset, "echo ok")).toHaveProperty("reason");
     const holder = said("echo <名前>");
-    expect(await run(holder)).toEqual({ reason: "書き換える場所が残っている" });
+    expect(await run(holder)).toEqual({ reason: "書き換える場所が残っています" });
     expect(events(id).some((event) => event.kind === "command_started")).toBe(false);
   });
 

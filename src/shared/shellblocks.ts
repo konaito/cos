@@ -44,9 +44,9 @@ export type Blocked = { reason: "placeholder" | "interactive" | "hidden" | "empt
 
 export function blockedReason(code: string): Blocked | undefined {
   const { found } = revealHidden(code);
-  if (found.length > 0) return { reason: "hidden", message: `見えない文字が含まれるため実行できない（${found.join("、")}）` };
-  if (code.trim() === "") return { reason: "empty", message: "コマンドが空" };
-  if (PLACEHOLDER.test(code)) return { reason: "placeholder", message: "書き換える場所が残っている" };
-  if (interactive(code)) return { reason: "interactive", message: "対話が必要なため実行できない" };
+  if (found.length > 0) return { reason: "hidden", message: `見えない文字が含まれるため実行できません（${found.join("、")}）` };
+  if (code.trim() === "") return { reason: "empty", message: "コマンドが空です" };
+  if (PLACEHOLDER.test(code)) return { reason: "placeholder", message: "書き換える場所が残っています" };
+  if (interactive(code)) return { reason: "interactive", message: "対話が必要なため実行できません" };
   return undefined;
 }

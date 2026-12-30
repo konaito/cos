@@ -134,7 +134,7 @@ describe("利用上限", () => {
     expect(run.profile).toBeUndefined();
     expect(run.parts).toEqual([]);
     expect(conversationStatus(timeline)).toBe("usage_limit");
-    expect(convertItem(run).status).toEqual({ type: "incomplete", reason: "error", error: "利用上限に達した" });
+    expect(convertItem(run).status).toEqual({ type: "incomplete", reason: "error", error: "利用上限に達しました" });
   });
 });
 
