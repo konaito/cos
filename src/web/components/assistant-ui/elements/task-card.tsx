@@ -86,7 +86,6 @@ export function TaskCard({
   label,
   eyebrow,
   detail,
-  nested = false,
   meta,
   state,
   elapsed,
@@ -105,7 +104,6 @@ export function TaskCard({
   label: ReactNode;
   eyebrow: ReactNode;
   detail?: ReactNode | undefined;
-  nested?: boolean | undefined;
   meta?: string | undefined;
   state: TaskCardState;
   elapsed?: string | undefined;
@@ -132,8 +130,7 @@ export function TaskCard({
       data-state={state}
       className={cn(
         paper,
-        "bg-background flex w-full max-w-sm flex-col overflow-hidden rounded-xl",
-        nested && "rounded-none border-y-0 border-r-0 border-l-2",
+        "bg-background text-foreground flex w-full max-w-sm flex-col overflow-hidden rounded-xl text-base",
         className,
       )}
       {...props}
@@ -144,10 +141,7 @@ export function TaskCard({
           aria-expanded={hasTranscript ? isOpen : undefined}
           disabled={!hasTranscript || inert}
           onClick={toggle}
-          className={cn(
-            "hover:enabled:bg-accent col-start-1 row-start-1 flex min-w-0 flex-col gap-1 px-3.5 py-2.5 text-start transition-colors disabled:cursor-default",
-            nested && "px-2.5",
-          )}
+          className="hover:enabled:bg-accent col-start-1 row-start-1 flex min-w-0 flex-col gap-1 px-3.5 py-2.5 text-start transition-colors disabled:cursor-default"
         >
           <span
             className={cn(
@@ -190,7 +184,7 @@ export function TaskCard({
       {hasTranscript && isOpen && (
         <div
           data-slot="task-card-transcript"
-          className={cn("border-border flex flex-col gap-2 border-t px-3.5 py-2.5", nested && "ps-2.5 pe-0")}
+          className="border-border flex flex-col gap-2 border-t px-3.5 py-2.5"
         >
           {children}
         </div>
@@ -198,7 +192,7 @@ export function TaskCard({
       {isRenderable(result) && (
         <div
           data-slot="task-card-result"
-          className={cn("border-border text-muted-foreground border-t px-3.5 py-2 text-xs leading-relaxed", nested && "ps-2.5 pe-0")}
+          className="border-border text-muted-foreground border-t px-3.5 py-2 text-xs leading-relaxed"
         >
           {result}
         </div>
