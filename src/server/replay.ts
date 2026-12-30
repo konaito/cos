@@ -157,8 +157,8 @@ type Run = {
   events: TimedEvent[];
 };
 
-function finishedBody({ status, interrupted, paused, detail, limit, turns, usage, durationMs, held, carried }: KeptRun): PersistedBody {
-  return { kind: "run_finished", status, interrupted, paused, detail, limit, turns, usage, durationMs, held, carried };
+function finishedBody({ status, interrupted, paused, detail, limit, turns, usage, durationMs, held, carried, notice }: KeptRun): PersistedBody {
+  return { kind: "run_finished", status, interrupted, paused, detail, limit, turns, usage, durationMs, held, carried, notice };
 }
 
 function endOf(run: Run): { at: string; status: RunStatus; body: PersistedBody } {
@@ -266,6 +266,7 @@ class Replayer {
 
 // 記録に行が無い返事。待たせた印と残った文は落とさない。
 function withoutLines(kept: KeptRun): TimedEvent[] {
+  if (kept.notice) return [{ at: kept.endedAt, body: finishedBody(kept) }];
   const opening: PersistedBody = kept.ask === undefined ? { kind: "notices", jobIds: [] } : { kind: "user", text: kept.ask, images: kept.askImages };
   return [{ at: kept.startedAt, body: opening }, { at: kept.endedAt, body: finishedBody(kept) }];
 }
@@ -280,7 +281,7 @@ export function replaySession(transcript: Transcript, { runs = [], jobs = new Se
   for (const step of steps) replayer.add(step);
   const held = replayer.unfinished(now);
   if (!held) replayer.finish();
-  const unstarted = terminalOnly ? [] : runs.filter((kept) => kept.ask !== undefined || (!replayer.used.has(kept) && (kept.held || kept.carried)));
+  const unstarted = terminalOnly ? [] : runs.filter((kept) => kept.ask !== undefined || (!replayer.used.has(kept) && (kept.held || kept.carried || kept.notice)));
   return { events: mergeByTime([replayer.events, unstarted.flatMap(withoutLines)]), until: replayer.until, held, skipped };
 }
 

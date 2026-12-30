@@ -30,7 +30,7 @@ function recordFrom(id: string, events: LogEvent[]): ConversationRecord {
   for (const event of events) {
     if (event.kind === "run_started") sessionId = event.sessionId ?? sessionId;
     else if (event.kind === "user_queued" || event.kind === "user") title ??= titleOf(event.text.trim());
-    else if (event.kind === "run_finished") lastStatus = event.status;
+    else if (event.kind === "run_finished") lastStatus = event.notice ? lastStatus : event.status;
     else if (event.kind === "job_started") bots.set(event.jobId, { id: event.jobId, bot: event.botId, title: event.description, parentId: event.parentJobId, startedAt: event.at, status: "aborted", made: [] });
     else if (event.kind === "job_finished" && bots.has(event.jobId)) bots.get(event.jobId)!.status = event.status;
   }
@@ -232,6 +232,10 @@ export class ConversationManager {
 
   damagedAt(id: string): string | undefined {
     return this.#store.read(id)?.damagedAt;
+  }
+
+  savedAt(id: string): string {
+    return this.#store.changedAt(id);
   }
 
   isRunning(id: string, jobId: string): boolean {
