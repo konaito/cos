@@ -1,7 +1,7 @@
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { PersistedBody, RunStatus } from "../shared/protocol.ts";
 import type { KeptRun } from "./kept.ts";
-import type { TimedEvent } from "./events.ts";
+import { opens, type TimedEvent } from "./events.ts";
 import { NOTICE_HEAD, noticedJobs } from "./notice.ts";
 import { MessageReducer } from "./reducer.ts";
 import type { Entry, Transcript } from "./transcript.ts";
@@ -157,8 +157,8 @@ type Run = {
   events: TimedEvent[];
 };
 
-function finishedBody({ status, interrupted, paused, detail, limit, turns, usage, durationMs, held, carried }: KeptRun): PersistedBody {
-  return { kind: "run_finished", status, interrupted, paused, detail, limit, turns, usage, durationMs, held, carried };
+function finishedBody({ status, interrupted, paused, detail, limit, turns, usage, durationMs, held, carried, notice }: KeptRun): PersistedBody {
+  return { kind: "run_finished", status, interrupted, paused, detail, limit, turns, usage, durationMs, held, carried, notice };
 }
 
 function endOf(run: Run): { at: string; status: RunStatus; body: PersistedBody } {
@@ -266,8 +266,29 @@ class Replayer {
 
 // 記録に行が無い返事。待たせた印と残った文は落とさない。
 function withoutLines(kept: KeptRun): TimedEvent[] {
+  if (kept.notice) return [{ at: kept.endedAt, body: finishedBody(kept) }];
   const opening: PersistedBody = kept.ask === undefined ? { kind: "notices", jobIds: [] } : { kind: "user", text: kept.ask, images: kept.askImages };
   return [{ at: kept.startedAt, body: opening }, { at: kept.endedAt, body: finishedBody(kept) }];
+}
+
+// 知らせの時刻がターミナルの返事の途中でも、返事は割らずに後へ回す。時刻は対応済みの境目なので変えない。
+function noticesAfterRuns(events: TimedEvent[]): TimedEvent[] {
+  const placed: TimedEvent[] = [];
+  let waiting: TimedEvent[] = [];
+  let open = false;
+  for (const event of events) {
+    if (event.body.kind === "run_finished" && event.body.notice) {
+      (open ? waiting : placed).push(event);
+      continue;
+    }
+    placed.push(event);
+    open = opens(event.body, open);
+    if (!open) {
+      placed.push(...waiting);
+      waiting = [];
+    }
+  }
+  return [...placed, ...waiting];
 }
 
 // CoS のセッションの記録を、画面の控えと同じ形のイベントに直す。
@@ -280,8 +301,8 @@ export function replaySession(transcript: Transcript, { runs = [], jobs = new Se
   for (const step of steps) replayer.add(step);
   const held = replayer.unfinished(now);
   if (!held) replayer.finish();
-  const unstarted = terminalOnly ? [] : runs.filter((kept) => kept.ask !== undefined || (!replayer.used.has(kept) && (kept.held || kept.carried)));
-  return { events: mergeByTime([replayer.events, unstarted.flatMap(withoutLines)]), until: replayer.until, held, skipped };
+  const unstarted = terminalOnly ? [] : runs.filter((kept) => kept.ask !== undefined || (!replayer.used.has(kept) && (kept.held || kept.carried || kept.notice)));
+  return { events: noticesAfterRuns(mergeByTime([replayer.events, unstarted.flatMap(withoutLines)])), until: replayer.until, held, skipped };
 }
 
 type ReplayedBot = { id: string; bot: string; title: string; parentId?: string; startedAt: string; status: RunStatus | "running" };
