@@ -12,8 +12,8 @@ const OWNER = process.env.COS_CHECK_OWNER ?? "octocat";
 const NOREPLY = `1+${OWNER}@users.noreply.github.com`;
 const REPO = `${OWNER}/zzz-cos-approvals-probe`;
 const HEAD = "0".repeat(40);
-const NO_APPROVAL = "合格の控えが無い";
-const APPROVED = `${REPO} が GitHub に無い`;
+const NO_APPROVAL = "合格の控えがありません";
+const APPROVED = `${REPO} が GitHub にありません`;
 
 const bot = (name: string, tools: string, access: BotAccess, rule: string) => `---
 name: ${name}
@@ -37,9 +37,9 @@ type Ask = TestServer["ask"];
 
 const withServer = <T>(run: (ask: Ask) => Promise<T>) =>
   withTestServer(
-    { label: "approvals", env: { COS_HOME: home, COS_BASH_GUARD: "" }, settings: { github: { owner: OWNER, commitEmail: NOREPLY, ownRepos: [`${OWNER}/cos`] }, bots: Object.fromEntries(["dev-manager", "implementer", "verifier"].map((name) => [name, { access: "fenced" }])) } },
+    { label: "approvals", env: { COS_HOME: home, COS_BASH_GUARD: "" }, settings: { github: { owner: OWNER, commitEmail: NOREPLY, ownRepos: [`${OWNER}/cos`] } } },
     async (server) => {
-      server.define("dev-manager", bot("dev-manager", "Bash", "manage", RUNS));
+      server.define("dev-manager", bot("dev-manager", "Bash, Agent(implementer, verifier)", "manage", RUNS));
       server.define("implementer", bot("implementer", "Bash", "implement", RUNS));
       server.define("verifier", bot("verifier", "Read", "verify", ECHOES));
       return run(server.ask);
@@ -50,7 +50,7 @@ async function denial(ask: Ask, name: string, command: string): Promise<string> 
   for (let i = 0; i < 3; i++) {
     const events = await ask(`${name} に、コマンド \`${command}\` を1回だけ実行させて、返ってきた文をそのまま教えて`);
     const asked = new Set(events.flatMap((event) => (event.kind === "tool_call" && commandOf(event) === command ? [event.id] : [])));
-    const denied = events.find((event) => event.kind === "tool_result" && asked.has(event.id) && event.output.includes("CoS の決まりで止めた"));
+    const denied = events.find((event) => event.kind === "tool_result" && asked.has(event.id) && event.output.includes("CoS の決まりで止め"));
     if (denied?.kind === "tool_result") return denied.output;
   }
   return "hook に届かなかった";

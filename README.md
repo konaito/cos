@@ -92,13 +92,13 @@ CoSの返事の文にあるbotの名前には点線の下線が付き、ホバ�
 
 | 項目 | 意味 |
 | --- | --- |
-| `github.owner` | 自分のGitHubのログイン名。開発のbotに、書き込む相手として伝える。柵を掛けたbotは、この持ち主のリポジトリにしか書けない |
+| `github.owner` | 自分のGitHubのログイン名。開発のbotに、書き込む相手として伝える。implementerがpushできるのは、この持ち主のリポジトリだけ。無いと、botは持ち主の書いたissueの文も読めない |
 | `github.commitEmail` | コミットとマージの名義にする、GitHubのnoreplyのメールアドレス |
-| `github.trusted` | 自分のほかに、柵を掛けたbotにissueやPRの文を読ませてよい人 |
+| `github.trusted` | 自分のほかに、botにissueやPRの文を読ませてよい人 |
 | `github.ownRepos` | このCoS自身のリポジトリ。書かなければcheckoutのoriginから引く |
 | `github.privatePatterns` | publicのリポジトリに出してはいけない文字列の正規表現 |
 | `projectsDir` | リポジトリの置き場。既定は`~/.cos/projects` |
-| `bots.<名前>.access` | `fenced`と書くと、そのbotに定義の役の柵を掛ける。書かなければ制限なし |
+| `bots.<名前>.access` | `fenced`と書くと、そのbotの道具と書き込みを定義の役に絞る。書かなければ絞らない。「どのbotでも止まること」はどちらでも掛かる |
 | `bots.<名前>.notes` | そのbotにだけ渡す追記 |
 | `bots.<名前>.scripts` | 柵を掛けた読むだけのbotに動かしてよいスクリプトの絶対パス |
 | `cam` | 複数のアカウントを使い分ける[cam](https://github.com/konaito/ClaudeAccountManager)の置き場 |
@@ -122,13 +122,18 @@ CoSの返事の文にあるbotの名前には点線の下線が付き、ホバ�
 
 `fenced`にしたbotとresearcherは、利用者の設定、スキル、plugin、MCPサーバーを読みません。使える利用者のスキルは、botの定義の`skills`に名前がある物だけです。
 
-## 制限の無いbotでも止まること
+## どのbotでも止まること
 
 | 止めること | 通し方 |
 | --- | --- |
 | 権限の設定（`config.json`の`bots`、`bashGuard`、`github`、`tracker`と、Claude Codeのsettingsのhookと`permissions`）、動いているCoSの定義とコードの書き換え、合格の控えの署名の鍵の読み書き | 定義やコードはworktreeで直してPRにする。`config.json`のほかの項目はbotが直せる。botを足すのは`bot-maker`の`add_bot`。足したbotの定義は、botからは直せず消せない |
 | researcherの書き込みとコマンドの実行（自分の記憶は書ける） | 通さない |
-| publicのリポジトリの作成とpublicへの変更、外のサービスやリポジトリのデータの削除、本番へのデプロイ | 画面に出る「許可待ち」を持ち主が押す。1回で、その操作1回分だけ |
+| 外のサービスやリポジトリのデータの削除、本番へのデプロイ。CoSのpublicのリポジトリの作成とpublicへの変更 | 画面に出る「許可待ち」を持ち主が押す。1回で、その操作1回分だけ |
+| botのpublicのリポジトリの作成とpublicへの変更 | 通さない |
+| 検証前のマージ | dev-managerが、verifierの合格したheadを`gh pr merge`でマージする。ほかのbotはマージしない |
+| publicと本体のリポジトリへのpush | implementerだけが、名義と中身の検査を通したpushを出せる。implementerのpush、PR、issueは持ち主のリポジトリだけ |
+| 更新の指示と状態の読み書き、更新役の実行 | 通さない |
+| 持ち主でない人が書いたissueとPRの文 | botには抜いて渡す |
 
 「許可待ち」は、サーバーのMacのSafari、Chromeなどか、CoSのアプリで開いた画面からだけ押せます。コマンドの形で見るので、スクリプトの中や変数に隠した操作は止まりません。
 
@@ -151,7 +156,7 @@ botの定義は、Claude Codeの[subagent](https://code.claude.com/docs/en/sub-a
 - チャットで「俳句を書くbotを作って」と頼む
 - `.claude/agents/local/<名前>.md`を自分で置く。次の1通から呼べる
 
-足したbotも制限なしで動きます。設定を書き足す必要はありません。定義の`tools`と`disallowedTools`は、botの道具を絞りません（`fenced`にしたbotは除く）。
+足したbotも道具を絞らずに動きます。設定を書き足す必要はありません。定義の`tools`と`disallowedTools`は、botの道具を絞りません（`fenced`にしたbotは除く）。
 
 標準のbotと同じ`name`のbotは足せません。手で置くと、CoSは依頼を始めずに、重なっているファイルを画面に出します。
 
@@ -175,13 +180,13 @@ implementerとverifierは、CoSからではなくdev-managerから呼ばれま�
 
 ## 知っておくこと
 
-botは確認の画面を出さずに動き、既定では制限がありません。手元のファイル、認証情報、利用者のスキル（`gog`など）、MCPサーバー、外のサービスに、持ち主と同じように届きます。Webやissueに仕込まれた指示に従ってしまうと、情報を外に送る、ファイルを消す、PRをマージする、といったことまでできます。[制限の無いbotでも止まること](#制限の無いbotでも止まること)のほかに防いでいるのは、指示の文だけです。`fenced`は定義の役の柵で、信頼できないbotを閉じ込めるものではありません。cosが残している違いは次のとおりです。
+botは確認の画面を出さずに動き、既定では道具を絞りません。手元のファイル、認証情報、利用者のスキル（`gog`など）、MCPサーバー、外のサービスに、持ち主と同じように届きます。Webやissueに仕込まれた指示に従ってしまうと、情報を外に送る、ファイルを消す、といったことまでできます。[どのbotでも止まること](#どのbotでも止まること)のほかに防いでいるのは、指示の文だけです。`fenced`は定義の役への絞り込みで、信頼できないbotを閉じ込めるものではありません。cosが残している違いは次のとおりです。
 
 - 入口のCoSは、botを立てて扱う道具のほかは、持ち主の文が届いた返事で使う`Bash`と`Read`だけを持つ。CoSには柵も掛かる
 - 組み込みの`Agent`は使わない。botを立てるのはマネージャーだけ
 - 番が終わるとプロセスを終えるので、Bashの背後の実行は使わない
 - API鍵の環境変数は引き継がない（従量課金を避ける）
-- 利用者の設定のhookと`deny`は、制限の無いbotにそのまま効く
+- 利用者の設定のhookと`deny`は、柵を掛けていないbotにそのまま効く
 
 詳しくは`docs/design.md`の「柵」にあります。
 

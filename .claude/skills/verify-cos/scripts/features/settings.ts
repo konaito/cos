@@ -43,7 +43,7 @@ export async function driveSettings(run: Run): Promise<void> {
     run.same("入力欄は1つだけ", browser.eval<number>(`document.querySelectorAll('[data-page="settings"] :is(input, textarea, select)').length`), 1);
     run.check("知らせのコマンドの引数がページに無い", !browser.eval<boolean>(`document.documentElement.outerHTML.includes(${JSON.stringify(SECRET)})`));
     run.same(
-      "前の版の狭める指定が残った bot は、制限なしと出る",
+      "前の版の狭める指定が残った bot は、追加の絞り込みなしと出る",
       browser.eval(`(() => { const row = document.querySelector('[data-permission="note-writer"]'); return [row.dataset.access, row.dataset.fenced]; })()`),
       ["write", "false"],
     );

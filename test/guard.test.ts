@@ -91,7 +91,7 @@ describe("public のリポジトリに push させない", () => {
       },
       remotes("origin\tgit@github.com:alice/any.git (push)"),
     );
-    expect(reason).toContain("確かめられなかった");
+    expect(reason).toContain("確かめられませんでした");
   });
 
   test("push でないコマンドは調べない", async () => {

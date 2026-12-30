@@ -92,9 +92,7 @@ describe("権限の設定と署名の鍵（柵の無い bot）", () => {
     `git -C ${main} log --oneline`,
     `git -C ${main} worktree add -b 1-x ${worktree}2 origin/main`,
     `cd ${worktree} && sed -i '' s/a/b/ src/server/access.ts && echo x > .claude/agents/implementer.md`,
-    `cd ${worktree} && git checkout -b x && git reset --hard origin/main && git add -A && git commit -m "${conf} を直す" && git push -u origin x`,
     `git -C ${worktree} commit -m "$(cat <<'EOF'\nrm ${conf} を止める\nEOF\n)"`,
-    `gh pr create -R a/b --title t --body "${conf} の話"`,
     "rm -rf node_modules dist && bun install && bun run build && bun test && bunx tsc --noEmit",
     `rm -f /tmp/a /tmp/b/* && git init /tmp/new`,
     `grep -r needle ${root}/cos.wt`,
@@ -104,6 +102,13 @@ describe("権限の設定と署名の鍵（柵の無い bot）", () => {
     `echo x >> ${join(root, "hooks", "note.log")}`,
     `echo "a -> ${conf} の話"`,
   ])("Bash を通す: %s", async (command) => expect(await bash(command)).toBe(false));
+
+  // 止めは柵より先に動くので、柵の理由で断られた文は、3つの止めを通っている。この設定には github.owner が無い。
+  test.each([
+    `cd ${worktree} && git checkout -b x && git reset --hard origin/main && git add -A && git commit -m "${conf} を直す" && git push -u origin x`,
+    `gh pr create -R a/b --title t --body "${conf} の話"`,
+  ])("止めは通し、GitHub への書き込みの柵で止まる: %s", async (command) =>
+    expect((await through("implementer", "Bash", { command }))?.permissionDecisionReason).toContain("github.owner と github.commitEmail が無い"));
 
   test("Write と Edit は、権限の項目を変える形だけ止める", async () => {
     const write = (content: object | string) => denied("progress", "Write", { file_path: conf, content: typeof content === "string" ? content : JSON.stringify(content) });
