@@ -5,8 +5,8 @@ import type { Mark } from "./attention-log.ts";
 import type { Place, Sighting } from "./attention-trail.ts";
 import type { PrCheck, WorktreeCheck } from "./probe.ts";
 
-// damagedAt は、控えの壊れた行を直せないまま落とした時刻。
-export type ConversationLog = { events: LogEvent[]; damaged: boolean; damagedAt?: string };
+// damagedAt は、控えの壊れた行を直せないまま落とした時刻。unwrittenFrom と savedAt は、知らせの解消を見分けるのに使う。
+export type ConversationLog = { events: LogEvent[]; damaged: boolean; damagedAt?: string; unwrittenFrom?: number; savedAt?: string };
 type Acks = Readonly<Record<string, string>>;
 
 export function unreadableItem(place: Place, updatedAt: string): AttentionItem {
