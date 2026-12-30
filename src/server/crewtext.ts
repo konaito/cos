@@ -47,14 +47,15 @@ export function stillRunningText(members: Members, parentId: string | undefined)
   return live.length === 0 ? "ほかに動いている bot はいない。" : `まだ動いている bot: ${live.map(({ record }) => `${record.bot}「${record.title}」 id=${record.id}`).join("、")}`;
 }
 
-export function listingText(members: Members, parentId: string | undefined): string {
+// now は、スリープを除く時計（awake.ts）の時刻。
+export function listingText(members: Members, parentId: string | undefined, now: number): string {
   const all = members.children(parentId);
   const ended = all.filter((member) => !member.life).slice(-LISTED_ENDED);
   const own = all.filter((member) => member.life || ended.includes(member));
   if (own.length === 0) return "立てた bot はいない";
   const describe = (member: Member, indent: string): string => {
     const { record, life } = member;
-    const state = life ? `${member.waitingForSlot ? "空きを待っている" : STATUS_WORD.running}（${elapsed(Date.now() - life.startedAt)}）` : STATUS_WORD[record.status];
+    const state = life ? `${member.waitingForSlot ? "空きを待っている" : STATUS_WORD.running}（${elapsed(Math.max(0, now - life.startedAt))}）` : STATUS_WORD[record.status];
     const doing = life && member.doing !== "" ? `。直近: ${member.doing}` : "";
     return [`${indent}- ${record.bot}「${record.title}」 id=${record.id}: ${state}${doing}`, ...members.children(record.id).map((child) => describe(child, `${indent}  `))].join("\n");
   };

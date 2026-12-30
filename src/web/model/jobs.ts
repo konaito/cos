@@ -32,6 +32,8 @@ export type Job = {
   startedAt: string;
   endedAt?: string;
   durationMs?: number;
+  // startedAt より後で、パソコンがスリープしていた時間。
+  sleptMs?: number;
   steps: Step[];
   draft: string;
   detached?: true;
@@ -89,8 +91,9 @@ export const withoutJobDrafts = (job: Job): Job => ({
 });
 
 export function elapsedOf(job: Job, now: number): number | undefined {
-  if (job.status === "running") return Math.max(0, now - Date.parse(job.startedAt));
+  const awake = (end: number) => Math.max(0, end - Date.parse(job.startedAt) - (job.sleptMs ?? 0));
+  if (job.status === "running") return awake(now);
   if (job.durationMs !== undefined && job.durationMs > 0) return job.durationMs;
-  if (job.endedAt) return Date.parse(job.endedAt) - Date.parse(job.startedAt);
+  if (job.endedAt) return awake(Date.parse(job.endedAt));
   return undefined;
 }

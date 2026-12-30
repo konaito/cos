@@ -1,4 +1,5 @@
 import type { Estimate, EventBody, LimitInfo, PersistedBody, RunStatus } from "../shared/protocol.ts";
+import type { AwakeClock } from "./awake.ts";
 import type { runTurn } from "./claude.ts";
 import type { EventLog, TimedEvent } from "./events.ts";
 import { keptOf, type Kept } from "./kept.ts";
@@ -40,8 +41,16 @@ const CHANGES_KEPT = new Set<PersistedBody["kind"]>(["user_queued", "user_cancel
 export class Journal {
   readonly ledger: Ledger;
 
-  constructor(private readonly ports: Pick<CrewPorts, "log" | "save" | "estimate">) {
+  constructor(
+    private readonly ports: Pick<CrewPorts, "log" | "save" | "estimate">,
+    private readonly clock: AwakeClock,
+  ) {
     this.ledger = new Ledger(ports.log.read());
+  }
+
+  // スリープしていた時間を進めない時刻。bot の経過時間は、これの差で出す。
+  now(): number {
+    return this.clock.now();
   }
 
   // 見込みは画面に添えるだけなので、出せなくても bot は始める。
@@ -55,6 +64,8 @@ export class Journal {
   }
 
   append(event: PersistedBody, at?: string): void {
+    // 寝た分の記録を、起きた後の出来事より前に書く。
+    this.clock.tick();
     this.ledger.apply(event);
     this.ports.log.append(event, at);
     if (CHANGES_KEPT.has(event.kind)) this.ports.save({ kept: keptOf(this.ports.log.read()) });

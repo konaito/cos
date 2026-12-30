@@ -34,7 +34,8 @@ export const imagePath = (name: string) => `/api/images/${name}`;
 export const messagesPath = (conversationId: string, images: number) => `/api/conversations/${conversationId}/messages${images > 0 ? "/images" : ""}`;
 
 // brief を知らない古いサーバーは、全文を流す。
-export const eventsPath = (conversationId: string, after: string) => `/api/conversations/${conversationId}/events?after=${encodeURIComponent(after)}&brief=1`;
+// slept を知らない古い画面は、知らない種類の出来事を受けると壊れるので、頼んだ画面にだけ job_slept を流す。
+export const eventsPath = (conversationId: string, after: string) => `/api/conversations/${conversationId}/events?after=${encodeURIComponent(after)}&brief=1&slept=1`;
 // brief の流れで、過去の分の前と後に送る SSE の種類。
 export const REPLAY_STARTED = "replay";
 export const REPLAY_ENDED = "ready";
@@ -72,6 +73,8 @@ export type EventBody =
   | { kind: "job_message"; jobId: string; text: string }
   // estimate は、tell_bot で続きから動かしたときの、続きの実行の見込み。
   | { kind: "job_resumed"; jobId: string; estimate?: Estimate }
+  // bot が終わっていない間に、パソコンがスリープしていた時間。経過時間から引く。
+  | { kind: "job_slept"; jobId: string; ms: number }
   // rebuilt は、Claude Code の記録から作り直した終わり。durationMs は実測ではない。
   | { kind: "job_finished"; jobId: string; botId: string; status: RunStatus; reply: string; durationMs?: number; rebuilt?: true }
   | {

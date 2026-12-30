@@ -14,7 +14,7 @@ function resumeFrom(log: EventLog, cursor: string): number {
   return seq === log.read().at(-1)?.seq ? seq : 0;
 }
 
-export function sse(log: EventLog, cursor: string, signal: AbortSignal, brief: boolean): Response {
+export function sse(log: EventLog, cursor: string, signal: AbortSignal, brief: boolean, slept: boolean): Response {
   const after = resumeFrom(log, cursor);
   const encoder = new TextEncoder();
   let cleanup = () => {};
@@ -22,6 +22,7 @@ export function sse(log: EventLog, cursor: string, signal: AbortSignal, brief: b
     start(controller) {
       const write = (text: string) => controller.enqueue(encoder.encode(text));
       const send = (event: StreamEvent) => {
+        if (event.kind === "job_slept" && !slept) return;
         const id = event.seq === null ? "" : `id: ${event.seq}:${event.at}\n`;
         write(`${id}data: ${JSON.stringify(brief ? briefEvent(event) : event)}\n\n`);
       };
