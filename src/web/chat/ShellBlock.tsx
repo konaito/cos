@@ -71,7 +71,7 @@ export function ShellBlock({ node, language, code }: SyntaxHighlighterProps) {
 
 function StatusMark({ command }: { command: CommandState }) {
   const label = STATUS_TEXT[command.status];
-  if (command.status === "running") return <span data-part="command-mark" role="status" aria-label={label} className="border-input border-t-foreground size-3.5 animate-spin rounded-full border-2 motion-reduce:animate-none" />;
+  if (command.status === "running") return <span data-part="command-mark" role="status" aria-label={label} className="border-border-strong border-t-foreground size-3.5 animate-spin rounded-full border-2 motion-reduce:animate-none" />;
   return command.status === "done" ? <CheckIcon data-part="command-mark" aria-label={label} className="text-icon-success size-4" /> : <XIcon data-part="command-mark" aria-label={label} className="text-icon-failed size-4" />;
 }
 
