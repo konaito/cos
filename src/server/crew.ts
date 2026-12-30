@@ -31,6 +31,7 @@ export class Crew {
     const turns = new Turns(config, ports);
     this.#journal = new Journal(ports, floorOf(config).awake);
     this.#members = new Members(ports.load().bots ?? [], (bots) => ports.save({ bots }));
+    floorOf(config).members.add(this.#members);
     this.#claims = new CrewClaims(id, config, ports, this.#members);
     this.#replies = new Replies(config, ports, this.#journal, turns, this.#members, (policy) => this.#bots.leadOf(undefined, policy));
     const lives = new BotLives(config, this.#journal, turns, this.#members, this.#claims, this.#replies, (jobId, policy) => this.#bots.leadOf(jobId, policy));

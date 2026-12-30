@@ -1,4 +1,5 @@
 import type { HookCallback } from "@anthropic-ai/claude-agent-sdk";
+import { REMOVE_BOT_TOOL } from "../shared/protocol.ts";
 import { looseCommands, programOf, withoutTextHeredocs } from "./commands.ts";
 import { denyFinal } from "./hooks.ts";
 import type { Permits } from "./permits.ts";
@@ -145,6 +146,7 @@ export function releaseKind(tool: string, input: unknown): string | undefined {
     }
     return undefined;
   }
+  if (tool === REMOVE_BOT_TOOL) return "足した bot の削除";
   // 利用者の MCP サーバーの道具は、名前で見る。
   const mcp = /^mcp__(?!cos__).+?__(.+)$/.exec(tool);
   if (!mcp) return undefined;

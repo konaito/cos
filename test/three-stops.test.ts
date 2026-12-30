@@ -124,6 +124,16 @@ describe("権限の設定と署名の鍵（柵の無い bot）", () => {
     expect(await denied("progress", "Write", { file_path: join(config.space, ".claude", "settings.local.json"), content: '{"disableAllHooks":true}' })).toBe(true);
   });
 
+  test("足した bot の版を持つ local/.git は、直接の形では消せず書き換えられない", async () => {
+    const local = join(config.agentsDir, "local");
+    const git = join(local, ".git");
+    mkdirSync(git, { recursive: true });
+    for (const command of [`rm -rf ${git}`, `rm -rf ${git}/*`, `rm -rf ${local}`, `mv ${git} /tmp/x`, `cd ${local} && rm -rf .git`, `find ${git} -delete`, `echo x > ${git}/HEAD`, `git -C ${local} reset --hard HEAD~1`]) {
+      expect(await bash(command)).toBe(true);
+    }
+    expect(await denied("bot-maker", "Write", { file_path: join(git, "HEAD"), content: "x" })).toBe(true);
+  });
+
   test("使っている定義とコードには書けず、worktree と記憶には書ける", async () => {
     for (const file of [join(main, ".claude", "agents", "implementer.md"), join(main, "src", "server", "access.ts"), join(ROOT, "src", "server", "access.ts"), userHook, join(config.space, ".claude", "agents", "x.md")]) {
       expect(await denied("implementer", "Write", { file_path: file, content: "x" })).toBe(true);

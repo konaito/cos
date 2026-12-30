@@ -126,9 +126,9 @@ CoSの返事の文にあるbotの名前には点線の下線が付き、ホバ�
 
 | 止めること | 通し方 |
 | --- | --- |
-| 権限の設定（`config.json`の`bots`、`bashGuard`、`github`、`tracker`と、Claude Codeのsettingsのhookと`permissions`）、動いているCoSの定義とコードの書き換え、合格の控えの署名の鍵の読み書き | 定義やコードはworktreeで直してPRにする。`config.json`のほかの項目はbotが直せる。botを足すのは`bot-maker`の`add_bot`。足したbotの定義は、botからは直せず消せない |
+| 権限の設定（`config.json`の`bots`、`bashGuard`、`github`、`tracker`と、Claude Codeのsettingsのhookと`permissions`）、動いているCoSの定義とコードの書き換え、合格の控えの署名の鍵の読み書き | 定義やコードはworktreeで直してPRにする。`config.json`のほかの項目はbotが直せる。足したbotは`bot-maker`の道具で足し、直し、消し、戻す。定義のファイルには直接書けない |
 | researcherの書き込みとコマンドの実行（自分の記憶は書ける） | 通さない |
-| 外のサービスやリポジトリのデータの削除、本番へのデプロイ。CoSのpublicのリポジトリの作成とpublicへの変更 | 画面に出る「許可待ち」を持ち主が押す。1回で、その操作1回分だけ |
+| 外のサービスやリポジトリのデータの削除、本番へのデプロイ、足したbotの削除。CoSのpublicのリポジトリの作成とpublicへの変更 | 画面に出る「許可待ち」を持ち主が押す。1回で、その操作1回分だけ |
 | botのpublicのリポジトリの作成とpublicへの変更 | 通さない |
 | 検証前のマージ | dev-managerが、verifierの合格したheadを`gh pr merge`でマージする。ほかのbotはマージしない |
 | publicと本体のリポジトリへのpush | implementerだけが、名義と中身の検査を通したpushを出せる。implementerのpush、PR、issueは持ち主のリポジトリだけ |
@@ -160,7 +160,19 @@ botの定義は、Claude Codeの[subagent](https://code.claude.com/docs/en/sub-a
 
 標準のbotと同じ`name`のbotは足せません。手で置くと、CoSは依頼を始めずに、重なっているファイルを画面に出します。
 
-`local/`の変更は、サーバーが手元のgit（remoteなし）に残します。`.claude/agents/local/`で`git log`を打つと読めます。
+### 足したbotを直す、消す、戻す
+
+チャットで頼みます。CoSが`bot-maker`に渡し、サーバーの道具で行います。
+
+| 頼み方の例 | 動き |
+| --- | --- |
+| 「haiku-writerを直して。句は1つだけにして」 | `edit_bot`が説明、指示、道具、ターン数のうち渡された項目を置き換える |
+| 「haiku-writerを消して」 | `remove_bot`。画面の「許可待ち」を持ち主が押すと消える。動いているbotは消えない |
+| 「haiku-writerを戻して」 | `restore_bot`が、直した前や消した前の定義に戻す |
+
+扱えるのは、`local/`の定義のうち、項目が`name`、`description`、`tools`、`maxTurns`だけの物です。`add_bot`が作る定義はこの形です。標準のbotと、ほかの項目を手で足した定義は扱いません。`edit_bot`で指示を置き換えるときは、`## 役割`、`## やること`、`## やらないこと`、`## 止まる条件`の見出しと中身が要ります。設定で`fenced`にしたbotは、`tools`を変えられません。消しても、botの記憶は残ります。
+
+`local/`の変更は、サーバーが手元のgit（remoteなし）に残します。`.claude/agents/local/`で`git log`を打つと読めます。道具を使わずに戻すときは、そこで`git show <版>:<名前>.md`の中身をファイルに書き戻します。gitが無い環境では版を残せないので、`edit_bot`と`remove_bot`は何も変えずに断ります。
 
 `git clean -fdx`では、`local/`は消えません。中に別のgitがあるためです。`-ffdx`と、`f`を2つ重ねると消えます。gitが無い環境では履歴が残らず、`-fdx`でも消えます。
 
@@ -174,7 +186,7 @@ botの定義は、Claude Codeの[subagent](https://code.claude.com/docs/en/sub-a
 | progress | 自分のプロジェクトと仕事の進み具合を、手元とGitHubから読んで答える |
 | researcher | Webを調べて、出典つきのまとめを返す |
 | skill-publisher | 渡された本文をAgent Skillにして、privateのGitHubリポジトリに上げる |
-| bot-maker | 新しいbotの定義を作り、小さな仕事で試す。いまあるbotの定義は直さず、消さない |
+| bot-maker | 新しいbotの定義を作り、小さな仕事で試す。足したbotを直し、消し、戻す。標準のbotの定義は扱わない |
 
 implementerとverifierは、CoSからではなくdev-managerから呼ばれます。PRで止める依頼ならマージしません。CoS自身のリポジトリのPRも、触ったファイルで分けず、ほかのリポジトリと同じ条件でマージします。botはサーバーのコードと自分の定義も変えられます。[設計](docs/design.md)の「CoS自身のリポジトリ」を読んでください。
 
