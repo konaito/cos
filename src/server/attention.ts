@@ -53,7 +53,7 @@ export class Attention {
       }
       const isRunning = (jobId: string) => this.source.isRunning(id, jobId);
       running.bots += startedJobs(log.events).filter(isRunning).length;
-      const found = readLog(log.events, { isRunning, owner: this.options.owner });
+      const found = readLog(log.events, { isRunning, owner: this.options.owner, unwrittenFrom: log.unwrittenFrom, savedAt: log.savedAt });
       push(damagedItem(place, log, lastStatus));
       push(failedItem(place, found.failed, acks));
       push(reviewItem(place, found.review, acks));

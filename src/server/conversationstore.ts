@@ -1,6 +1,6 @@
 import { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ConversationSummary, LogEvent } from "../shared/protocol.ts";
+import type { ConversationSummary, LogEvent, Notice } from "../shared/protocol.ts";
 import { warn, type EventLog, type EventLogs } from "./events.ts";
 import type { CrewState } from "./journal.ts";
 import type { Seen } from "./records.ts";
@@ -43,6 +43,7 @@ export class ConversationStore {
     return this.logs.open(join(this.dir, `${id}.jsonl`));
   }
 
+  // 会話の JSON を最後に書けた時刻。読めないときは、いちばん古い時刻にする。
   changedAt(id: string): string {
     try {
       return statSync(this.#path(id)).mtime.toISOString();
@@ -76,17 +77,17 @@ export class ConversationStore {
       this.write(record);
     } catch (error) {
       this.#unsaved.set(record.id, structuredClone(record));
-      this.warnOnce(record.id, `会話の保存データをディスクに書けませんでした（${reasonOf(error)}）。空き容量や権限を直すまでにサーバーを停止すると、続きを頼めなくなることがあります`, error, "unsaved");
+      this.warnOnce(record.id, `会話の保存データをディスクに書けませんでした（${reasonOf(error)}）。空き容量や権限を直すまでにサーバーを停止すると、続きを頼めなくなることがあります`, error, "unsaved", { of: "record", failedAt: new Date().toISOString() });
     }
   }
 
   // 同じ失敗を、開くたびに知らせない。
-  warnOnce(id: string, detail: string, error?: unknown, key = detail): void {
+  warnOnce(id: string, detail: string, error?: unknown, key = detail, notice?: Notice): void {
     if (error !== undefined) console.error(`会話 ${id}: ${detail}: ${String(error)}`);
     if (this.#warned.has(`${id}:${key}`)) return;
     this.#warned.add(`${id}:${key}`);
     try {
-      warn(this.log(id), detail);
+      warn(this.log(id), detail, notice);
     } catch (failure) {
       console.error(`会話 ${id} に知らせを足せない: ${String(failure)}`);
     }

@@ -90,7 +90,12 @@ export type EventBody =
       held?: true;
       // Claude Code が読む前に終わった文。サーバーを立て直しても、次の返事で渡し直す。
       carried?: Said[];
+      // サーバーの知らせ。返事の終わりではないので、返事の成功と失敗の判定には混ぜない。
+      notice?: Notice;
     };
+
+// 解消をどう見分けるか。record の failedAt は書けなかった時刻で、知らせは返事の後まで遅れて足すので別に持つ。
+export type Notice = { of: "log" } | { of: "record"; failedAt: string } | { of: "other" };
 
 // CoS と bot を合わせた1通ぶんの消費。costUsd は API の定価に直した目安で、サブスクリプションの請求額ではない。
 export type RunUsage = {

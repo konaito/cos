@@ -21,7 +21,8 @@ import { UpdateStatus } from "./UpdateStatus.tsx";
 const QUIET_STATUS = new Set(["running", "idle", "done", "aborted"]);
 
 // items は優先順なので、最初の1件がその会話でいちばん急ぐ物。
-function toEntry(conversation: ConversationSummary, runningBots: number, items: AttentionItem[]): ThreadListEntry {
+// 対応待ちが読めている間は、失敗の印はその判定だけで出す。lastStatus は、後で解消した失敗も持ったままになる。
+export function toEntry(conversation: ConversationSummary, runningBots: number, items: AttentionItem[], judged: boolean): ThreadListEntry {
   const status = conversation.running ? "running" : (conversation.lastStatus ?? "idle");
   return {
     id: conversation.id,
@@ -31,7 +32,7 @@ function toEntry(conversation: ConversationSummary, runningBots: number, items: 
     status,
     running: conversation.running,
     runningBots,
-    problem: QUIET_STATUS.has(status) ? undefined : STATUS_LABEL[status],
+    problem: judged || QUIET_STATUS.has(status) ? undefined : STATUS_LABEL[status],
     attention: items[0] && { kind: items[0].kind, label: items.map((item) => ATTENTION_NAME[item.kind]).join("、") },
   };
 }
@@ -46,6 +47,7 @@ export function AppSidebar({
   conversations,
   bots,
   attention = [],
+  attentionRead = false,
   update,
   connection,
 }: {
@@ -53,6 +55,7 @@ export function AppSidebar({
   conversations: Resource<ConversationSummary[]>;
   bots: BotSummary[] | undefined;
   attention?: AttentionItem[];
+  attentionRead?: boolean;
   update?: UpdateState;
   connection?: ConnectionProblem;
 }) {
@@ -78,6 +81,7 @@ export function AppSidebar({
                   conversation,
                   countRunning(conversation.id, conversations.data, bots),
                   attention.filter((item) => item.conversationId === conversation.id),
+                  attentionRead,
                 ),
               )}
               error={conversations.error}

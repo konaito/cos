@@ -1,4 +1,4 @@
-import type { LogEvent, RunStatus } from "../shared/protocol.ts";
+import type { LogEvent, Notice, RunStatus } from "../shared/protocol.ts";
 import { withReason } from "../shared/reason.ts";
 
 // 会話の控えから読める、次の手が要るかもしれない物。控えだけで決まるので、サーバーを立て直しても同じになる。
@@ -13,6 +13,10 @@ export type LogContext = {
   isRunning: (jobId: string) => boolean;
   // 持ち主の GitHub のアカウント。この人のリポジトリの PR は、返事と報告に書かれた URL も拾う。
   owner?: string;
+  // 控えのうち、ディスクに書けていない最初の番号。全部書けていれば無い。
+  unwrittenFrom?: number;
+  // 会話の JSON を最後に書けた時刻。
+  savedAt?: string;
 };
 
 const FAILURE: Record<Exclude<RunStatus, "done">, string> = {
@@ -55,6 +59,18 @@ function runFailure(status: keyof typeof FAILURE, detail: string | undefined, at
   return { at, text: withReason(`CoS の返事が${FAILURE[status]}`, reason, 160) };
 }
 
+// 控えの知らせがディスクから読めるのは、その後に書けたから。書けていない間の知らせだけが残っている。
+function unresolved(notice: Notice, seq: number, { unwrittenFrom, savedAt }: LogContext): boolean {
+  switch (notice.of) {
+    case "log":
+      return unwrittenFrom !== undefined && seq >= unwrittenFrom;
+    case "record":
+      return savedAt === undefined || savedAt <= notice.failedAt;
+    case "other":
+      return true;
+  }
+}
+
 function addOf({ command, at, jobId, answered }: BashCall, jobs: ReadonlyMap<string, Job>, isRunning: LogContext["isRunning"]): Add | undefined {
   if (!/\bworktree\s+add\b/.test(command)) return undefined;
   const job = jobId === undefined ? undefined : jobs.get(jobId);
@@ -64,12 +80,14 @@ function addOf({ command, at, jobId, answered }: BashCall, jobs: ReadonlyMap<str
   return { from: at, to: answered ?? new Date(Date.parse(at) + UNANSWERED_MS).toISOString(), working, targets };
 }
 
-export function readLog(events: readonly LogEvent[], { isRunning, owner }: LogContext): FromLog {
+export function readLog(events: readonly LogEvent[], context: LogContext): FromLog {
+  const { isRunning, owner } = context;
   const jobs = new Map<string, Job>();
   const commands = new Map<string, BashCall>();
   const prs = new Map<string, string>();
   const canceled = new Set(events.flatMap((event) => (event.kind === "user_canceled" ? [event.messageId] : [])));
   const runFailures: Mark[] = [];
+  const notices: Mark[] = [];
   let lastSuccess = "";
   let finished: Mark | undefined;
 
@@ -127,7 +145,9 @@ export function readLog(events: readonly LogEvent[], { isRunning, owner }: LogCo
         break;
       }
       case "run_finished":
-        if (event.status === "done") {
+        if (event.notice) {
+          if (unresolved(event.notice, event.seq, context)) notices.push({ at, text: event.detail?.split("\n")[0]?.slice(0, 160) ?? "サーバーの知らせ" });
+        } else if (event.status === "done") {
           finished = { at, text: "返事が終わりました" };
           // ターミナルで続けた分は、古い時刻のまま後から届く。
           if (at > lastSuccess) lastSuccess = at;
@@ -140,11 +160,11 @@ export function readLog(events: readonly LogEvent[], { isRunning, owner }: LogCo
     }
   }
 
-  // サーバーの知らせは返事の直後に足すので、成功した返事と同じ時刻になることがある。
-  const unresolved = runFailures.filter((failure) => failure.at >= lastSuccess);
+  // 印の無い古い知らせは返事の失敗と同じに扱う。返事の直後に足してあるので、成功した返事と同じ時刻になることがある。
+  const failures = runFailures.filter((failure) => failure.at >= lastSuccess);
 
   return {
-    failed: [...jobFailures(jobs, isRunning), ...unresolved].sort((a, b) => a.at.localeCompare(b.at)),
+    failed: [...jobFailures(jobs, isRunning), ...failures, ...notices].sort((a, b) => a.at.localeCompare(b.at)),
     review: finished,
     prs: [...prs].map(([value, at]) => ({ value, at })),
     adds: [...commands.values()].flatMap((call) => addOf(call, jobs, isRunning) ?? []),
