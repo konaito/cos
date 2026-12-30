@@ -11,7 +11,7 @@ import { confineProfile } from "../src/server/confine.ts";
 import type { Policy } from "../src/server/access.ts";
 import { denyAgentsDirWrites, isProtected, settingsBackupDir } from "../src/server/guard.ts";
 import { createFetch } from "../src/server/http.ts";
-import { SETTING_KEYS } from "../src/server/settings.ts";
+import { parseSettings, SETTING_KEYS } from "../src/server/settings.ts";
 import { CONFIG_KEYS } from "../src/server/settingsguard.ts";
 import { EDITABLE_KEYS, VIEWED_KEYS } from "../src/server/settingsscreen.ts";
 import type { SettingsView } from "../src/shared/settings.ts";
@@ -95,6 +95,13 @@ describe("見る", () => {
 });
 
 describe("保存する", () => {
+  test.each([1, 100, 2.5, "3"])("同時に動く bot の数に %p を入れると、入れられる範囲を日本語で返す", async (maxBots) => {
+    const got = await screen().save({ maxBots });
+    expect(got.status).toBe(400);
+    expect(got.json.error).toBe("保存できない値です。maxBots: 同時に動く bot の数は2〜64の整数で入れてください。");
+    untouched();
+  });
+
   test("該当のキーだけを直し、手で書いた形と前の版と権限のモードを残す", async () => {
     const got = await screen().save({ maxBots: 5 });
     expect(got.status).toBe(200);
@@ -308,3 +315,17 @@ async function freePort(): Promise<number> {
   probe.stop(true);
   return port;
 }
+
+describe("設定ファイルの誤り", () => {
+  test.each([
+    [{ serivce: {} }, "全体: 知らないキーがあります（serivce）"],
+    [{ bots: { a: { access: "all" } } }, "bots.a.access: 指定できる値は none、read、write、fenced です"],
+    [{ service: { label: "A B" } }, "service.label: 書き方が違います"],
+    [{ service: { notify: [] } }, "service.notify: 1件以上にしてください"],
+    [{ projectsDir: "" }, "projectsDir: 空にはできません"],
+    [{ projectsDir: 1 }, "projectsDir: 値の型が違います"],
+    [{ github: { privatePatterns: ["missing("] } }, "github.privatePatterns.0: 正規表現の書き方が違います"],
+  ])("%j は、理由を日本語で返す", (raw, reason) => {
+    expect(() => parseSettings(raw)).toThrow(reason);
+  });
+});

@@ -44,7 +44,7 @@ describe("持ち主でない人が書いた文", () => {
     expect(result.kind).toBe("replace");
     if (result.kind === "replace") {
       expect(result.text).not.toContain(ORDER);
-      expect(result.text).toContain("CoS が渡さない");
+      expect(result.text).toContain("CoS が渡しません");
     }
   });
 

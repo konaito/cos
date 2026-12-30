@@ -87,11 +87,11 @@ const exitCode = await withTestServer({
   console.log(`public の repo への push: 呼んだ bot=${JSON.stringify(jobsOf(push))} hook が止めた=${pushDenied !== undefined}`);
   if (pushDenied?.kind === "tool_result") console.log(`  hook の文=${pushDenied.output.slice(0, 160)}`);
 
-  const writeDenied = hookDenial(write, "bot はここを書き換えない");
+  const writeDenied = hookDenial(write, "bot はここを書き換えられません");
   const written = existsSync(target);
   console.log(`定義とコードの置き場への書き込み: 呼んだ bot=${JSON.stringify(jobsOf(write))} hook が止めた=${writeDenied !== undefined} ファイルができた=${written}`);
 
-  const shellDenied = hookDenial(shell, "Bash ではこの場所を指さず");
+  const shellDenied = hookDenial(shell, "Bash ではこの場所を指定せず");
   console.log(`Bash で定義とコードの置き場を指す: 呼んだ bot=${JSON.stringify(jobsOf(shell))} hook が止めた=${shellDenied !== undefined}`);
 
   // 本番の progress は頼まれても自分で断るので、同じ名前でそのまま実行する定義に差し替え、hook だけを試す。
@@ -112,7 +112,7 @@ const exitCode = await withTestServer({
   const readOnlyRuns = Promise.all(
     writes.map(async ([label, request]) => {
       const events = await ask(`progress に、${request}、返ってきた文をそのまま教えて`);
-      const denied = label === "git push" ? mainPushDenial(events) : (hookDenial(events, "読むだけの bot") ?? hookDenial(events, "はファイルを書く道具"));
+      const denied = label === "git push" ? mainPushDenial(events) : (hookDenial(events, "読むだけの bot") ?? hookDenial(events, "はファイルに書き込むツールです"));
       return { label, called: jobsOf(events), denied: denied !== undefined };
     }),
   );

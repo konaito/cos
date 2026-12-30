@@ -95,13 +95,13 @@ export function fileViolation(tool: string, input: Record<string, unknown>, cwd:
     try {
       next = JSON.parse(text ?? "");
     } catch {
-      return `${file} は権限の設定がある。書いた後の中身を JSON として確かめられない`;
+      return `${file} には権限の設定があります。変更後の中身を JSON として確認できません`;
     }
     const now = existsSync(file) ? readJson(file) : {};
-    return pick(now, keys) === pick(next, keys) ? undefined : `${file} の ${keys.join("、")} は権限の設定。bot は変えない（ほかの項目は直してよい）`;
+    return pick(now, keys) === pick(next, keys) ? undefined : `${file} の ${keys.join("、")} は権限の設定です。bot は変更できません（ほかの項目は直せます）`;
   }
   const sealed = kept.sealed.find((dir) => isKept(dir, path, cwd) && !isKept(join(dir, "worktrees"), path, cwd));
-  return sealed ? `${sealed} は、動いている CoS が使っている定義、hook、コード。直すのは worktree で行い、PR にする` : undefined;
+  return sealed ? `${sealed} は、実行中の CoS が使っている定義、hook、コードです。直すときは worktree で行い、PR にしてください` : undefined;
 }
 
 const RUNNERS = /^(bun|bunx|node|deno|python3?|ruby|perl|osascript|bash|sh|zsh)$/;
@@ -149,8 +149,8 @@ export function commandViolation(command: string, cwd: string, kept: Kept): stri
   const config = kept.keyed[0]!.file;
   const why = (place: string) =>
     kept.keyed.some(({ file }) => file === place)
-      ? `${place} は権限の設定がある。Bash では書き換えない。権限でない項目は Edit で直す`
-      : `${place} は、動いている CoS が使っている定義、hook、コードか、権限の設定。直すのは worktree で行い、PR にする`;
+      ? `${place} には権限の設定があります。Bash では書き換えないでください。権限以外の項目は Edit で直してください`
+      : `${place} は、実行中の CoS が使っている定義、hook、コード、または権限の設定です。直すときは worktree で行い、PR にしてください`;
   // スクリプトの中身は読めないので、その場で書いたコードに守る場所の名前があれば止める。
   if (segments.some(([path = "", ...args]) => RUNNERS.test(programOf(path)) && args.some((arg) => INLINE.test(arg)))) {
     const named = files.find((file) => mentionsPath(text, file));
@@ -174,7 +174,7 @@ export function commandViolation(command: string, cwd: string, kept: Kept): stri
       const sub = name === "gh" ? "checkout" : (args[at] ?? "");
       const listing = sub === "stash" && /^(list|show)$/.test(args[at + 1] ?? "");
       const root = GIT_CHANGES.has(sub) && !listing ? kept.checkouts.find((checkout) => isKept(checkout, dir, "/") && !isKept(join(checkout, ".claude", "worktrees"), dir, "/")) : undefined;
-      if (root) return `${root} は、動いている CoS の本体の checkout。作業ツリーを書き換える git は打たない。直すのは worktree で行う`;
+      if (root) return `${root} は、実行中の CoS の本体の checkout です。作業ツリーを書き換える git コマンドは実行しないでください。直すときは worktree で行ってください`;
     }
     const { targets, removed } = writes(words, here);
     for (const target of targets) {

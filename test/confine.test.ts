@@ -163,28 +163,28 @@ describe.skipIf(process.platform !== "darwin")("包みが効いているとき�
   });
 
   test("行き先が分かる形は、理由をつけて hook が止める", async () => {
-    expect(await denied(`cd ${space}; cat CLAUDE.md`)).toContain("指示の置き場");
-    expect(await denied("cat CLAUDE.md")).toContain("指示の置き場");
+    expect(await denied(`cd ${space}; cat CLAUDE.md`)).toContain("指示の保存先");
+    expect(await denied("cat CLAUDE.md")).toContain("指示の保存先");
   });
 
   test("包みの外のプログラムに開かせる形と、名前を引用符で切った形は、hook が止める", async () => {
     for (const command of [`cd ${tree}; agent-browser upload '#f' CLAUDE.md`, `cd ${tree}; ssh localhost cat CLAUDE.md`, `cd ${tree}; cat CLAU"DE".md`]) {
-      expect(await denied(command)).toContain("指示の置き場");
+      expect(await denied(command)).toContain("指示の保存先");
     }
   });
 });
 
 describe("包みが効くと確かめられないとき", () => {
   test("始まりの確かめが届いていなければ、いままでどおり止める", async () => {
-    expect(await judge().denied(`cd ${tree}; cat CLAUDE.md`)).toContain("指示の置き場");
+    expect(await judge().denied(`cd ${tree}; cat CLAUDE.md`)).toContain("指示の保存先");
   });
 
   test.skipIf(nested)("会話の始まりでも、確かめが届くまでは止める", async () => {
-    expect(await session("implementer", { started: false }).denied(`cd ${tree}; cat CLAUDE.md`)).toContain("指示の置き場");
+    expect(await session("implementer", { started: false }).denied(`cd ${tree}; cat CLAUDE.md`)).toContain("指示の保存先");
   });
 
   test.skipIf(nested)("読むだけの bot は、確かめが届くまで Bash を使えない", async () => {
-    expect(await session("progress", { started: false }).denied("ls")).toContain("包みが効いていると確かめられない");
+    expect(await session("progress", { started: false }).denied("ls")).toContain("仕組みが有効だと確認できない");
     expect(await session("progress").denied("ls")).toBeUndefined();
   });
 });

@@ -68,6 +68,6 @@ export function denyUpdateAccess(home: string): HookCallback {
     const target = String(file_path ?? notebook_path ?? path ?? "");
     const touches = input.tool_name === "Bash" ? runsUpdater(String(command ?? ""), input.cwd) || pointsInside(String(command ?? ""), dir, input.cwd) : target !== "" && within(dir, target, input.cwd);
     if (!touches) return {};
-    return refuseFinal(`サーバーの更新の指示と状態（${dir}）と、更新役のコマンド（scripts/update/、bun run updater）は、持ち主と更新役だけが使います。bot は読み書きも実行もできません`);
+    return refuseFinal(`サーバーの更新の指示と状態（${dir}）、更新役のコマンド（scripts/update/、bun run updater）は、持ち主と更新役だけが使えます。bot は読み書きも実行もできません`);
   };
 }

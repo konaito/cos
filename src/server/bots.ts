@@ -75,7 +75,7 @@ export class Bots {
       member.record.status = "aborted";
       member.record.stopped = true;
       member.inbox = [];
-      this.journal.append({ kind: "job_finished", jobId, botId: member.record.bot, status: "aborted", reply: "始まる前に止められた" });
+      this.journal.append({ kind: "job_finished", jobId, botId: member.record.bot, status: "aborted", reply: "始まる前に停止されました" });
       this.members.save();
       return true;
     }
@@ -90,7 +90,7 @@ export class Bots {
       const member = this.members.get(id);
       return member && member.record.parentId === parentId ? member : undefined;
     };
-    const unknown = (id: string): Reply => ({ ok: false, text: `${id} は、あなたが立てた bot ではない。list_bots で ID を確かめる` });
+    const unknown = (id: string): Reply => ({ ok: false, text: `${id} は、あなたが起動した bot ではありません。list_bots で ID を確認してください` });
     return {
       start: (job) => this.#start(parentId, job, policy()),
       list: () => listingText(this.members, parentId, this.journal.now()),
@@ -101,21 +101,21 @@ export class Bots {
       stop: async (id) => {
         const member = own(id);
         if (!member) return unknown(id);
-        if (!member.life) return { ok: true, text: `${id} はもう動いていない（${STATUS_WORD[member.record.status]}）` };
+        if (!member.life) return { ok: true, text: `${id} はもう実行中ではありません（${STATUS_WORD[member.record.status]}）` };
         await this.lives.stop(member, true);
         if (parentId === undefined && this.journal.ledger.unreported.has(id)) this.journal.append({ kind: "notices", jobIds: [id], during: true });
-        return { ok: true, text: `${member.record.bot}「${member.record.title}」を止めた。続きは tell_bot で頼める。${stillRunningText(this.members, parentId)}` };
+        return { ok: true, text: `${member.record.bot}「${member.record.title}」を停止しました。続きは tell_bot で依頼できます。${stillRunningText(this.members, parentId)}` };
       },
     };
   }
 
   #start(parentId: string | undefined, { bot, title, prompt }: NewJob, leadPolicy: Policy): Reply {
     const lead = parentId === undefined ? undefined : this.members.get(parentId);
-    if (lead && !lead.life) return { ok: false, text: "立てていない。頼んだ側がもう終わっている" };
+    if (lead && !lead.life) return { ok: false, text: "起動しませんでした。依頼した側がすでに終了しています" };
     if (!leadPolicy.agents.some((agent) => agent.name === bot)) leadPolicy.admit(this.currentPolicy());
     const reason = delegationViolation({ agentType: lead ? lead.record.bot : ENTRANCE_AGENT }, bot, leadPolicy);
-    if (reason) return { ok: false, text: `CoS の決まりで止めた: ${reason}` };
-    if (prompt.trim() === "") return { ok: false, text: "立てていない。prompt が空" };
+    if (reason) return { ok: false, text: `CoS の決まりで止めました: ${reason}` };
+    if (prompt.trim() === "") return { ok: false, text: "起動しませんでした。prompt が空です" };
     const refused = parentId === undefined ? (this.front.ownerOnly(bot) ?? this.front.spendStart()) : undefined;
     if (refused) return refused;
     const id = `b-${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}`;
@@ -123,14 +123,14 @@ export class Bots {
     const member = this.members.add(record, [letter(prompt)]);
     this.journal.append({ kind: "job_started", jobId: id, botId: bot, description: record.title, prompt, detached: true, estimate: this.journal.estimate(bot, false), ...(parentId ? { parentJobId: parentId } : {}) });
     const failed = this.lives.bringUp(member);
-    if (failed !== undefined) return { ok: false, text: `${bot}「${record.title}」 id=${id} は動いていない。${failed}` };
-    return { ok: true, text: `立てた: ${bot}「${record.title}」 id=${id}。外で動いている。終わると知らせが届くので、待たずに返事を終えてよい。結果はまだ無いので、推測で書かない` };
+    if (failed !== undefined) return { ok: false, text: `${bot}「${record.title}」 id=${id} は動いていません。${failed}` };
+    return { ok: true, text: `起動しました: ${bot}「${record.title}」 id=${id}。バックグラウンドで実行中です。終わると知らせが届くので、待たずに返事を終えてかまいません。結果はまだ無いので、推測で書かないでください` };
   }
 
   #tell(member: Member, text: string): Reply {
-    if (text.trim() === "") return { ok: false, text: "送っていない。文が空" };
+    if (text.trim() === "") return { ok: false, text: "送信しませんでした。メッセージが空です" };
     const { record } = member;
-    if (!member.life && record.sessionId === undefined && member.inbox.length === 0) return { ok: false, text: `${record.id} は動き出す前に止まったので、続きが無い。start_bot で立て直す` };
+    if (!member.life && record.sessionId === undefined && member.inbox.length === 0) return { ok: false, text: `${record.id} は動き出す前に停止したので、続きがありません。start_bot で起動し直してください` };
     const waiting = this.members.unstarted.has(record.id);
     const blocked = record.parentId === undefined ? this.front.ownerOnly(record.bot) : undefined;
     if (blocked) return blocked;
@@ -141,10 +141,10 @@ export class Bots {
     this.members.save();
     if (member.life || waiting) {
       member.life?.wake();
-      return { ok: true, text: `${record.id} に送った。次の区切りで届く` };
+      return { ok: true, text: `${record.id} に送信しました。次の区切りで届きます` };
     }
     const failed = this.lives.resume(member);
-    if (failed !== undefined) return { ok: false, text: `${record.id} は続きから動いていない。${failed}` };
-    return { ok: true, text: `${record.id} は${STATUS_WORD[record.status]}後だったので、続きから動かした。終わると知らせが届く` };
+    if (failed !== undefined) return { ok: false, text: `${record.id} は続きから再開できませんでした。${failed}` };
+    return { ok: true, text: `${record.id} は${STATUS_WORD[record.status]}後だったので、続きから再開しました。終わると知らせが届きます` };
   }
 }

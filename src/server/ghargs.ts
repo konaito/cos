@@ -32,7 +32,7 @@ export function readFlags(args: string[], valued: Record<string, string>, switch
     if (Object.hasOwn(valued, name)) {
       const value = at < 0 ? args[++i] : arg.slice(at + 1);
       if (value === undefined) return `${name} の値がありません`;
-      if (flags.values.has(valued[name]!)) return `${name} が2回あります`;
+      if (flags.values.has(valued[name]!)) return `${name} が2回指定されています`;
       flags.values.set(valued[name]!, value);
     } else if (at < 0 && Object.hasOwn(switched, name)) flags.switches.add(switched[name]!);
     else return `${arg} は付けないでください`;

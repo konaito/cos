@@ -1,7 +1,7 @@
 import { controlFile, readJson, serverFile, writeJson, type Control, type ServerStatus } from "./updatefiles.ts";
 
 // 更新のために止めたことを、持ち主の停止と見分ける印。
-export const PAUSED = new Error("サーバーの更新のために止めた");
+export const PAUSED = new Error("サーバーの更新のために停止しました");
 // 道具の区切りを待つ長さ。過ぎたら、動いている道具ごと止める。持ち主の文を待たせる長さの大半になる。
 const GRACE_MS = 30_000;
 

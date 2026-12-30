@@ -201,7 +201,7 @@ describe("読まれずに終わった文", () => {
     const { id } = manager.create();
     manager.send(id, "頼む");
     await manager.settled(id);
-    expect(of(manager.log(id).read(), "job_finished")[0]!.reply).toContain("届いていない文が1件");
+    expect(of(manager.log(id).read(), "job_finished")[0]!.reply).toContain("届いていないメッセージが1件");
   });
 });
 
@@ -211,22 +211,22 @@ describe("bot の始まりと終わりの失敗", () => {
   };
 
   test.each([
-    ["後片付け（記憶と worktree）", "後片付けに失敗した", "researcher"],
-    ["担当の片付け", "issue の担当の片付けに失敗した", "researcher"],
-    ["合格の控え", "合格の控えの記録に失敗した", "verifier"],
+    ["後片付け（記憶と worktree）", "後片付けに失敗しました", "researcher"],
+    ["担当の解除", "issue の担当の解除に失敗しました", "researcher"],
+    ["合格の記録", "合格の記録の保存に失敗しました", "verifier"],
   ])("%sが失敗しても、bot は終わって知らせが届く", async (what, words, bot) => {
     // CoS はワーカーを直に立てられないので、verifier はマネージャーが立てる。
     const first = bot === "verifier" ? "dev-manager" : bot;
     const { manager, config } = setup(async (request) => {
       if (request.bot === bot) {
-        if (what === "担当の片付け") request.claims!.botEnded = diskFull;
+        if (what === "担当の解除") request.claims!.botEnded = diskFull;
         return { text: "調べた" };
       }
       if (request.bot === "dev-manager") return void (await call(toolsOf(request), "start_bot", { bot, title: "検証", prompt: "検証" }));
       if (textsOf(request).includes("頼む")) await call(toolsOf(request), "start_bot", { bot: first, title: "調べる", prompt: "調べる" });
     });
     if (what === "後片付け（記憶と worktree）") floorOf(config).runs.end = async () => diskFull();
-    if (what === "合格の控え") floorOf(config).approvals.record = diskFull;
+    if (what === "合格の記録") floorOf(config).approvals.record = diskFull;
     const { id } = manager.create();
     manager.send(id, "頼む");
     await manager.settled(id);
@@ -248,7 +248,7 @@ describe("bot の始まりと終わりの失敗", () => {
     await manager.settled(id);
     const [finished] = of(manager.log(id).read(), "job_finished");
     expect(finished).toMatchObject({ status: "error" });
-    expect(finished!.reply).toContain("始められなかった");
+    expect(finished!.reply).toContain("起動できませんでした");
   });
 
   const breakSettings = (config: Config) => writeFileSync(config.settingsFile, "{");
@@ -290,7 +290,7 @@ describe("bot の始まりと終わりの失敗", () => {
     manager.send(id, "頼む");
     await manager.settled(id);
     expect(answers.map((answer) => answer.isError)).toEqual([true, true]);
-    for (const answer of answers) expect(answer.text).toContain("始められなかった");
+    for (const answer of answers) expect(answer.text).toContain("起動できませんでした");
   });
 
   test("終わり際に届いた指示で続きを始められないときは、前の報告と一緒にマネージャーへ知らせる", async () => {
@@ -318,7 +318,7 @@ describe("bot の始まりと終わりの失敗", () => {
     manager.send(id, "頼む");
     await manager.settled(id);
     expect(got).toHaveLength(1);
-    for (const words of [childId, "始められなかった", "直した", "届いていない文が1件"]) expect(got[0]).toContain(words);
+    for (const words of [childId, "起動できませんでした", "直した", "届いていないメッセージが1件"]) expect(got[0]).toContain(words);
   });
 
   test("CoS が立てた bot の続きを始められないときは、前の報告と一緒に CoS へ知らせる", async () => {
@@ -345,7 +345,7 @@ describe("bot の始まりと終わりの失敗", () => {
     manager.send(id, "頼む");
     await manager.settled(id);
     const last = got.join("\n");
-    for (const words of ["始められなかった", "調べた", "届いていない文が1件"]) expect(last).toContain(words);
+    for (const words of ["起動できませんでした", "調べた", "届いていないメッセージが1件"]) expect(last).toContain(words);
   });
 
   test("終わり際に届いた指示で続きを動かした bot は、動いている扱いのままになる", async () => {
@@ -369,7 +369,7 @@ describe("bot の始まりと終わりの失敗", () => {
     await manager.settled(id);
     await Bun.sleep(20);
     // 経過時間が付くのは、番が実際に動いているときだけ。
-    expect(listed).toContain("動いている（");
+    expect(listed).toContain("実行中（");
   });
 
   test("定義を読めず始められない bot は、動いているままにしない", async () => {
@@ -386,7 +386,7 @@ describe("bot の始まりと終わりの失敗", () => {
     await manager.settled(id);
     const [finished] = of(manager.log(id).read(), "job_finished");
     expect(finished).toMatchObject({ status: "error" });
-    expect(finished!.reply).toContain("始められなかった");
+    expect(finished!.reply).toContain("起動できませんでした");
   });
 
   test("ターン数の上限で止まった bot は、作った物を添えて知らせる", async () => {

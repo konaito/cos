@@ -116,7 +116,7 @@ export class BotLives {
           continue;
         }
         if (turnsLeft <= 0) {
-          cut("max_turns", "ターン数の上限に達した");
+          cut("max_turns", "ターン数の上限に達しました");
           break;
         }
         const result = await this.#oneTurn(member, life, rules, turnsLeft, pause);
@@ -137,7 +137,7 @@ export class BotLives {
     } catch (error) {
       if (error === PAUSED && !signal.aborted) paused = true;
       else if (!signal.aborted) cut("error", String(error));
-      else cut("aborted", "止められた");
+      else cut("aborted", "停止されました");
     }
     if (paused) this.#suspend(member, life, { ranMs: Math.max(0, this.journal.now() - life.startedAt), turnsLeft, text: ending.text });
     else await this.#retire(member, life, ending);
@@ -230,16 +230,16 @@ export class BotLives {
       try {
         await run();
       } catch (error) {
-        failures.push(`${what}に失敗した: ${String(error)}`);
+        failures.push(`${what}に失敗しました: ${String(error)}`);
       }
     };
-    await tidy("下の bot を止めるの", () => Promise.all(this.members.children(record.id).filter((child) => child.life).map((child) => this.stop(child, true))));
-    if (life.policy.is(record.bot, "verify")) await tidy("合格の控えの記録", () => this.#floor.approvals.record(ending.status === "done" ? ending.text : ending.text.replaceAll("判定", "途中")));
+    await tidy("配下の bot の停止", () => Promise.all(this.members.children(record.id).filter((child) => child.life).map((child) => this.stop(child, true))));
+    if (life.policy.is(record.bot, "verify")) await tidy("合格の記録の保存", () => this.#floor.approvals.record(ending.status === "done" ? ending.text : ending.text.replaceAll("判定", "途中")));
     await tidy("後片付け", () => this.#floor.runs.end(record.id));
-    await tidy("issue の担当の片付け", async () => {
+    await tidy("issue の担当の解除", async () => {
       life.claims.botEnded(record.id);
       const left = this.claims.ownedBy(record, life.claims) ? await life.claims.releaseAll() : [];
-      if (left.length > 0) this.journal.append({ kind: "text", text: `issue の担当を外せなかった: ${left.join("、")}。次にこの会話で bot を立てたときか、サーバーを立てたときに、もう一度外す`, jobId: record.id });
+      if (left.length > 0) this.journal.append({ kind: "text", text: `issue の担当を外せませんでした: ${left.join("、")}。次にこの会話で bot を起動したときか、サーバーを起動したときに、もう一度外します`, jobId: record.id });
     });
     const job = this.#finish(member, life, ending.status, finalReport(member, ending, failures));
     if (job && !member.quiet) this.#report(member, job);

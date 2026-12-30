@@ -91,7 +91,7 @@ describe("public のリポジトリに push させない", () => {
       },
       remotes("origin\tgit@github.com:alice/any.git (push)"),
     );
-    expect(reason).toContain("確かめられませんでした");
+    expect(reason).toContain("確認できませんでした");
   });
 
   test("push でないコマンドは調べない", async () => {
@@ -226,7 +226,7 @@ describe("Bash で定義とコードの置き場を指させない", () => {
       expect(await as(bot, prepares[0]!)).toBeUndefined();
       expect(await as(bot, `git -C ${repo} checkout main`)).toContain("形を直す");
     }
-    expect(await as("skill-publisher", prepares[0]!)).toContain("Bash ではこの場所を指さず");
+    expect(await as("skill-publisher", prepares[0]!)).toContain("Bash ではこの場所を指定せず");
   });
 
   test("hook は置き場を指す Bash を止め、指さない Bash は通す", async () => {

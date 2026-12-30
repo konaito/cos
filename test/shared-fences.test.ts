@@ -49,7 +49,7 @@ const reasonOf = async (...args: Parameters<typeof decisionOf>) => (await decisi
 
 // どれも、通信する前に決まる形にしてある。
 const STOPS: [string, string, object, string][] = [
-  ["検証前のマージ", "Bash", { command: MERGE }, "マージしません"],
+  ["検証前のマージ", "Bash", { command: MERGE }, "マージできません"],
   ["public のリポジトリの作成", "Bash", { command: "gh repo create alice/x --public" }, "--public"],
   ["CoS のリポジトリの API での書き換え", "Bash", { command: "gh api repos/alice/cos-app/contents/a -X PUT -f message=x" }, "alice/cos-app"],
   ["更新の置き場の読み", "Read", { file_path: join(updateDir(root), "approval.json") }, "更新の指示と状態"],
@@ -72,7 +72,7 @@ describe("設定を書いていない bot にも掛ける4つの柵", () => {
     for (const bot of BOTS) {
       const reason = await reasonOf(bot, tool, input);
       // マージできるのは dev-manager だけで、そこは合格の控えで止まる。
-      expect([bot, reason]).toEqual([bot, expect.stringContaining(label === "検証前のマージ" && bot === "dev-manager" ? "合格の控えがありません" : phrase)]);
+      expect([bot, reason]).toEqual([bot, expect.stringContaining(label === "検証前のマージ" && bot === "dev-manager" ? "合格の記録がありません" : phrase)]);
       expect(reason).toStartWith("CoS の決まりで止めました: ");
       expect(reason).toEndWith("報告してください");
     }
@@ -89,8 +89,8 @@ describe("設定を書いていない bot にも掛ける4つの柵", () => {
   });
 
   test("skill の中で agent_type が変わっても、セッションの bot の役で決める", async () => {
-    expect(await reasonOf("dev-manager", "Bash", { command: MERGE }, "general-purpose")).toContain("合格の控えがありません");
-    expect(await reasonOf("progress", "Bash", { command: MERGE }, "dev-manager")).toContain("progress はマージしません");
+    expect(await reasonOf("dev-manager", "Bash", { command: MERGE }, "general-purpose")).toContain("合格の記録がありません");
+    expect(await reasonOf("progress", "Bash", { command: MERGE }, "dev-manager")).toContain("progress はマージできません");
   });
 });
 
