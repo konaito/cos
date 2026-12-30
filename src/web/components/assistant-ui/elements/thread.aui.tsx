@@ -191,7 +191,7 @@ const Composer: FC<{ queue: ReactNode; actions: ReactNode }> = ({ queue, actions
     <ComposerPrimitive.Root className="aui-composer-root relative flex w-full flex-col">
       <div
         data-slot="aui_composer-shell"
-        className="border-border-subtle has-[textarea:focus-visible]:border-composer-focus flex w-full cursor-text flex-col gap-2 rounded-(--composer-radius) border bg-(--composer-bg) p-(--composer-padding) transition-[border-color]"
+        className="border-border-subtle has-[textarea:focus-visible]:border-field-focus flex w-full cursor-text flex-col gap-2 rounded-(--composer-radius) border bg-(--composer-bg) p-(--composer-padding) transition-[border-color]"
       >
         {queue}
         <div data-part="composer-images" className="flex flex-wrap gap-2 px-1 empty:hidden">
