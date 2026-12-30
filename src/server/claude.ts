@@ -70,7 +70,7 @@ export function currentPolicy(config: Config): Policy {
 }
 
 const requireKeyWall = (active: () => boolean): HookCallback => async (input) =>
-  input.hook_event_name !== "PreToolUse" || active() ? {} : denyFinal("署名の鍵の置き場を閉じる包みが効いていると確かめられないので、Bash は動かさない");
+  input.hook_event_name !== "PreToolUse" || active() ? {} : denyFinal("署名の鍵の保存先を閉じる仕組みが有効だと確認できないので、Bash は実行できません");
 
 export function sessionOptions(config: Config, launcher: string | undefined, { bot, id, policy, claims, desk, rules, maxTurns, chosen, byOwner }: Who): Options {
   const world = realWorld(config);
@@ -123,7 +123,7 @@ export function sessionOptions(config: Config, launcher: string | undefined, { b
   // 知らせだけで始まった返事の CoS には、許可待ちを出さずに断る。hook は並べて動くので、gateTools が断るだけでは待たされる。
   const releaseByOwner: HookCallback = async (input, toolUseId, options) =>
     entrance && !byOwner?.() && input.hook_event_name === "PreToolUse" && releaseKind(input.tool_name, input.tool_input)
-      ? denyFinal("この返事は bot の知らせだけで始まったので、公開、削除、本番反映は動かせない")
+      ? denyFinal("この返事は bot の知らせだけで始まったので、公開、削除、本番反映はできません")
       : release(input, toolUseId, options);
   // どの bot にも掛ける3つの止め。researcher の読むだけは access.ts の門が見る。
   const stops: NonNullable<Options["hooks"]>["PreToolUse"] = [
@@ -197,7 +197,7 @@ export async function runTurn(config: Config, request: TurnRequest, { ask = quer
     return {
       continue: false,
       stopReason: PAUSED.message,
-      hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: `${PAUSED.message}ので、この操作はまだ動かしていない。続きを始める知らせが届いたら、もう一度行ってよい` },
+      hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: `${PAUSED.message}。この操作はまだ実行していません。続きを始める知らせが届いたら、もう一度実行してかまいません` },
     };
   };
   const takeMore: HookCallback = async () => {

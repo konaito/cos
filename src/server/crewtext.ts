@@ -10,13 +10,13 @@ const LISTED_ENDED = 10;
 const NOTICE_LIMIT = 24_000;
 
 export const STATUS_WORD: Record<RunStatus | "running", string> = {
-  running: "動いている",
+  running: "実行中",
   done: "終わった",
   error: "エラーで停止した",
   usage_limit: "利用上限で停止した",
   timeout: "時間切れで停止した",
   max_turns: "ターン数の上限で停止した",
-  aborted: "止められた",
+  aborted: "停止された",
 };
 
 const elapsed = (ms: number) => (ms < 60_000 ? `${Math.round(ms / 1000)}秒` : `${Math.floor(ms / 60_000)}分${Math.round((ms % 60_000) / 1000)}秒`);
@@ -44,7 +44,7 @@ export function commandText(commands: FinishedCommand[]): string {
 
 export function stillRunningText(members: Members, parentId: string | undefined): string {
   const live = members.children(parentId).filter((member) => member.life);
-  return live.length === 0 ? "ほかに動いている bot はいない。" : `まだ動いている bot: ${live.map(({ record }) => `${record.bot}「${record.title}」 id=${record.id}`).join("、")}`;
+  return live.length === 0 ? "ほかに実行中の bot はいません。" : `まだ実行中の bot: ${live.map(({ record }) => `${record.bot}「${record.title}」 id=${record.id}`).join("、")}`;
 }
 
 // now は、スリープを除く時計（awake.ts）の時刻。
@@ -52,10 +52,10 @@ export function listingText(members: Members, parentId: string | undefined, now:
   const all = members.children(parentId);
   const ended = all.filter((member) => !member.life).slice(-LISTED_ENDED);
   const own = all.filter((member) => member.life || ended.includes(member));
-  if (own.length === 0) return "立てた bot はいない";
+  if (own.length === 0) return "起動した bot はいません";
   const describe = (member: Member, indent: string): string => {
     const { record, life } = member;
-    const state = life ? `${member.waitingForSlot ? "空きを待っている" : STATUS_WORD.running}（${elapsed(Math.max(0, now - life.startedAt))}）` : STATUS_WORD[record.status];
+    const state = life ? `${member.waitingForSlot ? "空き待ち" : STATUS_WORD.running}（${elapsed(Math.max(0, now - life.startedAt))}）` : STATUS_WORD[record.status];
     const doing = life && member.doing !== "" ? `。直近: ${member.doing}` : "";
     return [`${indent}- ${record.bot}「${record.title}」 id=${record.id}: ${state}${doing}`, ...members.children(record.id).map((child) => describe(child, `${indent}  `))].join("\n");
   };
@@ -66,16 +66,16 @@ export function listingText(members: Members, parentId: string | undefined, now:
 export const RESUME_TEXT = `${NOTICE_HEAD}サーバーの更新のために、途中で止めた。更新は終わり、同じ会話の続きから動いている。新しい依頼ではない。止まった所から仕事を続ける。更新のために動かせなかった操作は、もう一度行ってよい。最後の操作の結果が無いか途中で切れているときは、いまの状態（ファイル、git、PR など）を見て、済んでいない分だけをやり直す。`;
 
 const madeLines = (made: string[]) => made.map((item) => `- 作った物: ${item}`);
-const unreadText = (count: number) => `読む前に終わったので、届いていない文が${count}件ある`;
+const unreadText = (count: number) => `読む前に終わったので、届いていないメッセージが${count}件あります`;
 
 export function interruptedReport(member: Member | undefined): string {
-  const unread = member?.inbox.length ? [`届いていない文が${member.inbox.length}件ある。tell_bot で続きを頼むと一緒に届く。`] : [];
-  return ["サーバーが止まったので、途中で終わった。CoS に続きを頼める。持ち主に頼まれるまで、続きは動かさない。", ...unread, ...madeLines(member?.record.made ?? [])].join("\n");
+  const unread = member?.inbox.length ? [`届いていないメッセージが${member.inbox.length}件あります。tell_bot で続きを依頼すると一緒に届きます。`] : [];
+  return ["サーバーが停止したので、途中で終わりました。CoS に続きを依頼できます。持ち主から依頼があるまで、続きは実行しないでください。", ...unread, ...madeLines(member?.record.made ?? [])].join("\n");
 }
 
 // 始められなかった bot の報告。終わり際の指示で始め直すときは、前の報告（earlier）と、届かなかった数も残す。
 export function notStartedReport(member: Member, error: unknown, earlier: string | undefined): string {
-  return [earlier, `bot を始められなかった: ${String(error)}`, earlier === undefined ? "" : unreadText(member.inbox.length)].filter(Boolean).join("\n\n");
+  return [earlier, `bot を起動できませんでした: ${String(error)}`, earlier === undefined ? "" : unreadText(member.inbox.length)].filter(Boolean).join("\n\n");
 }
 
 // どう終わったか。text は、bot が最後に書いた文。

@@ -31,15 +31,15 @@ export function missingHeadings(instructions: string): string[] {
 }
 
 function newBotViolation(bot: NewBot, agentsDir: string): string | undefined {
-  if (!NAME.test(bot.name)) return "名前は英小文字で始め、英小文字、数字、ハイフンだけにする";
-  if (/[\r\n]/.test(bot.description) || bot.description.trim() === "" || bot.description.length > 500) return "説明は1行、500字まで";
-  if (bot.instructions.trim() === "" || bot.instructions.length > 8000) return "指示は8000字まで";
+  if (!NAME.test(bot.name)) return "名前は英小文字で始め、英小文字、数字、ハイフンだけにしてください";
+  if (/[\r\n]/.test(bot.description) || bot.description.trim() === "" || bot.description.length > 500) return "説明は1行、500字までです";
+  if (bot.instructions.trim() === "" || bot.instructions.length > 8000) return "指示は8000字までです";
   const missing = missingHeadings(bot.instructions);
-  if (missing.length > 0) return `指示に、中身のある見出しが足りない: ${missing.map((heading) => `## ${heading}`).join("、")}`;
+  if (missing.length > 0) return `指示に、中身のある見出しが足りません: ${missing.map((heading) => `## ${heading}`).join("、")}`;
   const same = readAgents(agentsDir).find((agent) => agent.name.toLowerCase() === bot.name || agent.file.replace(/^.*\//, "").toLowerCase() === `${bot.name}.md`);
-  if (same) return `${bot.name} は既にある（${same.file}）。この道では、上書きも削除もできない。直すのは、標準の bot なら CoS 自身のリポジトリの PR、足した bot の定義は、動いている CoS が使う定義なので、どの bot も書き換えない`;
+  if (same) return `${bot.name} はすでにあります（${same.file}）。このツールでは、上書きも削除もできません。標準の bot は、CoS 自身のリポジトリの PR で直してください。追加した bot の定義は実行中の CoS が使うため、どの bot も書き換えられません`;
   const parsed = parseAgentFile(definitionOf(bot), `${LOCAL_DIR}/${bot.name}.md`);
-  return parsed.loadable && parsed.name === bot.name && parsed.extras.length === 0 ? undefined : (parsed.skipReason ?? "定義の形が違う");
+  return parsed.loadable && parsed.name === bot.name && parsed.extras.length === 0 ? undefined : (parsed.skipReason ?? "定義の形式が違います");
 }
 
 // local/ の履歴を、remote の無い手元の git に残す。--git-dir で指さないと、外側の CoS の repo に入る。
@@ -56,21 +56,21 @@ export function recordLocal(agentsDir: string, message: string): "recorded" | "u
 
 export function addBot(bot: NewBot, config: Pick<Config, "agentsDir" | "settingsFile">): { ok: boolean; text: string } {
   const reason = newBotViolation(bot, config.agentsDir);
-  if (reason) return { ok: false, text: `足していない。${reason}` };
+  if (reason) return { ok: false, text: `追加しませんでした。${reason}` };
   const dir = join(config.agentsDir, LOCAL_DIR);
   mkdirSync(dir, { recursive: true });
-  if (lstatSync(dir).isSymbolicLink()) return { ok: false, text: `足していない。${dir} がリンクになっている` };
+  if (lstatSync(dir).isSymbolicLink()) return { ok: false, text: `追加しませんでした。${dir} がリンクになっています` };
   recordLocal(config.agentsDir, "手で変えた分");
   const file = join(dir, `${bot.name}.md`);
   writeFileSync(file, definitionOf(bot), { flag: "wx" });
   const kept = recordLocal(config.agentsDir, `${bot.name} を足す`);
-  return { ok: true, text: `足した: ${file}。start_bot ですぐ立てて試せる。定義は、動いている CoS が使うので、bot は書き換えないし消さない。Claude Code でできることは全部できる。設定を書き足す必要は無い。${kept === "no-git" ? "git が無いので履歴は残していない。" : ""}` };
+  return { ok: true, text: `追加しました: ${file}。start_bot ですぐ起動して試せます。定義は実行中の CoS が使うため、bot は書き換えも削除もできません。Claude Code でできることはすべてできます。設定を書き足す必要はありません。${kept === "no-git" ? "git が無いので履歴は残していません。" : ""}` };
 }
 
 export function addBotTool(config: Config) {
   let added = 0;
   return tool("add_bot", "新しい bot の定義を足す。足した bot は start_bot ですぐ立てられる。既にある bot の上書きと削除はできない", shape, async (bot) => {
-    const result = added >= MAX_PER_RUN ? { ok: false, text: `足していない。1回の番で足せるのは${MAX_PER_RUN}体まで` } : addBot(bot, config);
+    const result = added >= MAX_PER_RUN ? { ok: false, text: `追加しませんでした。1回の実行で追加できるのは${MAX_PER_RUN}体までです` } : addBot(bot, config);
     if (result.ok) added++;
     return { content: [{ type: "text" as const, text: result.text }], isError: !result.ok };
   });

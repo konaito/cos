@@ -87,7 +87,7 @@ export async function publicPushViolation(
     try {
       found = await visibility(repo);
     } catch (error) {
-      return `push 先の ${repo} の公開範囲を確かめられませんでした（${String(error)}）`;
+      return `push 先の ${repo} の公開範囲を確認できませんでした（${String(error)}）`;
     }
     if (found === "PUBLIC" || found === "INTERNAL") return `push 先の ${repo} は ${found} のリポジトリです`;
   }

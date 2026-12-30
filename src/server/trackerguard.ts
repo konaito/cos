@@ -48,27 +48,27 @@ function readTracker(command: string, bot: string | undefined, verbs: ReadonlySe
   const running = runsTracker(command, tracker);
   if (running === 0) return { kind: "none" };
   const denied = (reason: string): TrackerCall => ({ kind: "denied", reason });
-  if (verbs.size === 0) return denied(`${bot ?? "この bot"} は担当の台帳（${tracker.script}）を使わない`);
+  if (verbs.size === 0) return denied(`${bot ?? "この bot"} は担当の台帳（${tracker.script}）を使えません`);
 
   const parsed = parseSimpleCommands(command);
-  if ("unreadable" in parsed) return denied(`台帳のコマンドに${parsed.unreadable}がある。変数や置換の無い形で打つ`);
+  if ("unreadable" in parsed) return denied(`台帳のコマンドに${parsed.unreadable}があります。変数や置換のない形で実行してください`);
   const calls = parsed.segments.filter(([name, script]) => name === "bun" && script === tracker.script);
-  if (calls.length !== running) return denied(`台帳は bun ${tracker.script} <コマンド> の形で打つ`);
+  if (calls.length !== running) return denied(`台帳のコマンドは bun ${tracker.script} <コマンド> の形で実行してください`);
   for (const [, , verb = ""] of calls) {
-    if (!verbs.has(verb)) return denied(`${bot} が使える台帳のコマンドは ${[...verbs].join("、")} だけ（${verb || "コマンド無し"} は使えない）`);
+    if (!verbs.has(verb)) return denied(`${bot} が使える台帳のコマンドは ${[...verbs].join("、")} だけです（${verb || "コマンド無し"} は使えません）`);
   }
   const [, , verb = "", ...args] = calls[0]!;
   if (calls.every((call) => tracker.reads.includes(call[2]!))) return { kind: "read" };
 
   const form = calls.some((call) => call[2] === "claim") ? forms.claim : forms.note;
-  if (parsed.segments.length !== 1) return denied(`担当と記録は、単独のコマンドで打つ（形を直す: ${form}）`);
+  if (parsed.segments.length !== 1) return denied(`担当と記録は、単独のコマンドで実行してください（形を直す: ${form}）`);
   const [ref = "", ...rest] = args;
   const match = /^([\w-]+\/[\w.-]+)#([1-9]\d*)$/.exec(ref);
-  if (!match || ownedName(match[1]!, world.github) === undefined || rest.some((arg) => arg.startsWith("-"))) return denied(`${verb} の形が違う（形を直す: ${form}）`);
+  if (!match || ownedName(match[1]!, world.github) === undefined || rest.some((arg) => arg.startsWith("-"))) return denied(`${verb} の形が違います（形を直す: ${form}）`);
   const target = { repo: match[1]!, number: Number(match[2]) };
-  if (verb === "claim") return rest.length === 0 ? { kind: "claim", ...target } : denied(`claim の形が違う（形を直す: ${form}）`);
+  if (verb === "claim") return rest.length === 0 ? { kind: "claim", ...target } : denied(`claim の形が違います（形を直す: ${form}）`);
   const text = rest.join(" ").trim();
-  return text === "" ? denied(`記録の文が無い（形を直す: ${form}）`) : { kind: "note", text, ...target };
+  return text === "" ? denied(`記録の文がありません（形を直す: ${form}）`) : { kind: "note", text, ...target };
 }
 
 // gh で付けた担当は台帳の控えに載らず、1通が終わっても外れない。
@@ -84,7 +84,7 @@ async function targetViolation(call: Target & { text?: string }, world: World): 
   if (typeof facts === "string") return facts;
   if (call.text === undefined || facts.visibility === "PRIVATE") return undefined;
   const leak = await publicLeak([], call.text, world);
-  return leak ? `${call.repo} は public です。記録の文を確かめたところ、${leak}` : undefined;
+  return leak ? `${call.repo} は public です。記録の文を確認したところ、${leak}` : undefined;
 }
 
 // 柵の無い bot には何も止めない。担当だけは、1通が終わったら外せるように、決まった形ならサーバーが取る。ほかの形はそのまま動く。
@@ -98,8 +98,8 @@ export function serveClaims(tracker: Tracker | undefined, claims: Claims | undef
     if (name !== "bun" || script !== tracker.script || verb !== "claim" || !match || rest.length > 0) return {};
     const { code, text } = await claims.claim(match[1]!, Number(match[2]), input.agent_id ?? self);
     if (code === 0) return showInstead(input.tool_input as object, text);
-    const what = code === ALREADY_TAKEN ? "この issue の仕事には触らず、担当がいたと報告して終える" : "担当を取れないまま着手しない";
-    return showInstead(input.tool_input as object, `担当を取れなかった。${what}\n${text.slice(0, 300)}`);
+    const what = code === ALREADY_TAKEN ? "この issue の仕事には触らず、すでに担当者がいると報告して終えてください" : "担当を取れないまま着手しないでください";
+    return showInstead(input.tool_input as object, `担当を取れませんでした。${what}\n${text.slice(0, 300)}`);
   };
 }
 
@@ -108,7 +108,7 @@ export function guardTracker(policy: Policy, tracker: Tracker | undefined, claim
     if (input.hook_event_name !== "PreToolUse" || input.tool_name !== "Bash" || tracker === undefined) return {};
     const command = commandOf(input.tool_input);
     try {
-      if (policy.is(input.agent_type, "implement") && assignsByHand(command)) return denyFixable(`issue の担当は gh で付け外ししない。取るのは ${trackerForms(tracker, world.github.owner).claim}（形を直す）。外すのはサーバーがする`);
+      if (policy.is(input.agent_type, "implement") && assignsByHand(command)) return denyFixable(`issue の担当は gh で付け外ししないでください。取るには ${trackerForms(tracker, world.github.owner).claim} を使ってください（形を直す）。外すのはサーバーが行います`);
       const call = readTracker(command, input.agent_type, verbsOf(policy.of(input.agent_type).tracker, tracker), tracker, world);
       if (call.kind === "denied") return denyFixable(call.reason);
       if (call.kind === "none" || call.kind === "read") return {};
@@ -116,14 +116,14 @@ export function guardTracker(policy: Policy, tracker: Tracker | undefined, claim
       if (reason) return denyFixable(reason);
       if (call.kind === "note") return {};
 
-      if (!claims) return denyFixable("担当を控える所が無いので、担当を取れない");
+      if (!claims) return denyFixable("担当を記録する仕組みがないので、担当を取れません");
       const { code, text } = await claims.claim(call.repo, call.number, input.agent_id ?? self);
-      if (code === ALREADY_TAKEN) return denyFixable(`${text}。この issue の仕事には触らず、担当がいたと報告して終える`);
-      if (code !== 0) return denyFixable(`担当を取れなかった（${text.slice(0, 300)}）。担当を取れないまま着手しない`);
+      if (code === ALREADY_TAKEN) return denyFixable(`${text}。この issue の仕事には触らず、すでに担当者がいると報告して終えてください`);
+      if (code !== 0) return denyFixable(`担当を取れませんでした（${text.slice(0, 300)}）。担当を取れないまま着手しないでください`);
       // 担当はここでサーバーが取り終えている。bot のシェルでもう一度取ると、止めた後に走り残って付け直すことがある。
       return showInstead(input.tool_input as object, text);
     } catch (error) {
-      return denyFixable(`台帳のコマンドを通してよいかを確かめられなかった（${String(error).slice(0, 200)}）`);
+      return denyFixable(`台帳のコマンドを実行してよいか確認できませんでした（${String(error).slice(0, 200)}）`);
     }
   };
 }

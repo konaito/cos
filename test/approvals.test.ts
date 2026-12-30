@@ -115,7 +115,7 @@ describe("書き込み", () => {
       expect(approvals.head("alice/closed", 3)).toBe(HEAD);
       approvals.record(`判定: 不合格 alice/closed#3 ${HEAD}`);
       expect(approvals.head("alice/closed", 3)).toBeUndefined();
-      expect(approvals.problem).toContain("合格の控え");
+      expect(approvals.problem).toContain("合格の記録");
       expect(headAfterRestart(dir)).toBeUndefined();
     } finally {
       flag("nouchg");

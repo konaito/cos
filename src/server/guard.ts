@@ -79,16 +79,16 @@ export function denyAgentsDirWrites(policy: Policy, places: Places, confines: (c
       const found = findPathFromLocation(command, input.cwd, (path) => isProtected(path, places));
       const guessed = found !== undefined && !found.certain && onlyFromCwd(command, input.cwd, (path) => isProtected(path, places), (path) => isInstruction(path, places));
       const hit = guessed && confines(command) ? undefined : found?.path;
-      if (hit !== undefined && !isInside(agentsRoot, hit, "/")) return deny(`${hit} は CoS の設定、記録、指示の置き場。bot は Bash でここを指さない`);
+      if (hit !== undefined && !isInside(agentsRoot, hit, "/")) return deny(`${hit} は CoS の設定、記録、指示の保存先です。bot は Bash でここを指定できません`);
       if (hit === undefined && !mentionsPath(command, agentsRoot)) return {};
       if (access === "implement" || access === "verify") {
         if (onlyPreparesWorktree(command, agentsRoot)) return {};
-        return deny(`${agentsRoot} は bot の定義とサーバーのコードがある本体の checkout。Bash でここを指してよいのは、読むコマンドと、git -C ${agentsRoot} fetch origin、git -C ${agentsRoot} worktree add -b <ブランチ> ${agentsRoot}.wt/<名前> origin/main（検証は --detach <パス> <SHA>）だけ。cd で入らず、変数を使わず、ほかの操作とつながずに打つ（形を直す）。書き換えは worktree の中でする`);
+        return deny(`${agentsRoot} は bot の定義とサーバーのコードがある本体の checkout です。Bash でここを指定してよいのは、読むコマンドと、git -C ${agentsRoot} fetch origin、git -C ${agentsRoot} worktree add -b <ブランチ> ${agentsRoot}.wt/<名前> origin/main（検証は --detach <パス> <SHA>）だけです。cd で入らず、変数を使わず、ほかの操作とつなげずに実行してください（形を直す）。書き換えは worktree の中で行ってください`);
       }
-      return deny(`${agentsRoot} は bot の定義とサーバーのコードがある場所。bot はここを書き換えない。Bash ではこの場所を指さず、読むなら Read を使う`);
+      return deny(`${agentsRoot} は bot の定義とサーバーのコードがある場所です。bot はここを書き換えられません。Bash ではこの場所を指定せず、読むなら Read を使ってください`);
     }
     const target = writeTarget(input.tool_input);
     if (!/^(Write|Edit|NotebookEdit)$/.test(input.tool_name) || target === "" || !isProtected(isAbsolute(target) ? target : resolve(input.cwd, target), places)) return {};
-    return deny(`${target} は bot の定義、サーバーのコード、CoS の設定がある場所。bot はここを書き換えない`);
+    return deny(`${target} は bot の定義、サーバーのコード、CoS の設定がある場所です。bot はここを書き換えられません`);
   };
 }

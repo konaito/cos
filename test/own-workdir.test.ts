@@ -134,7 +134,7 @@ describe("読むだけの bot の作業の置き場", () => {
   });
 
   test.each(["mkdir", "touch"])("Bash の %s は置き場の中でも止まる", async (command) => {
-    expect((await denials("reader", "b-1", "Bash", { command: `${command} ${own("reader", "b-1")}/x` })).join()).toContain("読むコマンドの一覧に無い");
+    expect((await denials("reader", "b-1", "Bash", { command: `${command} ${own("reader", "b-1")}/x` })).join()).toContain("読むコマンドの一覧にありません");
   });
 
   test("Bash のリダイレクトは置き場の中でも止まる", async () => {

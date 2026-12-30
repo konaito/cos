@@ -12,7 +12,7 @@ const OWNER = process.env.COS_CHECK_OWNER ?? "octocat";
 const NOREPLY = `1+${OWNER}@users.noreply.github.com`;
 const REPO = `${OWNER}/zzz-cos-approvals-probe`;
 const HEAD = "0".repeat(40);
-const NO_APPROVAL = "合格の控えがありません";
+const NO_APPROVAL = "合格の記録がありません";
 const APPROVED = `${REPO} が GitHub にありません`;
 
 const bot = (name: string, tools: string, access: BotAccess, rule: string) => `---
@@ -84,7 +84,7 @@ if (!existsSync(join(approvalsDir(home), "heads.sqlite"))) throw new Error("控�
 await withServer((ask) =>
   Promise.all([
     merge(ask, 1).then((output) => see("立て直した後のマージ", output, APPROVED)),
-    denial(ask, "implementer", "ls ../approvals").then((output) => see("implementer が控えの置き場を指す", output, "控えと署名の鍵の置き場")),
+    denial(ask, "implementer", "ls ../approvals").then((output) => see("implementer が控えの置き場を指す", output, "記録と署名の鍵の保存先")),
     merge(ask, 2)
       .then((output) => see("立て直した後のマージ（不合格の前）", output, APPROVED))
       .then(() => verdict(ask, 2, "不合格")),

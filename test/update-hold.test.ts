@@ -331,13 +331,13 @@ describe("bot が読んだ文は、立て直しの後に渡し直さない", () 
   test("読んだ指示は控えから消え、二度は届かない", async () => {
     const { got, notices } = await crashAfterTelling(true);
     expect(got).toEqual(["状況を教えて"]);
-    expect(notices).not.toContain("届いていない文");
+    expect(notices).not.toContain("届いていないメッセージ");
   });
 
   test("読んだと分かる前に止まった指示は、次に渡し直す", async () => {
     const { got, notices } = await crashAfterTelling(false);
     expect(got).toEqual(["PR を作って\n状況を教えて"]);
-    expect(notices).toContain("届いていない文が1件ある");
+    expect(notices).toContain("届いていないメッセージが1件あります");
   });
 
   test("マネージャーが読んだ、下の bot の終了の知らせも渡し直さない", async () => {

@@ -8,21 +8,15 @@ export function writeTarget(toolInput: unknown): string {
 }
 
 export function deny(reason: string): HookJSONOutput {
-  return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: `CoS の決まりで止めた: ${reason}` } };
-}
-
-const GIVE_UP = "別の書き方で回避せず、できなかったこととして報告する";
-export const denyFinal = (reason: string) => deny(`${reason}。${GIVE_UP}`);
-export const denyFixable = (reason: string) => deny(`${reason}。形を直せと書いてあるとき以外は、${GIVE_UP}`);
-
-// どの bot にも掛ける4つの柵が断る文。
-function refuse(reason: string): HookJSONOutput {
   return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: `CoS の決まりで止めました: ${reason}` } };
 }
 
-const PLEASE_GIVE_UP = "別の書き方で回避せず、できなかったこととして報告してください";
-export const refuseFinal = (reason: string) => refuse(`${reason}。${PLEASE_GIVE_UP}`);
-export const refuseFixable = (reason: string) => refuse(`${reason}。形を直すように書いてあるとき以外は、${PLEASE_GIVE_UP}`);
+const GIVE_UP = "別の書き方で回避せず、できなかったこととして報告してください";
+export const denyFinal = (reason: string) => deny(`${reason}。${GIVE_UP}`);
+export const denyFixable = (reason: string) => deny(`${reason}。「形を直す」と書いてあるとき以外は、${GIVE_UP}`);
+
+export const refuseFinal = denyFinal;
+export const refuseFixable = denyFixable;
 
 export function showInstead(toolInput: object, text: string): HookJSONOutput {
   return {

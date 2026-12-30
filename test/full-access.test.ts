@@ -114,7 +114,7 @@ describe("柵の無い bot の担当", () => {
   test("担当がいるときは、止めずに、いたことを見せる", async () => {
     const output = await serve(2).ask(claim);
     expect(output?.permissionDecision).toBe("allow");
-    expect(output?.updatedInput?.command).toContain("担当を取れなかった");
+    expect(output?.updatedInput?.command).toContain("担当を取れませんでした");
   });
 
   test.each(["ls", `${claim} --session x`, `cd /tmp && ${claim}`, `bun ${tracker.script} note alice/open#3 x`])("ほかの形は、そのまま動く: %s", async (command) => {

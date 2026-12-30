@@ -178,7 +178,7 @@ export function SettingsPage() {
             <h2 className="text-base font-semibold">bot の権限（見るだけ）</h2>
             <p className="text-muted-foreground text-xs">{APPLIES.next}。</p>
             <p className="text-muted-foreground text-xs" data-part="shared-stops">
-              権限の設定の書き換え、公開や削除などの許可、検証前のマージ、public への push、更新の置き場、持ち主でない人の文の止めは、どの bot にも掛かります。
+              権限の設定の書き換え、公開や削除などの許可、検証前のマージ、public への push、更新の保存先、持ち主でない人の文の止めは、どの bot にも掛かります。
             </p>
             <ul className="divide-y border-t">
               {view.bots.map((bot) => (

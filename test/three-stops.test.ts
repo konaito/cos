@@ -108,7 +108,7 @@ describe("権限の設定と署名の鍵（柵の無い bot）", () => {
     `cd ${worktree} && git checkout -b x && git reset --hard origin/main && git add -A && git commit -m "${conf} を直す" && git push -u origin x`,
     `gh pr create -R a/b --title t --body "${conf} の話"`,
   ])("止めは通し、GitHub への書き込みの柵で止まる: %s", async (command) =>
-    expect((await through("implementer", "Bash", { command }))?.permissionDecisionReason).toContain("github.owner と github.commitEmail が無い"));
+    expect((await through("implementer", "Bash", { command }))?.permissionDecisionReason).toContain("github.owner と github.commitEmail がない"));
 
   test("Write と Edit は、権限の項目を変える形だけ止める", async () => {
     const write = (content: object | string) => denied("progress", "Write", { file_path: conf, content: typeof content === "string" ? content : JSON.stringify(content) });

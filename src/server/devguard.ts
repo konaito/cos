@@ -21,28 +21,28 @@ function gitViolation(args: string[], role: Role): string | undefined {
   while (i < args.length && args[i]!.startsWith("-")) i += args[i] === "-C" || args[i] === "-c" ? 2 : 1;
   const sub = args[i];
   const rest = args.slice(i + 1);
-  if (role === "verify" && ["push", "commit", "merge", "rebase", "reset", "clean", "stash"].includes(sub ?? "")) return `検証する bot は git ${sub} をしない`;
+  if (role === "verify" && ["push", "commit", "merge", "rebase", "reset", "clean", "stash"].includes(sub ?? "")) return `検証する bot は git ${sub} を実行できません`;
   // 持ち主が頼んだ削除は、実装する bot がする。git が断る物（未コミットの変更、未マージのコミット）は押し切らせない。
   const forced = rest.some((arg) => /^(-[a-zA-Z]*f|--f)/.test(arg));
   if (sub === "worktree" && rest[0] === "remove") {
-    if (role === "verify") return "worktree を消さない";
-    if (forced) return "worktree を --force で消さない";
-    if (rest.some((arg) => verifyWorktreeOf(basename(arg)) !== undefined)) return "検証の worktree は消さない。サーバーが片付ける";
+    if (role === "verify") return "worktree を削除しないでください";
+    if (forced) return "worktree を --force で削除しないでください";
+    if (rest.some((arg) => verifyWorktreeOf(basename(arg)) !== undefined)) return "検証用の worktree は削除しないでください。サーバーが片付けます";
   }
   if (sub === "branch" && rest.some((arg) => /^(-[a-zA-Z]*[dD]|--delete)/.test(arg))) {
-    if (role === "verify") return "ブランチを消さない";
-    if (forced || rest.some((arg) => /^-[a-zA-Z]*D/.test(arg))) return "ブランチを -D や --force で消さない";
+    if (role === "verify") return "ブランチを削除しないでください";
+    if (forced || rest.some((arg) => /^-[a-zA-Z]*D/.test(arg))) return "ブランチを -D や --force で削除しないでください";
   }
   if (sub !== "push") return undefined;
   const flags = rest.filter((arg) => arg.startsWith("-"));
   const [remote, ...refs] = rest.filter((arg) => !arg.startsWith("-"));
   const odd = flags.find((flag) => !/^(-u|--set-upstream|-q|--quiet|-v|--verbose|-n|--dry-run|--porcelain)$/.test(flag));
-  if (odd) return `git push に ${odd} を付けない`;
-  if (remote === undefined || refs.length === 0) return "git push は、送るブランチの名前を書いた形（git push -u origin <ブランチ>）だけにする";
+  if (odd) return `git push に ${odd} を付けないでください`;
+  if (remote === undefined || refs.length === 0) return "git push は、push するブランチの名前を書いた形（git push -u origin <ブランチ>）だけにしてください";
   for (const ref of refs) {
-    if (ref.startsWith("+")) return "強制の push をしない";
-    if (!/^[\w./-]+$/.test(ref) || ref === "HEAD") return `push 先のブランチを ${ref} から読めない。ブランチの名前をそのまま書く`;
-    if (PROTECTED.test(ref)) return `${ref} へ直接 push しない`;
+    if (ref.startsWith("+")) return "強制 push をしないでください";
+    if (!/^[\w./-]+$/.test(ref) || ref === "HEAD") return `push 先のブランチを ${ref} から読み取れません。ブランチの名前をそのまま書いてください`;
+    if (PROTECTED.test(ref)) return `${ref} へ直接 push しないでください`;
   }
   return undefined;
 }
@@ -79,7 +79,7 @@ function runsWholeVerification(command: string): boolean {
 
 export function devViolation(command: string, role: Role): string | undefined {
   if (role === "implement" && runsWholeVerification(command)) {
-    return "実装する bot は、検証の台本を全部流す指定（all）を使わない。SKILL.md にある機能の一覧から、変更に関係する機能の名前だけを渡して流す。全部を流すのは、検証する bot が PR ごとに1回まで";
+    return "実装する bot は、検証用スクリプトをすべて実行する指定（all）を使えません。SKILL.md にある機能の一覧から、変更に関係する機能の名前だけを渡して実行してください。すべてを実行してよいのは、検証する bot が PR ごとに1回までです";
   }
   for (const [path = "", ...args] of looseCommands(command)) {
     const name = programOf(path);
@@ -91,7 +91,7 @@ export function devViolation(command: string, role: Role): string | undefined {
       const reason = checkGh(args);
       if (reason) return reason;
     } else if (!TEXT_COMMANDS.has(name) && args.some((arg) => /^(deploy|publish)(:|$)/.test(arg))) {
-      return `${name} でのデプロイや公開をしない`;
+      return `${name} でのデプロイや公開をしないでください`;
     }
   }
   return undefined;
@@ -104,7 +104,7 @@ function verifyWorktreeViolation(command: string, id: string | undefined): strin
     if (basename(name) !== "git" || at < 0 || args[at + 1] !== "add") continue;
     const path = args.slice(at + 2).find((arg) => !arg.startsWith("-")) ?? "";
     if (id === undefined || verifyWorktreeOf(basename(path)) !== id || !dirname(path).endsWith(".wt")) {
-      return `検証の worktree は <repo>.wt/${verifyWorktreeName("<番号>", id ?? "<呼び出しのID>")} に --detach で作る（形を直す）`;
+      return `検証用の worktree は <repo>.wt/${verifyWorktreeName("<番号>", id ?? "<呼び出しのID>")} に --detach で作成してください（形を直す）`;
     }
   }
   return undefined;
@@ -130,10 +130,10 @@ export function denyDevWorker(policy: Policy, space: string, projectsDir: string
       // 新しい repo を作る条件は authority.ts の hook が見る。
       if (role !== "implement" || !singleGh(command, "repo", "create")) reason = devViolation(command, role);
       if (role === "verify") reason ??= verifyWorktreeViolation(command, input.agent_id ?? self);
-    } else if (role === "verify") reason = "検証する bot はファイルを書き換えない";
+    } else if (role === "verify") reason = "検証する bot はファイルを書き換えられません";
     else {
       const target = writeTarget(input.tool_input);
-      if (!writableByWorker(target, input.cwd, space, projectsDir)) reason = `${target} は worktree（${projectsDir}/<repo>.wt/<名前>/）の外`;
+      if (!writableByWorker(target, input.cwd, space, projectsDir)) reason = `${target} は worktree（${projectsDir}/<repo>.wt/<名前>/）の外です`;
     }
     return reason ? denyFinal(reason) : {};
   };
