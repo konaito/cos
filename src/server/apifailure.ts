@@ -54,6 +54,6 @@ export class ApiFailure {
     const { category, status, connection, type, requestId } = this.#seen;
     const codes = `分類 ${category ?? UNAVAILABLE}、HTTP ${status ?? UNAVAILABLE}、接続のコード ${connection ?? UNAVAILABLE}、エラーの種類 ${type ?? UNAVAILABLE}、リクエスト ID ${requestId ?? UNAVAILABLE}`;
     if (!this.#retries) return `API のエラー: ${codes}`;
-    return `API の呼び出しを${this.#retries.count}回やり直した（最初の失敗から${duration(this.now() - this.#retries.since)}）: ${codes}`;
+    return `API の呼び出しを${this.#retries.count}回やり直しました（最初の失敗から${duration(this.now() - this.#retries.since)}）: ${codes}`;
   }
 }

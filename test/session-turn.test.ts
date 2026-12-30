@@ -66,7 +66,7 @@ describe("Claude Code の流れの終わり方", () => {
       yield init;
     });
     expect(result.status).toBe("error");
-    expect(result.detail).toContain("結果が届かないまま終わった");
+    expect(result.detail).toContain("結果が届かないまま終わりました");
     expect(result.unread.length).toBe(1);
   });
 

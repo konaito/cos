@@ -98,7 +98,7 @@ export class EventLog {
       this.behind = true;
       waitingNotices.set(this, [
         ...(waitingNotices.get(this) ?? []),
-        `会話の控えをディスクに書けなかった（${(error as { code?: string }).code ?? String(error)}）。空き容量や権限を直すと、次の書き込みで書き直す。それより前にサーバーを停止すると、この間の表示は欠けることがある`,
+        `会話の保存データをディスクに書けませんでした（${(error as { code?: string }).code ?? String(error)}）。空き容量や権限を直すと、次の書き込みで書き直します。それより前にサーバーを停止すると、この間の表示は欠けることがあります`,
       ]);
     }
   }

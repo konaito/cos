@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Attention, type AttentionSource } from "../src/server/attention.ts";
-import { checkWorktree, runCommand, type Command } from "../src/server/probe.ts";
+import { checkPr, checkWorktree, runCommand, type Command } from "../src/server/probe.ts";
 import type { LogEvent, PersistedBody } from "../src/shared/protocol.ts";
 
 const dirs: string[] = [];
@@ -599,5 +599,54 @@ describe("読めない会話と、サーバーの知らせ", () => {
   test("失敗の行には、理由を添える", async () => {
     const world: World = { log: events({ kind: "run_finished", status: "error", detail: "控えをディスクに書けなかった\n詳細", durationMs: 0 }), running: false };
     expect((await setup(world).look())[0]?.text).toContain("控えをディスクに書けなかった");
+  });
+});
+
+describe("画面に出る文", () => {
+  test("未コミットと未 push の理由を、文にして並べる", async () => {
+    const { root, path, git, add, commit } = await makeRepo();
+    await add();
+    let pulls: unknown[] = [];
+    const why = async () => {
+      const found = await checkWorktree(answering(() => pulls), path, [root]);
+      return "why" in found ? found.why : found.state;
+    };
+    writeFileSync(join(path, "a.txt"), "a");
+    expect(await why()).toBe("fix にコミットしていない変更が1件あります");
+    await commit();
+    expect(await why()).toBe("fix に PR の無いコミットが1件あります。コミットしていない変更が1件あります");
+    const head = await git(path, "rev-parse", "HEAD");
+    pulls = [{ url: PR, state: "OPEN", headRefOid: head }];
+    expect(await why()).toBe("fix の PR に入っていない、コミットしていない変更が1件あります");
+    await commit();
+    rmSync(join(path, "a.txt"));
+    pulls = [{ url: PR, state: "OPEN", headRefOid: "0".repeat(40) }];
+    expect(await why()).toBe("fix に push していないコミットがあります");
+  }, 20_000);
+
+  test("ブランチの無い状態は、開いた PR があってもブランチの無い状態と出す", async () => {
+    const { root, path, git, main, commit } = await makeRepo();
+    await git(main, "worktree", "add", "--detach", path);
+    await commit();
+    let pulls: unknown[] = [];
+    const why = async () => {
+      const found = await checkWorktree(answering(() => pulls), path, [root]);
+      return "why" in found ? found.why : found.state;
+    };
+    expect(await why()).toBe("ブランチの無い状態で、PR の無いコミットが1件あります");
+    const head = await git(path, "rev-parse", "HEAD");
+    await git(main, "update-ref", "refs/remotes/origin/topic", head);
+    pulls = [{ url: PR, state: "OPEN", headRefOid: head }];
+    writeFileSync(join(path, "a.txt"), "a");
+    expect(await why()).toBe("ブランチの無い状態で、コミットしていない変更が1件あります");
+  });
+
+  test("確認できない理由に、Error: を付けない", async () => {
+    expect(await checkPr(gh("fail"), PR)).toEqual({ state: "unknown", why: "gh が失敗しました: HTTP 502" });
+    const { root, path, add } = await makeRepo();
+    await add();
+    writeFileSync(join(path, "a.txt"), "a");
+    const found = await checkWorktree(async (cmd) => (cmd.includes("rev-parse") ? { code: 1, stdout: "", stderr: "fatal: x" } : runCommand(cmd)), path, [root]);
+    expect(found).toMatchObject({ state: "unknown", why: "git が失敗しました: fatal: x" });
   });
 });

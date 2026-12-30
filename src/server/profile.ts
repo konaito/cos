@@ -17,7 +17,7 @@ type CamUsage = {
 
 export function parseCamUsage(json: string): { best?: string; nextAvailable?: number; choice: string } {
   const parsed = JSON.parse(json) as CamUsage;
-  if (typeof parsed.choice !== "string") throw new Error("cam usage --json に choice が無い");
+  if (typeof parsed.choice !== "string") throw new Error("cam usage --json に choice がありません");
   return {
     best: parsed.choice === "none" ? undefined : (parsed.best ?? undefined),
     nextAvailable: parsed.next_available ?? undefined,
@@ -50,13 +50,13 @@ export async function chooseProfile(config: Config, load: ReadonlyMap<string, nu
   const expired = Promise.withResolvers<never>();
   const timer = setTimeout(() => {
     proc.kill("SIGKILL");
-    expired.reject(new Error(`cam usage --json が${Math.round(timeoutMs / 1000)}秒で返らなかった`));
+    expired.reject(new Error(`cam usage --json が${Math.round(timeoutMs / 1000)}秒で返りませんでした`));
   }, timeoutMs);
   const [out, err, code] = await Promise.race([
     Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]),
     expired.promise,
   ]).finally(() => clearTimeout(timer));
-  if (code !== 0) throw new Error(`cam usage --json が失敗した（終了コード ${code}）: ${err.trim().slice(0, 300)}`);
+  if (code !== 0) throw new Error(`cam usage --json が失敗しました（終了コード ${code}）: ${err.trim().slice(0, 300)}`);
 
   const usage = parseCamUsage(out);
   if (!usage.best) {
@@ -64,7 +64,7 @@ export async function chooseProfile(config: Config, load: ReadonlyMap<string, nu
       ok: false,
       limit: {
         resetsAt: usage.nextAvailable,
-        message: "どのアカウントも利用枠が尽きている",
+        message: "どのアカウントも利用枠が尽きています",
       },
     };
   }
@@ -73,6 +73,6 @@ export async function chooseProfile(config: Config, load: ReadonlyMap<string, nu
 
 function launcherOf(camHome: string, profile: string): ProfileChoice {
   const launcher = join(camHome, "bin", profile);
-  if (!existsSync(launcher)) throw new Error(`cam の起動用コマンドが無い: ${launcher}`);
+  if (!existsSync(launcher)) throw new Error(`cam の起動用コマンドがありません: ${launcher}`);
   return { ok: true, profile, launcher };
 }

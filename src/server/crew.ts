@@ -62,8 +62,8 @@ export class Crew {
   // 同じブロックは、終わるまで重ねて動かさない。
   runCommand(textSeq: number, offset: number, code: string): { commandId: string } | { reason: string } {
     const open = [...this.#journal.ledger.openCommands.keys()].filter((id) => this.#shell.has(id));
-    if (open.length >= MAX_RUNNING) return { reason: `同時に実行できるコマンドは${MAX_RUNNING}個まで` };
-    if (this.#shell.holds(textSeq, offset)) return { reason: "このコマンドは実行中" };
+    if (open.length >= MAX_RUNNING) return { reason: `同時に実行できるコマンドは${MAX_RUNNING}個までです` };
+    if (this.#shell.holds(textSeq, offset)) return { reason: "このコマンドは実行中です" };
     const commandId = `x-${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}`;
     this.#shell.start(commandId, textSeq, offset, code);
     return { commandId };

@@ -15,11 +15,11 @@ export type LogContext = {
 };
 
 const FAILURE: Record<Exclude<RunStatus, "done">, string> = {
-  error: "エラーで停止した",
-  usage_limit: "利用上限で停止した",
-  timeout: "時間切れで停止した",
-  max_turns: "ターン数の上限で停止した",
-  aborted: "中断した",
+  error: "エラーで停止しました",
+  usage_limit: "利用上限で停止しました",
+  timeout: "時間切れで停止しました",
+  max_turns: "ターン数の上限で停止しました",
+  aborted: "中断しました",
 };
 
 const PR_URL = /https:\/\/github\.com\/([\w.-]+)\/[\w.-]+\/pull\/\d+/g;
@@ -44,7 +44,7 @@ export const startedJobs = (events: readonly LogEvent[]): string[] => [...new Se
 
 function jobFailures(jobs: ReadonlyMap<string, Job>, isRunning: LogContext["isRunning"]): Mark[] {
   return [...jobs].flatMap(([jobId, job]) => {
-    if (job.top && !job.done && !isRunning(jobId)) return [{ at: job.at, text: `${job.label}が報告を残さずに停止した`, jobId }];
+    if (job.top && !job.done && !isRunning(jobId)) return [{ at: job.at, text: `${job.label}が報告を残さずに停止しました`, jobId }];
     return job.failed ? [job.failed] : [];
   });
 }
@@ -121,13 +121,13 @@ export function readLog(events: readonly LogEvent[], { isRunning, owner }: LogCo
         job.failed = undefined;
         // bot の下の bot は、上の bot が受け取って片付ける。
         if (!job.top) break;
-        if (event.status === "done") finished = { at, text: `${job.label}が終わった`, jobId: event.jobId };
+        if (event.status === "done") finished = { at, text: `${job.label}が終わりました`, jobId: event.jobId };
         else job.failed = { at, text: `${job.label}が${FAILURE[event.status]}`, jobId: event.jobId };
         break;
       }
       case "run_finished":
         if (event.status === "done") {
-          finished = { at, text: "返事が終わった" };
+          finished = { at, text: "返事が終わりました" };
           // ターミナルで続けた分は、古い時刻のまま後から届く。
           if (at > lastSuccess) lastSuccess = at;
         }

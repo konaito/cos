@@ -155,10 +155,10 @@ export class ConversationManager {
   // 動いている間に送った文も受ける。渡すまでは待ちに入り、送った順に1回ずつ渡る。
   send(id: string, text: string, messageId: string = crypto.randomUUID(), uploads: ImageUpload[] = []): SendMessageResponse {
     const record = this.#store.read(id);
-    if (!record) return { accepted: false, reason: "会話が無い" };
+    if (!record) return { accepted: false, reason: "会話がありません" };
     if (!MESSAGE_ID.test(messageId)) return { accepted: false, reason: "messageId に使えない文字がある" };
     const trimmed = text.trim();
-    if (trimmed === "" && uploads.length === 0) return { accepted: false, reason: "本文が空" };
+    if (trimmed === "" && uploads.length === 0) return { accepted: false, reason: "本文が空です" };
     if (this.#accepted(id, messageId)) return { accepted: true, messageId };
     let kept: ReturnType<typeof keepUploads>;
     // 書けないのに受けると、立て直しで文が消える。受けなければ、画面が文を入力欄に戻す。
@@ -169,7 +169,7 @@ export class ConversationManager {
       this.#store.write({ ...record, updatedAt: new Date().toISOString() });
     } catch (error) {
       console.error(`会話 ${id} に文を受けられない: ${String(error)}`);
-      return { accepted: false, reason: `サーバーがディスクに書けないので、受け付けていない（${reasonOf(error)}）` };
+      return { accepted: false, reason: `サーバーがディスクに書けないので、受け付けていません（${reasonOf(error)}）` };
     }
     this.#crew(id).send(trimmed, messageId, kept.names);
     return { accepted: true, messageId };
@@ -177,7 +177,7 @@ export class ConversationManager {
 
   // 外から届いた文を受ける。ターミナルで続けた分を先に会話へ足し、続きを始められないときは、待ちに入れずに理由を返す。
   async receive(id: string, text: string, messageId?: string, images?: ImageUpload[]): Promise<SendMessageResponse> {
-    if (!this.#store.read(id)) return { accepted: false, reason: "会話が無い" };
+    if (!this.#store.read(id)) return { accepted: false, reason: "会話がありません" };
     if (messageId !== undefined && this.#accepted(id, messageId)) return { accepted: true, messageId };
     await this.catchUp(id);
     const blocked = blockedBy(await (this.listeners.link ?? linkOf)(this.config.space, this.#store.read(id)?.sessionId));
@@ -205,12 +205,12 @@ export class ConversationManager {
 
   // 動かすのは、控えにある CoS の返事のコードブロックだけ。画面の中身とずれていれば動かさない。
   async runCommand(id: string, textSeq: number, offset: number, shown: string): Promise<{ commandId: string } | { reason: string }> {
-    if (!this.#store.read(id) || !(await this.open(id))) return { reason: "会話が無い" };
-    if (floorOf(this.config).gate.holding) return { reason: "サーバーの更新の直前なので、少し待ってから実行する" };
+    if (!this.#store.read(id) || !(await this.open(id))) return { reason: "会話がありません" };
+    if (floorOf(this.config).gate.holding) return { reason: "サーバーの更新の直前なので、少し待ってから実行してください" };
     const [event] = this.log(id).read(textSeq - 1);
-    if (event?.seq !== textSeq || event.kind !== "text" || event.jobId !== undefined) return { reason: "このコマンドは会話に無い。読み込み直してください" };
+    if (event?.seq !== textSeq || event.kind !== "text" || event.jobId !== undefined) return { reason: "このコマンドは会話にありません。読み込み直してください" };
     const block = shellBlocks(event.text).find((each) => each.offset === offset);
-    if (!block || block.code !== shown) return { reason: "画面と会話の控えのコマンドが違う。読み込み直してください" };
+    if (!block || block.code !== shown) return { reason: "画面と会話の保存データのコマンドが違います。読み込み直してください" };
     const blocked = blockedReason(block.code);
     if (blocked) return { reason: blocked.message };
     return this.#crew(id).runCommand(textSeq, offset, block.code);
@@ -288,7 +288,7 @@ export class ConversationManager {
     try {
       rebuilt = await rebuild(this.config.space, record, this.#keepImage);
     } catch (error) {
-      this.#store.warnOnce(id, `Claude Code の記録から画面を作り直せなかった（${reasonOf(error)}）。表示が欠けていることがある`, error);
+      this.#store.warnOnce(id, `Claude Code の記録から画面を作り直せませんでした（${reasonOf(error)}）。表示が欠けていることがあります`, error);
       // 何も無い控えは、次に開いたときにもう一度作り直す。
       return !empty && this.#repair(id);
     }
@@ -316,7 +316,7 @@ export class ConversationManager {
     if (known) return known;
     // ターミナルの分を読めないことを、持ち主の文を受けない理由にしない。
     const catching = this.#catchUp(id)
-      .catch((error: unknown) => this.#store.warnOnce(id, `ターミナルで続けた分を読み込めなかった（${reasonOf(error)}）。この会話の画面には出ていないことがある`, error))
+      .catch((error: unknown) => this.#store.warnOnce(id, `ターミナルで続けた分を読み込めませんでした（${reasonOf(error)}）。この会話の画面には出ていないことがあります`, error))
       .finally(() => this.#catching.delete(id));
     this.#catching.set(id, catching);
     return catching;
