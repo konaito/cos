@@ -32,11 +32,11 @@ describe("定義ファイルの読み取り", () => {
   });
 
   const skipped: [string, string, string][] = [
-    ["description が無い", "---\nname: no-description\n---\n本文", "description が無い"],
-    ["name が無い", "---\ndescription: 説明だけ\n---\n本文", "name が無い"],
-    ["frontmatter が無い", "# ただの文書", "frontmatter が無い"],
+    ["description が無い", "---\nname: no-description\n---\n本文", "description がありません"],
+    ["name が無い", "---\ndescription: 説明だけ\n---\n本文", "name がありません"],
+    ["frontmatter が無い", "# ただの文書", "frontmatter がありません"],
     ["name に : がある", "---\nname: a:b\ndescription: x\n---\n", ": を含む"],
-    ["YAML が壊れている", "---\nname: [broken\ndescription: x\n---\n", "YAML を読み込めない"],
+    ["YAML が壊れている", "---\nname: [broken\ndescription: x\n---\n", "YAML を読み込めません"],
   ];
   for (const [title, raw, reason] of skipped) {
     test(`読み込まれない: ${title}`, () => {

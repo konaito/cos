@@ -173,7 +173,7 @@ describe("更新役", () => {
       const w = await world();
       commit(w.origin, { "test/toy.test.ts": 'import { expect, test } from "bun:test";\ntest("ng", () => expect(1).toBe(2));\n' });
       await tick(w.options);
-      expect(w.status()).toMatchObject({ phase: "failed", reason: "bun test が失敗した" });
+      expect(w.status()).toMatchObject({ phase: "failed", reason: "bun test が失敗しました" });
       await tick(w.options);
       expect([w.head(), w.page(), w.restarts()]).toEqual([w.first, "one", 0]);
     },

@@ -30,12 +30,12 @@ function LiveTool({ step, active }: { step: ToolStep; active: boolean }) {
   const Icon = TOOL_ICON[step.name] ?? WrenchIcon;
   const { line } = useToolLine(step, false);
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
       <Icon aria-hidden className="size-3.5 shrink-0" />
       <ShimmerLabel active={active} className="shrink-0">
         {toolLabel(step.name)}
       </ShimmerLabel>
-      <ScrollLine {...line} />
+      <ScrollLine {...line} className="max-w-fit grow basis-16" />
     </div>
   );
 }

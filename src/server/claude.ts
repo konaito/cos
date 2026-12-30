@@ -278,10 +278,10 @@ export async function runTurn(config: Config, request: TurnRequest, { ask = quer
   if (signal.aborted || paused) {
     const usage = reducer.outcome?.usage;
     reducer.outcome = undefined;
-    reducer.fail("aborted", paused ? PAUSED.message : "止められた");
+    reducer.fail("aborted", paused ? PAUSED.message : "止められました");
     reducer.outcome!.usage = usage;
   } else if (!reducer.outcome) {
-    reducer.fail("error", `結果が届かないまま終わった${stderrTail ? `\n${stderrTail.trim()}` : ""}`);
+    reducer.fail("error", `結果が届かないまま終わりました${stderrTail ? `\n${stderrTail.trim()}` : ""}`);
   }
 
   reducer.settle();

@@ -124,12 +124,12 @@ class Checkout {
   // main にいて、手元の変更が無く、target まで早送りできる。
   async blocked(target: string, running: string): Promise<string | undefined> {
     const current = await this.branch();
-    if (current !== "main") return `checkout が main ではなく ${current || "どのブランチでもない状態"} になっている`;
+    if (current !== "main") return `checkout が main ではなく ${current || "どのブランチでもない状態"} になっています`;
     const status = await this.git("status", "--porcelain", "--untracked-files=normal");
-    if (!status.ok) return "checkout の状態を読み込めない";
-    if (status.out !== "") return `checkout に未コミットの変更がある: ${status.out.split("\n").slice(0, 3).join("、")}`;
-    if (!(await this.ancestor("HEAD", target))) return "checkout の main に、origin/main に無いコミットがある";
-    if (!(await this.ancestor(running, target))) return "動いているバージョンから早送りできない";
+    if (!status.ok) return "checkout の状態を読み込めません";
+    if (status.out !== "") return `checkout に未コミットの変更があります: ${status.out.split("\n").slice(0, 3).join("、")}`;
+    if (!(await this.ancestor("HEAD", target))) return "checkout の main に、origin/main に無いコミットがあります";
+    if (!(await this.ancestor(running, target))) return "動いているバージョンから早送りできません";
     return undefined;
   }
 
@@ -248,7 +248,7 @@ class Round {
     rmSync(this.stage, { recursive: true, force: true });
     const cloned = await git(this.options.repo, "clone", "--quiet", "--local", "--no-checkout", this.options.repo, this.stage);
     if (!cloned.ok || !(await git(this.stage, "checkout", "--quiet", "--detach", target)).ok) {
-      this.fail(target, "install", "別の場所に展開できない");
+      this.fail(target, "install", "別の場所に展開できません");
       return false;
     }
     const sandbox = join(this.dir, "stage-home");
@@ -272,11 +272,11 @@ class Round {
       const { code, out } = await (name === "install" ? exec(cmd, this.stage, env) : confined()).catch((error) => ({ code: 1, out: String(error) }));
       if (code === 0) continue;
       this.options.log(out.slice(-4000));
-      this.fail(target, name, `bun ${label} が失敗した`);
+      this.fail(target, name, `bun ${label} が失敗しました`);
       return false;
     }
     if (!existsSync(join(this.stage, "dist", "web", "index.html"))) {
-      this.fail(target, "check", "ビルド結果に画面のファイルが無い");
+      this.fail(target, "check", "ビルド結果に画面のファイルがありません");
       return false;
     }
     return true;
@@ -342,8 +342,8 @@ class Round {
     }
     this.state.phase = "idle";
     this.settle();
-    const what = back ? `${short(to)} は起動できなかったので、${short(from)} に戻した` : `${short(to)} の反映に失敗し、${short(from)} に戻しても起動を確認できない。手動で確認する`;
-    const told = reset ? what : `${what}（checkout に手元の変更があり、戻せない）`;
+    const what = back ? `${short(to)} は起動できなかったので、${short(from)} に戻しました` : `${short(to)} の反映に失敗し、${short(from)} に戻しても起動を確認できません。手動で確認してください`;
+    const told = reset ? what : `${what}。checkout に手元の変更があり、戻せません。`;
     this.state.failed[to]!.reason = told;
     this.save();
     this.show("rolled_back", { target: to, reason: told, command });
@@ -361,7 +361,7 @@ class Round {
     this.hold(this.state.from!, "drain");
     if (!(await this.checkout.restoreHead(this.state.from!, this.state.to!))) {
       this.release();
-      return this.show("skipped", { target: this.state.to, reason: "入れ替えの途中で停止し、checkout に手元の変更があるので戻せない" });
+      return this.show("skipped", { target: this.state.to, reason: "入れ替えの途中で停止し、checkout に手元の変更があるので戻せません" });
     }
     this.restoreFiles();
     if (this.server()?.version !== this.state.from) await this.restartServer();
@@ -380,7 +380,7 @@ class Round {
       this.state.phase = "idle";
       this.save();
       this.release();
-      return this.show("skipped", { target, reason: `早送りできない: ${merged.out.slice(0, 300)}` });
+      return this.show("skipped", { target, reason: `早送りできません: ${merged.out.slice(0, 300)}` });
     }
     try {
       for (const name of SWAPPED) {
@@ -401,19 +401,19 @@ class Round {
 
   // 動いている常駐のサーバーの版。分からなければ、理由を出して undefined を返す。
   private runningVersion(): string | undefined {
-    if (!this.options.launcher.installed()) return void this.skip("サーバーの常駐サービスが入っていない（bun run service install server）");
+    if (!this.options.launcher.installed()) return void this.skip("サーバーの常駐サービスが入っていません（bun run service install server）");
     const status = this.server();
     if (!status) {
-      return void this.skip(this.anyServer() ? "常駐ではなく手動で起動したサーバーが動いている。停止して常駐サービスにすると、自動で更新される" : "常駐サービスのサーバーが動いていないか、更新に対応する前のバージョン。bun run service install server で再登録する");
+      return void this.skip(this.anyServer() ? "常駐ではなく手動で起動したサーバーが動いています。停止して常駐サービスにすると、自動で更新されます" : "常駐サービスのサーバーが動いていないか、更新に対応する前のバージョンです。bun run service install server で再登録してください");
     }
-    if (!status.version) return void this.skip("動いているサーバーのバージョンが分からない");
+    if (!status.version) return void this.skip("動いているサーバーのバージョンが分かりません");
     return status.version;
   }
 
   private async fetchMain(): Promise<string | undefined> {
     const fetched = await this.checkout.git("fetch", "--quiet", "origin", "main");
     const origin = await this.checkout.rev("refs/remotes/origin/main");
-    return origin && (fetched.ok || this.state.verified) ? origin : void this.skip("origin/main を取得できない");
+    return origin && (fetched.ok || this.state.verified) ? origin : void this.skip("origin/main を取得できません");
   }
 
   // 確かめ終わった版があれば、待っている間に main が進んでも、先にそれを反映する。
@@ -434,14 +434,14 @@ class Round {
   // 反映してよい版。持ち主の許可が要れば、待っていることを出して undefined を返す。
   private async permitted(running: string, target: string, origin: string, approval: Approval | undefined): Promise<string | undefined> {
     const waiting = await this.checkout.waitingPaths(running, target);
-    if (waiting === undefined) return void this.skip("差分を読み込めない", target);
+    if (waiting === undefined) return void this.skip("差分を読み込めません", target);
     if (waiting.length === 0) return target;
     // 許可はそのコミットまで。後から増えた分には及ばない。試すのをやめた版に戻ると、直した版の許可を求められない。
     const approved = approval && (await this.covers(approval, running, origin)) ? approval : undefined;
     if (approved && (approved.sha === target || !this.gaveUp(approved))) return approved.sha;
     const more = waiting.length > SHOWN ? ` ほか${waiting.length - SHOWN}件` : "";
     this.settle();
-    this.show("needs_owner", { target, reason: `bot が自分でマージでき、制限の外でコマンドを実行できるファイルが変わったので、持ち主の確認を待っている: ${waiting.slice(0, SHOWN).join("、")}${more}`, command: this.options.command(target) });
+    this.show("needs_owner", { target, reason: `bot が自分でマージでき、制限の外でコマンドを実行できるファイルが変わったので、持ち主の確認を待っています: ${waiting.slice(0, SHOWN).join("、")}${more}`, command: this.options.command(target) });
     return undefined;
   }
 

@@ -1,5 +1,6 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { withReason } from "../shared/reason.ts";
 import type { BotPermission, SettingRow, SettingsChange, SettingsView } from "../shared/settings.ts";
 import { currentPolicy } from "./claude.ts";
 import type { Config } from "./config.ts";
@@ -27,7 +28,7 @@ function parsed(raw: unknown): Settings {
   try {
     return parseSettings(raw);
   } catch (error) {
-    throw new SettingsRefused(`設定ファイルの内容が正しくない（${error instanceof Error ? error.message : String(error)}）`, 409);
+    throw new SettingsRefused(withReason("設定ファイルの内容が正しくありません", error instanceof Error ? error.message : String(error)), 409);
   }
 }
 
@@ -39,7 +40,7 @@ function load(file: string): { text?: string; raw: Raw; settings: Settings } {
     raw = JSON.parse(text);
   } catch {
     // JSON.parse の文には、ファイルの中身が混ざる。
-    throw new SettingsRefused("設定ファイルが JSON として読み込めない", 409);
+    throw new SettingsRefused("設定ファイルが JSON として読み込めません", 409);
   }
   const settings = parsed(raw);
   return { text, raw: raw as Raw, settings };
@@ -112,7 +113,7 @@ export function saveSettings(config: Config, body: unknown): void {
   try {
     parseSettings(next);
   } catch (error) {
-    throw new SettingsRefused(`保存できない値（${error instanceof Error ? error.message : String(error)}）`, 400);
+    throw new SettingsRefused(withReason("保存できない値です", error instanceof Error ? error.message : String(error)), 400);
   }
   if (JSON.stringify(next) === JSON.stringify(raw)) return;
 

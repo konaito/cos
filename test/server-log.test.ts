@@ -53,7 +53,7 @@ describe("会話の控えの破損と書き込み失敗", () => {
     log.append({ kind: "run_finished", status: "done", durationMs: 1 });
     const notice = log.read().at(-1)!;
     expect(notice).toMatchObject({ kind: "run_finished", status: "error" });
-    expect(JSON.stringify(notice)).toContain("ディスクに書けなかった");
+    expect(JSON.stringify(notice)).toContain("ディスクに書けませんでした");
     unblock();
     log.append({ kind: "text", text: "次" });
     const saved = new EventLog(path);

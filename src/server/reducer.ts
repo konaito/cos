@@ -22,51 +22,51 @@ const FATAL_ASSISTANT_ERRORS = new Set([
 const MAX_LASTING_RETRIES = 3;
 // 持ち主が次にできること。ここに無い種類は、API の文をそのまま出す。
 const ERROR_HINTS: Partial<Record<string, string>> = {
-  authentication_failed: "ログインが切れているか、アカウントが使えない。実行したアカウントでログインし直す",
-  oauth_org_not_allowed: "このアカウントの組織では使えない",
-  account_on_hold: "アカウントが保留になっている。claude.ai で確認する",
-  verification_required: "アカウントの確認が要る。claude.ai で確認する",
-  billing_error: "支払いの状態を確認する",
-  invalid_request: "API が依頼を受け付けなかった。くり返し起きるときは、新しい会話で頼み直す",
-  model_not_found: "モデルを使えない。選んだモデルと設定を確認する",
-  cloud_credential_error: "クラウドの認証情報を確認する",
-  overloaded: "API が混み合っている（利用上限ではない）。少し待ってから送り直す",
-  server_error: "API 側のエラー。少し待ってから送り直す",
-  max_output_tokens: "返事が出力の上限を超えた。分けて頼む",
+  authentication_failed: "ログインが切れているか、アカウントが使えません。実行したアカウントでログインし直してください",
+  oauth_org_not_allowed: "このアカウントの組織では使えません",
+  account_on_hold: "アカウントが保留になっています。claude.ai で確認してください",
+  verification_required: "アカウントの確認が要ります。claude.ai で確認してください",
+  billing_error: "支払いの状態を確認してください",
+  invalid_request: "API が依頼を受け付けませんでした。くり返し起きるときは、新しい会話で頼み直してください",
+  model_not_found: "モデルを使えません。選んだモデルと設定を確認してください",
+  cloud_credential_error: "クラウドの認証情報を確認してください",
+  overloaded: "API が混み合っています（利用上限ではありません）。少し待ってから送り直してください",
+  server_error: "API 側のエラーです。少し待ってから送り直してください",
+  max_output_tokens: "返事が出力の上限を超えました。分けて頼んでください",
 };
 
-const CONTEXT_HINT = "会話が長くなりすぎて、続けられない。新しい会話で頼み直す";
+const CONTEXT_HINT = "会話が長くなりすぎて、続けられません。新しい会話で頼み直してください";
 
 // result が success でも、ここに当たる終わり方は、仕事を終えていない。
 const UNFINISHED: Partial<Record<TerminalReason, string>> = {
   blocking_limit: CONTEXT_HINT,
-  rapid_refill_breaker: "圧縮してもすぐに文脈が埋まるので停止した。大きいファイルや出力を分けて頼む",
+  rapid_refill_breaker: "圧縮してもすぐに文脈が埋まるので停止しました。大きいファイルや出力を分けて頼んでください",
   prompt_too_long: CONTEXT_HINT,
-  image_error: "画像を処理できずに停止した",
-  model_error: "モデルの呼び出しに失敗して停止した",
-  api_error: "API のエラーで停止した",
-  malformed_tool_use_exhausted: "ツールの呼び出しを作れずに停止した",
-  stop_hook_prevented: "hook が止めた",
-  hook_stopped: "hook が止めた",
-  tool_deferred: "ツールの実行が保留されて停止した",
-  tool_deferred_unavailable: "保留したツールが無くなって停止した",
-  conversation_ended: "モデルが会話を打ち切った",
-  budget_exhausted: "予算の上限に達した",
-  five_hour_line_reached: "5時間枠の線に達して停止した",
-  structured_output_retry_exhausted: "決まった形の出力を作れずに停止した",
-  turn_setup_failed: "返事の準備に失敗した",
+  image_error: "画像を処理できずに停止しました",
+  model_error: "モデルの呼び出しに失敗して停止しました",
+  api_error: "API のエラーで停止しました",
+  malformed_tool_use_exhausted: "ツールの呼び出しを作れずに停止しました",
+  stop_hook_prevented: "hook が止めました",
+  hook_stopped: "hook が止めました",
+  tool_deferred: "ツールの実行が保留されて停止しました",
+  tool_deferred_unavailable: "保留したツールが無くなって停止しました",
+  conversation_ended: "モデルが会話を打ち切りました",
+  budget_exhausted: "予算の上限に達しました",
+  five_hour_line_reached: "5時間枠の線に達して停止しました",
+  structured_output_retry_exhausted: "決まった形の出力を作れずに停止しました",
+  turn_setup_failed: "返事の準備に失敗しました",
 };
 
 const CUT_SHORT: Partial<Record<string, string>> = {
-  refusal: "モデルが依頼を断った",
-  max_tokens: "出力の上限に達して、返事が途中で切れた",
-  model_context_window_exceeded: "文脈の上限に達して、返事が途中で切れた",
+  refusal: "モデルが依頼を断りました",
+  max_tokens: "出力の上限に達して、返事が途中で切れました",
+  model_context_window_exceeded: "文脈の上限に達して、返事が途中で切れました",
 };
 
 const ERROR_RESULTS: Partial<Record<string, string>> = {
-  error_during_execution: "実行中にエラーが起きた",
-  error_max_budget_usd: "予算の上限に達した",
-  error_max_structured_output_retries: "決まった形の出力を作れなかった",
+  error_during_execution: "実行中にエラーが起きました",
+  error_max_budget_usd: "予算の上限に達しました",
+  error_max_structured_output_retries: "決まった形の出力を作れませんでした",
 };
 
 const MAKES_ARTIFACT = /\bgh\s+(pr|issue)\s+create\b|\bgit\b.*\bworktree\s+add\b/;
@@ -175,13 +175,13 @@ export class MessageReducer {
   // 返事が終わった後に、結果へ足す。続きに効くので、成功で終わった返事でも知らせる。
   settle(): void {
     if (this.writesLost !== undefined) {
-      const lost = `Claude Code が会話の記録を書けなかった（${this.writesLost}）。ディスクの空き容量を確認する。続きでは、この返事の一部が抜けることがある`;
+      const lost = `Claude Code が会話の記録を書けませんでした（${this.writesLost}）。ディスクの空き容量を確認してください。続きでは、この返事の一部が抜けることがあります`;
       if (this.outcome?.status === "done") this.outcome = { ...this.outcome, status: "error", detail: lost };
       else if (this.outcome) this.outcome.detail = [this.outcome.detail, lost].filter(Boolean).join("\n");
       this.writesLost = undefined;
     }
     if (this.compactError !== undefined && this.outcome && this.outcome.status !== "done") {
-      this.outcome.detail = [this.outcome.detail, `会話の圧縮に失敗した: ${redact(this.compactError)}`].filter(Boolean).join("\n");
+      this.outcome.detail = [this.outcome.detail, `会話の圧縮に失敗しました: ${redact(this.compactError)}`].filter(Boolean).join("\n");
       this.compactError = undefined;
     }
   }
@@ -223,7 +223,7 @@ export class MessageReducer {
       case "api_retry":
         return this.retrying(message);
       case "status":
-        if (message.compact_result === "failed") this.compactError = message.compact_error ?? "理由は届いていない";
+        if (message.compact_result === "failed") this.compactError = message.compact_error ?? "理由は届いていません";
         return NOTHING;
       case "compact_boundary":
         this.compactError = undefined;
@@ -232,7 +232,7 @@ export class MessageReducer {
         this.writesLost = message.error_code;
         return NOTHING;
       case "model_refusal_no_fallback":
-        this.fail("error", `モデルが依頼を断った: ${message.content}`);
+        this.fail("error", `モデルが依頼を断りました: ${message.content}`);
         return NOTHING;
       case "task_notification": {
         const job = message.tool_use_id ? this.jobs.get(message.tool_use_id) : undefined;
@@ -255,7 +255,7 @@ export class MessageReducer {
     if (!SUBSCRIPTION_KEY_SOURCES.has(message.apiKeySource)) {
       this.fail(
         "error",
-        `サブスクリプション以外の認証（${message.apiKeySource}）で実行しようとしたので停止した。従量課金を避けるため、API キーでは実行しない`,
+        `サブスクリプション以外の認証（${message.apiKeySource}）で実行しようとしたので停止しました。従量課金を避けるため、API キーでは実行しません`,
       );
       return STOP;
     }
@@ -263,7 +263,7 @@ export class MessageReducer {
     // 利用者の MCP サーバーは、認証待ちや停止があっても、普通の Claude Code と同じにそのまま動かす。
     const broken = (message.mcp_servers ?? []).filter((server) => server.name === "cos" && (server.status === "failed" || server.status === "needs-auth" || server.status === "disabled"));
     if (broken.length === 0) return NOTHING;
-    this.fail("error", `ツールの接続（MCP）に失敗したので停止した: ${broken.map((server) => `${server.name}（${server.status}）`).join("、")}`);
+    this.fail("error", `ツールの接続（MCP）に失敗したので停止しました: ${broken.map((server) => `${server.name}（${server.status}）`).join("、")}`);
     return STOP;
   }
 
@@ -272,20 +272,20 @@ export class MessageReducer {
       if (message.usage_limit) {
         this.rateLimit = { limitType: message.usage_limit.rate_limit_type, resetsAt: message.usage_limit.resets_at };
       }
-      this.limited(`API が ${message.error}（${message.error_status ?? "応答なし"}）を返した`);
+      this.limited(`API が ${message.error}（${message.error_status ?? "応答なし"}）を返しました`);
       return STOP;
     }
     const lasting = !isTransient(message) && message.attempt > MAX_LASTING_RETRIES;
     this.apiFailure.retried(message, lasting);
     if (!lasting) return NOTHING;
-    this.fail("error", `${message.error} のエラーが${MAX_LASTING_RETRIES}回のやり直しでも直らないので停止した`);
+    this.fail("error", `${message.error} のエラーが${MAX_LASTING_RETRIES}回のやり直しでも直らないので停止しました`);
     return STOP;
   }
 
   private rateLimitEvent(info: Extract<SDKMessage, { type: "rate_limit_event" }>["rate_limit_info"]): Reduced {
     this.rateLimit = { limitType: info.rateLimitType, resetsAt: info.resetsAt };
     if (info.status !== "rejected") return NOTHING;
-    this.limited("利用上限に達した");
+    this.limited("利用上限に達しました");
     return STOP;
   }
 
@@ -325,7 +325,7 @@ export class MessageReducer {
 
   private refused(error: string, text: string): Reduced {
     if (NO_RETRY_ERRORS.has(error)) {
-      this.limited(text || `API が ${error} を返した`);
+      this.limited(text || `API が ${error} を返しました`);
       return STOP;
     }
     if (!FATAL_ASSISTANT_ERRORS.has(error)) return NOTHING;
@@ -411,7 +411,7 @@ export class MessageReducer {
   }
 
   private outOfTurns(turns: number, text: string): Outcome {
-    return { status: "max_turns", detail: `ターン数の上限（${turns}）に達した`, text, turns: this.turns };
+    return { status: "max_turns", detail: `ターン数の上限（${turns}）に達しました`, text, turns: this.turns };
   }
 
   private result(message: Extract<SDKMessage, { type: "result" }>): Reduced {
@@ -432,7 +432,7 @@ export class MessageReducer {
       else this.outcome = { status: "done", text, turns: this.turns };
     } else if (message.subtype === "success") {
       const apiStatus = message.api_error_status;
-      const detail = [message.result || `API のエラーで終わった（${apiStatus ?? "応答なし"}）`, reason ? UNFINISHED[reason] : undefined].filter(Boolean).join("\n");
+      const detail = [message.result || `API のエラーで終わりました（${apiStatus ?? "応答なし"}）`, reason ? UNFINISHED[reason] : undefined].filter(Boolean).join("\n");
       if (apiStatus === 429) this.limited(detail);
       else this.fail("error", detail);
       this.outcome!.turns = this.turns;
@@ -441,8 +441,8 @@ export class MessageReducer {
     } else {
       const startup = message.startup_failure_reason;
       const detail = [
-        `${ERROR_RESULTS[message.subtype] ?? "エラーで終わった"}（${message.subtype}）`,
-        startup ? `Claude Code を起動できなかった（${startup}）` : undefined,
+        `${ERROR_RESULTS[message.subtype] ?? "エラーで終わりました"}（${message.subtype}）`,
+        startup ? `Claude Code を起動できませんでした（${startup}）` : undefined,
         reason ? UNFINISHED[reason] : undefined,
         (message.errors ?? []).join(" / "),
       ];

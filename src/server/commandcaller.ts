@@ -75,26 +75,26 @@ export function testClients(home: string, raw = process.env.COS_COMMAND_TEST_CLI
 
 export function callerCheck(serverPort: number, extra?: string, system: System = macos, self = process.pid): CallerCheck {
   return async (clientPort) => {
-    if (process.platform !== "darwin") return "このサーバーの OS では、呼び出し元を確認できない";
-    if (clientPort === undefined) return "呼び出し元を確認できない";
+    if (process.platform !== "darwin") return "このサーバーの OS では、呼び出し元を確認できません";
+    if (clientPort === undefined) return "呼び出し元を確認できません";
     const pids = await system.peers(clientPort, serverPort);
-    if (pids.length === 0) return "呼び出し元のプロセスが分からない";
+    if (pids.length === 0) return "呼び出し元のプロセスが分かりません";
     const table = await system.table();
     for (const pid of pids) {
       const chain: Process[] = [];
       for (let at = pid; at > 1 && chain.length < 64; ) {
-        if (at === self) return "CoS が起動しているプロセス（bot など）からは操作できない";
+        if (at === self) return "CoS が起動しているプロセス（bot など）からは操作できません";
         const row = table.get(at);
-        if (!row) return "呼び出し元のプロセスが分からない";
+        if (!row) return "呼び出し元のプロセスが分かりません";
         chain.push(row);
         at = row.parent;
       }
       const executable = await system.executable(pid);
-      if (executable === undefined) return "呼び出し元のプログラムが分からない";
+      if (executable === undefined) return "呼び出し元のプログラムが分かりません";
       if (extra !== undefined && extra.split(":").some((prefix) => prefix !== "" && executable.startsWith(prefix))) continue;
       const webkit = WEBKIT.test(executable) && (await system.files(pid)).some((file) => WEBKIT_OWNERS.test(file));
-      if (!webkit && !BROWSERS.some((pattern) => pattern.test(executable))) return "Safari、Chrome などのブラウザか、CoS のアプリで開いた画面からだけ操作できる";
-      if (chain.some(({ command }) => AUTOMATED.test(command))) return "自動操作中のブラウザからは操作できない";
+      if (!webkit && !BROWSERS.some((pattern) => pattern.test(executable))) return "Safari、Chrome などのブラウザか、CoS のアプリで開いた画面からだけ操作できます";
+      if (chain.some(({ command }) => AUTOMATED.test(command))) return "自動操作中のブラウザからは操作できません";
     }
     return undefined;
   };

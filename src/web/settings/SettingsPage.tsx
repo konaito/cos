@@ -10,9 +10,9 @@ import { Link, paths } from "../lib/router.tsx";
 import { useResource } from "../lib/useResource.ts";
 
 const APPLIES: Record<Applies, string> = {
-  next: "次に使うときから反映",
-  restart: "サーバーの再起動で反映",
-  install: "常駐サービスの再登録で反映",
+  next: "次に使うときから反映されます",
+  restart: "サーバーの再起動で反映されます",
+  install: "常駐サービスの再登録で反映されます",
 };
 
 const LABELS: Record<string, string> = {
@@ -83,7 +83,7 @@ function MaxBots({ view, onSaved }: { view: SettingsView; onSaved: () => void })
         </Button>
       </div>
       <p className="text-muted-foreground text-xs">
-        {MAX_BOTS_RANGE.min}〜{MAX_BOTS_RANGE.max}。空欄は上限なし。{APPLIES.restart}。いま反映されている値は{running ?? "上限なし"}。
+        {MAX_BOTS_RANGE.min}〜{MAX_BOTS_RANGE.max}。空欄は上限なしです。{APPLIES.restart}。いま反映されている値は{running ?? "上限なし"}です。
       </p>
       {envOverride && (
         <p className="text-muted-foreground text-xs" data-part="env-override">

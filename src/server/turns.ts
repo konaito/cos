@@ -25,9 +25,9 @@ export class Turns {
   prepare(): Policy {
     const policy = currentPolicy(this.config);
     const replaced = clashes(policy.agents).filter((clash) => clash.replacesDefault);
-    if (replaced.length > 0) throw new Error(`同じ name の bot があるので始めない。どちらが読まれるか決まらず、元の bot が差し替わる。片方の name を変えるか消す: ${replaced.map((clash) => `${clash.name}（${clash.files.join("、")}）`).join("、")}`);
+    if (replaced.length > 0) throw new Error(`同じ name の bot があるので始めません。どちらが読まれるか決まらず、元の bot が差し替わります。片方の name を変えるか消してください: ${replaced.map((clash) => `${clash.name}（${clash.files.join("、")}）`).join("、")}`);
     const foreign = foreignAgents(this.config.space);
-    if (foreign.length > 0) throw new Error(`作業場所の側に bot の定義があるので始めない。リポジトリの定義より優先されるため、消してから送る: ${foreign.join("、")}`);
+    if (foreign.length > 0) throw new Error(`作業場所の側に bot の定義があるので始めません。リポジトリの定義より優先されるため、消してから送ってください: ${foreign.join("、")}`);
     recordLocal(this.config.agentsDir, "手で変えた分");
     prepareSpace(this.config, policy.agents);
     return policy;

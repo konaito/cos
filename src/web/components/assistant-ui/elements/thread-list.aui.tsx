@@ -11,6 +11,7 @@ import { Link } from "@/lib/router";
 import { PlusIcon, SearchIcon, TriangleAlertIcon } from "lucide-react";
 import type { AttentionKind } from "../../../../shared/attention.ts";
 import { SEARCH_QUERY_LIMIT } from "../../../../shared/search.ts";
+import { withReason } from "../../../../shared/reason.ts";
 import { useAiSearch } from "../../../model/useAiSearch.ts";
 import { Fragment, useMemo, useState, type ComponentPropsWithoutRef, type FC } from "react";
 
@@ -144,7 +145,7 @@ export const ThreadList: FC<{
 
   if (!threads) {
     if (!error) return <ThreadListSkeleton />;
-    return <p className="text-muted-foreground px-2.5 py-4 text-sm">会話の一覧を読み込めませんでした（{error}）</p>;
+    return <p className="text-muted-foreground px-2.5 py-4 text-sm">{withReason("会話の一覧を読み込めませんでした", error)}</p>;
   }
   if (threads.length === 0) return <p className="text-muted-foreground px-2.5 py-2 text-sm">会話はまだありません</p>;
 

@@ -24,7 +24,7 @@ describe("result の subtype", () => {
     ["error_during_execution", "実行中にエラー"],
     ["error_max_budget_usd", "予算の上限"],
     ["error_max_structured_output_retries", "決まった形の出力"],
-    ["error_from_a_newer_version", "エラーで終わった"],
+    ["error_from_a_newer_version", "エラーで終わりました"],
   ])("%s は、何が起きたかを持つエラーになる", (subtype, words) => {
     const { outcome } = feed(failure(subtype));
     expect(outcome?.status).toBe("error");
@@ -94,7 +94,7 @@ describe("success でも仕事を終えていない", () => {
   });
 
   test.each(["blocking_limit", "prompt_too_long"])("長すぎて続けられない %s は、新しい会話で頼むよう書く", (terminal_reason) => {
-    expect(feed(success({ terminal_reason })).outcome?.detail).toContain("新しい会話で頼み直す");
+    expect(feed(success({ terminal_reason })).outcome?.detail).toContain("新しい会話で頼み直してください");
   });
 
   test.each(["end_turn", "stop_sequence", "tool_use"])("stop_reason が %s なら done", (stop_reason) => {
@@ -109,7 +109,7 @@ describe("success でも仕事を終えていない", () => {
 describe("assistant の error と API の再試行", () => {
   test("過負荷（529）は利用上限にしない。Claude Code の再試行を待つ", () => {
     expect(feed(retry("overloaded", 4)).stopped).toBe(false);
-    expect(feed(said("overloaded", "API Error: Repeated 529")).outcome?.detail).toContain("利用上限ではない");
+    expect(feed(said("overloaded", "API Error: Repeated 529")).outcome?.detail).toContain("利用上限ではありません");
   });
 
   test("再試行をやめた過負荷の返事は、エラーになる", () => {
