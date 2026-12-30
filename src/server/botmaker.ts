@@ -11,6 +11,7 @@ import { readSettings } from "./settings.ts";
 const MAX_PER_RUN = 3;
 const NAME = /^[a-z][a-z0-9-]{1,40}$/;
 const VERSION = /^[0-9a-f]{7,40}$/;
+const BAD_NAME = "名前は英小文字で始め、英小文字、数字、ハイフンだけにしてください";
 const FIELDS = new Set(["name", "description", "tools", "maxTurns"]);
 // どの bot の指示にも要る見出し。役割の無い定義は足さない。
 export const ROLE_HEADINGS = ["役割", "やること", "やらないこと", "止まる条件"] as const;
@@ -43,27 +44,27 @@ export function missingHeadings(instructions: string): string[] {
 }
 
 function textViolation({ description, instructions }: Definition): string | undefined {
-  if (/[\r\n]/.test(description) || description.trim() === "" || description.length > 500) return "説明は1行、500字まで";
-  if (instructions.trim() === "" || instructions.length > 8000) return "指示は8000字まで";
+  if (/[\r\n]/.test(description) || description.trim() === "" || description.length > 500) return "説明は1行、500字までです";
+  if (instructions.trim() === "" || instructions.length > 8000) return "指示は8000字までです";
   return undefined;
 }
 
 function headingViolation(instructions: string): string | undefined {
   const missing = missingHeadings(instructions);
-  return missing.length > 0 ? `指示に、中身のある見出しが足りない: ${missing.map((heading) => `## ${heading}`).join("、")}` : undefined;
+  return missing.length > 0 ? `指示に、中身のある見出しが足りません: ${missing.map((heading) => `## ${heading}`).join("、")}` : undefined;
 }
 
 // 定義の name かファイル名が重なる別のファイル。大文字小文字は区別しない。
 const sameName = (agentsDir: string, name: string) => readAgents(agentsDir).filter((agent) => agent.name.toLowerCase() === name || agent.file.replace(/^.*\//, "").toLowerCase() === `${name}.md`);
 
 function newBotViolation(bot: NewBot, agentsDir: string): string | undefined {
-  if (!NAME.test(bot.name)) return "名前は英小文字で始め、英小文字、数字、ハイフンだけにする";
+  if (!NAME.test(bot.name)) return BAD_NAME;
   const text = textViolation(bot) ?? headingViolation(bot.instructions);
   if (text) return text;
   const [same] = sameName(agentsDir, bot.name);
-  if (same) return `${bot.name} は既にある（${same.file}）。上書きはできない。足した bot を直すのは edit_bot、標準の bot を直すのは CoS 自身のリポジトリの PR`;
+  if (same) return `${bot.name} はすでにあります（${same.file}）。このツールでは上書きできません。追加した bot は edit_bot で直してください。標準の bot は、CoS 自身のリポジトリの PR で直してください`;
   const parsed = parseAgentFile(definitionOf(bot), `${LOCAL_DIR}/${bot.name}.md`);
-  return parsed.loadable && parsed.name === bot.name && parsed.extras.length === 0 ? undefined : (parsed.skipReason ?? "定義の形が違う");
+  return parsed.loadable && parsed.name === bot.name && parsed.extras.length === 0 ? undefined : (parsed.skipReason ?? "定義の形式が違います");
 }
 
 // add_bot が作る形の定義だけを読む。ほかの項目（hooks、mcpServers、permissionMode、model など）がある定義は、道具で扱わない。
@@ -84,7 +85,7 @@ const isDir = (path: string) => lstatSync(path, { throwIfNoEntry: false })?.isDi
 
 // 対象は local/ 直下の <名前>.md という普通のファイル1つだけ。無いときは present が false。
 function target(agentsDir: string, name: string): { dir: string; file: string; present: boolean } | string {
-  if (!NAME.test(name)) return "名前は英小文字で始め、英小文字、数字、ハイフンだけにする";
+  if (!NAME.test(name)) return BAD_NAME;
   const dir = join(agentsDir, LOCAL_DIR);
   if (!isDir(dir)) return `足した bot が無い（${dir} がフォルダではない）`;
   const file = join(dir, `${name}.md`);
@@ -116,13 +117,13 @@ function versionsOf(dir: string, name: string): { commit: string; raw: string }[
 
 // 消した名前を別の道具で足し直すと、fenced の bot の tools を変えられてしまう。版が無いと確かめられたときだけ足す。
 function readdViolation(dir: string, name: string): string | undefined {
-  const unknown = `${name} は持ち主が設定で fenced にしていて、local/ の手元の git から版を読めないので足せない`;
+  const unknown = `${name} は持ち主が設定で fenced にしていて、local/ の手元の git から版を読めないので追加できません`;
   if (!Bun.which("git")) return unknown;
   if (!lstatSync(join(dir, ".git"), { throwIfNoEntry: false })) return undefined;
   const git = localGit(dir);
   const log = git("log", "--format=%H", "--", `${name}.md`);
   if (log.exitCode !== 0) return unknown;
-  return log.stdout.length > 0 ? `${name} は持ち主が設定で fenced にしていて、前の版がある。restore_bot で戻す` : undefined;
+  return log.stdout.length > 0 ? `${name} は持ち主が設定で fenced にしていて、前の版があります。restore_bot で戻してください` : undefined;
 }
 
 // いまの中身が版に残っていると確かめる。残せないときは、直さず消さない。
@@ -238,15 +239,15 @@ export function addBot(bot: NewBot, config: Pick<Config, "agentsDir" | "settings
   const reason =
     newBotViolation(bot, config.agentsDir) ??
     (fenced(config.settingsFile, bot.name) ? readdViolation(join(config.agentsDir, LOCAL_DIR), bot.name) : undefined);
-  if (reason) return { ok: false, text: `足していない。${reason}` };
+  if (reason) return { ok: false, text: `追加しませんでした。${reason}` };
   const dir = join(config.agentsDir, LOCAL_DIR);
   mkdirSync(dir, { recursive: true });
-  if (lstatSync(dir).isSymbolicLink()) return { ok: false, text: `足していない。${dir} がリンクになっている` };
+  if (lstatSync(dir).isSymbolicLink()) return { ok: false, text: `追加しませんでした。${dir} がリンクになっています` };
   recordLocal(config.agentsDir, "手で変えた分");
   const file = join(dir, `${bot.name}.md`);
   writeFileSync(file, definitionOf(bot), { flag: "wx" });
   const kept = recordLocal(config.agentsDir, `${bot.name} を足す`);
-  return { ok: true, text: `足した: ${file}。start_bot ですぐ立てて試せる。直すのは edit_bot、消すのは remove_bot。定義のファイルには直接書かない。Claude Code でできることは全部できる。設定を書き足す必要は無い。${kept === "no-git" ? "git が無いので履歴は残していない。" : ""}` };
+  return { ok: true, text: `追加しました: ${file}。start_bot ですぐ起動して試せます。直すには edit_bot、消すには remove_bot を使い、定義のファイルには直接書かないでください。Claude Code でできることはすべてできます。設定を書き足す必要はありません。${kept === "no-git" ? "git が無いので履歴は残していません。" : ""}` };
 }
 
 const answer = ({ ok, text }: Outcome) => ({ content: [{ type: "text" as const, text }], isError: !ok });
@@ -259,7 +260,7 @@ export function botMakerTools(config: Config) {
   const name = z.string().describe("足した bot の名前");
   return [
     tool("add_bot", "新しい bot の定義を足す。足した bot は start_bot ですぐ立てられる。既にある bot の上書きはできない", shape, async (bot) => {
-      const result = added >= MAX_PER_RUN ? { ok: false, text: `足していない。1回の番で足せるのは${MAX_PER_RUN}体まで` } : addBot(bot, config);
+      const result = added >= MAX_PER_RUN ? { ok: false, text: `追加しませんでした。1回の実行で追加できるのは${MAX_PER_RUN}体までです` } : addBot(bot, config);
       if (result.ok) added++;
       return answer(result);
     }),

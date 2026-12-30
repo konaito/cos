@@ -171,8 +171,8 @@ export function guardRelease(permits: Permits, waitMs = PERMIT_WAIT_MS, refused:
     if (answer === "allowed") return {};
     return denyFinal(
       answer === "denied"
-        ? `${kind}を、持ち主が画面で許可しなかった`
-        : `${kind}は、持ち主が CoS の画面の「許可待ち」で1回押すまで動かさない。まだ押されていない。押されたら、同じコマンドを同じ場所でもう一度打つと1回だけ通る。そのことを報告に書く`,
+        ? `持ち主が画面で${kind}を許可しませんでした`
+        : `${kind}は、持ち主が CoS の画面の「許可待ち」で1回押すまで実行できません。まだ押されていません。押されたら、同じコマンドを同じ場所でもう一度実行すると1回だけ通ります。そのことを報告に書いてください`,
     );
   };
 }

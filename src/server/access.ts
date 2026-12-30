@@ -98,34 +98,34 @@ const ENTRANCE_HANDS: ReadonlySet<string> = new Set(["Bash", "Read"]);
 
 function entranceViolation(tool: string, byOwner: boolean): string | undefined {
   if (LEADING.has(tool)) return undefined;
-  if (!ENTRANCE_HANDS.has(tool)) return `入口の CoS は ${tool} を使わない`;
-  return byOwner ? undefined : `この返事は bot の知らせだけで始まったので、${tool} は使えない。要る操作は、何をするかを持ち主に伝える。持ち主の文が届いた返事で使える`;
+  if (!ENTRANCE_HANDS.has(tool)) return `窓口の CoS は ${tool} を使えません`;
+  return byOwner ? undefined : `この返事は bot の知らせだけで始まったので、${tool} は使えません。必要な操作は、何をするかを持ち主に伝えてください。持ち主のメッセージが届いた返事では使えます`;
 }
 
 // byOwner は、いまの返事に持ち主の文が届いているか。分からないときは false。callId は、サーバーが bot に付けた呼び出しの ID。
 export function toolViolation(tool: string, input: unknown, cwd: string, bot: string | undefined, isMain: boolean, policy: Policy, byOwner = false, callId?: string): string | undefined {
-  if (DELEGATION.has(tool)) return `組み込みの ${tool} は使わない。bot を立てるのは start_bot`;
+  if (DELEGATION.has(tool)) return `組み込みの ${tool} は使えません。bot を起動するには start_bot を使ってください`;
   if (bot === ENTRANCE_AGENT && isMain) return entranceViolation(tool, byOwner);
-  if (BOT_MAKER_TOOLS.includes(tool)) return bot === BOT_MAKER ? undefined : `足した bot を足す、直す、消す、戻すのは ${BOT_MAKER} だけ`;
+  if (BOT_MAKER_TOOLS.includes(tool)) return bot === BOT_MAKER ? undefined : `追加した bot を追加、修正、削除、復元できるのは ${BOT_MAKER} だけです`;
   const { access, fenced, tools, memoryDir, research } = policy.of(bot);
-  if (LEADING.has(tool)) return access === "manage" ? undefined : `${bot ?? "この bot"} は、ほかの bot を呼べない`;
+  if (LEADING.has(tool)) return access === "manage" ? undefined : `${bot ?? "この bot"} は、ほかの bot を呼べません`;
   if (!fenced) return undefined;
   if (access === "write" || access === "implement" || access === "verify") return undefined;
   if (access === "none") {
     if (LOCAL_READS.has(tool)) return undefined;
     if (WEB_READS.has(tool) && tools?.every((name) => WEB_READS.has(name))) return undefined;
-    return `${bot ?? "この bot"} に ${tool} は許されていない。柵が掛かっていて、役が決まっていないので、読むことしかできない`;
+    return `${bot ?? "この bot"} に ${tool} は許可されていません。制限が掛かっていて、役割が決まっていないので、読むことしかできません`;
   }
   if (FILE_WRITES.has(tool)) {
     const target = writeTarget(input ?? {});
     if (memoryDir !== undefined && target !== "" && isInside(memoryDir, target, cwd)) return undefined;
     const reader = access === "read" && !research;
     if (reader && bot !== undefined && callId !== undefined && inOwnWork(policy.space, bot, callId, target)) return undefined;
-    return `${tool} はファイルを書く道具。${bot} が書けるのは${reader ? "、自分の記憶と、この呼び出し専用の作業の置き場の文書（.md、.txt、.json、.csv など。. で始まる名前は除く）" : "自分の記憶"}だけ`;
+    return `${tool} はファイルに書き込むツールです。${bot} が書けるのは${reader ? "、自分の記憶と、この呼び出し専用の作業の置き場の文書（.md、.txt、.json、.csv など。名前が . で始まるものは除く）" : "自分の記憶"}だけです`;
   }
   // Skill は、読み込むときにコマンドを動かせる。
-  if (research && (tool === "Bash" || tool === "Skill")) return `${bot} は調べものの bot。Web と手元を読むだけで、コマンドは動かさない`;
-  return READER_TOOLS.has(tool) ? undefined : `${bot} に ${tool} は許されていない`;
+  if (research && (tool === "Bash" || tool === "Skill")) return `${bot} は調査用の bot です。Web と手元を読むだけで、コマンドは実行できません`;
+  return READER_TOOLS.has(tool) ? undefined : `${bot} に ${tool} は許可されていません`;
 }
 
 // session はこのセッションの bot。柵の無い bot の中で動くもの（skill の fork など）は、agent_type が違っても柵を掛けない。

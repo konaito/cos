@@ -17,7 +17,7 @@ export class BotRuns {
   constructor(private readonly places: BotRunPlaces) {}
 
   begin({ id, bot, resumed = false }: { id: string; bot: string; resumed?: boolean }, policy: Policy): string {
-    if (!BOT_ID.test(id)) throw new Error(`bot の ID に使えない文字がある: ${id}`);
+    if (!BOT_ID.test(id)) throw new Error(`bot の ID に使えない文字があります: ${id}`);
     const { memoryDir, access } = policy.of(bot);
     const verifies = access === "verify";
     this.#runs.set(id, { memoryDir, verifies });

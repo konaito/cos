@@ -108,7 +108,7 @@ describe("権限の設定と署名の鍵（柵の無い bot）", () => {
     `cd ${worktree} && git checkout -b x && git reset --hard origin/main && git add -A && git commit -m "${conf} を直す" && git push -u origin x`,
     `gh pr create -R a/b --title t --body "${conf} の話"`,
   ])("止めは通し、GitHub への書き込みの柵で止まる: %s", async (command) =>
-    expect((await through("implementer", "Bash", { command }))?.permissionDecisionReason).toContain("github.owner と github.commitEmail が無い"));
+    expect((await through("implementer", "Bash", { command }))?.permissionDecisionReason).toContain("github.owner と github.commitEmail がない"));
 
   test("Write と Edit は、権限の項目を変える形だけ止める", async () => {
     const write = (content: object | string) => denied("progress", "Write", { file_path: conf, content: typeof content === "string" ? content : JSON.stringify(content) });
@@ -122,6 +122,16 @@ describe("権限の設定と署名の鍵（柵の無い bot）", () => {
     expect(await denied("progress", "Edit", { file_path: user, old_string: '"model":"a"', new_string: '"model":"b"' })).toBe(false);
     expect(await denied("progress", "Edit", { file_path: user, old_string: "python3", new_string: "true" })).toBe(true);
     expect(await denied("progress", "Write", { file_path: join(config.space, ".claude", "settings.local.json"), content: '{"disableAllHooks":true}' })).toBe(true);
+  });
+
+  test("足した bot の版を持つ local/.git は、直接の形では消せず書き換えられない", async () => {
+    const local = join(config.agentsDir, "local");
+    const git = join(local, ".git");
+    mkdirSync(git, { recursive: true });
+    for (const command of [`rm -rf ${git}`, `rm -rf ${git}/*`, `rm -rf ${local}`, `mv ${git} /tmp/x`, `cd ${local} && rm -rf .git`, `find ${git} -delete`, `echo x > ${git}/HEAD`, `git -C ${local} reset --hard HEAD~1`]) {
+      expect(await bash(command)).toBe(true);
+    }
+    expect(await denied("bot-maker", "Write", { file_path: join(git, "HEAD"), content: "x" })).toBe(true);
   });
 
   test("使っている定義とコードには書けず、worktree と記憶には書ける", async () => {

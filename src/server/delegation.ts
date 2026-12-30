@@ -19,20 +19,20 @@ type Caller = { agentId?: string; agentType?: string };
 
 export function delegationViolation(caller: Caller, target: string, policy: Policy): string | undefined {
   const loadable = policy.agents.filter((agent) => agent.loadable);
-  if (loadable.length === 0) return "bot の定義が読めない";
-  if (target === "") return "どの bot を呼ぶかが書かれていない";
+  if (loadable.length === 0) return "bot の定義を読み込めません";
+  if (target === "") return "どの bot を呼ぶかが書かれていません";
   const found = loadable.find((agent) => agent.name === target && !agent.entrance);
-  if (!found) return `${target} という bot は無い`;
-  if (caller.agentType === undefined) return "呼び元の bot が分からない";
+  if (!found) return `${target} という bot はありません`;
+  if (caller.agentType === undefined) return "呼び出し元の bot が分かりません";
 
   if (caller.agentId === undefined && caller.agentType === ENTRANCE_AGENT) {
     const manager = loadable.find((agent) => policy.is(agent.name, "manage") && callableBots(agent)?.includes(target));
-    return manager ? `${target} は ${manager.name} の下で働く bot。CoS からは直接呼ばず、${manager.name} に頼む` : undefined;
+    return manager ? `${target} は ${manager.name} の下で働く bot です。CoS からは直接呼ばず、${manager.name} に依頼してください` : undefined;
   }
   const self = loadable.find((agent) => agent.name === caller.agentType);
-  if (!self) return `呼び元の ${caller.agentType} の定義が読めない`;
+  if (!self) return `呼び出し元の ${caller.agentType} の定義を読み込めません`;
   const list = policy.is(self.name, "manage") ? callableBots(self) : undefined;
-  if (!list) return `${self.name} の定義に、ほかの bot を呼ぶ権限が無い`;
+  if (!list) return `${self.name} の定義に、ほかの bot を呼ぶ権限がありません`;
   if (list.includes(target) || (list.includes(ADDED) && found.origin === "local")) return undefined;
-  return `${self.name} が呼んでよいのは ${list.map((name) => (name === ADDED ? "足した bot" : name)).join("、")} だけ`;
+  return `${self.name} が呼んでよいのは ${list.map((name) => (name === ADDED ? "追加した bot" : name)).join("、")} だけです`;
 }

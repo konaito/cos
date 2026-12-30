@@ -38,7 +38,7 @@ describe("本番の定義で、誰が誰を呼べるか", () => {
   });
   test("ワーカーと助言役は、誰も呼べない", () => {
     for (const name of [...DEV_WORKERS.keys(), "progress", "researcher", "skill-publisher"]) {
-      expect(verdict(sub(name), "verifier")).toContain("権限が無い");
+      expect(verdict(sub(name), "verifier")).toContain("権限がありません");
       expect(production.find((agent) => agent.name === name)!.tools!.some((tool) => tool.startsWith("Agent"))).toBe(false);
     }
   });
@@ -53,19 +53,19 @@ describe("本番の定義で、誰が誰を呼べるか", () => {
 
 describe("分からないときは止める", () => {
   test("呼び元の agent_type が無い", () => {
-    expect(delegationViolation({}, "progress", policy)).toContain("呼び元");
-    expect(delegationViolation({ agentId: "a1" }, "implementer", policy)).toContain("呼び元");
+    expect(delegationViolation({}, "progress", policy)).toContain("呼び出し元");
+    expect(delegationViolation({ agentId: "a1" }, "implementer", policy)).toContain("呼び出し元");
   });
-  test("呼び元の定義が無い", () => expect(delegationViolation(sub("ghost"), "implementer", policy)).toContain("定義が読めない"));
+  test("呼び元の定義が無い", () => expect(delegationViolation(sub("ghost"), "implementer", policy)).toContain("定義を読み込めません"));
   test("呼び元の定義に一覧が無い", () => {
-    expect(delegationViolation(sub("m"), "a", policyOf([define("m", "Agent, Read"), define("a", "Read")]))).toContain("権限が無い");
+    expect(delegationViolation(sub("m"), "a", policyOf([define("m", "Agent, Read"), define("a", "Read")]))).toContain("権限がありません");
   });
   test("subagent が cos を名乗っても、入口としては扱わない", () => expect(delegationViolation(sub("cos"), "progress", policy)).toBeString());
   test("呼ぶ相手が書かれていない", () => expect(delegationViolation(cos, "", policy)).toBeString());
 
   test("追加の定義に Agent(...) と書いても、ほかの bot を呼べず、CoS から隠せない", () => {
     const rules = policyOf([...production, local("sly", "tools: Agent(researcher), Read")], { sly: { access: "write" } });
-    expect(delegationViolation(sub("sly"), "researcher", rules)).toContain("権限が無い");
+    expect(delegationViolation(sub("sly"), "researcher", rules)).toContain("権限がありません");
     expect(delegationViolation(cos, "researcher", rules)).toBeUndefined();
   });
 
@@ -103,7 +103,7 @@ describe("bot を立てる道具", () => {
     const rules = policyOf([...production, local("added", "tools: Read")]);
     expect(delegationViolation(sub("bot-maker"), "added", rules)).toBeUndefined();
     expect(delegationViolation(cos, "added", rules)).toBeUndefined();
-    for (const target of ["researcher", "implementer", "dev-manager", "bot-maker"]) expect(delegationViolation(sub("bot-maker"), target, rules)).toContain("足した bot だけ");
+    for (const target of ["researcher", "implementer", "dev-manager", "bot-maker"]) expect(delegationViolation(sub("bot-maker"), target, rules)).toContain("追加した bot だけ");
     expect(delegationViolation(sub("dev-manager"), "added", rules)).toBeString();
     expect(botsFor("bot-maker", rules).map((bot) => bot.name)).toEqual(["added"]);
   });

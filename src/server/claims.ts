@@ -23,7 +23,7 @@ export type ClaimBoard = Map<string, Claims>;
 // 更新のために止めた仕事が持つ担当。sessions は、取った bot とその担当の組。
 export type HeldClaims = { id: string; sessions: { session: string; bot?: string }[]; unsure: string[] };
 
-const takenBy = (issue: string, who: string): ClaimResult => ({ code: ALREADY_TAKEN, text: `${issue} は、いま${who}が担当している` });
+const takenBy = (issue: string, who: string): ClaimResult => ({ code: ALREADY_TAKEN, text: `${issue} は、いま${who}が担当しています` });
 
 // 1通の依頼で取った担当。取るのも外すのもサーバーが行い、bot が途中で止まっても外せるようにする。
 export class Claims {
@@ -53,7 +53,7 @@ export class Claims {
   }
 
   async claim(repo: string, number: number, bot?: string): Promise<ClaimResult> {
-    if (this.#closed) return { code: 1, text: "この1通はもう終わっているので、担当を取らない" };
+    if (this.#closed) return { code: 1, text: "このメッセージの処理はもう終わっているので、担当は取りません" };
     const session = this.sessionOf(repo, number);
     const issue = `${repo.toLowerCase()}#${number}`;
     const owner = this.board.get(issue);
@@ -61,7 +61,7 @@ export class Claims {
     const before = this.#taken.get(session);
     if (before) {
       const holder = this.#holders.get(session);
-      if (holder !== undefined && holder !== bot) return takenBy(issue, "同じ1通の別の bot ");
+      if (holder !== undefined && holder !== bot) return takenBy(issue, "同じメッセージで起動した別の bot ");
       this.#holders.set(session, bot);
       return before;
     }

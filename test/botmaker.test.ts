@@ -34,8 +34,8 @@ describe("bot を足す", () => {
   test("道具に何を書いても絞られず、設定を書かなくてよいと返す", () => {
     const result = addBot({ ...bot, tools: ["Read", "Bash", "Write"] }, place());
     expect(result.ok).toBe(true);
-    expect(result.text).toContain("全部できる");
-    expect(result.text).toContain("設定を書き足す必要は無い");
+    expect(result.text).toContain("すべてできます");
+    expect(result.text).toContain("設定を書き足す必要はありません");
   });
 
   test("標準の bot と同じ名前、既にある bot は足せず、中身も変わらない", () => {

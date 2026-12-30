@@ -60,7 +60,7 @@ function scan(command: string, variables: boolean): Scanned {
     if (!found) return { unreadable: "コマンド置換か変数の展開" };
     const length = found[0].length;
     // {} の無い形では、zsh は "$a[x]" の添字の中を計算し、$a:s,x,y, は値を書き換え、$aé は aé という名前を読む。
-    if (!found[0].endsWith("}") && /^(\[|:[A-Za-z&]|[^\x00-\x7f])/.test(command.slice(i + length))) return { unreadable: "変数の後ろに [ や :h や ASCII でない文字を続ける形（${名前} と書く）" };
+    if (!found[0].endsWith("}") && /^(\[|:[A-Za-z&]|[^\x00-\x7f])/.test(command.slice(i + length))) return { unreadable: "変数の後ろに [ や :h や ASCII 以外の文字を続ける形（${名前} と書く）" };
     if (home) add(homedir(), quoted);
     else (word ??= []).push({ variable: (found[1] ?? found[2])!, quoted });
     return length;

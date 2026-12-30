@@ -12,7 +12,7 @@ const without =
   (pattern: RegExp): Check =>
   (args) => {
     const hit = args.find((arg) => pattern.test(arg));
-    return hit === undefined ? undefined : `${hit} は読むだけの bot では使えない`;
+    return hit === undefined ? undefined : `${hit} は読むだけの bot では使えません`;
   };
 
 const GIT_READS: Record<string, Check> = {
@@ -34,28 +34,28 @@ const GIT_READS: Record<string, Check> = {
   // --filters と --textconv は、設定にあるプログラムを起動する。git は --te のような省略形も受けるので、使える形を並べる。
   "cat-file": (args) => {
     const hit = args.find((arg) => arg.startsWith("-") && !/^(-[tsep]|--batch|--batch-check|--batch=.*|--batch-check=.*|--batch-all-objects|--buffer|--unordered|--follow-symlinks)$/.test(arg));
-    return hit === undefined ? undefined : `git cat-file の ${hit} は使えない`;
+    return hit === undefined ? undefined : `git cat-file の ${hit} は使えません`;
   },
   // -O は、見つかったファイルを指定のプログラムで開く。
   grep: without(/^(-[a-zA-Z0-9]*O|--op)/),
   tag: (args) => {
     const listing = args.includes("-l") || args.includes("--list");
     const flag = /^(-l|-i|-n\d*|--list|--ignore-case|--(contains|merged|no-merged)|--(contains|no-contains|merged|no-merged|sort|format|points-at)=.+)$/;
-    return args.every((arg) => flag.test(arg) || (listing && !arg.startsWith("-"))) ? undefined : "git tag は一覧だけ（絞る語は -l を付けて渡す）";
+    return args.every((arg) => flag.test(arg) || (listing && !arg.startsWith("-"))) ? undefined : "git tag は一覧表示だけです（絞り込む語は -l を付けて渡してください）";
   },
   // --list やほかの項目は、URL やヘッダーに入れた認証情報を出すことがある。
   config: (args) => {
     const [key = "", ...extra] = args.filter((arg) => !/^--(global|local|system|worktree|show-origin|show-scope|get|get-all)$/.test(arg));
     const readable = /^(user\.(name|email)|remote\.[^=]+\.url|branch\.[^=]+\.(remote|merge)|init\.defaultbranch|core\.(hookspath|bare|ignorecase|autocrlf))$/i;
-    return extra.length === 0 && readable.test(key) ? undefined : "git config は user.name、remote.<名前>.url などを1つ読むだけ";
+    return extra.length === 0 && readable.test(key) ? undefined : "git config は user.name、remote.<名前>.url などを1つ読むだけです";
   },
-  stash: (args) => (args[0] === "list" ? undefined : "git stash は list だけ"),
+  stash: (args) => (args[0] === "list" ? undefined : "git stash は list だけです"),
   branch: (args) =>
     args.every((arg) => /^(-a|-r|-v|-vv|-l|--all|--remotes|--list|--show-current|--(contains|merged|no-merged|sort|format)=.+)$/.test(arg))
       ? undefined
-      : "git branch は一覧だけ（値は --merged=main の形で渡す）",
-  remote: (args) => (args.length === 0 || args[0] === "-v" || args[0] === "get-url" ? undefined : "git remote は一覧だけ"),
-  worktree: (args) => (args[0] === "list" ? undefined : "git worktree は list だけ"),
+      : "git branch は一覧表示だけです（値は --merged=main の形で渡してください）",
+  remote: (args) => (args.length === 0 || args[0] === "-v" || args[0] === "get-url" ? undefined : "git remote は一覧表示だけです"),
+  worktree: (args) => (args[0] === "list" ? undefined : "git worktree は list だけです"),
 };
 
 function checkGit(args: string[]): string | undefined {
@@ -63,11 +63,11 @@ function checkGit(args: string[]): string | undefined {
   while (i < args.length && args[i]!.startsWith("-")) {
     if (args[i] === "-C") i += 2;
     else if (args[i] === "--no-pager") i += 1;
-    else return `git ${args[i]} は使えない`;
+    else return `git ${args[i]} は使えません`;
   }
   const sub = args[i] ?? "";
   const check = Object.hasOwn(GIT_READS, sub) ? GIT_READS[sub] : undefined;
-  if (!check) return `git ${sub} は読むコマンドの一覧に無い`;
+  if (!check) return `git ${sub} は読むコマンドの一覧にありません`;
   const rest = args.slice(i + 1);
   return without(/^--(ou|ext|textc)/)(rest) ?? check(rest);
 }
@@ -95,21 +95,21 @@ function checkGhApi(args: string[]): string | undefined {
     if (arg === "--jq" || arg === "-q" || arg === "--template" || arg === "-t") i++;
     else if (/^--(jq|template)=/.test(arg)) continue;
     else if (arg === "--method" || arg === "-X") {
-      if (args[++i] !== "GET") return "gh api は GET だけ";
+      if (args[++i] !== "GET") return "gh api は GET だけです";
       get = true;
     } else if (arg === "--method=GET") get = true;
     else if (arg === "-f" || arg === "--raw-field") {
       fields = true;
       i++;
     } else if (arg === "-H" || arg === "--header") {
-      if (!RAW_ACCEPT.test(args[++i] ?? "")) return "gh api の -H は 'Accept: application/vnd.github.raw' だけ";
-    } else if (arg.startsWith("-")) return `gh api の ${arg} は使えない`;
+      if (!RAW_ACCEPT.test(args[++i] ?? "")) return "gh api の -H は 'Accept: application/vnd.github.raw' だけです";
+    } else if (arg.startsWith("-")) return `gh api の ${arg} は使えません`;
     else if (endpoint === undefined) endpoint = arg;
-    else return "gh api の引数が読めない";
+    else return "gh api の引数が読み取れません";
   }
-  if (endpoint === undefined) return "gh api の行き先が無い";
-  if (/graphql/i.test(endpoint)) return "gh api graphql は書き込みもできるので使えない";
-  return fields && !get ? "gh api で -f を使うときは --method GET を付ける" : undefined;
+  if (endpoint === undefined) return "gh api のリクエスト先がありません";
+  if (/graphql/i.test(endpoint)) return "gh api graphql は書き込みもできるので使えません";
+  return fields && !get ? "gh api で -f を使うときは --method GET を付けてください" : undefined;
 }
 
 // --show-token を付けなければ、トークンは伏せて出る。
@@ -117,7 +117,7 @@ function checkGhAuthStatus(args: string[]): string | undefined {
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
     if (arg === "-h" || arg === "--hostname") i++;
-    else if (!/^(-a|--active|--hostname=.+)$/.test(arg)) return `gh auth status の ${arg} は使えない`;
+    else if (!/^(-a|--active|--hostname=.+)$/.test(arg)) return `gh auth status の ${arg} は使えません`;
   }
   return undefined;
 }
@@ -126,7 +126,7 @@ export function checkGh(args: string[]): string | undefined {
   const [group = "", verb = ""] = args;
   if (group === "api") return checkGhApi(args.slice(1));
   if (group === "auth" && verb === "status") return checkGhAuthStatus(args.slice(2));
-  if (!Object.hasOwn(GH_READS, group) || !GH_READS[group]!.has(verb)) return `gh ${group} ${verb} は読むコマンドの一覧に無い`;
+  if (!Object.hasOwn(GH_READS, group) || !GH_READS[group]!.has(verb)) return `gh ${group} ${verb} は読むコマンドの一覧にありません`;
   return without(/^(--web|-[a-zA-Z]*w[a-zA-Z]*)(=.*)?$/)(args.slice(2));
 }
 
@@ -147,10 +147,10 @@ const SED_PRINT = /^(\d+|\$)(,(\d+|\$))?p(;(\d+|\$)(,(\d+|\$))?p)*$/;
 function checkTest(args: string[]): string | undefined {
   const words = args.at(-1) === "]" ? args.slice(0, -1) : args;
   const hit = words.find((arg) => /^-[vRt]$|[*?[]/.test(arg));
-  return hit === undefined ? undefined : `test の ${hit} は使えない`;
+  return hit === undefined ? undefined : `test の ${hit} は使えません`;
 }
 
-const namesOnly: Check = (args) => (args.every((arg) => arg === "-a" || !arg.startsWith("-")) ? undefined : "名前を調べるだけ");
+const namesOnly: Check = (args) => (args.every((arg) => arg === "-a" || !arg.startsWith("-")) ? undefined : "できるのは名前を調べることだけです");
 
 const COMMANDS: Record<string, Check> = {
   cd: anyArgs,
@@ -171,7 +171,7 @@ const COMMANDS: Record<string, Check> = {
   false: anyArgs,
   which: namesOnly,
   type: namesOnly,
-  command: ([flag = "", ...args]) => (/^-[vV]$/.test(flag) ? namesOnly(args) : "command は -v と -V だけ"),
+  command: ([flag = "", ...args]) => (/^-[vV]$/.test(flag) ? namesOnly(args) : "command は -v と -V だけです"),
   du: anyArgs,
   df: anyArgs,
   realpath: anyArgs,
@@ -186,11 +186,11 @@ const COMMANDS: Record<string, Check> = {
   test: checkTest,
   "[": checkTest,
   sed: ([flag, script = "", ...files]) =>
-    flag === "-n" && SED_PRINT.test(script) && files.every((file) => !file.startsWith("-")) ? undefined : "sed は -n '1,20p' の形だけ",
+    flag === "-n" && SED_PRINT.test(script) && files.every((file) => !file.startsWith("-")) ? undefined : "sed は -n '1,20p' の形だけです",
   grep: anyArgs,
   jq: anyArgs,
-  date: (args) => (args.every((arg) => /^[+-]/.test(arg)) ? undefined : "date は表示だけ"),
-  uniq: (args) => (args.every((arg) => arg.startsWith("-")) ? undefined : "uniq はパイプの中だけで使う"),
+  date: (args) => (args.every((arg) => /^[+-]/.test(arg)) ? undefined : "date は表示だけです"),
+  uniq: (args) => (args.every((arg) => arg.startsWith("-")) ? undefined : "uniq はパイプの中だけで使ってください"),
   sort: without(/^(-[a-zA-Z0-9]*o|--o|--co|--fi|-T|--te)/),
   rg: without(/^--(pre|hostname-bin)/),
   find: without(/^-(exec|execdir|ok|okdir|delete|fls|fprint.*)$/),
@@ -202,7 +202,7 @@ export function segmentViolation(segment: string[], extras: Extras = {}): string
   if (runsAllowedScript(segment, extras)) return undefined;
   const [name = "", ...args] = segment;
   const check = Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
-  return check ? check(args) : `${name} は読むコマンドの一覧に無い`;
+  return check ? check(args) : `${name} は読むコマンドの一覧にありません`;
 }
 
 // 展開してよい変数の名前。大文字や _ を含む名前は環境変数のことがあり、下の名前は zsh が特別に扱う（path は PATH そのもの）。
@@ -236,9 +236,9 @@ function expand(word: Word, run: Run, joins = false): Expanded {
       value += part.text;
       continue;
     }
-    if (!joins && parts.length > 1) return { reason: `$${part.variable} はほかの文字とつなげず、1つの引数にする（echo では使える）` };
+    if (!joins && parts.length > 1) return { reason: `$${part.variable} はほかの文字とつなげず、1つの引数にしてください（echo では使えます）` };
     const found = run.variables.get(part.variable);
-    if (found === undefined) return { reason: `$${part.variable} の値が、同じ文の中で決まらない` };
+    if (found === undefined) return { reason: `$${part.variable} の値が、同じ文の中で決まりません` };
     run.expanded = true;
     value += found;
   }
@@ -247,7 +247,7 @@ function expand(word: Word, run: Run, joins = false): Expanded {
 
 function number(word: Word, run: Run): Expanded {
   const expanded = expand(word, run);
-  return "value" in expanded && !VALUE.test(expanded.value) ? { reason: "for の一覧と代入の値は、数字だけ" } : expanded;
+  return "value" in expanded && !VALUE.test(expanded.value) ? { reason: "for の一覧と代入の値は、数字だけです" } : expanded;
 }
 
 function assignment(word: Word): { name: string; value: Word } | undefined {
@@ -274,12 +274,12 @@ function unrollLoop(clauses: Clause[], start: number, end: number, run: Run): st
   const name = plain(nameWord) ?? "";
   const first = clauses[start + 1]!;
   const last = clauses[end]!;
-  if (plain(inWord) !== "in" || items.length === 0 || plain(first.words[0]) !== "do" || !separated(first) || !separated(last) || last.words.length !== 1) return "for は for n in 1 2; do …; done の形だけ読める";
-  if (!assignable(name)) return `for の変数名 ${name} は使えない（小文字の名前にする）`;
+  if (plain(inWord) !== "in" || items.length === 0 || plain(first.words[0]) !== "do" || !separated(first) || !separated(last) || last.words.length !== 1) return "for は for n in 1 2; do …; done の形だけ読み取れます";
+  if (!assignable(name)) return `for の変数名 ${name} は使えません（小文字の名前にしてください）`;
   run.expanded = true;
   const body = [{ words: first.words.slice(1), before: first.before }, ...clauses.slice(start + 2, end)].filter((clause) => clause.words.length > 0);
   for (const item of items) {
-    if (++run.steps > EXPANSION_LIMIT) return "繰り返しが多すぎて確かめられない";
+    if (++run.steps > EXPANSION_LIMIT) return "繰り返しが多すぎて確認できません";
     const expanded = number(item, run);
     if ("reason" in expanded) return expanded.reason;
     run.variables.set(name, expanded.value);
@@ -294,10 +294,10 @@ function unrollLoop(clauses: Clause[], start: number, end: number, run: Run): st
 function unrollClauses(clauses: Clause[], run: Run, inLoop: boolean): string | undefined {
   for (let i = 0; i < clauses.length; i++) {
     const clause = clauses[i]!;
-    if (++run.steps > EXPANSION_LIMIT) return "繰り返しが多すぎて確かめられない";
+    if (++run.steps > EXPANSION_LIMIT) return "繰り返しが多すぎて確認できません";
     if (plain(clause.words[0]) === "for") {
       const end = doneOf(clauses, i);
-      if (end < 0) return "for に対応する done が無い";
+      if (end < 0) return "for に対応する done がありません";
       const reason = unrollLoop(clauses, i, end, run);
       if (reason) return reason;
       i = end;
@@ -306,9 +306,9 @@ function unrollClauses(clauses: Clause[], run: Run, inLoop: boolean): string | u
     const assignments = clause.words.map(assignment);
     if (assignments.every((found) => found !== undefined)) {
       // && や || の後、パイプ、ループの中の代入は、値が残らないことがある。
-      if (inLoop || !separated(clause) || clauses[i + 1]?.before.includes("|")) return "代入は、; か改行で区切った文の初めにだけ書ける";
+      if (inLoop || !separated(clause) || clauses[i + 1]?.before.includes("|")) return "代入は、; か改行で区切った文の初めにだけ書けます";
       for (const { name, value } of assignments) {
-        if (!assignable(name)) return `変数 ${name} への代入は使えない（小文字の名前にする）`;
+        if (!assignable(name)) return `変数 ${name} への代入は使えません（小文字の名前にしてください）`;
         const expanded = number(value, run);
         if ("reason" in expanded) return expanded.reason;
         run.variables.set(name, expanded.value);
@@ -330,7 +330,7 @@ function unrollClauses(clauses: Clause[], run: Run, inLoop: boolean): string | u
 // 変数と for を開いて、実際に動くコマンドを順に並べる。
 function unroll(command: string): Run | { reason: string } {
   const parsed = parseWithVariables(command);
-  if ("unreadable" in parsed) return { reason: `${parsed.unreadable}があり、読むだけのコマンドだと確かめられない` };
+  if ("unreadable" in parsed) return { reason: `${parsed.unreadable}があり、読むだけのコマンドだと確認できません` };
   const run: Run = { variables: new Map(), commands: [], expanded: false, steps: 0 };
   const reason = unrollClauses(parsed.clauses, run, false);
   return reason ? { reason } : run;
@@ -351,7 +351,7 @@ export function writeViolation(command: string, extras: Extras = {}): string | u
   const result = unroll(command);
   if ("reason" in result) return result.reason;
   for (const { words, inLoop } of result.commands) {
-    if (inLoop && !IN_LOOP.has(words[0]!)) return `for の中で使えるのは ${[...IN_LOOP].join("、")} だけ`;
+    if (inLoop && !IN_LOOP.has(words[0]!)) return `for の中で使えるのは ${[...IN_LOOP].join("、")} だけです`;
     const reason = segmentViolation(words, extras);
     if (reason) return reason;
   }
@@ -369,6 +369,6 @@ export function denyReadOnlyWrites(policy: Policy, tracker?: Tracker): HookCallb
     if (access === "manage" && singleGh(command, "pr", "merge")) return {};
     const reason = writeViolation(command, { tracker: reach === "none" ? undefined : tracker, scripts });
     if (!reason) return {};
-    return deny(`${reason}。${bot} は読むだけの bot。読むコマンドは、コマンド置換、環境変数、ファイルへのリダイレクトを使わない形で打つ（for の一覧と変数の値は、数字なら使える）。書き込みは別の書き方で回避せず、できなかったこととして報告する`);
+    return deny(`${reason}。${bot} は読むだけの bot です。読むコマンドは、コマンド置換、環境変数、ファイルへのリダイレクトを使わない形で実行してください（for の一覧と変数の値は、数字なら使えます）。書き込みは別の書き方で回避せず、できなかったこととして報告してください`);
   };
 }

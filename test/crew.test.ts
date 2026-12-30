@@ -650,7 +650,7 @@ describe("サーバーの立て直し", () => {
     await after.manager.settled(id);
 
     expect(got).toHaveLength(2);
-    expect(got[0]).toContain("サーバーが止まった");
+    expect(got[0]).toContain("サーバーが停止した");
     expect(got[0]!.endsWith("待ち")).toBe(true);
     expect(got[1]).toContain("続き true");
     const events = after.manager.log(id).read();

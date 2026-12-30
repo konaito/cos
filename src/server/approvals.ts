@@ -40,7 +40,7 @@ export class SealedHeads {
       this.problem = undefined;
       return heads;
     } catch (error) {
-      this.#report("合格の控えを読めません", error);
+      this.#report("合格の記録を読み込めません", error);
       return new Map();
     }
   }
@@ -50,12 +50,12 @@ export class SealedHeads {
     try {
       this.#write(change);
     } catch (first) {
-      this.#report("合格の控えに書けないので、控えを捨てます", first);
+      this.#report("合格の記録に書き込めないので、記録を破棄します", first);
       try {
         this.#discard();
         this.#write(change);
       } catch (second) {
-        this.#report("合格の控えを作り直せません", second);
+        this.#report("合格の記録を作り直せません", second);
         return;
       }
     }
@@ -202,8 +202,8 @@ export function denyKeptDir(dir: string, what: string, { fromAbove = false } = {
       : input.tool_name === "Grep" || input.tool_name === "Glob" ? searchReaches(dir, input.tool_name, input.tool_input as { path?: unknown; pattern?: unknown }, input.cwd, fromAbove)
       : target !== "" && isKept(dir, target, input.cwd);
     if (!touches) return {};
-    return denyFinal(`${dir} は ${what}と署名の鍵の置き場。読み書きするのはサーバーだけで、bot は触らない`);
+    return denyFinal(`${dir} は ${what}と署名の鍵の保存先です。読み書きするのはサーバーだけで、bot は触れません`);
   };
 }
 
-export const denyApprovalsAccess = (home: string, options?: { fromAbove: boolean }) => denyKeptDir(approvalsDir(home), "verifier の合格の控え", options);
+export const denyApprovalsAccess = (home: string, options?: { fromAbove: boolean }) => denyKeptDir(approvalsDir(home), "verifier の合格の記録", options);

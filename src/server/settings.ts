@@ -6,7 +6,33 @@ import { z } from "zod";
 const path = z.string().min(1).transform((value) => resolve(value.replace(/^~(?=$|\/)/, homedir())));
 const login = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]*(\[bot\])?$/, "GitHub のログイン名で書いてください");
 const repo = z.string().regex(/^[\w-]+\/[\w.-]+$/, "<持ち主>/<名前> で書いてください");
-const pattern = z.string().min(1).transform((value) => new RegExp(value, "i"));
+const pattern = z.string().min(1).transform((value, context) => {
+  try {
+    return new RegExp(value, "i");
+  } catch {
+    context.addIssue({ code: "custom", message: "正規表現の書き方が違います" });
+    return z.NEVER;
+  }
+});
+const BOT_RANGE = "同時に動く bot の数は2〜64の整数で入れてください";
+
+const japanese: z.core.$ZodErrorMap = (issue) => {
+  switch (issue.code) {
+    case "invalid_type":
+      return "値の型が違います";
+    case "unrecognized_keys":
+      return `知らないキーがあります（${issue.keys.join("、")}）`;
+    case "invalid_value":
+      return `指定できる値は ${issue.values.join("、")} です`;
+    case "invalid_format":
+      return "書き方が違います";
+    case "too_small":
+      if (issue.origin === "string") return "空にはできません";
+      return `${issue.minimum}件以上にしてください`;
+    default:
+      return "値が正しくありません";
+  }
+};
 
 const schema = z.strictObject({
   github: z
@@ -28,7 +54,7 @@ const schema = z.strictObject({
     })
     .optional(),
   // 同時に動く bot の数。Claude Code 自身の上限（64）を超えると、待たずに断られる。
-  maxBots: z.int().min(2).max(64).optional(),
+  maxBots: z.int(BOT_RANGE).min(2, BOT_RANGE).max(64, BOT_RANGE).optional(),
   bashGuard: path.optional(),
   bots: z
     .record(
@@ -65,7 +91,7 @@ export type BotSettings = Settings["bots"][string];
 export type Tracker = NonNullable<Settings["tracker"]>;
 
 export function parseSettings(raw: unknown): Settings {
-  const parsed = schema.safeParse(raw);
+  const parsed = schema.safeParse(raw, { error: japanese });
   if (!parsed.success) throw new Error(parsed.error.issues.map((issue) => `${issue.path.join(".") || "全体"}: ${issue.message}`).join("、"));
   return parsed.data;
 }
@@ -83,6 +109,6 @@ export function readSettings(file = settingsPath()): Settings {
   try {
     return parseSettings(JSON.parse(readFileSync(file, "utf8")));
   } catch (error) {
-    throw new Error(`設定 ${file} が読めない（${error instanceof Error ? error.message : String(error)}）`);
+    throw new Error(`設定 ${file} が読み込めません（${error instanceof Error ? error.message : String(error)}）`);
   }
 }
