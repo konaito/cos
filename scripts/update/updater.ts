@@ -343,7 +343,7 @@ class Round {
     this.state.phase = "idle";
     this.settle();
     const what = back ? `${short(to)} は起動できなかったので、${short(from)} に戻しました` : `${short(to)} の反映に失敗し、${short(from)} に戻しても起動を確認できません。手動で確認してください`;
-    const told = reset ? what : `${what}（checkout に手元の変更があり、戻せません）`;
+    const told = reset ? what : `${what}。checkout に手元の変更があり、戻せません。`;
     this.state.failed[to]!.reason = told;
     this.save();
     this.show("rolled_back", { target: to, reason: told, command });

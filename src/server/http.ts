@@ -1,5 +1,6 @@
 import { existsSync, statSync } from "node:fs";
 import { join, normalize, sep } from "node:path";
+import { withReason } from "../shared/reason.ts";
 import type { App } from "./app.ts";
 import { answerApi, json } from "./routes.ts";
 
@@ -56,7 +57,7 @@ export function createFetch(app: App, webRoot: string) {
     // 投げたままにすると、画面に理由が出ない。
     const response = await handle(request, clientPort).catch((error) => {
       console.error(`${request.method} ${new URL(request.url).pathname} に失敗した: ${String(error)}`);
-      return json({ error: `サーバー内部の処理に失敗しました（${String(error).slice(0, 300)}）` }, 500);
+      return json({ error: withReason("サーバー内部の処理に失敗しました", String(error), 300) }, 500);
     });
     return unframeable(response);
   };

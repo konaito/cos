@@ -28,7 +28,7 @@ export function failedItem(place: Place, marks: readonly Mark[], acks: Acks): At
   const key = `failed:${place.conversationId}`;
   const failed = afterAck(marks, acks[key]);
   const last = failed.at(-1);
-  return last && { ...place, key, fingerprint: last.at, kind: "failed", text: failed.length > 1 ? `${last.text}。ほか${failed.length - 1}件` : last.text, jobId: last.jobId, since: last.at };
+  return last && { ...place, key, fingerprint: last.at, kind: "failed", text: failed.length > 1 ? `${last.text.replace(/。$/, "")}。ほか${failed.length - 1}件` : last.text, jobId: last.jobId, since: last.at };
 }
 
 export function reviewItem(place: Place, mark: Mark | undefined, acks: Acks): AttentionItem | undefined {

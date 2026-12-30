@@ -1,4 +1,5 @@
 import type { LogEvent, RunStatus } from "../shared/protocol.ts";
+import { withReason } from "../shared/reason.ts";
 
 // 会話の控えから読める、次の手が要るかもしれない物。控えだけで決まるので、サーバーを立て直しても同じになる。
 
@@ -50,8 +51,8 @@ function jobFailures(jobs: ReadonlyMap<string, Job>, isRunning: LogContext["isRu
 }
 
 function runFailure(status: keyof typeof FAILURE, detail: string | undefined, at: string): Mark {
-  const reason = detail?.split("\n")[0]?.slice(0, 160);
-  return { at, text: `CoS の返事が${FAILURE[status]}${reason ? `（${reason}）` : ""}` };
+  const reason = detail?.trim().split("\n")[0]?.trim() ?? "";
+  return { at, text: withReason(`CoS の返事が${FAILURE[status]}`, reason, 160) };
 }
 
 function addOf({ command, at, jobId, answered }: BashCall, jobs: ReadonlyMap<string, Job>, isRunning: LogContext["isRunning"]): Add | undefined {

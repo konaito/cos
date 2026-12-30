@@ -603,6 +603,31 @@ describe("読めない会話と、サーバーの知らせ", () => {
 });
 
 describe("画面に出る文", () => {
+  const failedRun = (detail?: string, status: "error" | "max_turns" = "error"): PersistedBody => ({ kind: "run_finished", status, detail, durationMs: 0 });
+  const failedRow = async (...bodies: PersistedBody[]) => (await setup({ log: events(...bodies), running: false }).look())[0];
+
+  test.each([
+    [undefined, "CoS の返事がエラーで停止しました"],
+    ["", "CoS の返事がエラーで停止しました"],
+    ["  \n詳細", "CoS の返事がエラーで停止しました（詳細）"],
+    ["HTTP 500\n詳細です", "CoS の返事がエラーで停止しました（HTTP 500）"],
+    ["サーバーが停止したので、返事が途中で終わりました", "CoS の返事がエラーで停止しました。サーバーが停止したので、返事が途中で終わりました。"],
+    ["ツールの接続（MCP）に失敗したので停止しました: cos（failed）", "CoS の返事がエラーで停止しました。ツールの接続（MCP）に失敗したので停止しました: cos（failed）。"],
+    ["モデルが依頼を断りました: I can't help with that.", "CoS の返事がエラーで停止しました。モデルが依頼を断りました: I can't help with that."],
+    ["返事の後処理に失敗しました: Error: boom", "CoS の返事がエラーで停止しました。返事の後処理に失敗しました: Error: boom。"],
+    ["ターン数の上限（50）に達した", "CoS の返事がエラーで停止しました。ターン数の上限（50）に達した。"],
+    [`${"長い理由です。".repeat(30)}`, `CoS の返事がエラーで停止しました。${"長い理由です。".repeat(30).slice(0, 160)}…`],
+  ])("失敗の理由 %j", async (detail, shown) => {
+    expect((await failedRow(failedRun(detail)))?.text).toBe(shown);
+  });
+
+  test("文の理由で終わる失敗が2件あっても、句点は重ならず、行の同一性は文に依らない", async () => {
+    const log = events(failedRun("ディスクに書けません"), failedRun("ターン数の上限（50）に達しました", "max_turns"));
+    const [item] = await setup({ log, running: false }).look();
+    expect(item?.text).toBe("CoS の返事がターン数の上限で停止しました。ターン数の上限（50）に達しました。ほか1件");
+    expect([item?.key.startsWith("failed:"), item?.fingerprint]).toEqual([true, log[1]!.at]);
+  });
+
   test("未コミットと未 push の理由を、文にして並べる", async () => {
     const { root, path, git, add, commit } = await makeRepo();
     await add();

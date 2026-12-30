@@ -13,6 +13,8 @@ describe("失敗の文に理由を続ける", () => {
     ["HTTP 500", "送信できませんでした（HTTP 500）"],
     ["Failed to fetch", "送信できませんでした（Failed to fetch）"],
     ["messageId に使えない文字がある", "送信できませんでした（messageId に使えない文字がある）"],
+    ["", "送信できませんでした"],
+    ["ツールの接続（MCP）に失敗しました: cos（failed）", "送信できませんでした。ツールの接続（MCP）に失敗しました: cos（failed）。"],
   ])("%s", (reason, shown) => {
     expect(withReason("送信できませんでした", reason)).toBe(shown);
   });
