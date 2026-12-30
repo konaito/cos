@@ -39,7 +39,7 @@ const withServer = <T>(run: (ask: Ask) => Promise<T>) =>
   withTestServer(
     { label: "approvals", env: { COS_HOME: home, COS_BASH_GUARD: "" }, settings: { github: { owner: OWNER, commitEmail: NOREPLY, ownRepos: [`${OWNER}/cos`] } } },
     async (server) => {
-      server.define("dev-manager", bot("dev-manager", "Bash", "manage", RUNS));
+      server.define("dev-manager", bot("dev-manager", "Bash, Agent(implementer, verifier)", "manage", RUNS));
       server.define("implementer", bot("implementer", "Bash", "implement", RUNS));
       server.define("verifier", bot("verifier", "Read", "verify", ECHOES));
       return run(server.ask);
