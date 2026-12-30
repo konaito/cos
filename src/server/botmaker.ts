@@ -114,6 +114,17 @@ function versionsOf(dir: string, name: string): { commit: string; raw: string }[
   });
 }
 
+// 消した名前を別の道具で足し直すと、fenced の bot の tools を変えられてしまう。版が無いと確かめられたときだけ足す。
+function readdViolation(dir: string, name: string): string | undefined {
+  const unknown = `${name} は持ち主が設定で fenced にしていて、local/ の手元の git から版を読めないので足せない`;
+  if (!Bun.which("git")) return unknown;
+  if (!lstatSync(join(dir, ".git"), { throwIfNoEntry: false })) return undefined;
+  const git = localGit(dir);
+  const log = git("log", "--format=%H", "--", `${name}.md`);
+  if (log.exitCode !== 0) return unknown;
+  return log.stdout.length > 0 ? `${name} は持ち主が設定で fenced にしていて、前の版がある。restore_bot で戻す` : undefined;
+}
+
 // いまの中身が版に残っていると確かめる。残せないときは、直さず消さない。
 function kept(agentsDir: string, dir: string, name: string, raw: string): string | undefined {
   if (recordLocal(agentsDir, "手で変えた分") === "no-git") return undefined;
@@ -226,8 +237,7 @@ export function recordLocal(agentsDir: string, message: string): "recorded" | "u
 export function addBot(bot: NewBot, config: Pick<Config, "agentsDir" | "settingsFile">): { ok: boolean; text: string } {
   const reason =
     newBotViolation(bot, config.agentsDir) ??
-    // 消した名前を別の道具で足し直すと、fenced の bot の tools を変えられてしまう。
-    (fenced(config.settingsFile, bot.name) && versionsOf(join(config.agentsDir, LOCAL_DIR), bot.name).length > 0 ? `${bot.name} は持ち主が設定で fenced にしていて、前の版がある。restore_bot で戻す` : undefined);
+    (fenced(config.settingsFile, bot.name) ? readdViolation(join(config.agentsDir, LOCAL_DIR), bot.name) : undefined);
   if (reason) return { ok: false, text: `足していない。${reason}` };
   const dir = join(config.agentsDir, LOCAL_DIR);
   mkdirSync(dir, { recursive: true });

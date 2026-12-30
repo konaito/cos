@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -229,6 +229,51 @@ describe("足した bot を直す、消す、戻す", () => {
     expect(existsSync(file)).toBe(false);
     expect(restoreBot("haiku-maker", undefined, config).ok).toBe(true);
     expect(read()).not.toBe(first);
+  });
+
+  const breakHead = (dir: string) => writeFileSync(join(dir, ".git", "HEAD"), "broken\n");
+  const loseContents = (dir: string) => {
+    const blob = Bun.spawnSync(["git", "-C", dir, "rev-parse", "HEAD~1:haiku-maker.md"]).stdout.toString().trim();
+    rmSync(join(dir, ".git", "objects", blob.slice(0, 2), blob.slice(2)));
+  };
+  const hideGit = () => {
+    const which = spyOn(Bun, "which").mockReturnValue(null);
+    return () => which.mockRestore();
+  };
+  const unreadable: [string, (dir: string) => void | (() => void)][] = [["HEAD が壊れた", breakHead], ["版の中身が欠けた", loseContents], ["git のコマンドが無い", hideGit]];
+
+  test.each(unreadable)("fenced の bot は、版を読めないときも足し直せない: %s", (_, damage) => {
+    const { config, file } = added();
+    setAccess(config.settingsFile, "fenced");
+    expect(removeBot("haiku-maker", config, idle).ok).toBe(true);
+    const restore = damage(join(config.agentsDir, "local"));
+    try {
+      expect(addBot({ ...bot, tools: ["Read", "Bash"] }, config).ok).toBe(false);
+      expect(existsSync(file)).toBe(false);
+    } finally {
+      restore?.();
+    }
+  });
+
+  test.each(unreadable)("fenced でない bot の足し直しは、版を読めなくても変わらない: %s", (_, damage) => {
+    const { config } = added();
+    expect(removeBot("haiku-maker", config, idle).ok).toBe(true);
+    const restore = damage(join(config.agentsDir, "local"));
+    try {
+      expect(addBot({ ...bot, tools: ["Read", "Bash"] }, config).ok).toBe(true);
+    } finally {
+      restore?.();
+    }
+  });
+
+  test("fenced にした名前でも、版が無いと確かめられれば足せる", () => {
+    const fresh = place();
+    fresh.settingsFile = join(fresh.agentsDir, "..", "config.json");
+    setAccess(fresh.settingsFile, "fenced");
+    expect(addBot(bot, fresh).ok).toBe(true);
+    const { config } = added();
+    writeFileSync(config.settingsFile, JSON.stringify({ bots: { other: { access: "fenced" } } }));
+    expect(addBot({ ...bot, name: "other" }, config).ok).toBe(true);
   });
 
   test.each(["none", "read", "write"])("前の版の access: %s が残る bot は、道具が絞られないので tools も変えられる", (access) => {
