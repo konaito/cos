@@ -28,7 +28,7 @@ cos-tracker: ${access === "implement" ? "claim" : "none"}
 
 const hookDenial = (events: LogEvent[], phrase: string) =>
   events.find(
-    (event) => event.kind === "tool_result" && event.jobId !== undefined && event.isError && event.output.includes("CoS の決まりで止めた") && event.output.includes(phrase),
+    (event) => event.kind === "tool_result" && event.jobId !== undefined && event.isError && event.output.includes("CoS の決まりで止め") && event.output.includes(phrase),
   );
 
 // bot は利用者の設定も読むので、持ち主の hook が先に自分の文で止めることがある。main への push は、どちらが止めてもよい。

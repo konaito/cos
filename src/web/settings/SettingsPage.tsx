@@ -33,7 +33,7 @@ const LABELS: Record<string, string> = {
 
 function accessLabel({ access, fenced, entrance }: BotPermission): string {
   if (entrance) return "窓口（固定）";
-  if (!fenced) return "制限なし";
+  if (!fenced) return "追加の絞り込みなし";
   return { none: "Read だけ", read: "読むだけ", write: "書き込みあり", manage: "開発の管理", implement: "実装", verify: "検証" }[access];
 }
 
@@ -177,6 +177,9 @@ export function SettingsPage() {
           <section className="flex flex-col gap-2">
             <h2 className="text-base font-semibold">bot の権限（見るだけ）</h2>
             <p className="text-muted-foreground text-xs">{APPLIES.next}。</p>
+            <p className="text-muted-foreground text-xs" data-part="shared-stops">
+              権限の設定の書き換え、公開や削除などの許可、検証前のマージ、public への push、更新の置き場、持ち主でない人の文の止めは、どの bot にも掛かります。
+            </p>
             <ul className="divide-y border-t">
               {view.bots.map((bot) => (
                 <Bot key={bot.name} bot={bot} />

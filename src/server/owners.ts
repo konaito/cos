@@ -7,7 +7,7 @@ export function ownedName(repo: string, { owner }: Github): string | undefined {
   return owner !== undefined && rest.length === 0 && holder.toLowerCase() === owner.toLowerCase() && /^[A-Za-z0-9][\w.-]*$/.test(name) ? name : undefined;
 }
 
-export const NO_OWNER = "設定ファイルに github.owner と github.commitEmail が無いので、GitHub に書く操作は通さない";
+export const NO_OWNER = "設定ファイルに github.owner と github.commitEmail が無いので、GitHub に書く操作は通しません";
 
 export function isTrusted(author: unknown, { trusted }: Github): boolean {
   const login = (author as { login?: unknown } | null | undefined)?.login;
@@ -16,16 +16,16 @@ export function isTrusted(author: unknown, { trusted }: Github): boolean {
 
 export function ownedRepo(repo: string | undefined, github: Github): string | undefined {
   if (!github.owner || !github.commitEmail) return NO_OWNER;
-  if (repo === undefined) return `宛先を -R ${github.owner}/<repo> で書く`;
-  return ownedName(repo, github) !== undefined ? undefined : `${repo} は ${github.owner} の repo ではない`;
+  if (repo === undefined) return `宛先を -R ${github.owner}/<repo> で書いてください`;
+  return ownedName(repo, github) !== undefined ? undefined : `${repo} は ${github.owner} の repo ではありません`;
 }
 
 export async function writableRepo(repo: string, world: World): Promise<RepoFacts | string> {
   const wrong = ownedRepo(repo, world.github);
   if (wrong) return wrong;
   const facts = await world.repo(repo);
-  if (!facts) return `${repo} が GitHub に無い`;
-  if (facts.nameWithOwner.toLowerCase() !== repo.toLowerCase()) return `${repo} は ${facts.nameWithOwner} に移っている`;
-  if (facts.isFork) return `${repo} は他人の repo の fork`;
+  if (!facts) return `${repo} が GitHub にありません`;
+  if (facts.nameWithOwner.toLowerCase() !== repo.toLowerCase()) return `${repo} は ${facts.nameWithOwner} に移っています`;
+  if (facts.isFork) return `${repo} は他人の repo の fork です`;
   return facts;
 }

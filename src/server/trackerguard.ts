@@ -84,7 +84,7 @@ async function targetViolation(call: Target & { text?: string }, world: World): 
   if (typeof facts === "string") return facts;
   if (call.text === undefined || facts.visibility === "PRIVATE") return undefined;
   const leak = await publicLeak([], call.text, world);
-  return leak ? `${call.repo} は public で、記録の文に ${leak}` : undefined;
+  return leak ? `${call.repo} は public です。記録の文を確かめたところ、${leak}` : undefined;
 }
 
 // 柵の無い bot には何も止めない。担当だけは、1通が終わったら外せるように、決まった形ならサーバーが取る。ほかの形はそのまま動く。

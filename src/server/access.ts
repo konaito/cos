@@ -18,7 +18,7 @@ const ROLES: ReadonlySet<string> = new Set(["manage", "implement", "verify"]);
 
 export type Grant = {
   access: BotAccess;
-  // 柵の hook と包みを掛けるか。掛けない bot は、claude --dangerously-skip-permissions と同じことができる。
+  // bot ごとの絞り込みの hook と包みを掛けるか。どの bot にも掛ける止めと柵は、これに関係なく掛かる。
   fenced: boolean;
   tools?: string[];
   // 担当の台帳を使える範囲。claim は、読むコマンドに加えて担当と記録。
@@ -45,7 +45,7 @@ function levelOf(agent: AgentFile, setting: BotSettings["access"]): Pick<Grant, 
 }
 
 // どの bot に何を許すかの表。1通の始まりに1回作り、途中で定義や設定が変わっても、その1通では広がらない。
-// 既定は柵なし。設定の access で効くのは fenced だけで、定義の cos-access は役（manage、implement、verify）を決める。
+// 既定は絞り込みなし。設定の access で効くのは fenced だけで、定義の cos-access は役（manage、implement、verify）を決める。
 export class Policy {
   readonly #grants = new Map<string, Grant>();
 
