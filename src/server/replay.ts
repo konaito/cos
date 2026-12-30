@@ -1,7 +1,7 @@
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { PersistedBody, RunStatus } from "../shared/protocol.ts";
 import type { KeptRun } from "./kept.ts";
-import type { TimedEvent } from "./events.ts";
+import { opens, type TimedEvent } from "./events.ts";
 import { NOTICE_HEAD, noticedJobs } from "./notice.ts";
 import { MessageReducer } from "./reducer.ts";
 import type { Entry, Transcript } from "./transcript.ts";
@@ -271,6 +271,26 @@ function withoutLines(kept: KeptRun): TimedEvent[] {
   return [{ at: kept.startedAt, body: opening }, { at: kept.endedAt, body: finishedBody(kept) }];
 }
 
+// 知らせの時刻がターミナルの返事の途中でも、返事は割らずに後へ回す。時刻は対応済みの境目なので変えない。
+function noticesAfterRuns(events: TimedEvent[]): TimedEvent[] {
+  const placed: TimedEvent[] = [];
+  let waiting: TimedEvent[] = [];
+  let open = false;
+  for (const event of events) {
+    if (event.body.kind === "run_finished" && event.body.notice) {
+      (open ? waiting : placed).push(event);
+      continue;
+    }
+    placed.push(event);
+    open = opens(event.body, open);
+    if (!open) {
+      placed.push(...waiting);
+      waiting = [];
+    }
+  }
+  return [...placed, ...waiting];
+}
+
 // CoS のセッションの記録を、画面の控えと同じ形のイベントに直す。
 export function replaySession(transcript: Transcript, { runs = [], jobs = new Set(), terminalOnly = false, after, now = Date.now(), keep }: ReplayOptions = {}): Replay {
   const skipped: Record<string, number> = {};
@@ -282,7 +302,7 @@ export function replaySession(transcript: Transcript, { runs = [], jobs = new Se
   const held = replayer.unfinished(now);
   if (!held) replayer.finish();
   const unstarted = terminalOnly ? [] : runs.filter((kept) => kept.ask !== undefined || (!replayer.used.has(kept) && (kept.held || kept.carried || kept.notice)));
-  return { events: mergeByTime([replayer.events, unstarted.flatMap(withoutLines)]), until: replayer.until, held, skipped };
+  return { events: noticesAfterRuns(mergeByTime([replayer.events, unstarted.flatMap(withoutLines)])), until: replayer.until, held, skipped };
 }
 
 type ReplayedBot = { id: string; bot: string; title: string; parentId?: string; startedAt: string; status: RunStatus | "running" };

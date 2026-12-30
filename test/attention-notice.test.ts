@@ -3,13 +3,17 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { App } from "../src/server/app.ts";
+import { failedItem } from "../src/server/attention-items.ts";
 import { readLog } from "../src/server/attention-log.ts";
 import { loadConfig } from "../src/server/config.ts";
 import { warn } from "../src/server/events.ts";
 import { keptOf } from "../src/server/kept.ts";
 import { rebuild } from "../src/server/records.ts";
+import { replaySession } from "../src/server/replay.ts";
 import type { LogEvent, Notice } from "../src/shared/protocol.ts";
 import { toEntry } from "../src/web/app/AppSidebar.tsx";
+import { applyEvents, EMPTY_TIMELINE } from "../src/web/model/timeline.ts";
+import { Book, SESSION } from "./transcript-fixture.ts";
 
 const homes: string[] = [];
 afterAll(() => homes.forEach((home) => rmSync(home, { recursive: true, force: true })));
@@ -135,6 +139,36 @@ describe("知らせの解消の場合分け", () => {
     const notice: Notice = { of: "record", failedAt: at(1) };
     const rebuilt = await rebuild(tmpdir(), { kept: keptOf([marked(notice, 1, 2)]) });
     expect(typeof rebuilt === "object" && rebuilt.events.map(({ body }) => body)).toMatchObject([{ kind: "run_finished", notice }]);
+  });
+});
+
+describe("ターミナルの返事の途中の時刻に付いた知らせ", () => {
+  const book = new Book(at(0), "cli").user("質問").say("前半", "tool_use");
+  book.add({ type: "assistant", message: { model: "claude-test", stop_reason: "end_turn", content: [{ type: "text", text: "後半" }] } }, 7);
+  const transcript = { sessionId: SESSION, entries: book.entries, subagents: [] };
+  const numbered = (events: ReturnType<typeof replaySession>["events"]) => events.map(({ at, body }, index) => ({ ...body, at, seq: index + 1 }) as LogEvent);
+  const adopted = replaySession(transcript, { terminalOnly: true, now: Date.parse(at(9999)) }).events;
+  const before = numbered([{ at: at(5), body: { kind: "run_finished", status: "error", detail: "知らせ", durationMs: 0, notice: { of: "other" } } }, ...adopted]);
+  const rebuilt = (log: LogEvent[]) => numbered(replaySession(transcript, { runs: keptOf(log).runs, now: Date.parse(at(9999)) }).events);
+
+  test("画面を作り直しても返事は割れず、知らせは印と時刻を保ってその後に残る", () => {
+    for (const log of [rebuilt(before), rebuilt(rebuilt(before))]) {
+      const runs = applyEvents(EMPTY_TIMELINE, log).items.flatMap((item) => (item.kind === "run" ? [{ status: item.status, detail: item.detail, texts: item.parts.flatMap((part) => (part.kind === "text" ? [part.text] : [])) }] : []));
+      expect(runs).toEqual([
+        { status: "done", detail: undefined, texts: ["前半", "後半"] },
+        { status: "error", detail: "知らせ", texts: [] },
+      ]);
+      expect(log.filter((event) => event.kind === "run_finished" && event.notice)).toMatchObject([{ at: at(5), notice: { of: "other" } }]);
+    }
+  });
+
+  test("対応済みにした知らせは、作り直しても一覧に戻らない", () => {
+    const place = { conversationId: "c1", conversationTitle: "会話" };
+    const item = (log: LogEvent[], acks: Record<string, string>) => failedItem(place, readLog(log, { isRunning: () => false }).failed, acks);
+    const shown = item(before, {})!;
+    expect(shown.text).toBe("知らせ");
+    expect(item(rebuilt(before), {})?.fingerprint).toBe(shown.fingerprint);
+    expect(item(rebuilt(before), { [shown.key]: shown.fingerprint })).toBeUndefined();
   });
 });
 

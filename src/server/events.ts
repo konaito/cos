@@ -39,7 +39,7 @@ export function warn(log: EventLog, detail: string, notice: Notice = { of: "othe
   log.flushNotices();
 }
 
-function opens(event: PersistedBody, open: boolean): boolean {
+export function opens(event: PersistedBody, open: boolean): boolean {
   if (event.kind === "run_finished") return false;
   if (event.kind === "run_started") return true;
   return (event.kind === "user" || event.kind === "notices") && !event.during ? true : open;
