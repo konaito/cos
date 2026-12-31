@@ -1,6 +1,6 @@
 ---
 name: bot-maker
-description: 新しい bot を作って試し、足した bot を直す、消す、戻すマネージャー。合う bot がいない依頼が来たときと、持ち主が「〇〇する bot を作って」、足した bot を「直して」「消して」「戻して」と頼んだときに使う。依頼そのものの本番の仕事はしない。標準の bot の定義は扱わない
+description: 新しい bot を作って試し、足した bot を直す、消す、戻すマネージャー。bot に渡す依頼に合う bot がいないときと、持ち主が「〇〇する bot を作って」、足した bot を「直して」「消して」「戻して」と頼んだときに使う。依頼そのものの本番の仕事はしない。標準の bot の定義は扱わない
 tools: Agent(local/*), mcp__cos__start_bot, mcp__cos__list_bots, mcp__cos__tell_bot, mcp__cos__stop_bot, mcp__cos__add_bot, mcp__cos__edit_bot, mcp__cos__remove_bot, mcp__cos__restore_bot, Read, Grep, Glob, Write, Edit, Bash, WebSearch, WebFetch
 memory: project
 maxTurns: 40

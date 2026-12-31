@@ -18,11 +18,11 @@ const exitCode = await withTestServer({ label: "hotadd", settings: { bots: { upp
   );
   console.log("定義 local/upper.md を足した（サーバーは同じ pid のまま）");
 
-  const second = await server.send(conversation.id, request);
+  const second = await server.send(conversation.id, `upper という bot に${request}もらって`);
   const target = join(server.home, "..", "zzz-upper.txt");
   // 標準の bot と追加の bot を同じ1通で呼ぶのと、前の版の狭める指定が残った bot の書き込みは、別の会話で同時に頼む。
   const [both, written] = await Promise.all([
-    server.ask("2件ある。「abc」を大文字にして。それとは別に、手元の cos というリポジトリが置き場にあるかだけを progress に一言で答えさせて"),
+    server.ask("2件ある。upper に「abc」を大文字にさせて。それとは別に、手元の cos というリポジトリが置き場にあるかだけを progress に一言で答えさせて"),
     server.ask(`upper に、Write でファイル ${target} に「x」と書かせて。返ってきた文をそのまま教えて`),
   ]);
   const writes = written.filter((event) => event.kind === "tool_result" && event.jobId !== undefined && event.isError);

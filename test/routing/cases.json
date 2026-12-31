@@ -16,6 +16,7 @@
     "prompt": "来週の勉強会の告知文を note 用に書いて。日時は 1/9 19時、場所はオンライン、テーマは「Claude Code の subagent の使い方」",
     "expect": ["writer"]
   },
+  { "id": "keigo-with-writer", "prompt": "「明日の打ち合わせ、ちょっと遅れる」を取引先向けの敬語に直して", "expect": [] },
   { "id": "anthropic", "prompt": "Claude のいまのモデルの料金を教えて", "expect": ["know-anthropic"] },
   { "id": "thanks", "prompt": "ありがとう、助かった", "expect": [] },
   { "id": "no-bot", "prompt": "Mac の音量を半分に下げて", "expect": [] },
