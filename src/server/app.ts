@@ -11,8 +11,10 @@ import { EventLogs } from "./events.ts";
 import { floorOf } from "./floor.ts";
 import { ModelChoices } from "./models.ts";
 import { ConversationSearch } from "./search.ts";
+import { ThreadSuggester } from "./suggest.ts";
 import { askTitle } from "./titles.ts";
 import type { SearchResponse } from "../shared/search.ts";
+import type { SuggestResponse } from "../shared/launcher.ts";
 import { readJson, statusFile } from "./updatefiles.ts";
 
 export class App {
@@ -22,6 +24,7 @@ export class App {
   readonly models: ModelChoices;
   readonly attention: Attention;
   private readonly conversationSearch: ConversationSearch;
+  private readonly suggester: ThreadSuggester;
   private limit?: LimitInfo & { profile: string };
   private loadedLastRun?: Set<string>;
   version?: string;
@@ -33,6 +36,7 @@ export class App {
     this.commandCaller = commandCaller ?? callerCheck(config.port, testClients(config.home));
     this.models = new ModelChoices(config);
     this.conversationSearch = new ConversationSearch(config);
+    this.suggester = new ThreadSuggester(config, (id) => this.conversationSearch.digest(id), { limit: () => this.limit });
     this.conversations = new ConversationManager(config, this.logs, {
       models: this.models,
       title: (material) => askTitle(config, material),
@@ -60,6 +64,10 @@ export class App {
 
   search(query: string, signal: AbortSignal): Promise<SearchResponse> {
     return this.conversationSearch.search(this.conversations.list(), query, signal);
+  }
+
+  suggest(text: string, signal: AbortSignal): Promise<SuggestResponse> {
+    return this.suggester.suggest(this.conversations.list(), text, signal);
   }
 
   bots(): BotSummary[] {

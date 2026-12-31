@@ -15,12 +15,21 @@ enum Check {
     static func start(_ app: CoS) {
         self.app = app
         if environment["COS_CHECK_KEEP"] == nil {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 60) {
-                expect("60秒で終わる", false)
+            let limit = environment["COS_CHECK"] == "launcher" ? 150.0 : 60.0
+            DispatchQueue.main.asyncAfter(deadline: .now() + limit) {
+                expect("\(Int(limit))秒で終わる", false)
                 exit(1)
             }
         }
         app.openOutside = { outside.append($0) }
+        app.activate = { activations += 1 }
+        // ランチャーは本人の画面の手前に出るので、検証では見えないまま後ろに置く。
+        app.launcher.present = { panel in
+            panel.level = .normal
+            panel.alphaValue = 0
+            panel.orderBack(nil)
+        }
+        app.launcher.webView.setValue(false, forKey: "windowOcclusionDetectionEnabled")
         usePrivatePasteboard()
         // 窓を本人の画面の前に出さないので、隠れた窓として扱われ、CoS の出現のアニメーションが透明のまま止まる。見えている窓と同じに扱わせる。
         app.webView.setValue(false, forKey: "windowOcclusionDetectionEnabled")
@@ -32,6 +41,7 @@ enum Check {
             case "restart":
                 await restart()
                 await keys()
+            case "launcher": await launcher()
             case "unreachable": await unreachable()
             default: break
             }
@@ -264,10 +274,15 @@ enum Check {
         await pause(1)
         expect("送り終わっていない文があれば、読み込み直す前に確かめる", alerts == 1)
         expect("取り消すと、読み込み直さない", await js("return window.mark") as? Int == 1)
-        answerAlert(.alertFirstButtonReturn)
         app.window.performClose(nil)
         await pause(1)
-        expect("送り終わっていない文があれば、閉じる前に確かめる", alerts == 2 && app.window.isVisible)
+        expect("窓を閉じるのは、確かめずに隠すだけ", alerts == 1 && !app.window.isVisible)
+        _ = app.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
+        expect("Dock のアイコンで窓が戻る", app.window.isVisible)
+        answerAlert(.alertFirstButtonReturn)
+        NSApp.terminate(nil)
+        await pause(1)
+        expect("送り終わっていない文があれば、終了する前に確かめる", alerts == 2 && app.window.isVisible, "alerts=\(alerts) visible=\(app.window.isVisible)")
         await js("removeEventListener('beforeunload', hold)")
 
         kill(webView.value(forKey: "_webProcessIdentifier") as! pid_t, SIGKILL)
@@ -283,9 +298,236 @@ enum Check {
         print(failed ? "drive: 外れあり" : "drive: 全部通った")
         fflush(stdout)
         if failed { exit(1) }
-        app.window.performClose(nil)
+        NSApp.terminate(nil)
         await pause(5)
-        expect("窓を閉じるとアプリが終わる", false)
+        expect("終了するとアプリが終わる", false)
+    }
+
+    static var activations = 0
+    static var panel: LauncherPanel { app.launcher.panel }
+
+    @discardableResult
+    static func page(_ source: String) async -> Any? {
+        try? await app.launcher.webView.callAsyncJavaScript(source, contentWorld: .page)
+    }
+
+    static let launcherInput = "document.querySelector('[data-testid=launcher-input]')"
+    static func launcherDraft() async -> String { await page("return \(launcherInput)?.value") as? String ?? "" }
+    static func target() async -> String { await page("return document.querySelector('[data-part=launcher-target]')?.dataset.target") as? String ?? "" }
+    static func conversations() async -> [String] {
+        await page("return (await (await fetch('/api/conversations')).json()).map((c) => c.id)") as? [String] ?? []
+    }
+    static func said(_ id: String) async -> [String] {
+        await page("return (await (await fetch('/api/conversations/\(id)/log')).json()).filter((e) => e.kind === 'user_queued').map((e) => e.text)") as? [String] ?? []
+    }
+
+    // 実際のキーは送らず、登録したホットキーが押された知らせを自分のアプリにだけ渡す。
+    static func pressHotkey() {
+        var event: EventRef?
+        CreateEvent(nil, OSType(kEventClassKeyboard), UInt32(kEventHotKeyPressed), 0, EventAttributes(kEventAttributeNone), &event)
+        SendEventToEventTarget(event, GetApplicationEventTarget())
+    }
+
+    static func panelKey(_ characters: String, _ code: Int, _ flags: NSEvent.ModifierFlags = []) -> NSEvent {
+        NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: panel.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters,
+            isARepeat: false, keyCode: UInt16(code))!
+    }
+
+    static func type(_ text: String) async {
+        await page("\(launcherInput).focus(); \(launcherInput).select()")
+        (app.launcher.webView as! any NSTextInputClient).insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+        _ = await wait(3) { await launcherDraft() == text }
+    }
+
+    static func open() async {
+        if !panel.isVisible { pressHotkey() }
+        _ = await wait(5) { await page("return document.activeElement === \(launcherInput)") as? Bool == true }
+        _ = await wait { app.launcher.webView.inputContext != nil }
+    }
+
+    static func shot(_ name: String) async {
+        guard let directory = environment["COS_CHECK_OUT"],
+              let image = try? await app.launcher.webView.takeSnapshot(configuration: nil),
+              let bitmap = image.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:)) else { return expect("撮影 \(name)", false) }
+        try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(directory)/\(name).png"))
+    }
+
+    static func launcher() async {
+        expect("入力欄が出る", await wait(for: composerReady))
+        expect("ホットキーを登録できる", app.launcher.registration == noErr, "\(app.launcher.hotkey?.label ?? "-") status=\(app.launcher.registration ?? -1) アクセシビリティの許可=\(AXIsProcessTrusted())")
+        expect("始まりでは閉じている", !panel.isVisible)
+        pressHotkey()
+        expect("ホットキーで開く", await wait(3) { panel.isVisible })
+        pressHotkey()
+        expect("もう一度で閉じる", await wait(3) { !panel.isVisible })
+        await open()
+        expect("開くと入力欄に移る", await page("return document.activeElement === \(launcherInput)") as? Bool == true)
+        app.launcher.webView.window?.sendEvent(panelKey("\u{1b}", kVK_Escape))
+        expect("Esc で閉じる", await wait(3) { !panel.isVisible })
+
+        await open()
+        // 同じサーバーに前の回の会話が残るので、回ごとに違う語で見分ける。
+        let tag = "庭\(UUID().uuidString.prefix(8))"
+        let userInput = app.launcher.webView as! any NSTextInputClient
+        let replacement = NSRange(location: NSNotFound, length: 0)
+        let before = await conversations()
+        await page("window.keys = []; addEventListener('keydown', (e) => keys.push([e.key, e.keyCode, e.isComposing].join()), true); addEventListener('compositionend', () => keys.push('compositionend'), true)")
+        useFakeInputMethod()
+        let marked = { (text: String) in
+            userInput.setMarkedText(text, selectedRange: NSRange(location: text.utf16.count, length: 0), replacementRange: replacement)
+        }
+        inputMethod = { _ in
+            marked("日本語")
+            return true
+        }
+        panel.sendEvent(panelKey("a", kVK_ANSI_A))
+        _ = await wait(3) { await launcherDraft() == "日本語" }
+        let selected = await target()
+        panel.sendEvent(panelKey("\u{F701}", kVK_DownArrow))
+        panel.sendEvent(panelKey("\u{1b}", kVK_Escape))
+        await pause(0.5)
+        let kept = await target()
+        expect("変換中の上下と Esc は、選択を動かさず、閉じない", panel.isVisible && kept == selected)
+        inputMethod = { _ in
+            userInput.insertText("日本語", replacementRange: replacement)
+            return true
+        }
+        panel.sendEvent(panelKey("\r", kVK_Return))
+        await pause(1)
+        let order = await page("return keys.join(' / ')") ?? ""
+        let (confirmed, unsent) = (await launcherDraft(), await conversations())
+        expect("変換確定の Enter では送らない", confirmed == "日本語" && unsent == before && panel.isVisible, order)
+        inputMethod = nil
+
+        // 予測変換の確定は、打った読みより長い候補に置き換わる。
+        inputMethod = { _ in
+            marked("きょう")
+            return true
+        }
+        panel.sendEvent(panelKey("a", kVK_ANSI_A))
+        _ = await wait(3) { await launcherDraft() == "日本語きょう" }
+        inputMethod = { _ in
+            userInput.insertText("今日の予定", replacementRange: replacement)
+            return true
+        }
+        panel.sendEvent(panelKey("\r", kVK_Return))
+        await pause(1)
+        let (predicted, stillUnsent) = (await launcherDraft(), await conversations())
+        expect("予測変換の確定の Enter でも送らない", predicted == "日本語今日の予定" && stillUnsent == before && panel.isVisible, predicted)
+        inputMethod = nil
+        panel.sendEvent(panelKey("\r", kVK_Return))
+        expect("確定した後の Enter で送る", await wait(5) { !panel.isVisible })
+        _ = await wait { await path().hasPrefix("/c/") }
+        let first = String(await path().dropFirst(3))
+        await pause(1)
+        let (sentOnce, onceAfter) = (await said(first), await conversations())
+        expect("送るのは1回だけ", sentOnce == ["日本語今日の予定"] && onceAfter.count == before.count + 1, sentOnce)
+        await open()
+        await type("日本語")
+        _ = panel.performKeyEquivalent(with: panelKey("a", kVK_ANSI_A, .command))
+        _ = panel.performKeyEquivalent(with: panelKey("x", kVK_ANSI_X, .command))
+        expect("パネルで ⌘A と ⌘X が効く", await wait(3) { await launcherDraft() == "" })
+        _ = panel.performKeyEquivalent(with: panelKey("v", kVK_ANSI_V, .command))
+        expect("パネルで ⌘V が効く", await wait(3) { await launcherDraft() == "日本語" })
+
+        await js("history.pushState(null, '', '/'); dispatchEvent(new PopStateEvent('popstate'))")
+        _ = await wait(for: composerReady)
+        await js("\(composer).focus(); \(composer).select()")
+        (webView as! any NSTextInputClient).insertText("メインの書きかけ", replacementRange: replacement)
+        _ = await wait(3) { await draft() == "メインの書きかけ" }
+        await js("window.kept = 1")
+        let activated = activations
+        await type("ゆっくり \(tag)の話")
+        await pause(1.2)
+        let asking = await page("return document.querySelector('[data-part=launcher-status]').textContent") as? String ?? ""
+        let waitingTarget = await target()
+        expect("候補を計算している間も、送り先は新しい会話", waitingTarget == "new" && !asking.isEmpty, "\(waitingTarget) \(asking)")
+        let height = await page("return Math.ceil(document.querySelector('[data-launcher]').getBoundingClientRect().height)") as? Int ?? -1
+        expect("パネルの高さが中身に合う", abs(panel.frame.height - CGFloat(height)) <= 1 && height > 100, "パネル=\(panel.frame.height) 中身=\(height) 表示域=\(await page("return innerHeight") ?? "-")")
+        await shot("launcher-1-asking")
+        let began = Date()
+        panel.sendEvent(panelKey("\r", kVK_Return))
+        expect("計算を待たずに送り、パネルが閉じる", await wait(3) { !panel.isVisible }, String(format: "%.2f秒", Date().timeIntervalSince(began)))
+        _ = await wait { await path().hasPrefix("/c/") }
+        let made = String(await path().dropFirst(3))
+        let afterNew = await conversations()
+        expect("新しい会話が1件できて、その会話が開く", afterNew.count == onceAfter.count + 1 && !onceAfter.contains(made), made)
+        expect("新しい会話に文が届く", await wait { await said(made).contains("ゆっくり \(tag)の話") })
+        expect("読み込み直さずに移り、前面に出す", await js("return window.kept") as? Int == 1 && app.window.isVisible && activations == activated + 1)
+        _ = await wait(20) { await js("return document.querySelector('[data-conversation-id]')?.dataset.runStatus") as? String == "done" }
+
+        await js("history.pushState(null, '', '/'); dispatchEvent(new PopStateEvent('popstate'))")
+        expect("メインの書きかけが残る", await wait { await draft() == "メインの書きかけ" })
+        app.window.performClose(nil)
+        expect("窓を閉じてもアプリは残り、窓は隠れる", await wait(3) { !app.window.isVisible })
+
+        await open()
+        expect("送った後は入力が空", await launcherDraft() == "")
+        let existing = await conversations()
+        await type("あいまい \(tag)")
+        expect("合う会話が先頭に出て、送り先になる", await wait(10) { await target() == made }, await target())
+        await shot("launcher-2-best")
+        panel.sendEvent(panelKey("\r", kVK_Return))
+        expect("閉じていた窓が出て、その会話が開く", await wait { let now = await path(); return app.window.isVisible && now == "/c/\(made)" })
+        expect("選んだ会話に文が届く", await wait { await said(made).contains("あいまい \(tag)") })
+        let afterThread = await conversations()
+        expect("会話は増えない", afterThread.count == existing.count, "\(existing.count) → \(afterThread.count)")
+        var elsewhere = 0
+        for id in afterThread where id != made {
+            if await said(id).contains("あいまい \(tag)") { elsewhere += 1 }
+        }
+        expect("ほかの会話には届かない", elsewhere == 0, elsewhere)
+
+        // ⌘Enter は、合う会話が先頭のときも、選び直した後も、計算中も、新しい会話に送る。
+        let aimsThread = { await wait(10) { await target() != "new" } }
+        let cases: [(String, String, () async -> Bool)] = [
+            ("合う会話が先頭", "あいまい \(tag) 一", aimsThread),
+            ("別の候補を選んだ後", "あいまい \(tag) 二", {
+                guard await aimsThread() else { return false }
+                let top = await target()
+                panel.sendEvent(panelKey("\u{F701}", kVK_DownArrow))
+                panel.sendEvent(panelKey("\u{F701}", kVK_DownArrow))
+                return await wait(3) { let now = await target(); return now != "new" && now != top }
+            }),
+            ("計算中", "ゆっくり あいまい \(tag) 三", {
+                await pause(1.2)
+                return await target() == "new"
+            }),
+        ]
+        for (name, text, ready) in cases {
+            await open()
+            let prior = await conversations()
+            await type(text)
+            let stage = await ready()
+            let aimed = await target()
+            await page("window.got = []; addEventListener('keydown', (e) => got.push([e.key, e.metaKey, e.keyCode, e.isComposing].join()), true)")
+            if name == "合う会話が先頭" { await shot("launcher-3-command") }
+            let handled = panel.performKeyEquivalent(with: panelKey("\r", kVK_Return, .command))
+            if !handled { panel.sendEvent(panelKey("\r", kVK_Return, .command)) }
+            await pause(0.3)
+            print("     ページに届いたキー:", await page("return window.got?.join(' / ') ?? '（読み直した後）'") ?? "-")
+            _ = await wait(5) { !panel.isVisible }
+            _ = await wait { let now = await path(); return now.hasPrefix("/c/") && !prior.contains(String(now.dropFirst(3))) }
+            let new = String(await path().dropFirst(3))
+            await pause(1)
+            let (arrived, picked, after) = (await said(new), aimed == "new" ? [] : await said(aimed), await conversations())
+            expect("⌘Enter で新しい会話に送る: \(name)", stage && !prior.contains(new) && arrived == [text] && !picked.contains(text) && after.count == prior.count + 1, "new=\(new) 届いた=\(arrived) 件数=\(prior.count)→\(after.count) 直前の送り先=\(aimed) 受けた段=\(handled ? "キー相当" : "keyDown")")
+        }
+
+        await open()
+        await type("ぜんぜん別の話をする")
+        panel.sendEvent(panelKey("\u{F701}", kVK_DownArrow))
+        await pause(0.3)
+        await shot("launcher-4-picked")
+        panel.sendEvent(panelKey("\u{F700}", kVK_UpArrow))
+        expect("上下キーで選び直せる", await wait(3) { await target() == "new" })
+        panel.sendEvent(panelKey("\u{1b}", kVK_Escape))
+        _ = await wait(3) { !panel.isVisible }
+        await open()
+        expect("閉じても書きかけは残る", await launcherDraft() == "ぜんぜん別の話をする")
+        await shot("launcher-5-kept")
     }
 
     static func restart() async {

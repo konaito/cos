@@ -24,7 +24,7 @@ run() {
   before=$(lsappinfo front)
   : > "$work/$scene.log"
   open -n -g -W --stdout "$work/$scene.log" --env COS_CHECK="$scene" --env COS_CHECK_OUT="$work" --env COS_CHECK_REAL="$server" \
-    --env COS_CHECK_IMAGE="$work/paste.png" "$app" --args -url "$url"
+    --env COS_CHECK_IMAGE="$work/paste.png" "$app" --args -url "$url" -hotkey "control+option+command+f19"
   after=$(lsappinfo front)
   front="ok   前面のアプリが変わらない"
   [ "$before" = "$after" ] || front="FAIL 前面のアプリが変わった: $before → $after"
@@ -44,7 +44,10 @@ finish() {
 }
 trap finish EXIT
 first_then_restart() {
-  run drive "$server" && grep -q '^drive: 全部通った' "$work/drive.log" && run restart "$server"
+  local status=0
+  run drive "$server" && grep -q '^drive: 全部通った' "$work/drive.log" && run restart "$server" || status=1
+  run launcher "$server" || status=1
+  return $status
 }
 
 jobs=()

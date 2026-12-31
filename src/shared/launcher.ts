@@ -1,0 +1,9 @@
+export const SUGGEST_PATH = "/api/launcher/suggest";
+// 候補にするのは、新しい順にこの数の会話。
+export const THREAD_LIMIT = 20;
+export const SUGGEST_INPUT_LIMIT = 1_000;
+export const SUGGEST_MIN_LENGTH = 4;
+
+export type SuggestRequest = { text: string };
+// best は、入力の続き先だと言える会話。near は、近いが続き先とまでは言えない会話。
+export type SuggestResponse = { status: "ok"; best?: string; near: string[] } | { status: "unavailable" };

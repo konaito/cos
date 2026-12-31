@@ -1,5 +1,6 @@
 import type { AckRequest } from "../shared/attention.ts";
 import type { CancelMessageResponse, ModelChoice, PermitDecision, RunCommandRequest, RunCommandResponse, SendMessageRequest, SendMessageResponse, StopRequest, StopResponse } from "../shared/protocol.ts";
+import { SUGGEST_PATH, type SuggestRequest } from "../shared/launcher.ts";
 import { SEARCH_QUERY_LIMIT, type SearchRequest } from "../shared/search.ts";
 import { SETTINGS_PATH } from "../shared/settings.ts";
 import type { App } from "./app.ts";
@@ -185,6 +186,7 @@ async function write(call: Call): Promise<Response> {
     return json(app.attention.state());
   }
   if (resource === "search" && !id) return search(app, await bodyOf<SearchRequest>(request), request.signal);
+  if (`/api/${resource}/${id}` === SUGGEST_PATH && !action) return suggest(app, await bodyOf<SuggestRequest>(request), request.signal);
   if (resource === "models" && !id) return chooseModel(app, await bodyOf<ModelChoice>(request));
   return notFound();
 }
@@ -193,6 +195,11 @@ async function search(app: App, body: SearchRequest | null | undefined, signal: 
   const query = typeof body?.query === "string" ? body.query.trim() : "";
   if (query === "" || query.length > SEARCH_QUERY_LIMIT) return json({ error: `query は1〜${SEARCH_QUERY_LIMIT}字にする` }, 400);
   return json(await app.search(query, signal));
+}
+
+async function suggest(app: App, body: SuggestRequest | null | undefined, signal: AbortSignal): Promise<Response> {
+  if (typeof body?.text !== "string") return json({ error: "text が無い" }, 400);
+  return json(await app.suggest(body.text, signal));
 }
 
 async function chooseModel(app: App, body: ModelChoice | null | undefined): Promise<Response> {

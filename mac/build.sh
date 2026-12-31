@@ -18,7 +18,7 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$work/CoS.iconset"
 
 swiftc -Osize -whole-module-optimization -parse-as-library -target "$(uname -m)-apple-macosx14.0" \
-  ${COS_APP_SWIFTFLAGS:-} "$repo/mac/CoS.swift" ${COS_APP_EXTRA_SOURCE:+"$COS_APP_EXTRA_SOURCE"} -o "$app/Contents/MacOS/$name"
+  ${COS_APP_SWIFTFLAGS:-} "$repo/mac/CoS.swift" "$repo/mac/Launcher.swift" ${COS_APP_EXTRA_SOURCE:+"$COS_APP_EXTRA_SOURCE"} -o "$app/Contents/MacOS/$name"
 strip -x "$app/Contents/MacOS/$name"
 
 swift "$repo/mac/icon.swift" "$icon" "$work/CoS.iconset"
