@@ -320,7 +320,8 @@ describe("読むだけの hook と並べたとき", () => {
       expect(await reasons(bot, command, cwd)).toContainEqual(expect.stringContaining("は読むだけの bot です"));
     });
   }
-  test.each(numbered(elsewhere))("読むだけの hook が並ばない bot には投稿の条件で断る %d", async (_, command) => {
-    expect(await reasons(UNFENCED_MANAGER, command, PRIVATE)).toEqual([expect.stringContaining("alice のリポジトリではありません")]);
+  const refusedBeforeLookup = ['gh issue edit "$n" -R someone/lib --title x', 'gh issue comment "$url" -R someone/lib --body x'];
+  test.each(numbered(refusedBeforeLookup))("読むだけの hook が並ばない bot には投稿の条件で断る %d", async (_, command) => {
+    expect(await reasons(UNFENCED_MANAGER, command, PRIVATE)).toEqual([expect.stringContaining("の対象は番号で書いてください")]);
   });
 });

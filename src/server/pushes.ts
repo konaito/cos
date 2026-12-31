@@ -149,7 +149,6 @@ async function targetViolation(url: string, push: Push, command: string, world: 
 }
 
 export async function pushViolation(command: string, cwd: string, world: World): Promise<string | undefined> {
-  // 予約語の後ろの cd は実行されないことがあるので、予約語を外さない読みでも宛先を決める。
   const unstripped = looseCommands(command).map((words) => ({ words, wrapped: false }));
   const pushes = pushesOf(command, cwd, world.home, [...readingsOf(command), unstripped]);
   if (typeof pushes === "string") return pushes;
