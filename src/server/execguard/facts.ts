@@ -106,6 +106,7 @@ export async function collectOutgoing(
   destinations: Destination[],
   git: Run,
   outgoing: (git: (args: string[]) => Promise<string>, have: string[], sources: string[]) => Promise<Outgoing>,
+  parents: Record<string, string> = {},
 ): Promise<Record<string, Outgoing>> {
   // git replace で差し替えた見え方ではなく、実際に送る物を読む。
   const globals = ["--no-replace-objects", ...args.slice(0, globalsEnd(args))];
@@ -118,13 +119,16 @@ export async function collectOutgoing(
   const found: Record<string, Outgoing> = {};
   for (const { url, refs } of destinations) {
     let target: { name: string; url: string } | undefined;
+    const known: string[] = [];
+    const parent = parents[url]?.toLowerCase();
     for (const name of remotes) {
+      if (parent && lines(await read(["remote", "get-url", "--all", name])).some((other) => repoOfDestination(other)?.toLowerCase() === parent)) known.push(`--remotes=${name}`);
       const match = lines(await read(["remote", "get-url", "--push", "--all", name])).find((other) => withoutUser(other) === withoutUser(url));
       if (match) target ??= { name, url: match };
     }
     const sources = refs.filter((ref) => ref.src !== "" && ref.flag !== "=").map((ref) => ref.src);
     if (target && sources.length > 0) {
-      const sent = await outgoing(read, await haveOf(read, target), sources);
+      const sent = await outgoing(read, [...(await haveOf(read, target)), ...known], sources);
       found[url] = { ...sent, text: [...refs.map((ref) => ref.dst), sent.text].join("\n") };
     }
   }

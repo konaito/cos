@@ -227,7 +227,7 @@ describe("push と PR", () => {
     ["public で、private の repo の番号", push, { url: open, outgoing: { text: "+ alice/closed#4 の続き" } }, "alice/closed の番号"],
     ["public で、alice/secret の番号の URL", push, { url: open, outgoing: { text: "+ https://github.com/alice/secret/issues/9" } }, "alice/secret の番号"],
     ["公開範囲を確かめられない", push, { broken: true }, "確認できませんでした"],
-    ["他人の repo への PR", "gh pr create -R someone/lib --head 12-fix --title x --body y", {}, "alice のリポジトリではありません"],
+    ["他人の repo の、持ち主の fork でないブランチからの PR", "gh pr create -R someone/lib --head 12-fix --title x --body y", {}, "alice の fork のブランチ"],
     ["宛先の無い PR", "gh pr create --head 12-fix --title x --body y", {}, "-R"],
     ["fork への PR", "gh pr create -R alice/forked --head 12-fix --title x --body y", {}, "fork"],
     ["URL で指した他人の PR へのコメント", "gh pr comment https://github.com/someone/lib/pull/1 -R alice/closed --body x", {}, "番号で書いて"],

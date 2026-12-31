@@ -126,9 +126,9 @@ describe("入口の CoS の手元の道具", () => {
   });
 
   // bot は既定で柵が無いので、CoS の柵が一緒に外れていないかを、hook ごとに1つずつ見る。
-  test("持ち主の返事でも、持ち主でない人の文の抜き取り、定義の置き場、記憶の hook が掛かる", async () => {
+  test("持ち主の返事でも、API の書き込み、定義の置き場、記憶の hook が掛かる", async () => {
     const config = configIn();
-    expect(await bash(config, "gh api graphql -f query=x")).toContain("誰が書いた文か");
+    expect(await bash(config, "gh api graphql -f query=x")).toContain("mutation");
     expect(await bash(config, `rm ${join(config.agentsRoot, "src/server/access.ts")}`)).toContain("定義とサーバーのコード");
     expect(await bash(config, `echo x > ${join(config.space, ".claude/agent-memory/researcher/MEMORY.md")}`)).toContain("記憶");
   });

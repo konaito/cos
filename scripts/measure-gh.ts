@@ -1,4 +1,4 @@
-// 確認待ちの読み直しと hook が、1時間に gh を何回打つかを、作り物の状態と偽の git と gh で数える。GitHub は呼ばない。
+// 確認待ちの読み直しと bot の読み取りが、1時間に gh を何回打つかを、作り物の状態と偽の git と gh で数える。GitHub は呼ばない。
 // 使い方: bun scripts/measure-gh.ts [測る checkout の根]
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -6,7 +6,6 @@ import { join, resolve } from "node:path";
 
 const target = resolve(process.argv[2] ?? join(import.meta.dir, ".."));
 const { Attention } = await import(join(target, "src/server/attention.ts"));
-const { trustRuling } = await import(join(target, "src/server/trust.ts"));
 
 const REPOS = 8;
 // 本体に残った worktree。マージ済み（squash なので base より先のまま）、開いた PR、PR 無し、コミット無し。
@@ -14,7 +13,7 @@ const WORKTREES = { merged: 150, open: 10, unshipped: 20, empty: 20 };
 const REPORTED = { MERGED: 100, OPEN: 10, CLOSED: 10 };
 const BOTS = 3;
 const COMMANDS_PER_BOT_PER_MINUTE = 2;
-// hook の一覧の読み取りと bot の一覧は、100件ごとに1ポイント。ここでは300件とする。
+// bot の一覧は、100件ごとに1ポイント。ここでは300件とする。
 const PAGES = 3;
 const POLL_MS = 5000;
 const HOUR = 3600_000;
@@ -129,20 +128,11 @@ async function measure(bots: number) {
   };
   const attention = new Attention(home, source, { roots: [projects], owner: "alice", command, now: () => clock.now });
 
-  const hook = new Map<string, number>();
-  const count = (kind: string, times: number) => hook.set(kind, (hook.get(kind) ?? 0) + times);
-  const world = {
-    github: { owner: "alice", commitEmail: "", trusted: ["alice"], ownRepos: [], privatePatterns: [] },
-    home: root,
-    view: async () => (count("hook の view", 1), { author: { login: "alice" }, comments: [] }),
-    authors: async () => (count("hook の一覧", PAGES), ["alice"]),
-  };
   const botCommands = ["gh issue view 1 -R alice/repo0", "gh pr list -R alice/repo0"];
 
   const hours: Record<string, number>[] = [];
   for (let hourNumber = 0; hourNumber < 2; hourNumber++) {
     gh.clear();
-    hook.clear();
     for (let elapsed = 0; elapsed < HOUR; elapsed += POLL_MS) {
       clock.now = hourNumber * HOUR + elapsed;
       // 画面の /api/attention と同じ呼び方。
@@ -153,19 +143,18 @@ async function measure(bots: number) {
         for (const pull of pulls.filter((pull) => pull.state === "OPEN").slice(0, bots)) pull.updated = pulls.length + clock.now / 1000;
         for (let i = 0; i < bots * COMMANDS_PER_BOT_PER_MINUTE; i++) {
           const line = botCommands[i % botCommands.length]!;
-          await trustRuling(line, root, world);
           tally("bot 自身の gh", line.includes(" list ") ? PAGES : 1);
         }
       }
     }
-    const all = Object.fromEntries([...gh, ...hook]);
+    const all = Object.fromEntries(gh);
     const sum = (...keys: string[]) => keys.reduce((total, key) => total + (all[key] ?? 0), 0);
     hours.push({
       ...all,
       "表示の gh 起動": sum("gh pr list", "gh pr view", "gh api (200)", "gh api (304)"),
       "表示の GraphQL ポイント（換算）": sum("gh pr list", "gh pr view"),
       "表示の REST ポイント（200 の数）": sum("gh api (200)"),
-      "GraphQL ポイント合計（換算）": sum("gh pr list", "gh pr view", "hook の view", "hook の一覧", "bot 自身の gh"),
+      "GraphQL ポイント合計（換算）": sum("gh pr list", "gh pr view", "bot 自身の gh"),
     });
     // 前後で同じ仕事をしたかは、確認待ちの内訳で比べる。
     const items: { kind: string; check?: string }[] = attention.state().items;

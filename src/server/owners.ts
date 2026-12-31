@@ -20,12 +20,36 @@ export function ownedRepo(repo: string | undefined, github: Github): string | un
   return ownedName(repo, github) !== undefined ? undefined : `${repo} は ${github.owner} のリポジトリではありません`;
 }
 
-export async function writableRepo(repo: string, world: World): Promise<RepoFacts | string> {
-  const wrong = ownedRepo(repo, world.github);
-  if (wrong) return wrong;
+async function foundRepo(repo: string, world: World): Promise<RepoFacts | string> {
   const facts = await world.repo(repo);
   if (!facts) return `${repo} が GitHub にありません`;
   if (facts.nameWithOwner.toLowerCase() !== repo.toLowerCase()) return `${repo} は ${facts.nameWithOwner} に移っています`;
-  if (facts.isFork) return `${repo} は他人のリポジトリの fork です`;
   return facts;
+}
+
+async function ownRepo(repo: string, world: World): Promise<RepoFacts | string> {
+  return ownedRepo(repo, world.github) ?? foundRepo(repo, world);
+}
+
+export async function writableRepo(repo: string, world: World): Promise<RepoFacts | string> {
+  const facts = await ownRepo(repo, world);
+  if (typeof facts === "string") return facts;
+  return facts.isFork ? `${repo} は他人のリポジトリの fork です` : facts;
+}
+
+export async function pushableRepo(repo: string, world: World, parents: World = world): Promise<RepoFacts | string> {
+  const facts = await ownRepo(repo, world);
+  if (typeof facts === "string" || !facts.isFork) return facts;
+  const parent = facts.parent === undefined ? undefined : await parents.repo(facts.parent);
+  return facts.visibility === "PUBLIC" && parent?.visibility === "PUBLIC" ? facts : `${repo} は、public なリポジトリを fork した public なリポジトリだと確かめられない fork です`;
+}
+
+export async function upstreamRepo(repo: string, world: World): Promise<RepoFacts | string> {
+  const { owner, commitEmail } = world.github;
+  if (!owner || !commitEmail) return NO_OWNER;
+  if (!/^[\w-]+\/[\w.-]+$/.test(repo)) return `宛先を -R <持ち主>/<repo> の形で書いてください（形を直す）`;
+  if (repo.split("/")[0]!.toLowerCase() === owner.toLowerCase()) return `${repo} は ${owner} のリポジトリですが、名前が英数字で始まらないので書き込めません`;
+  const facts = await foundRepo(repo, world);
+  if (typeof facts === "string") return facts;
+  return facts.visibility === "PUBLIC" ? facts : `${repo} は public ではない、${owner} のほかの人のリポジトリです`;
 }

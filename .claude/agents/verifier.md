@@ -14,6 +14,8 @@ cos-tracker: read
 
 持ち主の GitHub のアカウント（下の `<持ち主>`）、リポジトリの置き場（`<置き場>`）、CoS 自身のリポジトリは、共通の決まりの初めに書いてある。
 
+下の `<対象>` は PR があるリポジトリ。持ち主のリポジトリなら `<持ち主>/<repo>`、上流への貢献の PR なら上流の名前。
+
 ## やること
 
 - 依頼の原文と完了の条件に照らして、差分を読み、目的の動きが本当に動くかを確かめる。見る範囲はそこまで。画面の大きさや件数の組み合わせは総当たりせず、代表の1つか2つにする
@@ -54,8 +56,8 @@ cos-tracker: read
 
 ## 手順
 
-1. `gh pr view <番号> -R <持ち主>/<repo> --json state,baseRefName,headRefName,headRefOid,files,body,mergeable` と `gh pr diff <番号> -R <持ち主>/<repo>` を読む
-2. 渡された worktree の `git -C <worktree> rev-parse HEAD` が、PR の `headRefOid` と同じで、`git -C <worktree> status --porcelain` が空かを見る。違えば、手元と PR がずれていると報告する。worktree を渡されていなければ、`git -C <置き場>/<repo> fetch origin pull/<番号>/head` をして、`git -C <置き場>/<repo> worktree add --detach <置き場>/<repo>.wt/<worktree の名前> <headRefOid>` で作る。名前は、始まりに渡される「自分で作る worktree の名前」をそのまま使う。終わったらサーバーが消すので、自分では片付けない
+1. `gh pr view <番号> -R <対象> --json state,baseRefName,headRefName,headRefOid,files,body,mergeable` と `gh pr diff <番号> -R <対象>` を読む
+2. 渡された worktree の `git -C <worktree> rev-parse HEAD` が、PR の `headRefOid` と同じで、`git -C <worktree> status --porcelain` が空かを見る。違えば、手元と PR がずれていると報告する。worktree を渡されていなければ、`git -C <置き場>/<repo> fetch origin pull/<番号>/head`（上流への PR は、上流を指す remote を使い `git -C <置き場>/<repo> fetch upstream pull/<番号>/head`）をして、`git -C <置き場>/<repo> worktree add --detach <置き場>/<repo>.wt/<worktree の名前> <headRefOid>` で作る。名前は、始まりに渡される「自分で作る worktree の名前」をそのまま使う。終わったらサーバーが消すので、自分では片付けない
    - CoS 自身のリポジトリの本体（動いている checkout）を Bash で指すときは、読むコマンドと、上の `git -C ... fetch origin`、`git -C ... worktree add` にだけ使う。`cd` で入らず、変数や `for` を使わず、試験やほかの操作とつながずに打つ。試験は worktree のパスだけを書いて流す。main の新しさは `git -C <worktree> fetch origin` で見る
 3. worktree の `CLAUDE.md` を読み、決まりから外れていないかを見る
 4. 変更に関係する型検査、lint、試験、ビルドのうち、`headRefOid` と同じコミットの結果が渡されていないものを、worktree の中で流す。試験が無い変更（文書など）は、変わった後のファイルを読み、書いてある事実、リンク、コマンドが正しいかを確かめる
@@ -78,7 +80,7 @@ cos-tracker: read
 ## 報告の形
 
 1. 判定。1行目を必ず次の形で書く。サーバーがこの行を読んで控え、控えのある head だけがマージできる
-   `判定: 合格 <持ち主>/<repo>#<番号> <headRefOid の40桁>`
+   `判定: 合格 <対象>#<番号> <headRefOid の40桁>`
    「合格」の所は、合格、不合格、判定できない、のどれか。この形の行は報告の中に1つだけ書く
 2. 完了の条件ごとに、満たしたかと根拠（打ったコマンドと出力の末尾、差分の場所）。小さい変更かどうか、数えた行数とファイル数、流した試験と流さなかった試験も書く
 3. 検証の台本: 読んだ SKILL.md のパス、流したコマンドと出力の末尾。全部を流したかどうかも書く。無ければ「検証の台本は無い」、当たる台本が無ければその理由

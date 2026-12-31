@@ -2,6 +2,7 @@ import type { HookCallback } from "@anthropic-ai/claude-agent-sdk";
 import { tmpdir } from "node:os";
 import { basename, dirname, resolve } from "node:path";
 import type { Policy } from "./access.ts";
+import { reviewReply } from "./apiwrites.ts";
 import { looseCommands, programOf, TEXT_COMMANDS, withoutMergedOutput } from "./commands.ts";
 import { singleGh } from "./ghargs.ts";
 import { commandOf, denyFixable, writeTarget } from "./hooks.ts";
@@ -90,6 +91,8 @@ export function devViolation(command: string, role: Role): string | undefined {
       if (reason) return reason;
     } else if (name === "gh") {
       if (GH_WRITES[role].has(`${args[0]} ${args[1]}`)) continue;
+      // 中身と宛先は authority.ts の hook が見る。
+      if (role === "implement" && args[0] === "api" && reviewReply(args.slice(1))) continue;
       const reason = checkGh(args);
       if (reason) return reason;
     } else if (!TEXT_COMMANDS.has(name) && args.some((arg) => /^(deploy|publish)(:|$)/.test(arg))) {

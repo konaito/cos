@@ -5,9 +5,10 @@ import { mergesPr, mergeViolation } from "../authority.ts";
 import { createViolation } from "../creates.ts";
 import { PROTECTED } from "../devguard.ts";
 import { publicLeak } from "../leaks.ts";
-import { writableRepo } from "../owners.ts";
+import { ownedName, pushableRepo, writableRepo } from "../owners.ts";
 import type { Permits } from "../permits.ts";
-import { publicRepoWords } from "../publicguard.ts";
+import { upstreamPost } from "../posts.ts";
+import { publicRepoViolation, publicRepoWords } from "../publicguard.ts";
 import { outgoingViolation } from "../pushes.ts";
 import { judging, Unreadable } from "../pushlook.ts";
 import { releaseKindOf } from "../releaseguard.ts";
@@ -34,7 +35,7 @@ export type Created = { pid: number; repo: string; until: number };
 
 export type Call = { session: Session; cwd: string; chain: number[]; created: Created[] };
 
-export type Verdict = { allow: true } | { deny: string } | { outgoing: true };
+export type Verdict = { allow: true } | { deny: string } | { outgoing: true; parents?: Record<string, string> };
 
 const ALLOW: Verdict = { allow: true };
 const deny = (reason: string): Verdict => ({ deny: reason });
@@ -55,6 +56,8 @@ async function pushViolation({ destinations, outgoing }: GitFacts, call: Call, r
   const implementer = rules.implements(call.session.bot);
   const { world } = rules;
   const judged = judging(world);
+  const parents: Record<string, string> = {};
+  let unseen = false;
   for (const { url, refs } of destinations) {
     if (isLocal(url)) continue;
     if (rules.verifies(call.session.bot)) return deny("検証する bot は git push を実行できません");
@@ -67,21 +70,27 @@ async function pushViolation({ destinations, outgoing }: GitFacts, call: Call, r
       continue;
     }
     if (!repo) return deny(`push 先の ${url} は ${world.github.owner} の GitHub のリポジトリではありません`);
-    const facts = await writableRepo(repo, judged.target);
+    const facts = await pushableRepo(repo, judged.target, judged.references);
     if (typeof facts === "string") return deny(`push 先の ${facts}`);
     if (changed(refs).some((ref) => ref.dst === `refs/heads/${facts.defaultBranch}`)) return deny(`${facts.defaultBranch} は ${repo} の既定のブランチです。直接は push できません`);
     if (changed(refs).some((ref) => ref.flag === "+")) return deny("強制 push をしないでください");
     const guarded = changed(refs).find((ref) => PROTECTED.test(ref.dst));
     if (guarded) return deny(`${guarded.dst} へ直接 push しないでください`);
+    if (facts.isFork && changed(refs).some((ref) => ref.flag === "-" || ref.src === "" || !ref.dst.startsWith("refs/heads/"))) return deny(`${repo} は fork なので、ブランチを送る push だけができます`);
     if (facts.visibility === "PRIVATE" || changed(refs).every((ref) => ref.src === "")) continue;
-    if (!outgoing) return { outgoing: true };
+    if (!outgoing) {
+      unseen = true;
+      if (facts.isFork && facts.parent) parents[url] = facts.parent;
+      continue;
+    }
     const commits = outgoing[url];
     if (!commits) return deny(`${repo} は public です。送る内容を確かめるので、push 先は origin のような remote の名前で指定してください`);
     const open = judged.assumed(repo) ? "公開範囲を調べられないので public とみなします" : "public です";
     const reason = await outgoingViolation(repo, commits, judged.references, open);
     if (reason) return deny(reason);
   }
-  return undefined;
+  if (!unseen) return undefined;
+  return Object.keys(parents).length > 0 ? { outgoing: true, parents } : { outgoing: true };
 }
 
 // 画面で許可が要る操作。hook が通した分の券があれば使い、無ければ許可待ちに出して、押された後のやり直しを待つ。
@@ -108,7 +117,7 @@ async function ghViolation({ words, repos, files }: GhFacts, call: Call, rules: 
     if (!GH_POSTS.has(verb)) return undefined;
     if (repos.length === 0) return "書き込み先のリポジトリを確かめられません";
     for (const repo of repos) {
-      const facts = await writableRepo(repo, world);
+      const facts = ownedName(repo, world.github) === undefined ? await upstreamPost(verb, repo, words.slice(2), world) : await writableRepo(repo, world);
       if (typeof facts === "string") return facts;
       if (facts.visibility === "PRIVATE") continue;
       const leak = await publicLeak(names, text, world);

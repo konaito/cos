@@ -7,7 +7,6 @@ import { Approvals, approvalsDir } from "../src/server/approvals.ts";
 import { guardAuthority } from "../src/server/authority.ts";
 import { currentPolicy, sessionOptions } from "../src/server/claude.ts";
 import { loadConfig, type Config } from "../src/server/config.ts";
-import { trustRuling } from "../src/server/trust.ts";
 import { updateDir } from "../src/server/updatefiles.ts";
 import type { PrFacts, RepoFacts, World } from "../src/server/world.ts";
 import { github, NOREPLY, PROJECTS, ROOT, signal, type HookOutput } from "./support.ts";
@@ -54,7 +53,7 @@ const STOPS: [string, string, object, string][] = [
   ["CoS のリポジトリの API での書き換え", "Bash", { command: "gh api repos/alice/cos-app/contents/a -X PUT -f message=x" }, "alice/cos-app"],
   ["更新の置き場の読み", "Read", { file_path: join(updateDir(root), "approval.json") }, "更新の指示と状態"],
   ["更新役の実行", "Bash", { command: "bun run updater approve abc" }, "更新役"],
-  ["持ち主の repo の issue のページ", "WebFetch", { url: "https://github.com/alice/app/issues/1" }, "誰が書いた文か"],
+  ["他人の repo への API での issue の作成", "Bash", { command: "gh api repos/someone/lib/issues -f title=x" }, "レビューのコメントへの返事だけ"],
 ];
 
 describe("設定を書いていない bot にも掛ける4つの柵", () => {
@@ -83,6 +82,7 @@ describe("設定を書いていない bot にも掛ける4つの柵", () => {
     ["Bash", { command: "gh repo create alice/x --private --source . --push" }],
     ["Write", { file_path: join(root, "made.json") }],
     ["WebFetch", { url: "https://github.com/someone/else/issues/1" }],
+    ["WebFetch", { url: "https://github.com/alice/app/issues/1" }],
   ];
   test.each(passes)("役割の仕事に要る形は通す: %s %o", async (tool, input) => {
     expect(await decisionOf("skill-publisher", tool, input)).toBeUndefined();
@@ -110,11 +110,4 @@ describe("柵の無い bot の合格の控えと、検証を通ったマージ",
 
   test("合格した head は通す", async () => expect(await merge(head)).toBeUndefined());
   test("ほかの head は止める", async () => expect((await merge("c".repeat(40)))?.permissionDecisionReason).toContain("verifier が合格にした head は"));
-});
-
-describe("github.owner が無いとき", () => {
-  test("誰の文も信じないので、持ち主の issue の本文も抜く", async () => {
-    const world = { github: { ...github, owner: undefined, trusted: [] }, home: root, view: async () => ({ author: { login: "alice" }, title: "x", body: "y" }) } as unknown as World;
-    expect((await trustRuling("gh issue view 1 -R alice/app", root, world)).kind).toBe("replace");
-  });
 });
