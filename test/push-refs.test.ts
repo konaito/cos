@@ -190,20 +190,6 @@ describe("調べ直した push と public とみなした push", () => {
   );
 
   test.each(NARROWED)(
-    "HEAD の指す先と ref の名前を変えない git add と commit の後ろは、単独と同じに扱う: %s",
-    async (lookup) => {
-      const reason = await repository().judge(lookup);
-      const before = "git add -A && git commit -q -m '直し' && ";
-      expect(await reason("fix", before)).toEqual(lookup === "rest" ? undefined : expect.stringContaining("単独のコマンド"));
-      expect(await reason("main", before)).toContain(DEFAULT);
-      for (const unsafe of ["git checkout fix && ", "git switch -c other && ", "git commit -q -m x > out && ", 'git commit -q -m "$(cat msg)" && ']) {
-        expect({ unsafe, reason: await reason("fix", unsafe) }).toMatchObject({ reason: expect.stringContaining("状態を変えうる") });
-      }
-    },
-    SLOW,
-  );
-
-  test.each(NARROWED)(
     "出力のまとめ先は、送るブランチに数えない: %s",
     async (lookup) => {
       const reason = await repository().judge(lookup);
@@ -219,6 +205,7 @@ describe("調べ直した push と public とみなした push", () => {
     async (lookup) => {
       const reason = await repository().judge(lookup);
       expect(await reason("fix", "git tag fix && ")).toBeDefined();
+      expect(await reason("fix", "git commit -q -m x && ")).toBeDefined();
       expect(await reason("fix", "HOME=/tmp ")).toBeDefined();
     },
     SLOW,

@@ -88,6 +88,10 @@ describe("実装する bot の Bash", () => {
     expect(devViolation(`git -C ${W} push origin 2>&1 main`, "implement")).toContain("直接 push しないで");
   });
 
+  test("ブランチの名前の無い push は、出力の指定を付けても通さない", () => {
+    for (const tail of [">> out.log 2>&1", "> out.log", "2>&1"]) expect(devViolation(`git -C ${W} push ${tail}`, "implement")).toBeString();
+  });
+
   test("ファイルへの出力を付けた push は、リダイレクトだと伝えて断る", () => {
     const reason = devViolation(`git -C ${W} push -u origin 12-fix > push.log`, "implement");
     expect(reason).toContain("リダイレクト");

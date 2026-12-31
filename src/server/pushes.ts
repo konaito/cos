@@ -14,13 +14,10 @@ const PLAIN_FLAGS = new Set(["-u", "--set-upstream", "-q", "--quiet", "-v", "--v
 type Push = { dir: string; remote: string; branches: string[]; plain: boolean; settled: boolean };
 
 const READS = new Set(["status", "log", "diff", "show", "rev-parse"]);
-// HEAD の指す先、ref の名前、設定を変えない書き込み。ファイルへ書ける書き方を含む文では数えない。
-const KEEPS_NAMES = new Set(["add", "commit"]);
 
 function pushesOf(given: string, cwd: string, home: string): Push[] | string {
   const command = withoutMergedOutput(given);
   const commands = looseCommands(command);
-  const simple = !("unreadable" in parseSimpleCommands(command));
   const pushes: Push[] = [];
   let dir: string | undefined = cwd;
   let rewires = /\bGIT_\w+=/.test(command);
@@ -59,7 +56,7 @@ function pushesOf(given: string, cwd: string, home: string): Push[] | string {
       const plain = branches.length > 0 && rest.every((arg) => !arg.startsWith("-") || PLAIN_FLAGS.has(arg));
       pushes.push({ dir, remote, branches, plain, settled });
     }
-    if (!READS.has(sub ?? "") && !(simple && KEEPS_NAMES.has(sub ?? ""))) settled = false;
+    if (!READS.has(sub ?? "")) settled = false;
     dir = before;
   }
   // looseCommands は波括弧で語を切るので、シェルが展開した後の引数を読めない。

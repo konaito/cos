@@ -320,7 +320,7 @@ describe("送る物の読み方", () => {
 
   test("宛先にある物を聞けないときは、送る物を読まずに失敗する", async () => {
     const silent: Run = (args) => (args.includes("ls-remote") ? { code: 128, out: "", err: "ls-remote-word" } : git(args));
-    expect(collectOutgoing(["push", "origin", "main"], [{ url, refs: [ref("refs/heads/main", "main")] }], silent, outgoingOf)).rejects.toThrow("ls-remote-word");
+    await expect(collectOutgoing(["push", "origin", "main"], [{ url, refs: [ref("refs/heads/main", "main")] }], silent, outgoingOf)).rejects.toThrow("ls-remote-word");
   });
 
   test("名前で送る注記つきタグの文も、public の検査に掛ける", async () => {

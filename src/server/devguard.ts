@@ -38,10 +38,10 @@ function gitViolation(args: string[], role: Role): string | undefined {
   const [remote, ...refs] = rest.filter((arg) => !arg.startsWith("-"));
   const odd = flags.find((flag) => !/^(-u|--set-upstream|-q|--quiet|-v|--verbose|-n|--dry-run|--porcelain)$/.test(flag));
   if (odd) return `git push に ${odd} を付けないでください`;
+  if ([remote, ...refs].some((word) => /[<>]/.test(word ?? ""))) return "git push に、ファイルへの出力や入力の指定（リダイレクト）を付けないでください（形を直す: 指定を外して、git push -u origin <ブランチ> だけを単独で打つ）";
   if (remote === undefined || refs.length === 0) return "git push は、push するブランチの名前を書いた形だけにしてください（形を直す: git push -u origin <ブランチ>）";
   for (const ref of refs) {
     if (ref.startsWith("+")) return "強制 push をしないでください";
-    if (/[<>]/.test(ref)) return "git push に、ファイルへの出力や入力の指定（リダイレクト）を付けないでください（形を直す: 指定を外して、git push -u origin <ブランチ> だけを単独で打つ）";
     // : と * は、消す、まとめて送る指定になるので、打ち直しを案内しない。
     if (!/^[\w./-]+$/.test(ref) || ref === "HEAD") return `push 先のブランチを ${ref} から読み取れません。ブランチの名前をそのまま書いてください${/[:*]/.test(ref) ? "" : "（形を直す）"}`;
     if (PROTECTED.test(ref)) return `${ref} へ直接 push しないでください`;

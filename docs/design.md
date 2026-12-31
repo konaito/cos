@@ -662,7 +662,7 @@ worktree（`<本体>.wt/`）は入りません。`add_bot`、`edit_bot`、`remov
 
 - 引数は、ローカルのブランチの名前（`<ブランチ>`か`refs/heads/<ブランチ>`）そのものだけです
 - 送る先や送る物が変わりうるgitの設定（pushの指定、mirror、タグやsubmoduleを一緒に送る指定、別の名前のupstreamへ送る指定）があれば止めます
-- pushの前に、読むだけのgit、`git add`、`git commit`、`cd`のほかのコマンドをつないだ形は止めます。`add`と`commit`は、HEADの指す先、refの名前、gitの設定を変えないためです。ファイルへの出力やコマンド置換を含む文では、`add`と`commit`の後ろも止めます。`checkout`と`switch`は、HEADの指す先や上流を変えるので止めます
+- pushの前に、読むだけのgitと`cd`のほかのコマンドをつないだ形は止めます
 
 ### pushの宛先が既定のブランチかの判定
 
