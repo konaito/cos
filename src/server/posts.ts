@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import { looseCommands, programOf } from "./commands.ts";
 import { readFlags, singleGh } from "./ghargs.ts";
 import { publicLeak } from "./leaks.ts";
-import { ownedName, ownedRepo, upstreamRepo, writableRepo } from "./owners.ts";
+import { NO_OWNER, ownedName, ownedRepo, upstreamRepo, writableRepo } from "./owners.ts";
 import type { RepoFacts, World } from "./world.ts";
 
 const GH_POSTS = new Set(["pr create", "pr edit", "pr comment", "issue create", "issue edit", "issue comment"]);
@@ -33,7 +33,8 @@ const UPSTREAM_POSTS: Record<string, ReadonlySet<string>> = {
 type Post = Exclude<ReturnType<typeof readFlags>, string>;
 
 async function upstreamTarget(verb: string, repo: string, flags: Post, world: World): Promise<RepoFacts | string> {
-  const { owner } = world.github;
+  const { owner, commitEmail } = world.github;
+  if (!owner || !commitEmail) return NO_OWNER;
   const allowed = UPSTREAM_POSTS[verb];
   if (!allowed) return `${repo} は ${owner} のリポジトリではありません。ほかの人のリポジトリでできるのは、PR の作成と更新、PR と issue へのコメントだけです`;
   const odd = [...flags.values.keys(), ...flags.switches].find((flag) => !allowed.has(flag));
@@ -42,14 +43,14 @@ async function upstreamTarget(verb: string, repo: string, flags: Post, world: Wo
   if (typeof facts === "string") return facts;
   if (verb === "pr create") {
     const [holder, branch, ...rest] = (flags.values.get("head") ?? "").split(":");
-    if (!branch || rest.length > 0 || holder!.toLowerCase() !== owner!.toLowerCase()) return `上流への PR の head は ${owner} の fork のブランチにしてください（形を直す: --head ${owner}:<ブランチ>）`;
+    if (!branch || rest.length > 0 || holder!.toLowerCase() !== owner.toLowerCase()) return `上流への PR の head は ${owner} の fork のブランチにしてください（形を直す: --head ${owner}:<ブランチ>）`;
     return facts;
   }
   const [number, ...rest] = flags.rest;
   if (!number || rest.length > 0) return `gh ${verb} の対象を番号で1つ書いてください（形を直す）`;
   if (verb === "pr edit") {
     const { author } = await world.view("pr", repo, number, ["author"]);
-    if ((author as { login?: string } | undefined)?.login?.toLowerCase() !== owner!.toLowerCase()) return `${repo}#${number} は ${owner} の PR ではありません。書き換えられません`;
+    if ((author as { login?: string } | undefined)?.login?.toLowerCase() !== owner.toLowerCase()) return `${repo}#${number} は ${owner} の PR ではありません。書き換えられません`;
   }
   return facts;
 }

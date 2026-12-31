@@ -22,7 +22,8 @@ const VALUED: Record<string, string> = {
 function readApi(args: string[]): ApiCall {
   const call: ApiCall = { endpoint: "", fields: [], input: false, others: [] };
   for (let i = 0; i < args.length; i++) {
-    const arg = args[i]!;
+    // 値を取らない -i は、後ろの指定とつなげて書ける。
+    const arg = args[i]!.replace(/^-i+(?=.)/, "-");
     if (!arg.startsWith("-")) {
       const path = arg.replace(API_HOST, "");
       if (call.endpoint === "" && ENDPOINT.test(path)) call.endpoint = path.replace(/^\//, "");
