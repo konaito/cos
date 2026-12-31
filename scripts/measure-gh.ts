@@ -167,6 +167,12 @@ async function measure(bots: number) {
       "表示の REST ポイント（200 の数）": sum("gh api (200)"),
       "GraphQL ポイント合計（換算）": sum("gh pr list", "gh pr view", "hook の view", "hook の一覧", "bot 自身の gh"),
     });
+    // 前後で同じ仕事をしたかは、確認待ちの内訳で比べる。
+    const items: { kind: string; check?: string }[] = attention.state().items;
+    for (const { kind, check } of items) {
+      const key = `確認待ち ${kind}${check ? ` ${check}` : ""}`;
+      hours.at(-1)![key] = (hours.at(-1)![key] ?? 0) + 1;
+    }
   }
   rmSync(root, { recursive: true, force: true });
   return hours;
