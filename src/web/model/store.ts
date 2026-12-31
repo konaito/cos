@@ -141,6 +141,12 @@ export class ConversationStore {
   }
 
   private noticeLoss(): void {
+    // 切れている間の書きかけは届かないので、前の分に後をつながない。
+    const settled = withoutDrafts(this.raw);
+    if (settled !== this.raw) {
+      this.raw = settled;
+      this.scheduleFlush();
+    }
     if (this.connection === "open") {
       this.connection = "connecting";
       this.scheduleFlush();
@@ -184,9 +190,15 @@ export class ConversationStore {
     const later = () => {
       if (generation === this.generation) this.reconnectTimer = setTimeout(() => this.start(), RECONNECT_MS);
     };
-    api.conversation(this.id).then(later, (error: unknown) => {
-      if (!this.isMissing(generation, error)) later();
-    });
+    // この確認に返事が無いままだと、つなぎ直しが始まらない。
+    const check = new AbortController();
+    const giveUp = setTimeout(() => check.abort(), NO_ANSWER_MS);
+    api
+      .conversation(this.id, check.signal)
+      .then(later, (error: unknown) => {
+        if (!this.isMissing(generation, error)) later();
+      })
+      .finally(() => clearTimeout(giveUp));
   }
 
   private awaitAnswer(): void {

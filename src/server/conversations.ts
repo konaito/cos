@@ -113,8 +113,8 @@ export class ConversationManager {
       .ids()
       .flatMap((id) => {
         try {
-          const record = this.#store.read(id);
-          return record ? [this.#summary(record)] : [];
+          const head = this.#store.head(id);
+          return head ? [this.#summary(head)] : [];
         } catch (error) {
           console.error(`会話 ${id} を読めない: ${String(error)}`);
           const at = this.#store.changedAt(id);
@@ -157,7 +157,7 @@ export class ConversationManager {
       const crew = this.#crews.get(id);
       try {
         // 画面用の計算（display.ts）には写しを渡す。控えのイベントそのものを渡すと、そこでの書き換えが持ち主の文の扱いに届く。
-        const events = this.log(id).read().flatMap((event) => (event.kind === "job_started" || event.kind === "job_finished" || event.kind === "job_resumed" ? [{ ...event }] : []));
+        const events = this.#jobEvents(id).map((event) => ({ ...event }));
         return jobsOf(id, events, (jobId) => (crew?.isRunning(jobId) ? "running" : "aborted"));
       } catch (error) {
         console.error(`会話 ${id} の控えを読めない: ${String(error)}`);
@@ -165,6 +165,17 @@ export class ConversationManager {
       }
     });
     return newestFirst(jobs);
+  }
+
+  readonly #kept = new Map<string, { revision: number; events: LogEvent[] }>();
+
+  #jobEvents(id: string): LogEvent[] {
+    const log = this.log(id);
+    const known = this.#kept.get(id);
+    if (known?.revision === log.revision) return known.events;
+    const events = log.read().filter((event) => event.kind === "job_started" || event.kind === "job_finished" || event.kind === "job_resumed");
+    this.#kept.set(id, { revision: log.revision, events });
+    return events;
   }
 
   // 動いている間に送った文も受ける。渡すまでは待ちに入り、送った順に1回ずつ渡る。
@@ -246,7 +257,7 @@ export class ConversationManager {
   }
 
   damagedAt(id: string): string | undefined {
-    return this.#store.read(id)?.damagedAt;
+    return this.#store.head(id)?.damagedAt;
   }
 
   savedAt(id: string): string {

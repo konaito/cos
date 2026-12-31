@@ -8,6 +8,10 @@ import type { Naming } from "./titles.ts";
 
 export type ConversationRecord = Omit<ConversationSummary, "running" | "replying"> & CrewState & { seen?: Seen; damagedAt?: string; naming?: Naming };
 
+export type Head = Pick<ConversationRecord, "id" | "title" | "createdAt" | "updatedAt" | "lastStatus" | "damagedAt">;
+
+const headOfRecord = ({ id, title, createdAt, updatedAt, lastStatus, damagedAt }: ConversationRecord): Head => ({ id, title, createdAt, updatedAt, lastStatus, damagedAt });
+
 export const reasonOf = (error: unknown) => (error as { code?: string }).code ?? String(error);
 
 function recordIn(id: string, text: string): ConversationRecord | undefined {
@@ -24,6 +28,7 @@ export class ConversationStore {
   // ディスクに書けなかった会話の JSON。書けるまで、ここが新しい。
   readonly #unsaved = new Map<string, ConversationRecord>();
   readonly #warned = new Set<string>();
+  readonly #heads = new Map<string, { stamp: string; head: Head }>();
 
   // recordFrom は、壊れた会話の JSON を、画面の控えから作り直す。
   constructor(
@@ -59,6 +64,22 @@ export class ConversationStore {
     if (!existsSync(path)) return undefined;
     // 開けないこと（権限など）は投げる。中身が壊れているときだけ作り直す。
     return recordIn(id, readFileSync(path, "utf8")) ?? this.#restore(id);
+  }
+
+  // 一覧と対応待ちは数秒ごとに全部の会話を聞くので、ファイルが変わらない間は読み直さない。
+  head(id: string): Head | undefined {
+    const unsaved = this.#unsaved.get(id);
+    if (unsaved) return headOfRecord(unsaved);
+    const stat = statSync(this.#path(id), { throwIfNoEntry: false });
+    if (!stat) return undefined;
+    const stamp = `${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+    const known = this.#heads.get(id);
+    if (known?.stamp === stamp) return known.head;
+    const record = this.read(id);
+    if (!record) return undefined;
+    const head = headOfRecord(record);
+    this.#heads.set(id, { stamp, head });
+    return head;
   }
 
   // 書きかけを残さないよう、別の名前に書いてから替える。
