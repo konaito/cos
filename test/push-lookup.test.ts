@@ -63,7 +63,11 @@ function scene(initial: GitHub = {}) {
       }
     }
     if (line.includes("remote get-url")) return ok(`${now.url ?? "https://github.com/alice/closed.git"}\n`);
-    if (line.includes("remote -v")) return ok(`origin\t${now.url ?? "https://github.com/alice/closed.git"} (push)\n`);
+    const asked = cmd.at(-1)!;
+    if (cmd[3] === "for-each-ref") return ok(`${asked} \n`);
+    if (cmd[3] === "rev-parse") return ok(`refs/heads/${asked.replace(/^refs\/heads\//, "")}\n`);
+    if (cmd[3] === "symbolic-ref" || cmd[3] === "config") return fail("");
+    if (line.includes("remote -v"))return ok(`origin\t${now.url ?? "https://github.com/alice/closed.git"} (push)\n`);
     if (line.includes(" log ")) {
       if (line.includes("%ae")) return ok(`${now.emails ?? NOREPLY}\n`);
       if (line.includes("--name-only")) return ok(`${now.files ?? "README.md"}\n`);

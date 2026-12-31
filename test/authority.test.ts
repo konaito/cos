@@ -57,6 +57,7 @@ function world(setup: Setup): World {
     pr: async () => ({ ...goodPr, ...setup.pr }),
     pushUrls: async () => (setup.url === undefined ? ["https://github.com/alice/closed.git"] : setup.url === "" ? [] : [setup.url]),
     outgoing: async () => ({ ...cleanOutgoing, ...setup.outgoing }),
+    git: async () => ({ out: "", code: 1 }),
     seed: async () => ({ ...goodSeed, ...setup.seed }),
     exists: (path) => (setup.existing ?? []).includes(path),
     read: () => setup.body ?? "",

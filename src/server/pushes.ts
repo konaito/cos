@@ -3,19 +3,25 @@ import { looseCommands, parseSimpleCommands, programOf } from "./commands.ts";
 import { publicLeak } from "./leaks.ts";
 import { NO_OWNER, writableRepo } from "./owners.ts";
 import { judging, Unreadable } from "./pushlook.ts";
+import { reachesDefault, unverified } from "./pushrefs.ts";
 import type { World } from "./world.ts";
 
 const GITHUB_URL = /^(?:https:\/\/(?:[^@/]+@)?github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i;
 
 const PLAIN_FLAGS = new Set(["-u", "--set-upstream", "-q", "--quiet", "-v", "--verbose", "--porcelain", "--progress"]);
 
-type Push = { dir: string; remote: string; branches: string[]; plain: boolean };
+// settled は、push の前に、ref や設定を変えうるコマンドが無いこと。
+type Push = { dir: string; remote: string; branches: string[]; plain: boolean; settled: boolean };
+
+const READS = new Set(["status", "log", "diff", "show", "rev-parse"]);
 
 function pushesOf(command: string, cwd: string, home: string): Push[] | string {
   const commands = looseCommands(command);
   const pushes: Push[] = [];
   let dir: string | undefined = cwd;
   let rewires = /\bGIT_\w+=/.test(command);
+  // HOME などを変えると、git が読む設定が、ここで読む設定と違う。
+  let settled = !/\b(HOME|XDG_CONFIG_HOME)=/.test(command);
   const move = (path: string) => {
     const full = path.replace(/^~(?=$|\/)/, home);
     if (/[$`*?]/.test(path) || (dir === undefined && !isAbsolute(full))) dir = undefined;
@@ -25,7 +31,10 @@ function pushesOf(command: string, cwd: string, home: string): Push[] | string {
     const name = programOf(path);
     if (name === "pushd" || name === "popd") rewires = true;
     if (name === "cd") move(args[0] ?? home);
-    if (name !== "git") continue;
+    if (name !== "git") {
+      if (name !== "cd") settled = false;
+      continue;
+    }
     const before: string | undefined = dir;
     let i = 0;
     let configured = false;
@@ -44,8 +53,9 @@ function pushesOf(command: string, cwd: string, home: string): Push[] | string {
       const given = args.slice(i + 1);
       const [remote = "", ...branches] = given.filter((arg) => !arg.startsWith("-"));
       const plain = branches.length > 0 && given.every((arg) => !arg.startsWith("-") || PLAIN_FLAGS.has(arg));
-      pushes.push({ dir, remote, branches, plain });
+      pushes.push({ dir, remote, branches, plain, settled });
     }
+    if (!READS.has(sub ?? "")) settled = false;
     dir = before;
   }
   if (pushes.length > 0 && rewires) return "push と同じコマンドで、git の設定や環境変数を変えないでください（形を直す: 設定と環境変数の変更はやめ、commit と push は別のコマンドにして、push は git -C <worktree の絶対パス> push -u origin <ブランチ> だけを単独で打つ）";
@@ -74,10 +84,17 @@ async function targetViolation(url: string, push: Push, command: string, judged:
   if (!repo) return `push 先の ${url} は ${world.github.owner} の GitHub のリポジトリではありません`;
   const facts = await writableRepo(repo, world);
   if (typeof facts === "string") return `push 先の ${facts}`;
-  if (push.branches.some((branch) => branch.replace(/^refs\/heads\//, "") === facts.defaultBranch)) return `${facts.defaultBranch} は ${repo} の既定のブランチです。直接は push できません`;
-  if (facts.visibility === "PRIVATE") return undefined;
+  const reach = await reachesDefault(push, facts.defaultBranch, world);
+  if (reach === "default") return `${facts.defaultBranch} は ${repo} の既定のブランチです。直接は push できません`;
+  if (reach) return `${repo} の push 先を、この書き方と git の設定からは読み取れません。ブランチの名前を書いてください（形を直す: git -C <worktree の絶対パス> push -u origin <ブランチ> だけを単独で打つ）`;
   const open = judged.assumed(repo) ? "公開範囲を調べられないので public とみなします" : "public です";
-  if (judged.assumed(repo) && !push.plain) return `${repo} は ${open}。送る中身を確かめられるように、git push -u origin <ブランチ> の形で打ってください`;
+  if (judged.fellBack(repo)) {
+    const state = judged.assumed(repo) ? open : "GraphQL で調べられないので、送り方を絞ります";
+    if (!push.plain) return `${repo} は ${state}。送る中身を確かめられるように、git push -u origin <ブランチ> の形で打ってください`;
+    const why = await unverified(push, world);
+    if (why) return `${repo} は ${state}。${why}。送れるのはローカルのブランチの名前だけです（形を直す: git -C <worktree の絶対パス> push -u origin <ブランチ> だけを単独で打つ）`;
+  }
+  if (facts.visibility === "PRIVATE") return undefined;
   if (!isAlone(command)) return `${repo} は ${open}。push する内容を確認してから通すので、push だけを単独のコマンドで実行してください（形を直す: git -C <worktree の絶対パス> push -u origin <ブランチ>）`;
   return exposedBy(push, repo, open, judged.references);
 }

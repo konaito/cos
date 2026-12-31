@@ -7,6 +7,7 @@ export class Unreadable extends Error {}
 export function judging(world: World) {
   const looks = new Map<string, Promise<Look>>();
   const assumed = new Set<string>();
+  const fallen = new Set<string>();
   const look = (repo: string) => {
     const key = repo.toLowerCase();
     const found = looks.get(key) ?? world.look(repo);
@@ -20,8 +21,12 @@ export function judging(world: World) {
     ...world,
     repo: async (repo) => {
       const found = await look(repo);
-      if ("facts" in found) return found.facts;
+      if ("facts" in found) {
+        if (found.byRest) fallen.add(repo);
+        return found.facts;
+      }
       if (!found.last) throw await unreadable(repo, found.explain);
+      fallen.add(repo);
       assumed.add(repo);
       return { ...found.last, visibility: "PUBLIC" };
     },
@@ -35,5 +40,6 @@ export function judging(world: World) {
       throw await unreadable(repo, found.explain);
     },
   };
-  return { target, references, assumed: (repo: string) => assumed.has(repo) };
+  // fellBack は、GraphQL が失敗しても先へ進む repo。assumed はそのうち、public とみなした repo。
+  return { target, references, assumed: (repo: string) => assumed.has(repo), fellBack: (repo: string) => fallen.has(repo) };
 }

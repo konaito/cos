@@ -11,7 +11,7 @@ export const GH_TIMEOUT_MS = 25_000;
 export type KnownRepo = Pick<RepoFacts, "nameWithOwner" | "isFork" | "defaultBranch">;
 export type Known = Map<string, KnownRepo>;
 
-export type Look = { facts: RepoFacts | undefined } | { explain: () => Promise<string>; last?: KnownRepo };
+export type Look = { facts: RepoFacts | undefined; byRest?: true } | { explain: () => Promise<string>; last?: KnownRepo };
 
 export function remember(known: Known, repo: string, facts: RepoFacts | undefined): void {
   const key = repo.toLowerCase();
@@ -79,7 +79,7 @@ export async function lookRepo(exec: Exec, repo: string, known?: Known): Promise
   const found = "facts" in first ? first : await byRest(exec, repo);
   if ("facts" in found) {
     if (known) remember(known, repo, found.facts);
-    return found;
+    return "facts" in first ? first : { facts: found.facts, byRest: true };
   }
   return { explain: () => advice(exec, first as Failure, found), last: known?.get(repo.toLowerCase()) };
 }

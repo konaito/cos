@@ -22,6 +22,7 @@ const world = {
   repo: async (repo: string) => ({ nameWithOwner: repo, visibility: "PRIVATE", isFork: false, defaultBranch: "main" }),
   look: async (repo: string) => ({ facts: await world.repo(repo) }),
   pushUrls: async () => ["https://github.com/alice/demo.git"],
+  git: async () => ({ out: "", code: 1 }),
 } as unknown as World;
 
 const places = { agentsRoot: "/srv/cos", home: "/srv/k/.cos", space: "/srv/k/.cos/space", settingsFile: "/srv/k/.cos/config.json" };

@@ -34,6 +34,8 @@ export type World = {
   pr: (repo: string, number: number) => Promise<PrFacts>;
   pushUrls: (dir: string, remote: string) => Promise<string[]>;
   outgoing: (dir: string, remote: string, branch: string) => Promise<Outgoing>;
+  // 手元の設定と ref を読むだけの git に使う。
+  git: (dir: string, args: string[]) => Promise<{ out: string; code: number }>;
   seed: (dir: string) => Promise<Seed>;
   exists: (path: string) => boolean;
   read: (path: string) => string;
@@ -132,6 +134,7 @@ const worldWith = ({ github, projectsDir }: Settled, exec: Exec, output: (cmd: s
     const added = lines(patch).filter((line) => /^ *\+/.test(line)).join("\n");
     return { emails: [...new Set(lines(emails))], files: lines(files), text: `${branch}\n${messages}\n${added}` };
   },
+  git: (dir, args) => exec(["git", "-C", dir, ...args], TIMEOUT_MS),
   seed: async (dir) => {
     const git = (...args: string[]) => output(["git", "-C", dir, ...args]);
     const [root, branch, commits, status, remotes, files, text] = await Promise.all([
