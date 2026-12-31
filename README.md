@@ -252,6 +252,8 @@ bun run talk "BunのSQLiteの使い方を調べて"
 bun run routing production
 ```
 
+全部の`bun test`は、worktreeをまたいで同時に1本だけ流れます。ほかで流れている間は、順番を待つ表示が出ます。ファイルを指定した試験は待ちません。
+
 `talk`は画面なしで会話を流します。`routing production`は、CoSが依頼ごとにどのbotを選ぶかを見ます。この2つはClaude Codeを呼ぶので、利用枠を使います。ほかの確かめ方は`docs/design.md`にあります。
 
 ## 文書
