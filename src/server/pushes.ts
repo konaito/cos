@@ -42,19 +42,28 @@ function keepBraces(command: string): string {
 }
 
 // looseCommands は先頭の語を名前と読むので、予約語や知らないコマンドの後ろも拾い直す。
-export function commandsOf(command: string): Command[] {
-  return looseCommands(keepBraces(command)).flatMap((all) => {
-    const start = all.findIndex((word) => !KEYWORDS.has(word));
-    const words = start < 0 ? [] : all.slice(start);
-    if (words.length === 0) return [];
-    if (TOOLS.has(programOf(words[0]!)) || segmentViolation(words) === undefined) return [{ words, wrapped: false }];
-    const at = words.findIndex((word, i) => i > 0 && TOOLS.has(programOf(word)));
-    return [{ words, wrapped: false }, ...(at < 0 ? [] : [{ words: words.slice(at), wrapped: true }])];
-  });
+function reread(all: string[]): Command[] {
+  const start = all.findIndex((word) => !KEYWORDS.has(word));
+  const words = start < 0 ? [] : all.slice(start);
+  if (words.length === 0) return [];
+  if (TOOLS.has(programOf(words[0]!)) || segmentViolation(words) === undefined) return [{ words, wrapped: false }];
+  const at = words.findIndex((word, i) => i > 0 && TOOLS.has(programOf(word)));
+  return [{ words, wrapped: false }, ...(at < 0 ? [] : [{ words: words.slice(at), wrapped: true }])];
 }
 
-const FILE = String.raw`>{1,2}\s*[^\s'"<>|;&$` + "`" + String.raw`()]+`;
-const NOTE = new RegExp(String.raw`^\s*cat\s+(?:${FILE}\s+)?<<(-?)\s*(['"])(\w+)\2(?:\s+${FILE})?\s*$`);
+const distinct = <T>(items: T[]) => [...new Map(items.map((item) => [JSON.stringify(item), item])).values()];
+
+// keepBraces は ${ から } までを中身ごと置き換えるので、そのままの読みも残す。
+// cd を順に追う側は、読みを混ぜずに1つずつ使う。
+export function readingsOf(command: string): Command[][] {
+  return distinct([keepBraces(command), command].map((text) => looseCommands(text).flatMap(reread)));
+}
+
+export const commandsOf = (command: string): Command[] => distinct(readingsOf(command).flat());
+
+// シェルが区切りと読まない空白や、行をつなぐ \ があると本文の始まりが変わるので、読める形を並べる。
+const FILE = String.raw`>{1,2}[ \t]*[\w./~-]+`;
+const NOTE = new RegExp(String.raw`^[ \t]*cat[ \t]+(?:${FILE}[ \t]+)?<<(-?)[ \t]*(['"])(\w+)\2(?:[ \t]+${FILE})?[ \t]*$`);
 
 // ファイルに書くだけの here-document の本文を外す。引用符の中の << を開始と読まないように、1行目の cat だけを見る。
 export function withoutNote(command: string): string {
@@ -64,7 +73,17 @@ export function withoutNote(command: string): string {
   return close < 0 ? command : [first, ...lines.slice(close + 1)].join("\n");
 }
 
-export function pushesOf(command: string, cwd: string, home: string): Push[] | string {
+export function pushesOf(command: string, cwd: string, home: string, readings = readingsOf(command)): Push[] | string {
+  const found: Push[] = [];
+  for (const commands of readings) {
+    const read = pushesIn(commands, command, cwd, home);
+    if (typeof read === "string") return read;
+    found.push(...read);
+  }
+  return distinct(found);
+}
+
+function pushesIn(commands: Command[], command: string, cwd: string, home: string): Push[] | string {
   const pushes: Push[] = [];
   let dir: string | undefined = cwd;
   let rewires = /\bGIT_\w+=/.test(command);
@@ -73,7 +92,7 @@ export function pushesOf(command: string, cwd: string, home: string): Push[] | s
     if (/[$`*?]/.test(path) || (dir === undefined && !isAbsolute(full))) dir = undefined;
     else dir = resolve(dir ?? "/", full);
   };
-  for (const { words: [path = "", ...args], wrapped } of commandsOf(command)) {
+  for (const { words: [path = "", ...args], wrapped } of commands) {
     const name = programOf(path);
     if (name === "pushd" || name === "popd") rewires = true;
     if (name === "cd") move(args[0] ?? home);
@@ -134,7 +153,9 @@ async function targetViolation(url: string, push: Push, command: string, world: 
 }
 
 export async function pushViolation(command: string, cwd: string, world: World): Promise<string | undefined> {
-  const pushes = pushesOf(command, cwd, world.home);
+  // 予約語の後ろの cd は実行されないことがあるので、予約語を外さない読みでも宛先を決める。
+  const unstripped = looseCommands(command).map((words) => ({ words, wrapped: false }));
+  const pushes = pushesOf(command, cwd, world.home, [...readingsOf(command), unstripped]);
   if (typeof pushes === "string") return pushes;
   if (pushes.length > 0 && (!world.github.owner || !world.github.commitEmail)) return NO_OWNER;
   for (const push of pushes) {

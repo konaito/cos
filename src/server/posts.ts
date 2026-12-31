@@ -3,7 +3,7 @@ import { programOf } from "./commands.ts";
 import { readFlags, singleGh } from "./ghargs.ts";
 import { publicLeak } from "./leaks.ts";
 import { ownedRepo, writableRepo } from "./owners.ts";
-import { commandsOf, GITHUB_URL, withoutNote } from "./pushes.ts";
+import { commandsOf, GITHUB_URL, readingsOf, withoutNote } from "./pushes.ts";
 import type { World } from "./world.ts";
 
 const GH_POSTS = new Set(["pr create", "pr edit", "pr comment", "issue create", "issue edit", "issue comment"]);
@@ -104,12 +104,16 @@ type Remotes = (dir: string) => Promise<string>;
 // -R が無いときの gh は、居場所の remote から宛先を決める。
 async function localTargets(command: string, cwd: string, home: string, remotes: Remotes): Promise<string[] | undefined> {
   if (/\bGH_(REPO|HOST)=/.test(command)) return undefined;
-  const dirs = [cwd];
-  for (const { words: [name = "", path = home] } of commandsOf(command)) {
-    if (name === "pushd" || name === "popd") return undefined;
-    if (name !== "cd") continue;
-    if (/[$`*?]/.test(path)) return undefined;
-    dirs.push(resolve(dirs.at(-1)!, path.replace(/^~(?=$|\/)/, home)));
+  const dirs = new Set([cwd]);
+  for (const commands of readingsOf(command)) {
+    let current = cwd;
+    for (const { words: [name = "", path = home] } of commands) {
+      if (name === "pushd" || name === "popd") return undefined;
+      if (name !== "cd") continue;
+      if (/[$`*?]/.test(path)) return undefined;
+      current = resolve(current, path.replace(/^~(?=$|\/)/, home));
+      dirs.add(current);
+    }
   }
   const repos: string[] = [];
   for (const dir of dirs) {

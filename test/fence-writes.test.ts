@@ -45,7 +45,7 @@ const world: World = {
   pr: async () => {
     throw new Error("使いません");
   },
-  pushUrls: async () => ["https://github.com/alice/closed.git"],
+  pushUrls: async (dir) => [dir === PUBLIC ? "https://github.com/alice/open.git" : "https://github.com/alice/closed.git"],
   outgoing: async () => ({ emails: [], files: [], text: "" }),
   seed: async () => {
     throw new Error("使いません");
@@ -247,6 +247,28 @@ describe("本文の始まりに見える文字列の後ろ", () => {
   const hidden = ["echo \"<<'X'\"", "true # <<'X'", "echo \"\ncat <<'X'\n\""];
   test.each(numbered(hidden))("API の書き込みを読み落とさない %d", async (_, head) => expect(await publicWrites(OTHER, `${head}\ngh api -X POST repos/alice/open/issues`)).toBeString());
   test("本文の後ろの行は読む", async () => expect(await publicWrites(OTHER, "cat <<'X' > note.md\nmemo\nX\ngh api -X POST repos/alice/open/issues")).toBeString());
+});
+
+describe("波括弧の中と、波括弧に挟まれた行", () => {
+  const merge = `gh pr merge 1 -R alice/closed --squash --match-head-commit ${"a".repeat(40)}`;
+  const wraps: [string, (command: string) => string][] = [
+    ["置換", (command) => `echo \${x:-$(${command})}`],
+    ["バッククォート", (command) => `echo \${x:-\`${command}\`}`],
+    ["コメント", (command) => `# \${\n${command}\n# }`],
+  ];
+  test.each(wraps)("マージを止める %s", async (_, wrap) => expect(await authority(OTHER, wrap(merge))).toBeString());
+  test.each(wraps)("作成に実装の役の条件を掛ける %s", async (_, wrap) => expect(await authority(BUILDER, wrap("gh repo create alice/x --private"))).toBeString());
+  test.each(wraps)("push に実装の役の条件を掛ける %s", async (_, wrap) => expect(await authority(BUILDER, wrap("git push origin main"))).toBeString());
+  test.each(wraps)("issue に実装の役の条件を掛ける %s", async (_, wrap) => expect(await authority(BUILDER, wrap("gh issue create -R someone/lib -t x -b y"))).toBeString());
+  test.each(wraps)("API の書き込みを止める %s", async (_, wrap) => expect(await publicWrites(OTHER, wrap("gh api -X POST repos/alice/open/issues"))).toBeString());
+  test.each(wraps)("push を止める %s", async (_, wrap) => expect(await pushReason(wrap("git -C \"$d\" push origin topic"))).toBeString());
+  test("予約語の後ろの cd を読んでも、読まないときの宛先を残す", async () => expect(await authority(BUILDER, `if false; then cd ${PRIVATE}; fi; git push origin topic`, PUBLIC)).toBeString());
+});
+
+describe("本文とみなす形", () => {
+  const api = "gh api -X POST repos/alice/open/issues";
+  const executed = [`cat <<'X' > a\\\n; ${api}\nX`, `cat <<'X'\r\nX\r\n${api}\nX`, `cat <<'X'\u00a0\n${api}\nX`];
+  test.each(numbered(executed))("実行される行を読み落とさない %d", async (_, command) => expect(await publicWrites(OTHER, command)).toBeString());
 });
 
 describe("引用符の無い波括弧", () => {
