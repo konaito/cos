@@ -11,10 +11,15 @@ const PARALLEL_CHECKS = 4;
 
 export type CheckOptions = { roots: string[]; command?: Command; now?: () => number; owner?: string };
 
-// 上限で読まなかったときは、前の結果を残す。前の結果が無ければ、確かめていないと出す。
-function unread(error: unknown): { state: "unknown"; why: string } {
+function asDeferred(error: unknown): Deferred {
   if (!(error instanceof Deferred)) throw error;
-  return { state: "unknown", why: error.message };
+  return error;
+}
+
+// 上限で読まなかった回は、前の結果のうち、項目を出すものだけを残す。
+// 片付いた、PR に任せる、の結果を残すと、読んでいないコミットの項目が消える。
+function unreadWorktree(known: WorktreeCheck | undefined, { message, mark }: Deferred): WorktreeCheck {
+  return known?.state === "unshipped" ? { ...known, mark: mark ?? known.mark } : { state: "unknown", why: message, mark };
 }
 
 // 返すのは、前に確かめた結果。古ければ裏で聞き直し、次の呼び出しに反映する。
@@ -43,11 +48,14 @@ export class AttentionChecks {
     // マージは戻らない。
     if (state !== "MERGED" && this.#stale(known, state === "CLOSED" ? CLOSED_RECHECK_MS : RECHECK_MS)) {
       this.#check(`pr:${url}`, async () => {
-        const result = await checkPr(this.#command, url, this.#pulls).catch((error) => {
-          const left = unread(error);
-          return known?.result ?? left;
+        let early = 0;
+        const result = await checkPr(this.#command, url, this.#pulls).catch((error): PrCheck => {
+          const { message } = asDeferred(error);
+          // 閉じた PR の項目は出ないので、読めなかった回は、開いた PR と同じ間隔で聞き直す。
+          if (known?.result.state === "CLOSED") early = CLOSED_RECHECK_MS - RECHECK_MS;
+          return known?.result ?? { state: "unknown", why: message };
         });
-        prs[url] = { at: this.#now(), result };
+        prs[url] = { at: this.#now() - early, result };
       });
     }
     return known?.result;
@@ -60,10 +68,7 @@ export class AttentionChecks {
       this.#check(`work:${path}`, async () => {
         const watched = tracked[path];
         const gone = !existsSync(path);
-        const result = await checkWorktree(this.#command, path, this.#roots, watched, this.#pulls).catch((error) => {
-          const left = unread(error);
-          return known?.result ?? left;
-        });
+        const result = await checkWorktree(this.#command, path, this.#roots, watched, this.#pulls).catch((error) => unreadWorktree(known?.result, asDeferred(error)));
         worktrees[path] = { at: this.#now(), result };
         if (watched) watched.closed = gone && result.state === "resolved" ? new Date().toISOString() : undefined;
       });

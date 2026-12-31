@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Attention, type AttentionSource } from "../src/server/attention.ts";
@@ -713,5 +713,111 @@ describe("画面に出る文", () => {
     writeFileSync(join(path, "a.txt"), "a");
     const found = await checkWorktree(async (cmd) => (cmd.includes("rev-parse") ? { code: 1, stdout: "", stderr: "fatal: x" } : runCommand(cmd)), path, [root]);
     expect(found).toMatchObject({ state: "unknown", why: "git が失敗しました: fatal: x" });
+  });
+});
+
+describe("GitHub の上限で読まなかった回", () => {
+  const RESET = 3600_000;
+  type Limit = "none" | "403" | "999";
+
+  // 403 は上限の超過。999 はどの返事も成功で、残りだけが予備を下回る。
+  function github(pulls: () => unknown[] = () => []) {
+    const world = { limit: "none" as Limit, sent: 0 };
+    const command: Command = async (cmd) => {
+      if (cmd[0] !== "gh") return runCommand(cmd);
+      world.sent++;
+      if (world.limit === "403") return { code: 1, stdout: `HTTP/2.0 403 X\nX-Ratelimit-Remaining: 0\r\nX-Ratelimit-Reset: ${RESET / 1000}\r\n\r\n`, stderr: "gh: HTTP 403" };
+      const answer = await gh(pulls())(cmd);
+      if (world.limit === "none") return answer;
+      return { ...answer, stdout: answer.stdout.replace("200 OK\n", `200 OK\nX-Ratelimit-Remaining: 999\r\nX-Ratelimit-Reset: ${RESET / 1000}\r\n`) };
+    };
+    return { world, command };
+  }
+
+  async function watching(pulls?: () => unknown[]) {
+    const repo = await makeRepo();
+    await repo.add();
+    const hub = github(pulls);
+    const clock = { now: 0 };
+    const subject = setup({ log: addLog(repo.main, repo.path), running: false }, { command: hub.command, roots: [repo.root], now: () => clock.now });
+    const later = () => {
+      clock.now += 120_000;
+      return subject.look();
+    };
+    const closed = () => JSON.parse(readFileSync(join(subject.home, "attention.json"), "utf8")).tracked[repo.path].closed;
+    return { ...repo, ...hub, clock, subject, later, closed };
+  }
+
+  for (const limit of ["403", "999"] as const) {
+    test(`片付いた後のコミットは、上限中に置き場を消しても隠れず、解けた後に確かめ直す（${limit}）`, async () => {
+      const { path, commit, world, clock, later, closed } = await watching();
+      expect(await later()).toEqual([]);
+      world.limit = limit;
+      await commit();
+      expect(await later()).toMatchObject([{ kind: "unshipped", check: "unknown" }]);
+      const sent = world.sent;
+      rmSync(path, { recursive: true });
+      expect(await later()).toMatchObject([{ kind: "unshipped", check: "unknown" }]);
+      expect(await later()).toMatchObject([{ kind: "unshipped", check: "unknown" }]);
+      expect(closed()).toBeUndefined();
+      expect(world.sent).toBe(sent);
+      world.limit = "none";
+      clock.now = RESET;
+      expect((await later())[0]?.text).toContain("PR の無いコミットが1件");
+    });
+  }
+
+  test("PR に入っていた worktree の新しいブランチのコミットは、PR の側に任せたままにしない", async () => {
+    let head = "";
+    const { path, git, commit, world, later } = await watching(() => [{ url: PR, state: "OPEN", headRefOid: head }]);
+    await commit();
+    head = await git(path, "rev-parse", "HEAD");
+    await later();
+    expect((await later()).map((item) => item.kind)).toEqual(["pr"]);
+    world.limit = "403";
+    await git(path, "checkout", "-b", "next");
+    await commit();
+    expect(await later()).toContainEqual(expect.objectContaining({ kind: "unshipped", check: "unknown" }));
+  });
+
+  test("対応済みの worktree は、上限中にコミットが増えるとまた出る", async () => {
+    const { path, git, commit, world, subject, later } = await watching();
+    await commit();
+    await later();
+    subject.ack("unshipped");
+    expect(await later()).toEqual([]);
+    world.limit = "403";
+    await git(path, "checkout", "-b", "next");
+    await commit();
+    expect((await later()).map((item) => item.kind)).toEqual(["unshipped"]);
+  });
+
+  test("マージの後に積んだコミットは、手元の PR の内容で答える間も、片付いたにしない", async () => {
+    let head = "";
+    const { path, git, commit, world, later } = await watching(() => [{ url: PR, state: "MERGED", headRefOid: head }]);
+    await commit();
+    head = await git(path, "rev-parse", "HEAD");
+    await later();
+    expect(await later()).toEqual([]);
+    world.limit = "403";
+    await commit();
+    expect((await later())[0]?.text).toContain("PR の無いコミット");
+  });
+
+  test("閉じた PR は、上限中に読まなかったら、解けた後すぐ確かめ直す", async () => {
+    let now = 0;
+    let state = "CLOSED";
+    const hub = github(() => [{ url: PR, state, headRefOid: "a" }]);
+    const log = events(ask(), ...bash("t", "gh pr create -R alice/demo --title x --body-file b", PR), replied());
+    const first = setup({ log, running: false }, { command: hub.command, now: () => now });
+    expect(await kinds(first)).not.toContain("pr");
+    const subject = first.restart();
+    hub.world.limit = "403";
+    state = "OPEN";
+    now = RESET - 30_000;
+    expect(await kinds(subject)).not.toContain("pr");
+    hub.world.limit = "none";
+    now = RESET + 30_000;
+    expect(await kinds(subject)).toContain("pr");
   });
 });

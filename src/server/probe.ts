@@ -222,7 +222,7 @@ export async function checkWorktree(command: Command, written: string, roots: st
     if (url) return { state: "in_pr", url, ...(more.length > 0 ? { more } : {}) };
     return { state: "resolved" };
   } catch (error) {
-    if (error instanceof Deferred) throw error;
+    if (error instanceof Deferred) throw new Deferred(error.message, mark);
     return { state: "unknown", why: why(messageOf(error)), mark };
   }
 }

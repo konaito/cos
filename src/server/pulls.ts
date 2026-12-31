@@ -15,8 +15,15 @@ const LOOKUP_MS = 60 * 60_000;
 const RESERVE = 1000;
 const PAGE = 100;
 
-// 上限で読まなかった。失敗と違い、前に確かめた結果を残す。
-export class Deferred extends Error {}
+// 上限で読まなかった。失敗と区別する。mark は、そのとき手元にあったコミットと変更の指紋。
+export class Deferred extends Error {
+  constructor(
+    message: string,
+    readonly mark?: string,
+  ) {
+    super(message);
+  }
+}
 
 function listedOf(repo: string, value: unknown): Listed {
   const pull = value as { number?: unknown; html_url?: unknown; state?: unknown; merged_at?: unknown; updated_at?: unknown; head?: { sha?: unknown; ref?: unknown } } | null;
