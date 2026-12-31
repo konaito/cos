@@ -48,6 +48,7 @@ console.log(`CoS http://${server.hostname}:${server.port}`);
 console.log(`bot の定義 ${app.config.agentsDir}`);
 console.log(`作業場所 ${app.config.space}`);
 console.log(`記録 ${app.config.home}`);
+console.log(floorOf(app.config).awake.measuring ? "スリープは、Mac の2つの時計の差で測って経過時間から引く" : "時計を読めないので、スリープは経過時間から引かない");
 console.log(`設定 ${app.config.settingsFile}${existsSync(app.config.settingsFile) ? "" : "（無い。既定で動く）"}`);
 if (!app.config.github.owner) console.log("設定に github.owner が無いので、bot は GitHub に書き込まない");
 // 始まり直す bot が同じ ID の控えを使うので、後片付けを先に済ませる。
