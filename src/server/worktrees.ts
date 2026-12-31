@@ -8,7 +8,7 @@ import { expandHome } from "./probe.ts";
 export type Linked = { path: string; repo: string; branch?: string; madeAt: number };
 
 // コマンドの時刻と、ファイルの時刻のずれの許し。
-const SLACK_MS = 1000;
+export const SLACK_MS = 1000;
 
 const list = (dir: string): string[] => {
   try {

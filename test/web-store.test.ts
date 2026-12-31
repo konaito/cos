@@ -115,6 +115,31 @@ describe("会話の流れ", () => {
     expect(store.getSnapshot().loaded).toBe(false);
   });
 
+  test.each([
+    ["ブラウザが同じ接続をつなぎ直す", 0],
+    ["閉じた接続を開き直す", FakeSource.CLOSED],
+  ])("%sとき、抜けた前後の書きかけをつながない", async (_name, readyState) => {
+    Object.assign(globalThis, { fetch: () => Promise.resolve(Response.json({ id: "c-1", replying: true })) });
+    const { store, source } = opened();
+    source.send({ kind: "text_delta", delta: "前半", seq: null });
+    jest.advanceTimersByTime(50);
+    source.readyState = readyState;
+    source.onerror?.();
+    for (let waited = 0; waited < 5; waited++) {
+      await new Promise((done) => process.nextTick(done));
+      jest.advanceTimersByTime(1000);
+    }
+    const again = FakeSource.all.at(-1)!;
+    again.readyState = 1;
+    again.onopen?.();
+    again.tell("replay");
+    again.tell("ready");
+    again.send({ kind: "text_delta", delta: "後半", seq: null });
+    jest.advanceTimersByTime(50);
+    expect((store.getSnapshot().timeline.items[1] as RunItem).draft).toBe("後半");
+    store.stop();
+  });
+
   const user: StreamEvent = { kind: "user", text: "頼む", seq: 1, at };
   function begun() {
     const store = new ConversationStore("c-1");
@@ -169,6 +194,22 @@ describe("会話の流れ", () => {
       source.send({ kind: "text_delta", delta: "あ", seq: null });
     }
     expect(store.getSnapshot().loaded).toBe(true);
+    store.stop();
+  });
+
+  test("閉じた接続の後の確認に返事が無くても、打ち切ってつなぎ直す", async () => {
+    Object.assign(globalThis, {
+      fetch: (_url: string, init?: RequestInit) => new Promise((_done, fail) => init?.signal?.addEventListener("abort", () => fail(init.signal!.reason))),
+    });
+    const { store, source } = opened();
+    source.readyState = FakeSource.CLOSED;
+    source.onerror?.();
+    for (let waited = 0; waited < 12; waited++) {
+      jest.advanceTimersByTime(1000);
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+    expect(FakeSource.all.map(after)).toEqual(["0", "2"]);
     store.stop();
   });
 

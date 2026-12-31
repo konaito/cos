@@ -15,7 +15,7 @@ function Elapsed({ filled }: { filled: boolean }) {
           {Math.floor(elapsed / 1000)}秒
         </span>
       </p>
-      {elapsed >= LONG_MS && <p className="text-xs">返事が遅れています。つなぎ直しながら待ち、届きしだい表示します。</p>}
+      {elapsed >= LONG_MS && <p className="text-xs">サーバーの応答が遅れています。届きしだい表示します。</p>}
     </div>
   );
 }

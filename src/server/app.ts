@@ -53,7 +53,7 @@ export class App {
         conversations: () => this.conversations.list(),
         events: (id) => {
           const log = this.conversations.log(id);
-          return { events: log.read(), damaged: log.damaged, damagedAt: this.conversations.damagedAt(id), unwrittenFrom: log.unwrittenFrom, savedAt: this.conversations.savedAt(id) };
+          return { events: log.read(), revision: log.revision, damaged: log.damaged, damagedAt: this.conversations.damagedAt(id), unwrittenFrom: log.unwrittenFrom, savedAt: this.conversations.savedAt(id) };
         },
         isRunning: (id, jobId) => this.conversations.isRunning(id, jobId),
         waiting: () => floorOf(config).slots.state.waiting,

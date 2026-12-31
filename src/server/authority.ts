@@ -34,17 +34,17 @@ type Merge = { repo: string; number: number; head: string };
 function readMerge(command: string, github: Github): Merge | string {
   const form = `gh pr merge <番号> -R ${github.owner}/<repo> --squash --match-head-commit <verifier が合格にした head の40桁> --author-email ${github.commitEmail}`;
   const args = singleGh(command, "pr", "merge");
-  if (!args) return `マージは単独のコマンドで実行してください（${form}）`;
+  if (!args) return `マージは単独のコマンドで実行してください（形を直す: ${form}）`;
   const flags = readFlags(
     args,
     { "-R": "repo", "--repo": "repo", "--match-head-commit": "head", "--author-email": "email", "-A": "email" },
     { "-s": "squash", "--squash": "squash" },
   );
-  if (typeof flags === "string") return `マージの指定を読めませんでした。${flags}（${form}）`;
+  if (typeof flags === "string") return `マージの指定を読めませんでした。${flags}（形を直す: ${form}）`;
   const [number = "", ...extra] = flags.rest;
   const head = flags.values.get("head") ?? "";
-  if (!/^\d+$/.test(number) || extra.length > 0 || !flags.switches.has("squash") || !SHA.test(head)) return `マージコマンドの形式が違います（${form}）`;
-  if (flags.values.get("email") !== github.commitEmail) return `マージに --author-email ${github.commitEmail} を付けてください。付けないと、メインのメールアドレスがコミットの名義に出ます`;
+  if (!/^\d+$/.test(number) || extra.length > 0 || !flags.switches.has("squash") || !SHA.test(head)) return `マージコマンドの形式が違います（形を直す: ${form}）`;
+  if (flags.values.get("email") !== github.commitEmail) return `マージに --author-email ${github.commitEmail} を付けてください。付けないと、メインのメールアドレスがコミットの名義に出ます（形を直す）`;
   const repo = flags.values.get("repo");
   return ownedRepo(repo, github) ?? { repo: repo!, number: Number(number), head };
 }
@@ -56,7 +56,7 @@ async function prViolation({ repo, number, head }: Merge, facts: RepoFacts, worl
   if (pr.isDraft) return `${repo}#${number} は下書きです`;
   if (pr.author.toLowerCase() !== github.owner!.toLowerCase() || pr.crossRepository) return `${repo}#${number} は ${github.owner} の PR ではありません`;
   if (pr.base !== facts.defaultBranch) return `${repo}#${number} の base が ${facts.defaultBranch} ではありません`;
-  if (pr.head !== head) return `合格の後に head が ${pr.head} に変わりました。もう一度 verifier に検証を依頼してください`;
+  if (pr.head !== head) return `合格の後に head が ${pr.head} に変わりました。もう一度 verifier に検証を依頼してください（形を直す: 合格した head でマージする）`;
   for (const issue of pr.closes) {
     const { author } = await world.view("issue", issue.repo, String(issue.number), ["author"]);
     if (!isTrusted(author, github)) return `${repo}#${number} は、${github.owner} でない人の issue（${issue.repo}#${issue.number}）を閉じる PR です。PR はこのまま残してください。マージは持ち主が行います`;
@@ -74,9 +74,9 @@ async function mergeViolation(command: string, approvals: Approvals, world: Worl
 
   const { repo, number, head } = merge;
   const approved = approvals.head(repo, number);
-  if (!approved && approvals.problem) return `${approvals.problem}。verifier にもう一度だけ検証を依頼し、それでも同じなら ${github.owner} に判断を任せてください`;
-  if (!approved) return `${repo}#${number} に verifier の合格の記録がありません。verifier に検証を依頼してください`;
-  if (approved !== head) return `verifier が合格にした head は ${approved} で、${head} ではありません`;
+  if (!approved && approvals.problem) return `${approvals.problem}。verifier にもう一度だけ検証を依頼し、それでも同じなら ${github.owner} に判断を任せてください（形を直す）`;
+  if (!approved) return `${repo}#${number} に verifier の合格の記録がありません。verifier に検証を依頼してください（形を直す: 合格の報告を受けてから、もう一度マージする）`;
+  if (approved !== head) return `verifier が合格にした head は ${approved} で、${head} ではありません（形を直す: いまの head が合格でなければ verifier に検証を依頼し、合格した SHA でマージする）`;
 
   const facts = await writableRepo(repo, world);
   return typeof facts === "string" ? facts : prViolation(merge, facts, world);

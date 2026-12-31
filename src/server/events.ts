@@ -58,6 +58,8 @@ export class EventLog {
   // ファイルに、覚えていない行がある。書き直す前に元を残す。
   private unread: boolean;
   private open = false;
+  // 出来事が足されるか入れ替わるたびに進む。控えから計算した物を、使い回せるかの見分けに使う。
+  revision = 0;
 
   constructor(private readonly path: string) {
     mkdirSync(dirname(path), { recursive: true });
@@ -74,6 +76,7 @@ export class EventLog {
   append(body: PersistedBody, at = new Date().toISOString()): LogEvent {
     const event = { ...body, seq: (this.events.at(-1)?.seq ?? 0) + 1, at } as LogEvent;
     this.events.push(event);
+    this.revision++;
     this.open = opens(body, this.open);
     this.persist(event);
     this.notify(event);
@@ -126,6 +129,7 @@ export class EventLog {
     if (existsSync(this.path) && readFileSync(this.path, "utf8") !== "") renameSync(this.path, `${this.path}.damaged-${Date.now()}`);
     renameSync(fresh, this.path);
     this.events = next;
+    this.revision++;
     this.damaged = false;
     this.unread = false;
     this.torn = false;
