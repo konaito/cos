@@ -235,9 +235,23 @@ async function search(prompt: string): Promise<void> {
   out(result(found.slice(0, 5).join("\n") || "NONE"));
 }
 
+// ランチャーの送り先の呼び出し。「あいまい <語>」には、その語がある会話を続き先として返す。
+async function suggest(prompt: string): Promise<void> {
+  const [, material = "", input = ""] = /^<threads>\n([\s\S]*)<\/threads>\n<input>(.*)<\/input>$/.exec(prompt) ?? [];
+  log(`suggest ${input}`);
+  if (input.includes("ゆっくり")) await pause(4000);
+  if (input.includes("上限")) return replay("sdk-usage-limit.jsonl", resetsLater);
+  if (input.includes("壊れた答え")) return void out(result("わかりません"));
+  const word = /あいまい (\S+)/.exec(input)?.[1];
+  // 後から出来た会話にも同じ語があるので、いちばん古い会話を返す。
+  const found = material.split(/^## /m).slice(1).findLast((block) => word && block.includes(word));
+  out(result(`${found ? parseInt(found, 10) : "NONE"}\nNEAR -`));
+}
+
 async function replyAsCos(letters: Letter[]): Promise<void> {
   const text = letters.at(-1)!.text;
   if (TITLING && text.startsWith("<query>")) return search(text);
+  if (TITLING && text.startsWith("<threads>")) return suggest(text);
   // 会話の題を作る呼び出し。記録を残さない指定で来る。「題の確かめ」を含む会話にだけ題を返し、ほかは今の題のままにする。
   if (TITLING) return void out(result(text.includes("題の確かめ") ? "偽の題" : "NONE"));
   await pause(200);

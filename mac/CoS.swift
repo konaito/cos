@@ -13,6 +13,10 @@ final class CoS: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         Bundle.main.object(forInfoDictionaryKey: "CoSURL") as? String,
     ].lazy.compactMap { $0.flatMap(URL.init(string:)) }.first { $0.host != nil } ?? fallbackHome
     var openOutside: (URL) -> Void = { NSWorkspace.shared.open($0) }
+    var activate: () -> Void = { NSApp.activate() }
+    lazy var launcher = Launcher(app: self)
+    private var hotkeyProblem: String?
+    private var hideAfterFullScreen = false
 
     let webView = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
     let window = NSWindow(
@@ -29,6 +33,12 @@ final class CoS: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSWindow.allowsAutomaticWindowTabbing = false
+        #if CHECK
+        let fallbackHotkey = "none"
+        #else
+        let fallbackHotkey = "option+space"
+        #endif
+        hotkeyProblem = launcher.register(UserDefaults.standard.string(forKey: "hotkey") ?? fallbackHotkey)
         NSApp.mainMenu = mainMenu()
 
         webView.navigationDelegate = self
@@ -70,6 +80,7 @@ final class CoS: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         window.makeFirstResponder(webView)
 
         webView.load(URLRequest(url: home))
+        launcher.load()
         #if CHECK
         Check.start(self)
         #endif
@@ -79,23 +90,47 @@ final class CoS: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
 
     // MARK: 閉じる
 
+    // ランチャーを呼べるように、窓は隠すだけにしてアプリは残す。
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        NSApp.terminate(nil)
+        if window.styleMask.contains(.fullScreen) {
+            hideAfterFullScreen = true
+            window.toggleFullScreen(nil)
+        } else {
+            window.orderOut(nil)
+        }
         return false
     }
 
+    func windowDidExitFullScreen(_ notification: Notification) {
+        if hideAfterFullScreen { window.orderOut(nil) }
+        hideAfterFullScreen = false
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        showWindow()
+        return false
+    }
+
+    private func showWindow() {
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        confirmLeaving(to: "終了") { NSApp.reply(toApplicationShouldTerminate: $0) }
+        confirmLeaving([webView, launcher.webView], to: "終了") { NSApp.reply(toApplicationShouldTerminate: $0) }
         return .terminateLater
     }
 
     // WKWebView は、閉じるときも読み込み直すときも beforeunload の確認を出さない。公開の API に受け口が無いので、ページに直接たずねる。
-    private func confirmLeaving(to action: String, then finish: @escaping (Bool) -> Void) {
+    private func confirmLeaving(_ pages: [WKWebView], to action: String, then finish: @escaping (Bool) -> Void) {
         var answered = false
+        var waiting = pages.count
         let answer = { (held: Bool) in
             if answered { return }
             answered = true
             guard held else { return finish(true) }
+            self.launcher.hide()
+            self.activate()
             let alert = NSAlert()
             alert.messageText = "送り終わっていない文があります"
             alert.informativeText = "\(action)すると、その文は失われます。"
@@ -103,8 +138,11 @@ final class CoS: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
             alert.addButton(withTitle: action)
             finish(alert.runModal() == .alertSecondButtonReturn)
         }
-        webView.evaluateJavaScript("!dispatchEvent(new Event('beforeunload', { cancelable: true }))") { held, _ in
-            answer(held as? Bool ?? false)
+        for page in pages {
+            page.evaluateJavaScript("!dispatchEvent(new Event('beforeunload', { cancelable: true }))") { held, _ in
+                waiting -= 1
+                if held as? Bool == true { answer(true) } else if waiting == 0 { answer(false) }
+            }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { answer(false) }
     }
@@ -113,7 +151,7 @@ final class CoS: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
 
     @objc func reload() {
         guard failure.isHidden else { return load() }
-        confirmLeaving(to: "再読み込み") { if $0 { self.load() } }
+        confirmLeaving([webView], to: "再読み込み") { if $0 { self.load() } }
     }
 
     private func load() {
@@ -124,7 +162,7 @@ final class CoS: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         }
     }
 
-    private func isHome(_ url: URL) -> Bool {
+    func isHome(_ url: URL) -> Bool {
         url.scheme == home.scheme && url.host == home.host && url.port == home.port
     }
 
@@ -169,21 +207,29 @@ final class CoS: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         }
     }
 
-    // MARK: 設定
+    // MARK: 画面の中の移動
 
     // 画面の中で移る。読み込み直すと、送り終わっていない文が失われる。
-    @objc private func openSettings() {
-        window.makeKeyAndOrderFront(nil)
-        let target = home.appendingPathComponent("settings")
+    func show(path: String, forward: Bool = true) {
+        if forward {
+            showWindow()
+            activate()
+        }
+        let target = URL(string: path, relativeTo: home)!.absoluteURL
         guard failure.isHidden, let url = webView.url, isHome(url) else {
             webView.load(URLRequest(url: target))
             return
         }
-        let move = "document.getElementById('root') ? (location.pathname === '/settings' || (history.pushState(null, '', '/settings'), dispatchEvent(new PopStateEvent('popstate'))), true) : false"
-        webView.evaluateJavaScript(move) { moved, _ in
-            if moved as? Bool != true { self.webView.load(URLRequest(url: target)) }
+        let move = "document.getElementById('root') ? (location.pathname === path || (history.pushState(null, '', path), dispatchEvent(new PopStateEvent('popstate'))), true) : false"
+        webView.callAsyncJavaScript("return \(move)", arguments: ["path": path], in: nil, in: .page) { result in
+            if case .success(let moved) = result, moved as? Bool == true { return }
+            self.webView.load(URLRequest(url: target))
         }
     }
+
+    @objc private func openSettings() { show(path: "/settings") }
+
+    @objc private func openLauncher() { launcher.show() }
 
     // MARK: 拡大縮小
 
@@ -226,7 +272,11 @@ final class CoS: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         let fullScreen = item("フルスクリーンにする", #selector(NSWindow.toggleFullScreen(_:)), "f")
         fullScreen.keyEquivalentModifierMask = [.command, .control]
         fullScreen.target = window
+        let launcherTitle = launcher.hotkey.map { "ランチャーを開く（\($0.label)\(hotkeyProblem == nil ? "" : " に問題があります")）" } ?? "ランチャーを開く"
+        let launcherItem = own(launcherTitle, #selector(openLauncher), "")
+        launcherItem.toolTip = hotkeyProblem
         add(CoS.name, [
+            launcherItem,
             own("設定…", #selector(openSettings), ","),
             .separator(),
             item("\(CoS.name)を隠す", #selector(NSApplication.hide(_:)), "h"),

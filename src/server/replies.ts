@@ -190,7 +190,7 @@ export class Replies {
       await this.turns.needRecord(resume);
       const catalog = catalogOf(ENTRANCE_AGENT, policy);
       // 続きの会話では、start_bot の説明が会話を始めたときのまま残る（2026-12-28、2.1.358）。
-      const update = resume !== undefined && told !== catalog ? letter(`${NOTICE_HEAD}立てられる bot が変わった。前の一覧は使わない。この会話で前に自分で答えた仕事でも、いまの一覧に説明が当たる bot があれば、その bot に渡す。いまの一覧:\n${catalog}`) : undefined;
+      const update = resume !== undefined && told !== catalog ? letter(`${NOTICE_HEAD}立てられる bot が変わった。前の一覧は使わない。この会話で前に自分で答えた仕事でも、道具なしの短い仕事でなく、いまの一覧に説明が当たる bot があれば、その bot に渡す。いまの一覧:\n${catalog}`) : undefined;
       let profile = "";
       result = await this.turns.run(
         { ...this.#request(draft, policy, () => profile), letters: update ? [update, ...draft.letters] : draft.letters, resume, signal: abort.signal, pause },

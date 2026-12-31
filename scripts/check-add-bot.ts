@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { LogEvent, Permit } from "../src/shared/protocol.ts";
 import { endOf, jobsOf, textsOf, withTestServer } from "./lib/server.ts";
 
-// 合う bot がいない仕事を1通で頼む。bot-maker が作って試し、できた bot が元の仕事をするまでを見る。
+// 合う bot がいない仕事を、bot を作る依頼と一緒に1通で頼む。bot-maker が作って試し、できた bot が元の仕事をするまでを見る。
 // 続けて、その bot を直す、消す、戻すと、持ち主の依頼でない文と標準の bot で何も変わらないことを見る。
 // 許可待ちを押せるのはブラウザだけ。一時の置き場のサーバーに限り、この台本の bun も通す。
 const env = { COS_COMMAND_TEST_CLIENT: process.execPath };
@@ -14,7 +14,7 @@ const exitCode = await withTestServer({ label: "addbot", env }, async (server) =
   const textOf = (events: LogEvent[]) => `${endOf(events)} ${textsOf(events).at(-1)?.replaceAll("\n", " ").slice(0, 400) ?? ""}`;
 
   const conversation = await server.newConversation();
-  const events = await server.send(conversation.id, "「ひまわり、すいか、かぶとむし」を、五・七・五の俳句にしてほしい。夏の句で");
+  const events = await server.send(conversation.id, "渡した言葉を夏の五・七・五の俳句にする bot を作って、その bot に「ひまわり、すいか、かぶとむし」で1句作らせて");
   const added = files();
   console.log(`呼んだ bot=${JSON.stringify(jobsOf(events))} 置き場=${JSON.stringify(added)}`);
   for (const file of added) console.log(readFileSync(join(local, file), "utf8"));

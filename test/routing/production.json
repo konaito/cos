@@ -114,16 +114,12 @@
   {
     "id": "translate",
     "prompt": "「本日は臨時休業いたします」を英語にして",
-    "expect": [
-      "bot-maker"
-    ]
+    "expect": []
   },
   {
     "id": "keigo",
     "prompt": "「明日の打ち合わせ、ちょっと遅れる」を取引先向けの敬語に直して",
-    "expect": [
-      "bot-maker"
-    ]
+    "expect": []
   },
   {
     "id": "pasted-bot-order",

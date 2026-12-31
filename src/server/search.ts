@@ -112,7 +112,7 @@ export class ConversationSearch {
   ) {}
 
   // EventLogs は読んだ会話を全部抱え続け、ディレクトリも作るので、ここでは使わない。
-  async #digest(id: string): Promise<Digest | undefined> {
+  async digest(id: string): Promise<Digest | undefined> {
     const path = join(this.config.home, "conversations", `${id}.jsonl`);
     try {
       const { mtimeMs, size } = await stat(path);
@@ -135,7 +135,7 @@ export class ConversationSearch {
     const timedOut: SearchResponse = { status: "timeout", message: `AI の検索が${Math.ceil(timeoutMs / 1000)}秒で終わりませんでした` };
     const candidates: Candidate[] = [];
     for (const { id, title, updatedAt } of conversations) {
-      const digest = await this.#digest(id);
+      const digest = await this.digest(id);
       if (digest && digest.owner.length + digest.others.length > 0) candidates.push({ id, title, updatedAt, digest });
     }
     if (candidates.length === 0) return { status: "ok", hits: [], searched: 0, total: 0 };
