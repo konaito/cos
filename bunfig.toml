@@ -1,3 +1,5 @@
 [test]
 # artifacts/ に残る証拠の中の試験を拾わないように、test/ だけを流す
 root = "test"
+# 全部の試験は、worktree をまたいで同時に1本だけ流す
+preload = ["./scripts/test-preload.ts"]
