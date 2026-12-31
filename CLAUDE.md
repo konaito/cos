@@ -17,6 +17,7 @@ Claude CodeベースのChief of Staffです。Webのチャットで入口の1体
 ## 試験を流すとき
 
 - 更新役は`bun test`を隔離の中で流し、落ちると反映が止まります。試験を足すか直したら、`bun test`に加えて`bun scripts/test-confined.ts`でも流してください。引数は`bun test`に渡ります
+- implementerとverifierの定義の「小さい変更」に当たるときは、全部は流しません。試験を足すか直したら、そのファイルを指定して、`bun test`と`bun scripts/test-confined.ts`の両方で流してください
 - 全部の`bun test`と`bun scripts/test-confined.ts`は、worktreeをまたいで同時に1本だけ流れます。後から来た方は「順番を待っています」と出して待ちます。ファイルを指定した試験は待ちません
 - 全部を流すと、待ちを含めてBashの上限の10分を超えることがあります。`nohup sh -c 'bun test > <ログ> 2>&1; echo $? > <終了コードのファイル>' > /dev/null 2>&1 &`の形で切り離して流し、終了コードのファイルが出来るまで見てください。待ちの表示が出ている間は、流し直さず、ほかのセッションのプロセスも止めないでください
 
