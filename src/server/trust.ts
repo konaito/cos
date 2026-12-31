@@ -118,7 +118,7 @@ const TALKING_API = /(^|\/)(comments|reviews|timeline|events|notifications|discu
 async function apiRuling(args: string[], world: World): Promise<Ruling> {
   const text = args.join(" ");
   const endpoint = (args.find((arg) => /^\/?(repos|search|graphql|notifications|events|users|orgs|networks|issues|user)(\/|$|\?)/.test(arg)) ?? "").replace(/^\//, "");
-  if (/graphql/.test(endpoint)) return deny("gh api graphql は、誰が書いた文かを確認できないので使えません。gh issue view か gh pr view で読んでください");
+  if (/graphql/.test(endpoint)) return deny("gh api graphql は、誰が書いた文かを確認できないので使えません。読むなら gh issue view か gh pr view で読んでください（形を直す）");
   if (/^search\/issues/.test(endpoint)) return searchRuling({ words: [], values: new Map(), flags: new Set() }, decodeURIComponent(text.replaceAll("+", " ").replaceAll("&", " ")).replace(/\bq=/g, " "), world);
   const thread = /^repos\/([\w-]+\/[\w.-]+)\/(issues|pulls)\/(\d+)(?=$|[/?])/.exec(endpoint);
   if (thread) {
@@ -133,7 +133,7 @@ async function apiRuling(args: string[], world: World): Promise<Ruling> {
     const outsiders = [...(await outsidersOf("issue", list[1]!, world)), ...(await outsidersOf("pr", list[1]!, world))];
     return outsiders.length === 0 ? PASS : deny(`${list[1]} の一覧には、持ち主でない人が書いたタイトルが混ざります。gh issue list か gh pr list に --author <持ち主> を付けて読んでください（形を直す）`);
   }
-  if (TALKING_API.test(endpoint) || /^(issues|user\/issues|orgs\/[^/]+\/issues)/.test(endpoint)) return deny("この API は、持ち主でない人の文が混ざるので使えません。gh issue view か gh pr view で読んでください");
+  if (TALKING_API.test(endpoint) || /^(issues|user\/issues|orgs\/[^/]+\/issues)/.test(endpoint)) return deny("この API は、持ち主でない人の文が混ざるので使えません。読むなら gh issue view か gh pr view で読んでください（形を直す）");
   return PASS;
 }
 
@@ -206,7 +206,7 @@ export function withholdOutsiders(world: World): HookCallback {
     try {
       if (input.tool_name === "WebFetch") {
         const thread = webThread(String((input.tool_input as { url?: unknown }).url ?? ""), world);
-        return thread ? refuseFixable(`${thread.repo} の issue、PR、discussion は、誰が書いた文かを確認できる gh issue view か gh pr view で読んでください`) : {};
+        return thread ? refuseFixable(`${thread.repo} の issue、PR、discussion は、誰が書いた文かを確認できる gh issue view か gh pr view で読んでください（形を直す）`) : {};
       }
       if (input.tool_name !== "Bash") return {};
       const ruling = await trustRuling(commandOf(input.tool_input), input.cwd, world);

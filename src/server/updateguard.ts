@@ -186,6 +186,6 @@ export function denyUpdateAccess(home: string): HookCallback {
     if (input.hook_event_name !== "PreToolUse") return {};
     const found = verdict(input.tool_name, input.tool_input as Record<string, unknown>, input.cwd);
     if (found === undefined) return {};
-    return found === "final" ? refuseFinal(rule) : refuseFixable(`${rule}。状態のファイルを読むときは、Read か、絶対パスを渡した cat、jq に形を直すと通ります`);
+    return found === "final" ? refuseFinal(rule) : refuseFixable(`${rule}。状態のファイルを読むときは、Read か、絶対パスを渡した cat、jq で読んでください（形を直す）`);
   };
 }

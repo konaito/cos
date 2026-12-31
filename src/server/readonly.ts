@@ -2,7 +2,7 @@ import type { HookCallback } from "@anthropic-ai/claude-agent-sdk";
 import type { Policy } from "./access.ts";
 import { parseWithVariables, type Clause, type Word } from "./commands.ts";
 import { singleGh } from "./ghargs.ts";
-import { commandOf, deny } from "./hooks.ts";
+import { commandOf, deny, denyFixable } from "./hooks.ts";
 import type { Tracker } from "./settings.ts";
 
 type Check = (args: string[]) => string | undefined;
@@ -102,14 +102,14 @@ function checkGhApi(args: string[]): string | undefined {
       fields = true;
       i++;
     } else if (arg === "-H" || arg === "--header") {
-      if (!RAW_ACCEPT.test(args[++i] ?? "")) return "gh api の -H は 'Accept: application/vnd.github.raw' だけです";
+      if (!RAW_ACCEPT.test(args[++i] ?? "")) return "gh api の -H は 'Accept: application/vnd.github.raw' だけです（形を直す）";
     } else if (arg.startsWith("-")) return `gh api の ${arg} は使えません`;
     else if (endpoint === undefined) endpoint = arg;
     else return "gh api の引数が読み取れません";
   }
   if (endpoint === undefined) return "gh api のリクエスト先がありません";
   if (/graphql/i.test(endpoint)) return "gh api graphql は書き込みもできるので使えません";
-  return fields && !get ? "gh api で -f を使うときは --method GET を付けてください" : undefined;
+  return fields && !get ? "gh api で -f を使うときは --method GET を付けてください（形を直す）" : undefined;
 }
 
 // --show-token を付けなければ、トークンは伏せて出る。
@@ -236,9 +236,9 @@ function expand(word: Word, run: Run, joins = false): Expanded {
       value += part.text;
       continue;
     }
-    if (!joins && parts.length > 1) return { reason: `$${part.variable} はほかの文字とつなげず、1つの引数にしてください（echo では使えます）` };
+    if (!joins && parts.length > 1) return { reason: `$${part.variable} はほかの文字とつなげず、1つの引数にしてください（echo では使えます）（形を直す）` };
     const found = run.variables.get(part.variable);
-    if (found === undefined) return { reason: `$${part.variable} の値が、同じ文の中で決まりません` };
+    if (found === undefined) return { reason: `$${part.variable} の値が、同じ文の中で決まりません（形を直す）` };
     run.expanded = true;
     value += found;
   }
@@ -247,7 +247,7 @@ function expand(word: Word, run: Run, joins = false): Expanded {
 
 function number(word: Word, run: Run): Expanded {
   const expanded = expand(word, run);
-  return "value" in expanded && !VALUE.test(expanded.value) ? { reason: "for の一覧と代入の値は、数字だけです" } : expanded;
+  return "value" in expanded && !VALUE.test(expanded.value) ? { reason: "for の一覧と代入の値は、数字だけです（形を直す）" } : expanded;
 }
 
 function assignment(word: Word): { name: string; value: Word } | undefined {
@@ -274,12 +274,12 @@ function unrollLoop(clauses: Clause[], start: number, end: number, run: Run): st
   const name = plain(nameWord) ?? "";
   const first = clauses[start + 1]!;
   const last = clauses[end]!;
-  if (plain(inWord) !== "in" || items.length === 0 || plain(first.words[0]) !== "do" || !separated(first) || !separated(last) || last.words.length !== 1) return "for は for n in 1 2; do …; done の形だけ読み取れます";
-  if (!assignable(name)) return `for の変数名 ${name} は使えません（小文字の名前にしてください）`;
+  if (plain(inWord) !== "in" || items.length === 0 || plain(first.words[0]) !== "do" || !separated(first) || !separated(last) || last.words.length !== 1) return "for は for n in 1 2; do …; done の形だけ読み取れます（形を直す）";
+  if (!assignable(name)) return `for の変数名 ${name} は使えません（小文字の名前にしてください）（形を直す）`;
   run.expanded = true;
   const body = [{ words: first.words.slice(1), before: first.before }, ...clauses.slice(start + 2, end)].filter((clause) => clause.words.length > 0);
   for (const item of items) {
-    if (++run.steps > EXPANSION_LIMIT) return "繰り返しが多すぎて確認できません";
+    if (++run.steps > EXPANSION_LIMIT) return "繰り返しが多すぎて確認できません（形を直す）";
     const expanded = number(item, run);
     if ("reason" in expanded) return expanded.reason;
     run.variables.set(name, expanded.value);
@@ -294,10 +294,10 @@ function unrollLoop(clauses: Clause[], start: number, end: number, run: Run): st
 function unrollClauses(clauses: Clause[], run: Run, inLoop: boolean): string | undefined {
   for (let i = 0; i < clauses.length; i++) {
     const clause = clauses[i]!;
-    if (++run.steps > EXPANSION_LIMIT) return "繰り返しが多すぎて確認できません";
+    if (++run.steps > EXPANSION_LIMIT) return "繰り返しが多すぎて確認できません（形を直す）";
     if (plain(clause.words[0]) === "for") {
       const end = doneOf(clauses, i);
-      if (end < 0) return "for に対応する done がありません";
+      if (end < 0) return "for に対応する done がありません（形を直す）";
       const reason = unrollLoop(clauses, i, end, run);
       if (reason) return reason;
       i = end;
@@ -306,9 +306,9 @@ function unrollClauses(clauses: Clause[], run: Run, inLoop: boolean): string | u
     const assignments = clause.words.map(assignment);
     if (assignments.every((found) => found !== undefined)) {
       // && や || の後、パイプ、ループの中の代入は、値が残らないことがある。
-      if (inLoop || !separated(clause) || clauses[i + 1]?.before.includes("|")) return "代入は、; か改行で区切った文の初めにだけ書けます";
+      if (inLoop || !separated(clause) || clauses[i + 1]?.before.includes("|")) return "代入は、; か改行で区切った文の初めにだけ書けます（形を直す）";
       for (const { name, value } of assignments) {
-        if (!assignable(name)) return `変数 ${name} への代入は使えません（小文字の名前にしてください）`;
+        if (!assignable(name)) return `変数 ${name} への代入は使えません（小文字の名前にしてください）（形を直す）`;
         const expanded = number(value, run);
         if ("reason" in expanded) return expanded.reason;
         run.variables.set(name, expanded.value);
@@ -369,6 +369,7 @@ export function denyReadOnlyWrites(policy: Policy, tracker?: Tracker): HookCallb
     if (access === "manage" && singleGh(command, "pr", "merge")) return {};
     const reason = writeViolation(command, { tracker: reach === "none" ? undefined : tracker, scripts });
     if (!reason) return {};
-    return deny(`${reason}。${bot} は読むだけの bot です。読むコマンドは、コマンド置換、環境変数、ファイルへのリダイレクトを使わない形で実行してください（for の一覧と変数の値は、数字なら使えます）。書き込みは別の書き方で回避せず、できなかったこととして報告してください`);
+    if (reason.includes("（形を直す")) return denyFixable(`${reason}。${bot} は読むだけの bot です`);
+    return deny(`${reason}。${bot} は読むだけの bot です。読むコマンドは、コマンド置換、環境変数、ファイルへのリダイレクトを使わない形で実行してください（for の一覧と変数の値は、数字なら使えます）。書き込みは別の書き方で回避せず、その操作だけをやめて、残りを進めてから、できなかったこととして報告してください`);
   };
 }

@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, r
 import { dirname, join, relative, resolve } from "node:path";
 import type { Policy } from "./access.ts";
 import { RUNNING_DIR } from "./agents.ts";
-import { deny } from "./hooks.ts";
+import { denyFixable } from "./hooks.ts";
 import { findPath, isInside } from "./paths.ts";
 import { writeViolation } from "./readonly.ts";
 
@@ -95,6 +95,6 @@ export function guardMemory(policy: Policy, space: string, self?: string): HookC
       if (shared(target)) hit = target;
     }
     if (hit === undefined) return {};
-    return deny(`${hit} は、同時に動くほかの bot と共有している記憶です。${copy ? `この呼び出し用のコピー ${copy}/ の中の同じ名前のファイルを Read してから書いてください（形を直す）。終わったときにサーバーが元の記憶へまとめます` : "この bot は記憶に書き込みません"}`);
+    return denyFixable(`${hit} は、同時に動くほかの bot と共有している記憶です。${copy ? `この呼び出し用のコピー ${copy}/ の中の同じ名前のファイルを Read してから書いてください（形を直す）。終わったときにサーバーが元の記憶へまとめます` : "この bot は記憶に書き込みません"}`);
   };
 }
