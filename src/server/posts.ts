@@ -79,7 +79,6 @@ export async function postViolation(command: string, cwd: string, world: World):
 const SWITCHES = new Set([...Object.keys(POST_SWITCHES), "-w", "--web", "-e", "--editor", "--dry-run", "--no-maintainer-edit", "--fill-verbose", "--create-if-none", "--delete-last", "--yes"]);
 const THREAD_URL = /^https?:\/\/(?:www\.)?github\.com\/([\w.-]+\/[\w.-]+)\/(?:issues|pull)\/\d+/i;
 
-// gh が書き込む先の候補。決められない形があれば undefined。
 function namedTargets(args: string[]): string[] | undefined {
   const repos: string[] = [];
   for (let i = 0; i < args.length; i++) {
@@ -125,7 +124,6 @@ async function localTargets(command: string, cwd: string, home: string, remotes:
   return repos;
 }
 
-// 実装の役でない bot には、宛先が private だと確かめられないときだけ、実装の役と同じ条件を掛ける。
 export async function outsiderPostViolation(command: string, cwd: string, world: World, remotes: Remotes): Promise<string | undefined> {
   const text = withoutNote(command);
   for (const post of postsIn(text)) {

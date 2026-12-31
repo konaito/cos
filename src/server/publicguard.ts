@@ -23,7 +23,6 @@ function statements(command: string): string[] {
 }
 
 export function publicRepoViolation(command: string): string | undefined {
-  // 読むコマンドの一覧にある形は、書いてある文字列を実行しない。
   if (writeViolation(command) === undefined) return undefined;
   for (const part of statements(command)) {
     if (/\bgh\s+repo\s+(create|new)\b/.test(part)) {
@@ -79,7 +78,6 @@ export async function publicPushViolation(
 ): Promise<string | undefined> {
   const syncs = await syncViolation(command, visibility, ownRepos);
   if (syncs) return syncs;
-  // 解析で決めた宛先の検査に足して、文字列での検査も残す。解析が push を読まない形を、ここで止める。
   const read = pushesOf(withoutNote(command), cwd, homedir());
   if (typeof read === "string") return read;
   const pushes = pushesIn(command);
@@ -110,7 +108,6 @@ export async function publicPushViolation(
   return undefined;
 }
 
-// private だと確かめられたリポジトリだけを通す。
 async function closedViolation(label: string, repo: string, visibility: VisibilityLookup, ownRepos: string[]): Promise<string | undefined> {
   if (ownRepos.includes(repo.toLowerCase())) return `${label}の ${repo} は、bot の定義とサーバーのコードがあるリポジトリです`;
   try {
@@ -193,7 +190,6 @@ const CURL_UPLOADS = ["-F", "--form", "--form-string", "-T", "--upload-file"];
 const CURL_VALUES = new Set([...CURL_DATA, ...CURL_UPLOADS, "-X", "--request", "--url", "--output", "--header", "--user", "--user-agent", "--referer", "--cookie", "--cookie-jar", "--config", "--write-out", "--max-time", "--connect-timeout", "--retry", "--proxy", "--cert", "--key", "--cacert", "-o", "-H", "-u", "-A", "-e", "-b", "-c", "-K", "-w", "-m", "-x", "-E", "-r", "-C", "-y", "-Y", "-z", "-D", "-Q", "-t", "-U", "-P"]);
 const API_HOST = /^(?:https?:\/\/)?(?:[^/@]*@)?(?:api|uploads)\.github\.com\.?(?::\d+)?(?=$|[/?#])/i;
 
-// 書き込み先のリポジトリ。無い先（repo でない API）は空、読み取れない先は理由。
 function apiTarget(endpoint: string, queries: (string | undefined)[]): { repo?: string } | string {
   const path = endpoint.replace(API_HOST, "").replace(/^\/+/, "");
   if (/[$`%]|\.\./.test(path)) return "書き込み先を読み取れません。リクエスト先は変数を使わずに書いてください";
@@ -234,7 +230,6 @@ function curlTargets(args: string[], command: string): ({ repo?: string } | stri
   });
 }
 
-// API での書き込みは中身を検査できないので、private だと確かめられたリポジトリにだけ通す。
 async function publicApiViolation(command: string, visibility: VisibilityLookup, ownRepos: string[]): Promise<string | undefined> {
   const text = withoutNote(command);
   for (const { words: [path = "", ...args] } of commandsOf(text)) {

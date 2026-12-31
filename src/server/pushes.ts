@@ -14,10 +14,9 @@ const TOOLS = new Set(["git", "gh", "curl"]);
 // 引数に書いた文を、git が別のコマンドとして動かすか、push と同じことをする形。
 const PUSHES_WITHIN = new Set(["submodule", "rebase", "bisect", "filter-branch", "subtree", "lfs"]);
 
-// wrapped は、知らないコマンドの引数に書いた git、gh、curl。どこで動くかは決められない。
 type Command = { words: string[]; wrapped: boolean };
 
-// looseCommands は { と } で文を分ける。引用符の外の ${名前} や {owner} は語の一部なので、値の分からない変数に置き換える。
+// シェルは、引用符の外の ${名前} や {owner} を語の一部として読む。
 const BRACED = /^(\$\{[^{}]*\}|\{[^\s{}]*\})/;
 
 function keepBraces(command: string): string {
@@ -41,7 +40,6 @@ function keepBraces(command: string): string {
   return kept;
 }
 
-// looseCommands は先頭の語を名前と読むので、予約語や知らないコマンドの後ろも拾い直す。
 function reread(all: string[]): Command[] {
   const start = all.findIndex((word) => !KEYWORDS.has(word));
   const words = start < 0 ? [] : all.slice(start);
@@ -53,19 +51,17 @@ function reread(all: string[]): Command[] {
 
 const distinct = <T>(items: T[]) => [...new Map(items.map((item) => [JSON.stringify(item), item])).values()];
 
-// keepBraces は ${ から } までを中身ごと置き換えるので、そのままの読みも残す。
-// cd を順に追う側は、読みを混ぜずに1つずつ使う。
 export function readingsOf(command: string): Command[][] {
   return distinct([keepBraces(command), command].map((text) => looseCommands(text).flatMap(reread)));
 }
 
 export const commandsOf = (command: string): Command[] => distinct(readingsOf(command).flat());
 
-// シェルが区切りと読まない空白や、行をつなぐ \ があると本文の始まりが変わるので、読める形を並べる。
+// シェルが区切りと読まない空白や、行をつなぐ \ があると、本文の始まりが変わる。
 const FILE = String.raw`>{1,2}[ \t]*[\w./~-]+`;
 const NOTE = new RegExp(String.raw`^[ \t]*cat[ \t]+(?:${FILE}[ \t]+)?<<(-?)[ \t]*(['"])(\w+)\2(?:[ \t]+${FILE})?[ \t]*$`);
 
-// ファイルに書くだけの here-document の本文を外す。引用符の中の << を開始と読まないように、1行目の cat だけを見る。
+// 引用符の中の << は、here-document の開始ではない。
 export function withoutNote(command: string): string {
   const [first = "", ...lines] = command.split("\n");
   const [, dash, , end] = NOTE.exec(first) ?? [];

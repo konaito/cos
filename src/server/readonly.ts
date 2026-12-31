@@ -358,16 +358,19 @@ export function writeViolation(command: string, extras: Extras = {}): string | u
   return undefined;
 }
 
+export function readOnlyViolation(policy: Policy, tracker: Tracker | undefined, bot: string | undefined, command: string): string | undefined {
+  const { access, scripts, tracker: reach } = policy.of(bot);
+  if (access !== "read" && access !== "manage") return undefined;
+  // マージの条件は authority.ts の hook が見る。
+  if (access === "manage" && singleGh(command, "pr", "merge")) return undefined;
+  return writeViolation(command, { tracker: reach === "none" ? undefined : tracker, scripts });
+}
+
 export function denyReadOnlyWrites(policy: Policy, tracker?: Tracker): HookCallback {
   return async (input) => {
     if (input.hook_event_name !== "PreToolUse" || input.tool_name !== "Bash") return {};
     const bot = input.agent_type;
-    const { access, scripts, tracker: reach } = policy.of(bot);
-    if (access !== "read" && access !== "manage") return {};
-    const command = commandOf(input.tool_input);
-    // マージの条件は authority.ts の hook が見る。
-    if (access === "manage" && singleGh(command, "pr", "merge")) return {};
-    const reason = writeViolation(command, { tracker: reach === "none" ? undefined : tracker, scripts });
+    const reason = readOnlyViolation(policy, tracker, bot, commandOf(input.tool_input));
     if (!reason) return {};
     return deny(`${reason}。${bot} は読むだけの bot です。読むコマンドは、コマンド置換、環境変数、ファイルへのリダイレクトを使わない形で実行してください（for の一覧と変数の値は、数字なら使えます）。書き込みは別の書き方で回避せず、できなかったこととして報告してください`);
   };

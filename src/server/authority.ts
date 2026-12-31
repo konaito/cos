@@ -91,7 +91,14 @@ async function workerViolation(command: string, cwd: string, place: string, worl
 // マージするのは、verifier を立てるマネージャーだけ。ほかのマネージャー（bot-maker）はマージしない。
 const mergers = (policy: Policy) => policy.agents.filter((agent) => policy.is(agent.name, "manage") && callableBots(agent)?.some((name) => policy.is(name, "verify"))).map((agent) => agent.name);
 
-export function guardAuthority(policy: Policy, space: string, approvals: Approvals, world: World, remotes = gitRemotes): HookCallback {
+export function guardAuthority(
+  policy: Policy,
+  space: string,
+  approvals: Approvals,
+  world: World,
+  remotes = gitRemotes,
+  deniedElsewhere: (bot: string | undefined, command: string) => boolean = () => false,
+): HookCallback {
   return async (input) => {
     if (input.hook_event_name !== "PreToolUse" || input.tool_name !== "Bash") return {};
     const command = commandOf(input.tool_input);
@@ -102,7 +109,7 @@ export function guardAuthority(policy: Policy, space: string, approvals: Approva
         reason = mergers(policy).includes(bot ?? "") ? await mergeViolation(command, approvals, world) : `マージするのは ${mergers(policy)[0] ?? "マネージャー"} だけです。${bot ?? "この bot"} はマージできません`;
       } else if (policy.is(bot, "implement")) {
         reason = await workerViolation(command, input.cwd, join(workRoot(space), bot!), world);
-      } else {
+      } else if (!deniedElsewhere(bot, command)) {
         reason = await outsiderPostViolation(command, input.cwd, world, remotes);
       }
       return reason ? refuseFixable(reason) : {};

@@ -17,7 +17,7 @@ import { Mail, type Letter } from "./mail.ts";
 import { guardMemory } from "./memory.ts";
 import { denyPublicRepo, publicRepoViolation } from "./publicguard.ts";
 import { guardRelease, PERMIT_WAIT_MS, releaseKind } from "./releaseguard.ts";
-import { denyReadOnlyWrites } from "./readonly.ts";
+import { denyReadOnlyWrites, readOnlyViolation } from "./readonly.ts";
 import { MessageReducer, type Outcome } from "./reducer.ts";
 import { readSettings } from "./settings.ts";
 import { guardSettings } from "./settingsguard.ts";
@@ -99,11 +99,13 @@ export function sessionOptions(config: Config, launcher: string | undefined, { b
   };
   // 柵の無い bot の中で動くもの（skill の fork など）は agent_type が違うので、セッションの bot の役で決める。
   const asSession = (hook: HookCallback): HookCallback => fenced ? hook : (input, toolUseId, options) => hook(input.hook_event_name === "PreToolUse" ? { ...input, agent_type: bot } : input, toolUseId, options);
+  // hook の文はどれが返るか決まらないので、読むだけの hook が断る文には、ほかの断りを足さない。
+  const deniedAsReadOnly = fenced ? (name: string | undefined, command: string) => readOnlyViolation(policy, config.tracker, name, command) !== undefined : undefined;
   // どの bot にも掛ける4つの柵。
   const shared: NonNullable<Options["hooks"]>["PreToolUse"] = [
     { matcher: "Bash|Read|Write|Edit|NotebookEdit|Grep|Glob", hooks: [denyUpdateAccess(config.home)], onFailure: "block" },
     { matcher: "Bash", hooks: [asSession(denyPublicRepo(policy, config.github))], timeout: 120, onFailure: "block" },
-    { matcher: "Bash", hooks: [asSession(guardAuthority(policy, config.space, approvals, world))], timeout: 120, onFailure: "block" },
+    { matcher: "Bash", hooks: [asSession(guardAuthority(policy, config.space, approvals, world, undefined, deniedAsReadOnly))], timeout: 120, onFailure: "block" },
     { matcher: "Bash|WebFetch", hooks: [withholdOutsiders(world)], timeout: 120, onFailure: "block" },
   ];
   const fences: NonNullable<Options["hooks"]>["PreToolUse"] = [

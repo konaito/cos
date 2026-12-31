@@ -1,12 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { copyDefaults } from "../src/server/agents.ts";
 import { Approvals } from "../src/server/approvals.ts";
 import { guardAuthority } from "../src/server/authority.ts";
+import { currentPolicy, sessionOptions } from "../src/server/claude.ts";
+import { loadConfig, type Config } from "../src/server/config.ts";
 import { denyPublicRepo, publicPushViolation, publicRepoViolation } from "../src/server/publicguard.ts";
 import type { RepoFacts, Visibility, World } from "../src/server/world.ts";
-import { github, policy, signal, SPACE, type HookOutput } from "./support.ts";
+import { github, policy, ROOT, signal, SPACE, type HookOutput } from "./support.ts";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "cos-fence-")));
 const dirOf = (name: string) => {
@@ -156,26 +159,27 @@ describe("API での書き込み", () => {
   test.each(numbered(allowed))("通す %d", async (_, command) => expect(await publicWrites(OTHER, command)).toBeUndefined());
 });
 
+const OUTSIDER_POSTS: [string, string?][] = [
+  ['gh issue create -R alice/open --title x --body "$body"'],
+  ["gh issue create -R alice/open --title x --body 'Refs alice/closed#1'"],
+  ["gh issue new -R alice/open -t x -b 'Refs alice/closed#1'"],
+  ["gh pr comment 1 -R alice/open --body 'me@private.example'"],
+  ["gh issue create -R someone/lib -t x -b y"],
+  ["gh issue create --title x --body y", PUBLIC],
+  ["gh issue create --title x --body y", EMPTY],
+  [`cd ${PUBLIC} && gh issue comment 1 --body 'Refs alice/closed#1'`],
+  ['cd "$d" && gh issue comment 1 --body x'],
+  ["gh -R alice/open issue create -t x -b 'Refs alice/closed#1'"],
+  ["gh issue comment https://github.com/alice/open/issues/1 -R alice/closed --body x"],
+  ['gh issue comment "$url" -R alice/closed --body x'],
+  ["gh pr create -dRalice/open -t x -b y"],
+  ["gh issue comment 1 -R alice/closed -R alice/open -b 'Refs alice/closed#1'"],
+  ["GH_REPO=alice/open gh issue create -t x -b y"],
+  ["for n in 1; do gh issue comment $n -R alice/open --body x; done"],
+];
+
 describe("実装の役でない bot の issue と PR", () => {
-  const stopped: [string, string?][] = [
-    ['gh issue create -R alice/open --title x --body "$body"'],
-    ["gh issue create -R alice/open --title x --body 'Refs alice/closed#1'"],
-    ["gh issue new -R alice/open -t x -b 'Refs alice/closed#1'"],
-    ["gh pr comment 1 -R alice/open --body 'me@private.example'"],
-    ["gh issue create -R someone/lib -t x -b y"],
-    ["gh issue create --title x --body y", PUBLIC],
-    ["gh issue create --title x --body y", EMPTY],
-    [`cd ${PUBLIC} && gh issue comment 1 --body 'Refs alice/closed#1'`],
-    ['cd "$d" && gh issue comment 1 --body x'],
-    ["gh -R alice/open issue create -t x -b 'Refs alice/closed#1'"],
-    ["gh issue comment https://github.com/alice/open/issues/1 -R alice/closed --body x"],
-    ['gh issue comment "$url" -R alice/closed --body x'],
-    ["gh pr create -dRalice/open -t x -b y"],
-    ["gh issue comment 1 -R alice/closed -R alice/open -b 'Refs alice/closed#1'"],
-    ["GH_REPO=alice/open gh issue create -t x -b y"],
-    ["for n in 1; do gh issue comment $n -R alice/open --body x; done"],
-  ];
-  test.each(stopped.map(([command, cwd], i) => [i + 1, command, cwd ?? PRIVATE] as const))("止める %d", async (_, command, cwd) => expect(await authority(OTHER, command, cwd)).toBeString());
+  test.each(OUTSIDER_POSTS.map(([command, cwd], i) => [i + 1, command, cwd ?? PRIVATE] as const))("止める %d", async (_, command, cwd) => expect(await authority(OTHER, command, cwd)).toBeString());
 
   const allowed: [string, string?][] = [
     ['gh issue create -R alice/closed --title x --body "$body"'],
@@ -277,4 +281,46 @@ describe("引用符の無い波括弧", () => {
   test.each(numbered(api))("API の書き込みを止める %d", async (_, command) => expect(await publicWrites(OTHER, command)).toBeString());
   test("issue の宛先を読み落とさない", async () => expect(await authority(OTHER, "gh issue create ${flags} -R alice/closed -t x -b y")).toBeString());
   test("まとまりの括弧は区切りのまま", async () => expect(await pushReason("{ git status; git push; }")).toBeUndefined());
+});
+
+describe("読むだけの hook と並べたとき", () => {
+  const agentsRoot = dirOf("app");
+  const config: Config = {
+    ...loadConfig({ home: dirOf("home"), space: dirOf("space"), settingsFile: join(root, "config.json"), agentsRoot }),
+    github,
+    camHome: undefined,
+    tracker: undefined,
+    bashGuard: undefined,
+  };
+  copyDefaults(join(ROOT, ".claude", "agents"), config.agentsDir);
+  const FENCED_READER = "progress";
+  const FENCED_MANAGER = "bot-maker";
+  const UNFENCED_MANAGER = "dev-manager";
+  writeFileSync(config.settingsFile, JSON.stringify({ bots: { [FENCED_READER]: { access: "fenced" }, [FENCED_MANAGER]: { access: "fenced" } } }));
+
+  async function reasons(bot: string, command: string, cwd: string): Promise<string[]> {
+    const options = sessionOptions(config, "/bin/false", { bot, id: "b-1", policy: currentPolicy(config) });
+    const found: string[] = [];
+    for (const { matcher, hooks } of options.hooks!.PreToolUse!) {
+      if (matcher !== undefined && !new RegExp(`^(${matcher})$`).test("Bash")) continue;
+      for (const hook of hooks) {
+        const reason = ((await hook(input(bot, command, cwd), "t", signal)) as HookOutput).hookSpecificOutput?.permissionDecisionReason;
+        if (reason) found.push(reason);
+      }
+    }
+    return found.filter((reason) => !reason.includes("署名の鍵"));
+  }
+
+  const elsewhere = ["gh issue create -R someone/lib --title x --body x", "gh issue edit 1 -R someone/lib --title x"];
+  for (const bot of [FENCED_READER, FENCED_MANAGER]) {
+    test.each(numbered(elsewhere))(`${bot} には読むだけの bot の文だけを返す %d`, async (_, command) => {
+      expect(await reasons(bot, command, PRIVATE)).toEqual([expect.stringContaining("は読むだけの bot です")]);
+    });
+    test.each(OUTSIDER_POSTS.map(([command, cwd], i) => [i + 1, command, cwd ?? PRIVATE] as const))(`${bot} の投稿は読むだけの hook が断る %d`, async (_, command, cwd) => {
+      expect(await reasons(bot, command, cwd)).toContainEqual(expect.stringContaining("は読むだけの bot です"));
+    });
+  }
+  test.each(numbered(elsewhere))("読むだけの hook が並ばない bot には投稿の条件で断る %d", async (_, command) => {
+    expect(await reasons(UNFENCED_MANAGER, command, PRIVATE)).toEqual([expect.stringContaining("alice のリポジトリではありません")]);
+  });
 });
