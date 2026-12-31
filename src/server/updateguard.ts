@@ -1,9 +1,10 @@
 import type { HookCallback } from "@anthropic-ai/claude-agent-sdk";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, resolve } from "node:path";
 import { looseCommands, parseWithVariables, type Word } from "./commands.ts";
 import { refuseFinal, refuseFixable } from "./hooks.ts";
-import { findPath, isInside, mentionsPath, realOrSelf } from "./paths.ts";
+import { findPath, isInside, isKept, mentionsPath, realOrSelf } from "./paths.ts";
 import { writeViolation } from "./readonly.ts";
 import { updateDir } from "./updatefiles.ts";
 
@@ -16,14 +17,21 @@ const STATE_FILE = /^(status|state|server-\d+)\.json$/;
 const SERVER_FILES = "server-*.json";
 // cd と git は相対パスの起点を変えるので、入れない。
 const STATE_READERS = new Set(["cat", "head", "tail", "wc", "ls", "stat", "jq", "grep", "echo"]);
-// 状態と一緒に書けるのは、値を付けない短いフラグだけ。ファイルを取る文字と、下のフォルダをたどる文字も外す。
 const PLAIN_FLAG = /^(-|--|-[A-Za-z0-9]+)$/;
 const STATE_FLAG_BANS: Record<string, RegExp> = { grep: /[dfrR]/, jq: /[fL]/, ls: /R/ };
 // jq のフィルターは、この語でファイルを読み込める。
 const JQ_LOADS = /\b(import|include|modulemeta)\b/;
-// 更新役の名前を検索語に並べた読みに使えるコマンドと、フラグ。
-const SEARCHERS = new Set(["rg", "grep", "git", "cat", "head", "tail", "wc", "ls", "cd", "echo"]);
-const SEARCH_FLAG = /^(-|--|-[A-Za-eg-z0-9]+|--[A-Za-z][\w-]*(=.*)?)$/;
+const SEARCH_FLAGS: Record<string, RegExp> = {
+  rg: /^-[inlwcovxqHhsSFPNeABCmgtuI0-9]+$/,
+  grep: /^-[inlwcovxqHhsFEPreABCmILa0-9]+$/,
+  "git grep": /^-[inlwcvqhHFEPeABCmpWIo0-9]+$/,
+  "git log": /^-[inE0-9]+$/,
+};
+const LONG_SEARCH_FLAG =
+  /^--(glob|type|type-not|include|exclude|exclude-dir|line-number|ignore-case|smart-case|fixed-strings|extended-regexp|word-regexp|only-matching|count|files|files-with-matches|files-without-match|recursive|hidden|no-ignore|heading|no-heading|context|after-context|before-context|max-count|color|regexp|oneline|all|grep|author|since|until|format|pretty|stat)(=.*)?$/;
+const PIPE_TAILS = new Set(["head", "tail", "wc"]);
+const PIPE_FLAG = /^-[nclqv0-9]+$/;
+const UP = /(^|\/)\.\.(\/|$)/;
 
 const expand = (word: string) => word.replace(/^(~|\$HOME|\$\{HOME\})(?=$|\/)/, homedir());
 const within = (dir: string, target: string, cwd: string) => isInside(dir.toLowerCase(), target.toLowerCase(), cwd.toLowerCase());
@@ -84,33 +92,47 @@ function isStateFile(dir: string, target: string, cwd: string): boolean {
 const quote = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`;
 
 const textOf = (word: Word) => word.map((part) => ("text" in part ? part.text : "")).join("");
-// ~名前 と ~+ は、zsh が別の場所に開く。
-const opensElsewhere = (word: Word) => !word[0]!.quoted && textOf(word).startsWith("~");
+const hasGlob = (word: Word) => word.some((part) => !part.quoted && "text" in part && /[*?[^#]/.test(part.text));
+// ~名前、~+、先頭の = は、zsh が別の場所に開く。
+const opensElsewhere = (word: Word) => !word[0]!.quoted && /^[~=]/.test(textOf(word));
 
-// 読むだけのコマンドのうち、置き場のファイルに届き得ないと言える検索。置き場より上は、たどると中まで読む。
 function searchesOnly(command: string, dir: string, cwd: string): boolean {
   const parsed = parseWithVariables(command);
   if ("unreadable" in parsed) return false;
   const froms = [...new Set(walk(command, cwd).flatMap(({ dirs }) => dirs))];
-  const above = (path: string, bases = froms) =>
+  const reaches = (path: string, bases: string[]) =>
     bases.some((from) => {
-      const parts = path.split("/");
-      const wild = parts.findIndex((part) => /[*?[]/.test(part));
-      const fixed = (wild === -1 ? parts : parts.slice(0, wild)).join("/");
-      const target = resolve(from, fixed || (path.startsWith("/") ? "/" : "."));
-      return target === "/" || within(target, dir, "/");
+      const target = resolve(from, path);
+      return isKept(dir, target, "/") || (existsSync(target) && isKept(target, dir, "/"));
     });
-  return parsed.clauses.every(({ words }) => {
-    if (words.some((word) => word.some((part) => !("text" in part)))) return false;
+  return parsed.clauses.every(({ words, before }) => {
+    if (words.some((word) => word.some((part) => !("text" in part)) || opensElsewhere(word) || hasGlob(word) || UP.test(textOf(word)))) return false;
     const [name = "", ...args] = words.map(textOf);
-    if (!SEARCHERS.has(name)) return false;
     if (name === "echo") return true;
-    // git の -C は、後ろのパスの起点を変える。重ねた形は追わない。
-    const moves = name === "git" ? args.flatMap((arg, index) => (arg === "-C" ? [args[index + 1] ?? ""] : [])) : [];
-    if (moves.length > 1) return false;
-    const bases = moves.length === 0 ? froms : froms.map((from) => resolve(from, moves[0]!));
-    if (words.some(opensElsewhere) || above(".", bases)) return false;
-    return args.every((arg) => (arg.startsWith("-") ? SEARCH_FLAG.test(arg) && !arg.split("=").slice(1).some((value) => above(value, bases)) : !above(arg, bases)));
+    if (name === "cd") return args.length === 1 && !args[0]!.startsWith("-") && !reaches(args[0]!, froms);
+    if (PIPE_TAILS.has(name)) return before.includes("|") && args.every((arg, index) => PIPE_FLAG.test(arg) || (/^\d+$/.test(arg) && /^-[nc]$/.test(args[index - 1] ?? "")));
+    let command = name;
+    let rest = args;
+    let bases = froms;
+    if (name === "git") {
+      if (rest[0] === "-C") {
+        bases = froms.map((from) => resolve(from, rest[1] ?? ""));
+        rest = rest.slice(2);
+      }
+      if (rest[0] === "--no-pager") rest = rest.slice(1);
+      command = `git ${rest[0]}`;
+      rest = rest.slice(1);
+    }
+    const flags = Object.hasOwn(SEARCH_FLAGS, command) ? SEARCH_FLAGS[command]! : undefined;
+    if (flags === undefined || reaches(".", bases)) return false;
+    const end = rest.indexOf("--");
+    return rest.every((arg, index) => {
+      if ((end !== -1 && index > end) || !arg.startsWith("-")) return !reaches(arg, bases);
+      if (index === end) return true;
+      if (!flags.test(arg) && !LONG_SEARCH_FLAG.test(arg)) return false;
+      const value = arg.indexOf("=");
+      return value === -1 || !reaches(arg.slice(value + 1), bases);
+    });
   });
 }
 
@@ -132,6 +154,7 @@ function readsStateOnly(command: string, dir: string, cwd: string): boolean {
       const glob = word.some((part) => !part.quoted && "text" in part && /[*?[]/.test(part.text));
       if (glob && !(basename(text) === SERVER_FILES && isDir(dir, resolve(cwd, dirname(text))))) return false;
       const hidden = glob || isStateFile(dir, text, cwd) || (name === "ls" && isDir(dir, resolve(cwd, text)));
+      if (name !== "echo" && !hidden && (UP.test(text) || isKept(dir, text, cwd))) return false;
       kept.push(hidden ? "x" : quote(text));
     }
     rest.push(kept.join(" "));
@@ -142,7 +165,6 @@ function readsStateOnly(command: string, dir: string, cwd: string): boolean {
 export function denyUpdateAccess(home: string): HookCallback {
   const dir = updateDir(home);
   const rule = `サーバーの更新の指示と状態（${dir}）の書き換えと、更新役のコマンド（scripts/update/、bun run updater）の実行は、持ち主と更新役だけができます。bot が読めるのは、直下の状態のファイル（status.json、state.json、server-<ポート>.json）だけです`;
-  // fixable は、読むだけの Bash で、形を替えれば状態を読めるもの。
   const verdict = (tool: string, input: Record<string, unknown>, cwd: string): "final" | "fixable" | undefined => {
     if (tool === "Bash") {
       const command = String(input.command ?? "");
@@ -157,7 +179,6 @@ export function denyUpdateAccess(home: string): HookCallback {
     // Glob は名前を返すだけで、中身を出さない。
     if (target === "" || tool === "Glob" || !within(dir, target, cwd)) return undefined;
     if (tool !== "Read" && tool !== "Grep") return "final";
-    // 道具が開くほうの項目で見る。
     const opened = String((tool === "Read" ? input.file_path : input.path) ?? "");
     return isStateFile(dir, opened, cwd) ? undefined : "final";
   };

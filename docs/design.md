@@ -587,8 +587,8 @@ worktree（`<本体>.wt/`）は入りません。`add_bot`、`edit_bot`、`remov
 - どのbotかは、セッションのbotで決めます。skillのforkのように中で`agent_type`が変わっても、役は変わりません
 - `github.owner`と`github.commitEmail`が設定に無ければ、マージと、`implement`のbotのpushとissue、PRの書き込みを止めます。`github.owner`も`github.trusted`も無ければ、どのissueとPRの文も抜きます
 - 利用者のMCPサーバーの道具と、スクリプトの中や変数に隠したコマンドは、4つの柵では止まりません
-- 更新の置き場で読めるのは、直下の`status.json`、`state.json`、`server-<ポート>.json`です。指示の`control.json`と`approval.json`、下のフォルダ、`lock`は読めません。`Read`と`Grep`はファイルを1つ指す形で通し、`Glob`は名前を返すだけなので通します。`Bash`は、`cat`、`head`、`tail`、`wc`、`ls`、`stat`、`jq`、`grep`、`echo`だけの読むだけの文を通します。`cd`や`git`で起点を変える形は通しません。フラグは値を付けない短い形だけで、一部の文字は使えません
-- 更新役の実行の判定は、読むだけだと確かめられた文には掛けません。`bun`と`updater`を検索語に並べた形を通すためです。通すのは`rg`、`grep`、`git`などの限った形で、置き場より上を起点にしないものだけです
+- 更新の置き場で読めるのは、直下の`status.json`、`state.json`、`server-<ポート>.json`です。指示の`control.json`と`approval.json`、下のフォルダ、`lock`は読めません。`Read`と`Grep`はファイルを1つ指す形で通し、`Glob`は名前を返すだけなので通します。`Bash`は、`cat`、`head`、`tail`、`wc`、`ls`、`stat`、`jq`、`grep`、`echo`だけの読むだけの文を通します。`cd`や`git`で起点を変える形は通しません。フラグは値を付けない短い形だけで、一部の文字は使えません。状態のほかに、置き場の中を指すパスや`..`を含むパスを並べた文は通しません
+- 更新役の実行の判定は、読むだけだと確かめられた文には掛けません。`bun`と`updater`を検索語に並べた形を通すためです。通すのは、`rg`、`grep`、`git grep`、`git log`と、パイプの後ろで行数や件数だけを指定する`head`、`tail`、`wc`、それに`cd`と`echo`です。引用していないワイルドカード、`..`を含む語、一覧に無いフラグがある文は通しません。置き場か、その中か、その上を指す引数がある文も通しません
 
 ### どのbotにも残る決まり
 

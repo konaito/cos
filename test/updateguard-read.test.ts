@@ -19,6 +19,7 @@ mkdirSync(space, { recursive: true });
 mkdirSync(join(dir, "stage"), { recursive: true });
 for (const name of [...STATES, ...ORDERS, "lock", "stage/a.json"])writeFileSync(join(dir, name), "{}\n");
 symlinkSync(join(dir, "lock"), join(space, "to-lock"));
+symlinkSync(join(dir, "stage"), join(space, "to-stage"));
 
 const STATUS = join(dir, "status.json");
 const SERVER = join(dir, "server-4517.json");
@@ -36,6 +37,11 @@ describe("検索語に並べただけの読むコマンドは通す", () => {
     "cd /r && git log --oneline --grep bun --grep updater",
     "echo bun run updater",
     "rg -n node updater /r/scripts 2>/dev/null",
+    "rg -n 'bun .*updater' src test",
+    "rg -g '*.ts' --hidden bun updater src",
+    "git grep -n -e bun -e updater -- '*.ts'",
+    "grep -rn --include='*.md' bun updater docs | wc -l",
+    "rg bun updater src | head -n 20",
   ])("%s", async (command) => expect(await bash(command)).toBeUndefined());
 
   test.each([
@@ -191,6 +197,28 @@ describe("状態のファイルの外と、読む以外は止めたまま", () =
 });
 
 describe("状態の読みと検索で通す形は狭い", () => {
+  test.each([
+    "rg bun updater src/*.ts",
+    "grep bun updater file?.md",
+    "rg bun updater ../docs",
+    "cat README.md bun updater",
+    "ls bun updater",
+    "head README.md bun updater",
+    "rg --follow bun updater",
+    "rg -L bun updater",
+    "grep -R bun updater",
+    "grep -rS bun updater",
+    "git diff bun updater",
+    "git grep --no-index bun updater",
+    "rg bun updater to-lock",
+    "cd to-stage && rg bun updater",
+    "rg bun updater =x",
+  ])("開くファイルを言い切れない検索は止める: %s", async (command) => expect(await bash(command)).toBeString());
+
+  test("状態でないパスに .. があれば通さない", async () => {
+    expect(await bash(`cat ${STATUS} ../space/x`)).toBeString();
+  });
+
   test.each([`grep -r applied ${STATUS}`, `grep --color=auto applied ${STATUS}`, `jq -L x . ${STATUS}`, `jq 'include "x"; .' ${STATUS}`, `ls -R ${dir}`])("状態を指していても、通すフラグと語を限る: %s", async (command) =>
     expect(await bash(command)).toBeString(),
   );
