@@ -116,7 +116,8 @@ function deploys(name: string, args: string[]): boolean {
   }
 }
 
-function segmentKind(segment: string[]): string | undefined {
+// 引用と展開が済んだ1つのコマンドを見る。
+export function releaseKindOf(segment: string[]): string | undefined {
   const [path = "", ...args] = unrun(segment);
   const name = programOf(path).replace(/(?<=.)@[\w.^~-]+$/, "");
   if (name === "gh") return gh(args);
@@ -138,14 +139,11 @@ function segmentKind(segment: string[]): string | undefined {
   return args.some((arg) => !arg.startsWith("-") && (DELETES.test(arg) || (name === "aws" && /^(delete|terminate)-/.test(arg)))) ? DELETE : undefined;
 }
 
+const bashKinds = (input: unknown) =>
+  looseCommands(withoutTextHeredocs(String((input as { command?: unknown }).command ?? ""))).flatMap((segment) => releaseKindOf(segment) ?? []);
+
 export function releaseKind(tool: string, input: unknown): string | undefined {
-  if (tool === "Bash") {
-    for (const segment of looseCommands(withoutTextHeredocs(String((input as { command?: unknown }).command ?? "")))) {
-      const kind = segmentKind(segment);
-      if (kind) return kind;
-    }
-    return undefined;
-  }
+  if (tool === "Bash") return bashKinds(input)[0];
   if (tool === REMOVE_BOT_TOOL) return "足した bot の削除";
   // 利用者の MCP サーバーの道具は、名前で見る。
   const mcp = /^mcp__(?!cos__).+?__(.+)$/.exec(tool);
@@ -159,7 +157,8 @@ export function releaseKind(tool: string, input: unknown): string | undefined {
 export const PERMIT_WAIT_MS = 540_000;
 
 // refused は、ほかの柵が必ず断る操作。押してもらっても通らないので、待たない。
-export function guardRelease(permits: Permits, waitMs = PERMIT_WAIT_MS, refused: (command: string) => boolean = () => false): HookCallback {
+// passed は、通した操作を確認役に引き継ぐ。
+export function guardRelease(permits: Permits, waitMs = PERMIT_WAIT_MS, refused: (command: string) => boolean = () => false, passed: (kinds: string[]) => void = () => {}): HookCallback {
   return async (input, _id, { signal }) => {
     if (input.hook_event_name !== "PreToolUse") return {};
     const kind = releaseKind(input.tool_name, input.tool_input);
@@ -168,7 +167,10 @@ export function guardRelease(permits: Permits, waitMs = PERMIT_WAIT_MS, refused:
     const command = input.tool_name === "Bash" ? String((input.tool_input as { command?: unknown }).command ?? "") : `${input.tool_name} ${JSON.stringify(input.tool_input)}`;
     if (input.tool_name === "Bash" && refused(command)) return {};
     const answer = await permits.ask({ bot, kind, command, cwd: input.cwd }, signal, waitMs);
-    if (answer === "allowed") return {};
+    if (answer === "allowed") {
+      if (input.tool_name === "Bash") passed(bashKinds(input.tool_input));
+      return {};
+    }
     return denyFinal(
       answer === "denied"
         ? `持ち主が画面で${kind}を許可しませんでした`

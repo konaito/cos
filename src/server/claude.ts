@@ -10,6 +10,7 @@ import type { Config, Effort } from "./config.ts";
 import { CHECK, confinement, keyConfinement } from "./confine.ts";
 import { denyDevWorker } from "./devguard.ts";
 import { sessionEnv } from "./env.ts";
+import { execGuardEnv } from "./execguard/wire.ts";
 import { floorOf } from "./floor.ts";
 import { capRetries, denyFinal } from "./hooks.ts";
 import { PAUSED, type Pause } from "./gate.ts";
@@ -73,7 +74,8 @@ export function currentPolicy(config: Config): Policy {
 const requireKeyWall = (active: () => boolean): HookCallback => async (input) =>
   input.hook_event_name !== "PreToolUse" || active() ? {} : denyFinal("署名の鍵の保存先を閉じる仕組みが有効だと確認できないので、Bash は実行できません");
 
-export function sessionOptions(config: Config, launcher: string | undefined, { bot, id, policy, claims, desk, rules, maxTurns, chosen, byOwner }: Who): Options {
+export function sessionOptions(config: Config, launcher: string | undefined, who: Who): Options {
+  const { bot, id, policy, claims, desk, rules, maxTurns, chosen, byOwner } = who;
   const world = realWorld(config);
   const { approvals, permits } = floorOf(config);
   const model = policy.agents.find((agent) => agent.name === bot)?.model;
@@ -120,7 +122,7 @@ export function sessionOptions(config: Config, launcher: string | undefined, { b
   // bot の public の作成は denyPublicRepo が断るので、許可を待たせない。入口の CoS の分は、画面の許可で通す。
   const refused = (command: string) => !entrance && publicRepoViolation(command) !== undefined;
   // 持ち主が押すのを待つので、長くする。
-  const release = guardRelease(permits, PERMIT_WAIT_MS, refused);
+  const release = guardRelease(permits, PERMIT_WAIT_MS, refused, (kinds) => permits.pass(who, kinds));
   // 知らせだけで始まった返事の CoS には、許可待ちを出さずに断る。hook は並べて動くので、gateTools が断るだけでは待たされる。
   const releaseByOwner: HookCallback = async (input, toolUseId, options) =>
     entrance && !byOwner?.() && input.hook_event_name === "PreToolUse" && releaseKind(input.tool_name, input.tool_input)
@@ -147,7 +149,7 @@ export function sessionOptions(config: Config, launcher: string | undefined, { b
     settingSources: fenced ? ["project"] : ["user", "project", "local"],
     settingsDelivery: "initialize",
     settings: Object.keys(flagHooks).length > 0 ? { hooks: flagHooks } : undefined,
-    env,
+    env: execGuardEnv(config, env),
     pathToClaudeCodeExecutable: launcher,
     systemPrompt: rules === undefined ? undefined : { type: "preset", preset: "claude_code", append: rules },
     disallowedTools: ["Agent", "Task"],
@@ -221,7 +223,7 @@ export async function runTurn(config: Config, request: TurnRequest, { ask = quer
     resume: request.resume,
     spawnClaudeCodeProcess: (spawning) => floorOf(config).processes.spawn(spawning, (data) => {
       stderrTail = (stderrTail + data).slice(-STDERR_TAIL);
-    }),
+    }, request),
   };
 
   let announced = false;
