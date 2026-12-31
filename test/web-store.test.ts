@@ -258,6 +258,36 @@ describe("会話の流れ", () => {
     store.stop();
   });
 
+  test("黙った後のつなぎ直しに2秒で返事が無ければ、すぐ別の接続でやり直す", () => {
+    const { store, source } = opened();
+    source.tell("ping", 3000);
+    jest.advanceTimersByTime(7500);
+    expect(FakeSource.all).toHaveLength(2);
+    jest.advanceTimersByTime(2000);
+    expect(FakeSource.all).toHaveLength(3);
+    FakeSource.all[2]!.open();
+    jest.advanceTimersByTime(7000);
+    expect(FakeSource.all).toHaveLength(3);
+    store.stop();
+  });
+
+  test("閉じた接続に掛けた見張りは、つなぎ直した接続を閉じない", async () => {
+    Object.assign(globalThis, { fetch: () => Promise.resolve(Response.json({ id: "c-1", replying: true })) });
+    const { store, source } = opened();
+    source.tell("ping", 3000);
+    jest.advanceTimersByTime(2000);
+    source.readyState = FakeSource.CLOSED;
+    source.onerror?.();
+    for (let waited = 0; waited < 5; waited++) {
+      await new Promise((done) => process.nextTick(done));
+      jest.advanceTimersByTime(1000);
+    }
+    expect(FakeSource.all).toHaveLength(2);
+    jest.advanceTimersByTime(4000);
+    expect(FakeSource.all).toHaveLength(2);
+    store.stop();
+  });
+
   test("生存の知らせを送らない古いサーバーでは、黙っていてもつなぎ直さない", () => {
     const { store } = opened();
     jest.advanceTimersByTime(600_000);

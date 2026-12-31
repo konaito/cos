@@ -34,6 +34,8 @@ const OLD_SERVER_QUIET_MS = 500;
 const OLD_SERVER_MAX_MS = 3000;
 // 接続は、閉じずに何も流れなくなることがある。サーバーが知らせた間隔のこの倍数だけ何も届かなければ、切れたとみなす。
 const SILENT_BEATS = 2.5;
+// ブラウザは、黙った後のつなぎ直しを、一緒に黙った待機中の接続に乗せることがある。1回目は短く見切る。
+const AFTER_SILENCE_ANSWER_MS = 2000;
 // 画面や回線が戻ったときは、知らせを1回逃していればつなぎ直す。
 const STALE_BEATS = 1.5;
 
@@ -85,6 +87,7 @@ export class ConversationStore {
     const generation = ++this.generation;
     const source = new EventSource(api.eventsUrl(this.id, this.cursor));
     this.source = source;
+    clearTimeout(this.silenceTimer);
     this.beatMs = 0;
     this.watchReturn(true);
     this.waiting = true;
@@ -117,6 +120,7 @@ export class ConversationStore {
     clearTimeout(this.lostTimer);
     this.lostTimer = undefined;
     this.patience = NO_ANSWER_MS;
+    if (this.waiting) this.awaitAnswer();
     this.announced = false;
     if (this.waiting) this.awaitQuiet(true);
     this.connection = "open";
@@ -167,6 +171,7 @@ export class ConversationStore {
     this.noticeLoss();
     this.source.close();
     this.source = undefined;
+    this.patience = AFTER_SILENCE_ANSWER_MS;
     this.start();
   }
 
