@@ -4,6 +4,7 @@ import { gateTools, Policy } from "./access.ts";
 import { readAgents, unrestricted, withTool } from "./agents.ts";
 import { denyApprovalsAccess } from "./approvals.ts";
 import { guardAuthority } from "./authority.ts";
+import { camUsageSnapshot } from "./camusage.ts";
 import type { Claims } from "./claims.ts";
 import type { Config, Effort } from "./config.ts";
 import { CHECK, confinement, keyConfinement } from "./confine.ts";
@@ -212,9 +213,10 @@ export async function runTurn(config: Config, request: TurnRequest, { ask = quer
   };
 
   const base = sessionOptions(config, request.launcher, request);
+  const camUsage = camUsageSnapshot(config, request.launcher);
   const options: Options = {
     ...base,
-    hooks: { ...base.hooks, PreToolUse: [...base.hooks!.PreToolUse!, { hooks: [holdNext] }], PostToolUse: [{ hooks: [takeMore] }], PostToolUseFailure: [{ hooks: [takeMore] }] },
+    hooks: { ...base.hooks, PreToolUse: [...base.hooks!.PreToolUse!, { hooks: [holdNext] }], PostToolUse: [{ hooks: [takeMore] }], PostToolUseFailure: [{ hooks: [takeMore] }], ...(camUsage && { UserPromptSubmit: [{ hooks: [camUsage.hook] }] }) },
     abortController: abort,
     resume: request.resume,
     spawnClaudeCodeProcess: (spawning) => floorOf(config).processes.spawn(spawning, (data) => {
@@ -230,6 +232,8 @@ export async function runTurn(config: Config, request: TurnRequest, { ask = quer
       // 見切った後に届いた分は、終わった返事に足さない。
       if (over) return;
       const { events, stop } = reducer.handle(message);
+      if (message.type === "rate_limit_event") camUsage?.observe(message.rate_limit_info);
+      else camUsage?.flush();
       if (message.type === "assistant") replied = true;
       if ((message.type === "system" && message.subtype === "api_retry") || (message.type === "assistant" && message.error)) {
         if (reducer.apiError) console.warn(`${request.id ?? request.bot}: ${reducer.apiError}`);
@@ -268,6 +272,7 @@ export async function runTurn(config: Config, request: TurnRequest, { ask = quer
     }
   } finally {
     over = true;
+    camUsage?.flush();
     clearTimeout(grace);
     abort.signal.removeEventListener("abort", giveUpLater);
     mail.close();
