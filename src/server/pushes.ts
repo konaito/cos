@@ -36,14 +36,14 @@ function pushesOf(command: string, cwd: string, home: string): Push[] | string {
     const sub = args[i];
     if (sub === "remote" || sub === "config") rewires = true;
     if (sub === "push") {
-      if (dir === undefined) return "push するディレクトリを読み取れません。パスをそのまま書いてください";
-      if (configured) return "git push の前には、-C 以外の指定を付けないでください";
+      if (dir === undefined) return "push するディレクトリを読み取れません。パスをそのまま書いてください（形を直す: git -C <worktree の絶対パス> push -u origin <ブランチ>）";
+      if (configured) return "git push の前には、-C 以外の指定を付けないでください（形を直す: -c などの指定を外して、git -C <worktree の絶対パス> push -u origin <ブランチ> だけを単独で打つ）";
       const [remote = "", ...branches] = args.slice(i + 1).filter((arg) => !arg.startsWith("-"));
       pushes.push({ dir, remote, branches });
     }
     dir = before;
   }
-  if (pushes.length > 0 && rewires) return "push と同じコマンドで、git の設定や環境変数を変えないでください";
+  if (pushes.length > 0 && rewires) return "push と同じコマンドで、git の設定や環境変数を変えないでください（形を直す: 設定と環境変数の変更はやめ、commit と push は別のコマンドにして、push は git -C <worktree の絶対パス> push -u origin <ブランチ> だけを単独で打つ）";
   return pushes;
 }
 
@@ -51,7 +51,7 @@ async function exposedBy({ dir, remote, branches }: Push, repo: string, world: W
   for (const branch of branches) {
     const outgoing = await world.outgoing(dir, remote, branch);
     const exposed = outgoing.emails.find((email) => !/(^|@)(users\.)?noreply\.github\.com$|^noreply@github\.com$/i.test(email));
-    if (exposed) return `${repo} は public で、コミットの名義に ${exposed} が出ます。git -c user.email=${world.github.commitEmail} commit --amend --reset-author --no-edit で直してください`;
+    if (exposed) return `${repo} は public で、コミットの名義に ${exposed} が出ます。git -c user.email=${world.github.commitEmail} commit --amend --reset-author --no-edit で直してください（形を直す: 直してから、push だけを単独で打ち直す）`;
     const leak = await publicLeak(outgoing.files, outgoing.text, world);
     if (leak) return `${repo} は public です。push するコミットを確認したところ、${leak}`;
   }
@@ -70,7 +70,7 @@ async function targetViolation(url: string, push: Push, command: string, world: 
   if (typeof facts === "string") return `push 先の ${facts}`;
   if (push.branches.some((branch) => branch.replace(/^refs\/heads\//, "") === facts.defaultBranch)) return `${facts.defaultBranch} は ${repo} の既定のブランチです。直接は push できません`;
   if (facts.visibility === "PRIVATE") return undefined;
-  if (!isAlone(command)) return `${repo} は public です。push する内容を確認してから通すので、push だけを単独のコマンドで実行してください`;
+  if (!isAlone(command)) return `${repo} は public です。push する内容を確認してから通すので、push だけを単独のコマンドで実行してください（形を直す: git -C <worktree の絶対パス> push -u origin <ブランチ>）`;
   return exposedBy(push, repo, world);
 }
 
@@ -79,9 +79,9 @@ export async function pushViolation(command: string, cwd: string, world: World):
   if (typeof pushes === "string") return pushes;
   if (pushes.length > 0 && (!world.github.owner || !world.github.commitEmail)) return NO_OWNER;
   for (const push of pushes) {
-    if (!/^[\w-]+$/.test(push.remote)) return "push 先は origin のような remote の名前で書いてください";
+    if (!/^[\w-]+$/.test(push.remote)) return "push 先は origin のような remote の名前で書いてください（形を直す: git -C <worktree の絶対パス> push -u origin <ブランチ>）";
     const urls = await world.pushUrls(push.dir, push.remote);
-    if (urls.length === 0) return `${push.dir} の ${push.remote} の宛先を読み込めません。worktree を用意してから push してください`;
+    if (urls.length === 0) return `${push.dir} の ${push.remote} の宛先を読み込めません。worktree を用意してから push してください（形を直す）`;
     for (const url of urls) {
       const reason = await targetViolation(url, push, command, world);
       if (reason) return reason;

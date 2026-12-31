@@ -16,7 +16,7 @@ export function isTrusted(author: unknown, { trusted }: Github): boolean {
 
 export function ownedRepo(repo: string | undefined, github: Github): string | undefined {
   if (!github.owner || !github.commitEmail) return NO_OWNER;
-  if (repo === undefined) return `宛先を -R ${github.owner}/<repo> で書いてください`;
+  if (repo === undefined) return `宛先を -R ${github.owner}/<repo> で書いてください（形を直す）`;
   return ownedName(repo, github) !== undefined ? undefined : `${repo} は ${github.owner} のリポジトリではありません`;
 }
 

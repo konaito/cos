@@ -10,7 +10,7 @@ import { CHECK, confinement, keyConfinement } from "./confine.ts";
 import { denyDevWorker } from "./devguard.ts";
 import { sessionEnv } from "./env.ts";
 import { floorOf } from "./floor.ts";
-import { denyFinal } from "./hooks.ts";
+import { capRetries, denyFinal } from "./hooks.ts";
 import { PAUSED, type Pause } from "./gate.ts";
 import { denyAgentsDirWrites } from "./guard.ts";
 import { Mail, type Letter } from "./mail.ts";
@@ -134,6 +134,8 @@ export function sessionOptions(config: Config, launcher: string | undefined, { b
   const env = { ...sessionEnv(process.env, config.camHome === undefined), ...confined?.env, ...keyWall?.env };
   // 利用者の skill が組み込みの agent を使うことがある。Agent の道具は止めたままにする。
   if (!fenced) delete env.CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS;
+  const denials = new Map<string, number>();
+  const capped = (matchers: NonNullable<Options["hooks"]>["PreToolUse"] & object) => matchers.map((matcher) => ({ ...matcher, hooks: matcher.hooks.map((hook) => capRetries(hook, denials)) }));
   return {
     cwd: config.space,
     additionalDirectories: [config.agentsRoot],
@@ -151,12 +153,12 @@ export function sessionOptions(config: Config, launcher: string | undefined, { b
     strictMcpConfig: fenced,
     mcpServers: desk ? { cos: desk } : {},
     hooks: {
-      PreToolUse: [
+      PreToolUse: capped([
         { hooks: [gateTools(policy, bot, byOwner, id)], onFailure: "block" },
         ...stops,
         ...shared,
         ...(fenced ? fences : [{ matcher: "Bash", hooks: [serveClaims(config.tracker, claims, id)], timeout: 200 }]),
-      ],
+      ]),
     },
     // 確認を出す相手がいないので、cos が止めるのは上の hook だけ。利用者の設定を読む bot には、その hook と deny も効く。
     permissionMode: "bypassPermissions",

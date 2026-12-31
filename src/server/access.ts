@@ -1,7 +1,7 @@
 import type { HookCallback } from "@anthropic-ai/claude-agent-sdk";
 import { BOT_MAKER, BOT_MAKER_TOOLS, ENTRANCE_AGENT, LEAD_TOOLS, type BotAccess } from "../shared/protocol.ts";
 import { clashes, memoryDirOf, type AgentFile } from "./agents.ts";
-import { denyFinal, writeTarget } from "./hooks.ts";
+import { denyFixable, writeTarget } from "./hooks.ts";
 import { isInside } from "./paths.ts";
 import type { BotSettings } from "./settings.ts";
 import { inOwnWork } from "./workplace.ts";
@@ -98,13 +98,13 @@ const ENTRANCE_HANDS: ReadonlySet<string> = new Set(["Bash", "Read"]);
 
 function entranceViolation(tool: string, byOwner: boolean): string | undefined {
   if (LEADING.has(tool)) return undefined;
-  if (!ENTRANCE_HANDS.has(tool)) return `窓口の CoS は ${tool} を使えません`;
+  if (!ENTRANCE_HANDS.has(tool)) return `窓口の CoS は ${tool} を使えません（形を直す: start_bot で bot に任せる）`;
   return byOwner ? undefined : `この返事は bot の知らせだけで始まったので、${tool} は使えません。必要な操作は、何をするかを持ち主に伝えてください。持ち主のメッセージが届いた返事では使えます`;
 }
 
 // byOwner は、いまの返事に持ち主の文が届いているか。分からないときは false。callId は、サーバーが bot に付けた呼び出しの ID。
 export function toolViolation(tool: string, input: unknown, cwd: string, bot: string | undefined, isMain: boolean, policy: Policy, byOwner = false, callId?: string): string | undefined {
-  if (DELEGATION.has(tool)) return `組み込みの ${tool} は使えません。bot を起動するには start_bot を使ってください`;
+  if (DELEGATION.has(tool)) return `組み込みの ${tool} は使えません。bot を起動するには start_bot を使ってください（形を直す: start_bot が無い bot は、自分の道具で進める）`;
   if (bot === ENTRANCE_AGENT && isMain) return entranceViolation(tool, byOwner);
   if (BOT_MAKER_TOOLS.includes(tool)) return bot === BOT_MAKER ? undefined : `追加した bot を追加、修正、削除、復元できるのは ${BOT_MAKER} だけです`;
   const { access, fenced, tools, memoryDir, research } = policy.of(bot);
@@ -136,6 +136,6 @@ export function gateTools(policy: Policy, session?: string, byOwner: () => boole
     // 置き場はセッションの bot の物。中で動く別の名前のものには渡さない。
     const own = bot === session ? callId : undefined;
     const reason = toolViolation(input.tool_name, input.tool_input, input.cwd, bot, input.agent_id === undefined, policy, byOwner(), own);
-    return reason ? denyFinal(reason) : {};
+    return reason ? denyFixable(reason) : {};
   };
 }

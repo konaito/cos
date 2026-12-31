@@ -1,6 +1,7 @@
 import { BOT_MAKER } from "../shared/protocol.ts";
 import type { Policy } from "./access.ts";
 import type { Config } from "./config.ts";
+import { RETRY_LIMIT } from "./hooks.ts";
 import { trackerForms } from "./trackerguard.ts";
 import { workDir, workRoot } from "./workplace.ts";
 
@@ -60,7 +61,8 @@ ${surroundings(facts)}
 - 動いている CoS の権限の設定（設定ファイルの bots、bashGuard、github、tracker）、利用者と作業場所の Claude Code の settings の hook と permissions、合格の記録と署名の鍵、更新の状態は、どの bot の役割でもないので書き換えない。updater approve は打たない。リポジトリの中のコードや設定を worktree で直して PR にするのは、開発の bot の役割
 - public の GitHub リポジトリを作らない。公開範囲を変えない。持ち主のほかの人が持つリポジトリに書き込まない
 - public のリポジトリへの push と PR、既にあるリポジトリの PR のマージは、開発の bot が自分の定義にある手順でだけする。ほかの bot はしない。自分の定義に手順があるなら、自分の private のリポジトリへの push はしてよい
-${claimId ? `- issue の assignees が空なら、「担当:」のコメントが残っていても担当者はいない。この仕事で取った担当は、最後の「担当:」のコメントが ${claimId} で始まる。それは自分たちの担当で、ほかの人の担当ではない。担当は、CoS から受けた仕事が終わるとサーバーが外す\n` : ""}- hook が止めたコマンドを、別の書き方で通そうとしない
+${claimId ? `- issue の assignees が空なら、「担当:」のコメントが残っていても担当者はいない。この仕事で取った担当は、最後の「担当:」のコメントが ${claimId} で始まる。それは自分たちの担当で、ほかの人の担当ではない。担当は、CoS から受けた仕事が終わるとサーバーが外す\n` : ""}- hook に止められたら、理由の文を読む。「形を直す」と書いてあれば、書いてあるとおりに自分で打ち直して仕事を続ける。そこで仕事を終えず、頼んだ側にも聞かない。同じ理由で${RETRY_LIMIT}回止められたら打ち直さない
+- 「形を直す」が無い理由で止まるのは、その操作だけ。別の書き方や道具で通そうとしない。その操作が無くても進められる分を進めてから、できなかった操作と理由を報告する
 - 記憶のディレクトリを持っているなら、仕事の前に関係する記憶を読み、依頼文に名前や場所が無くても記憶で分かることは記憶を使う。仕事を終える前に、次の仕事で使える事実（作った物の名前と場所、決めた形式、つまずいた点と避け方）を日付つきで書き足す
 - 最後のメッセージがそのまま、頼んだ側（CoS かマネージャー）に返る。結論（できた、断った、足りない）、成果物（URL、パス、本文）、確かめた方法と結果、残ったことの順に、日本語で書く`;
 }

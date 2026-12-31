@@ -51,9 +51,9 @@ function readTracker(command: string, bot: string | undefined, verbs: ReadonlySe
   if (verbs.size === 0) return denied(`${bot ?? "この bot"} は担当の台帳（${tracker.script}）を使えません`);
 
   const parsed = parseSimpleCommands(command);
-  if ("unreadable" in parsed) return denied(`台帳のコマンドに${parsed.unreadable}があります。変数や置換のない形で実行してください`);
+  if ("unreadable" in parsed) return denied(`台帳のコマンドに${parsed.unreadable}があります。変数や置換のない形で実行してください（形を直す）`);
   const calls = parsed.segments.filter(([name, script]) => name === "bun" && script === tracker.script);
-  if (calls.length !== running) return denied(`台帳のコマンドは bun ${tracker.script} <コマンド> の形で実行してください`);
+  if (calls.length !== running) return denied(`台帳のコマンドは bun ${tracker.script} <コマンド> の形で実行してください（形を直す）`);
   for (const [, , verb = ""] of calls) {
     if (!verbs.has(verb)) return denied(`${bot} が使える台帳のコマンドは ${[...verbs].join("、")} だけです（${verb || "コマンド無し"} は使えません）`);
   }

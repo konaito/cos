@@ -29,9 +29,9 @@ export async function postViolation(command: string, cwd: string, world: World):
     const verb = `${args[0]} ${args[1]}`;
     if (!GH_POSTS.has(verb)) continue;
     const flags = readFlags(args.slice(2), POST_VALUES, POST_SWITCHES);
-    if (typeof flags === "string") return `gh ${verb} の指定を読めませんでした。${flags}`;
-    if (flags.rest.some((arg) => !/^\d+$/.test(arg))) return `gh ${verb} の対象は番号で書いてください`;
-    if (flags.values.get("head")?.includes(":")) return "PR の head は同じリポジトリのブランチにしてください";
+    if (typeof flags === "string") return `gh ${verb} の指定を読めませんでした。${flags}（形を直す）`;
+    if (flags.rest.some((arg) => !/^\d+$/.test(arg))) return `gh ${verb} の対象は番号で書いてください（形を直す）`;
+    if (flags.values.get("head")?.includes(":")) return "PR の head は同じリポジトリのブランチにしてください（形を直す）";
     const repo = flags.values.get("repo");
     const wrong = ownedRepo(repo, world.github);
     if (wrong) return wrong;
@@ -40,14 +40,14 @@ export async function postViolation(command: string, cwd: string, world: World):
     if (facts.visibility === "PRIVATE") continue;
 
     const plain = singleGh(command, args[0]!, args[1]!);
-    if (!plain) return `${repo} は public です。本文を確認してから通すので、gh ${verb} だけを、変数を使わない単独のコマンドで実行してください`;
+    if (!plain) return `${repo} は public です。本文を確認してから通すので、gh ${verb} だけを、変数を使わない単独のコマンドで実行してください（形を直す）`;
     const plainFlags = readFlags(plain, POST_VALUES, POST_SWITCHES);
-    if (typeof plainFlags === "string") return `gh ${verb} の指定を読めませんでした。${plainFlags}`;
+    if (typeof plainFlags === "string") return `gh ${verb} の指定を読めませんでした。${plainFlags}（形を直す）`;
     const texts = [...plainFlags.values.values()];
     const file = plainFlags.values.get("file");
     if (file !== undefined) {
       const full = resolve(cwd, file.replace(/^~(?=\/)/, world.home));
-      if (file === "-" || !world.exists(full)) return `${repo} は public で、本文のファイル ${file} を読み込めません。先に書いておいてください`;
+      if (file === "-" || !world.exists(full)) return `${repo} は public で、本文のファイル ${file} を読み込めません。先に書いておいてください（形を直す）`;
       texts.push(world.read(full));
     }
     const leak = await publicLeak([], texts.join("\n"), world);

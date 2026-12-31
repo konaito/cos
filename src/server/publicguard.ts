@@ -3,7 +3,7 @@ import { ENTRANCE_AGENT } from "../shared/protocol.ts";
 import type { Policy } from "./access.ts";
 import { looseCommands } from "./commands.ts";
 import type { Github } from "./config.ts";
-import { commandOf, refuseFinal } from "./hooks.ts";
+import { commandOf, refuseFixable } from "./hooks.ts";
 import { candidateDirs } from "./paths.ts";
 import { releaseKind } from "./releaseguard.ts";
 import { run, type Visibility } from "./world.ts";
@@ -22,7 +22,7 @@ export function publicRepoViolation(command: string): string | undefined {
   for (const part of statements(command)) {
     if (/\bgh\s+repo\s+create\b/.test(part)) {
       if (/--(public|internal)\b/.test(part)) return "gh repo create に --public か --internal が付いています";
-      if (!/--private\b/.test(part)) return "gh repo create に --private がありません";
+      if (!/--private\b/.test(part)) return "gh repo create に --private がありません（形を直す: --private を付ける）";
     }
     if (/\bgh\s+repo\s+edit\b/.test(part)) {
       const visibility = /--visibility[=\s]+["']?(\w+)/.exec(part);
@@ -117,6 +117,6 @@ export function denyPublicRepo(policy: Policy, { ownRepos }: Github): HookCallba
       apiWrites(command, ownRepos) ??
       (policy.is(input.agent_type, "implement") ? undefined : await publicPushViolation(command, input.cwd, ghVisibility, gitRemotes, ownRepos));
     if (!reason) return {};
-    return refuseFinal(`${reason}。bot が作れるのは private のリポジトリだけで、public のリポジトリへ push できるのは実装の bot だけです`);
+    return refuseFixable(`${reason}。bot が作れるのは private のリポジトリだけで、public のリポジトリへ push できるのは実装の bot だけです`);
   };
 }
