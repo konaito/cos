@@ -302,7 +302,7 @@ describe("gh の書き込み先の集め方", () => {
       env,
       home: scratch,
       stdin: () => "",
-    }) as GhFacts;
+    }) as GhFacts & { opaque?: string };
   const repos = (args: string[], where?: Where) => collect(args, where).repos;
 
   const HIDDEN = "https://github.com/alice/closed/issues/1";
@@ -373,6 +373,40 @@ describe("gh の書き込み先の集め方", () => {
     ]) {
       expect(reason(await judge(collect(words), call("progress"), rules()))).toContain("public に出る書き込み");
     }
+  });
+
+  test("宛先のフラグは、どこに書いても宛先として読む", async () => {
+    for (const words of [
+      ["--repo=alice/open", "issue", "comment", "1", "-b", SECRET],
+      ["-Ralice/open", "issue", "comment", "1", "-b", SECRET],
+      ["issue", "-R", "alice/open", "comment", "1", "-b", SECRET],
+      ["issue", "--repo=alice/open", "comment", "1", "-b", SECRET],
+      ["-R", "alice/open", "issue", "create", "-t", "--", "-b", SECRET],
+    ]) {
+      const facts = collect(words, { remote: "alice/closed" });
+      expect(facts.repos).toContain("alice/open");
+      expect(reason(await judge(facts, call("progress"), rules()))).toContain("鍵の形");
+    }
+  });
+
+  test("大文字と小文字の違いで、対象を読み落とさない", () => {
+    const where = { remote: "alice/closed" };
+    expect(repos(["issue", "comment", "https://GitHub.com/other/open/issues/1", "-b", "b"], where)).toEqual(["other/open"]);
+    expect(repos(["repo", "edit", "GitHub.com/other/open", "-d", "d"], where)).toEqual(["other/open"]);
+    expect(repos(["issue", "comment", "1", "-b", "b"], { remote: "alice/open".replace("alice", "Alice") })).toEqual(["Alice/open"]);
+  });
+
+  test("下位コマンドか対象を読めない書き込みは止める", async () => {
+    for (const words of [
+      ["issue", "--unknown", "comment", "1", "-b", "b"],
+      ["--unknown", "issue", "comment", "1", "-b", "b"],
+      ["issue", "comment", "https://example.com/1", "-b", "b"],
+      ["pr", "comment", "ssh://example.com/1", "-b", "b"],
+      ["repo", "edit", "example.com/other/open", "-d", "d"],
+    ]) {
+      expect(reason(await judge(collect(words), call("progress"), rules()))).toContain("確かめられない");
+    }
+    expect(collect(["api", "-X", "POST", "repos/alice/open/issues"]).opaque).toBeUndefined();
   });
 
   test("文の中の他人のリポジトリの参照では、実装の役の投稿を止めない", async () => {
