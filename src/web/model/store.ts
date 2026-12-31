@@ -36,9 +36,6 @@ const OLD_SERVER_MAX_MS = 3000;
 const SILENT_BEATS = 2.5;
 // 画面や回線が戻ったときは、知らせを1回逃していればつなぎ直す。
 const STALE_BEATS = 1.5;
-const SILENT_MAX_MS = 64_000;
-// この長さ黙らずに続いた接続の後は、待つ時間を元に戻す。
-const HEALTHY_MS = 60_000;
 
 export class ConversationStore {
   private raw: Timeline = EMPTY_TIMELINE;
@@ -69,9 +66,7 @@ export class ConversationStore {
   private answerTimer?: ReturnType<typeof setTimeout>;
   // いまの接続のサーバーが知らせた間隔。知らせないサーバーでは 0 のままで、黙っていても切れたとみなさない。
   private beatMs = 0;
-  private beatSince = 0;
   private heardAt = 0;
-  private silences = 0;
   private silenceTimer?: ReturnType<typeof setTimeout>;
 
   constructor(readonly id: string) {
@@ -150,8 +145,6 @@ export class ConversationStore {
 
   private beat(everyMs: number): void {
     if (!(everyMs > 0)) return;
-    if (this.beatMs === 0) this.beatSince = Date.now();
-    else if (Date.now() - this.beatSince >= HEALTHY_MS) this.silences = 0;
     this.beatMs = everyMs;
     this.hear();
   }
@@ -165,11 +158,7 @@ export class ConversationStore {
 
   private watchSilence(): void {
     clearTimeout(this.silenceTimer);
-    const limit = Math.min(this.beatMs * SILENT_BEATS * 2 ** this.silences, SILENT_MAX_MS);
-    this.silenceTimer = setTimeout(() => {
-      this.silences++;
-      this.resume();
-    }, limit);
+    this.silenceTimer = setTimeout(() => this.resume(), this.beatMs * SILENT_BEATS);
   }
 
   private resume(): void {
@@ -315,7 +304,6 @@ export class ConversationStore {
     this.watchReturn(false);
     clearTimeout(this.silenceTimer);
     this.beatMs = 0;
-    this.silences = 0;
     this.source?.close();
     this.source = undefined;
     clearTimeout(this.flushTimer);

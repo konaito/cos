@@ -265,18 +265,6 @@ describe("会話の流れ", () => {
     store.stop();
   });
 
-  test("続けて黙ったときは、待つ時間を伸ばす", () => {
-    const { store, source } = opened();
-    source.tell("ping", 3000);
-    jest.advanceTimersByTime(8000);
-    answer(FakeSource.all[1]!);
-    jest.advanceTimersByTime(8000);
-    expect(FakeSource.all).toHaveLength(2);
-    jest.advanceTimersByTime(8000);
-    expect(FakeSource.all).toHaveLength(3);
-    store.stop();
-  });
-
   test.each([
     ["画面に戻った", "visibilitychange", true],
     ["回線が戻った", "online", false],
