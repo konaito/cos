@@ -3,7 +3,7 @@ import { AttentionChecks, type CheckOptions } from "./attention-checks.ts";
 import { byPriority, damagedItem, failedItem, prItem, reviewItem, unreadableItem, worktreeItem, type ConversationLog } from "./attention-items.ts";
 import { readLog, startedJobs, type FromLog } from "./attention-log.ts";
 import { AttentionStore } from "./attention-store.ts";
-import { keepLatest, WorktreeTrail, type Sighting } from "./attention-trail.ts";
+import { keepLatest, WorktreeScan, WorktreeTrail, type Sighting } from "./attention-trail.ts";
 
 export type AttentionSource = {
   conversations: () => { id: string; title: string; running: boolean; replying: boolean; lastStatus?: string; updatedAt?: string }[];
@@ -18,6 +18,7 @@ export class Attention {
   readonly #store: AttentionStore;
   readonly #checks: AttentionChecks;
   readonly #kept = new Map<string, Kept>();
+  readonly #scan: WorktreeScan;
 
   constructor(
     home: string,
@@ -26,6 +27,7 @@ export class Attention {
   ) {
     this.#store = new AttentionStore(home);
     this.#checks = new AttentionChecks(this.#store, options);
+    this.#scan = new WorktreeScan(options.roots);
   }
 
   ack(key: string, fingerprint: string): void {
@@ -43,7 +45,7 @@ export class Attention {
       if (item && acks[item.key] !== item.fingerprint) items.push(item);
     };
     const prs = new Map<string, Sighting>();
-    const trail = new WorktreeTrail(tracked, this.options.roots);
+    const trail = new WorktreeTrail(tracked, this.#scan);
 
     const conversations = this.source.conversations();
     for (const { id, title, replying, lastStatus, updatedAt = "" } of conversations) {

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { App } from "../src/server/app.ts";
 import { Attention } from "../src/server/attention.ts";
+import { WorktreeScan } from "../src/server/attention-trail.ts";
 import { loadConfig } from "../src/server/config.ts";
 import { createFetch } from "../src/server/http.ts";
 import { findSession } from "../src/server/transcript.ts";
@@ -140,4 +141,22 @@ test("記録のあるディレクトリが分かった後は、数千ある一�
   } finally {
     chmodSync(root, 0o700);
   }
+});
+
+test("worktree の走査は、前の走査より後に作る命令があるときだけやり直す", () => {
+  const repo = join(home, "repos", "demo");
+  const worktree = (name: string) => {
+    mkdirSync(join(repo, ".git", "worktrees", name), { recursive: true });
+    writeFileSync(join(repo, ".git", "HEAD"), "ref: refs/heads/main\n");
+    writeFileSync(join(repo, ".git", "worktrees", name, "gitdir"), `${join(home, "repos", "demo.wt", name, ".git")}\n`);
+    writeFileSync(join(repo, ".git", "worktrees", name, "HEAD"), `ref: refs/heads/${name}\n`);
+  };
+  const scan = new WorktreeScan([join(home, "repos")]);
+  const names = (until: number) => scan.upTo(until, Date.now() + 1).linked.map(({ branch }) => branch);
+  const old = () => scan.upTo(Date.now() - 60_000, Date.now() + 1).linked.map(({ branch }) => branch);
+  worktree("one");
+  expect(names(Date.now())).toEqual(["one"]);
+  worktree("two");
+  expect(old()).toEqual(["one"]);
+  expect(names(Date.now()).sort()).toEqual(["one", "two"]);
 });

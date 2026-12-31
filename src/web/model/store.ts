@@ -141,6 +141,12 @@ export class ConversationStore {
   }
 
   private noticeLoss(): void {
+    // 切れている間の書きかけは届かないので、前の分に後をつながない。
+    const settled = withoutDrafts(this.raw);
+    if (settled !== this.raw) {
+      this.raw = settled;
+      this.scheduleFlush();
+    }
     if (this.connection === "open") {
       this.connection = "connecting";
       this.scheduleFlush();

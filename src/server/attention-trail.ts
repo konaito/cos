@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import type { Add, Found } from "./attention-log.ts";
 import type { Watched } from "./attention-store.ts";
-import { linkedWorktrees, madeBetween, pathOf, reposUnder, type Linked } from "./worktrees.ts";
+import { linkedWorktrees, madeBetween, pathOf, reposUnder, SLACK_MS, type Linked } from "./worktrees.ts";
 
 export type Place = { conversationId: string; conversationTitle: string };
 export type Sighting = Found & Place;
@@ -13,23 +13,41 @@ export function keepLatest<T extends Found>(map: Map<string, T>, entry: T): void
   if (!known || known.at < entry.at) map.set(entry.value, entry);
 }
 
+type Scanned = { at: number; repos: string[]; linked: Linked[] };
+
+// リポジトリの置き場の走査は、数百の worktree があると数十ミリ秒かかる。前の走査より後に作る命令が無ければ、使い回す。
+export class WorktreeScan {
+  #last?: Scanned;
+
+  constructor(private readonly roots: string[]) {}
+
+  // until までに作られた worktree が入った走査を返す。since より後に調べた分があれば、調べ直さない。
+  upTo(until: number, since: number): Scanned {
+    const last = this.#last;
+    if (last && (last.at >= since || until + SLACK_MS < last.at)) return last;
+    const at = Date.now();
+    const repos = reposUnder(this.roots);
+    return (this.#last = { at, repos, linked: linkedWorktrees(repos) });
+  }
+}
+
 // 会話のコマンドから worktree の場所を決め、控え（tracked）に書き足して、消えた後も追う。
 export class WorktreeTrail {
   readonly #tracked: Record<string, Watched>;
-  readonly #repos: string[];
-  readonly #linked: Linked[];
+  readonly #scan: WorktreeScan;
+  readonly #since = Date.now();
   readonly #resolvedAdds: Set<string>;
   readonly #sightings = new Map<string, WorktreeSighting>();
 
-  constructor(tracked: Record<string, Watched>, roots: string[]) {
+  constructor(tracked: Record<string, Watched>, scan: WorktreeScan) {
     this.#tracked = tracked;
-    this.#repos = reposUnder(roots);
-    this.#linked = linkedWorktrees(this.#repos);
+    this.#scan = scan;
     this.#resolvedAdds = new Set(Object.values(tracked).flatMap(({ adds = [] }) => adds));
   }
 
   follow(add: Add, place: Place): void {
-    const made = madeBetween(this.#linked, add.from, add.to);
+    const { repos, linked } = this.#scan.upTo(Date.parse(add.to), this.#since);
+    const made = madeBetween(linked, add.from, add.to);
     const command = `${place.conversationId}:${add.from}`;
     for (const { path, repo, branch } of made) {
       const watched = this.#watch(path, place, add, { repo, branch });
@@ -37,7 +55,7 @@ export class WorktreeTrail {
       if (!adds.includes(command)) watched.adds = [...adds, command];
     }
     for (const target of add.targets) {
-      const path = pathOf(target.path, this.#repos);
+      const path = pathOf(target.path, repos);
       // 文字列から場所が決まらなくても、リポジトリの側で見つかっていれば、そちらを追う。
       if (path === undefined && (made.length > 0 || this.#resolvedAdds.has(command))) continue;
       this.#watch(path ?? target.path, place, add, { branch: target.branch });
