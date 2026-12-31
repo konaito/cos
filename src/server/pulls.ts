@@ -90,8 +90,10 @@ export class Pulls {
     if (asked && this.now() - asked.at < keep) return asked.answer;
     if (this.now() < this.#pausedUntil) return this.#read.has(path) ? Promise.resolve() : Promise.reject(this.#deferred());
     const entry: Asked = { at: this.now(), answer: Promise.resolve() };
-    entry.answer = this.#request(path).then(
-      (body) => {
+    // 一覧の1回の失敗で、同じリポジトリの全部が確かめられないにならないように、1回だけ打ち直す。
+    entry.answer = this.#request(path)
+      .catch((error) => (error instanceof Deferred ? Promise.reject(error) : this.#request(path)))
+      .then((body) => {
         if (body !== undefined) {
           const answer: unknown = JSON.parse(body);
           const listed = (Array.isArray(answer) ? answer : [answer]).map((value) => listedOf(repo, value));
@@ -102,19 +104,17 @@ export class Pulls {
           }
         }
         this.#read.add(path);
-      },
-      (error) => {
-        if (!(error instanceof Deferred)) {
+      })
+      .catch((error) => {
+        if (error instanceof Deferred) {
+          this.#asked.delete(path);
+          if (this.#read.has(path)) return;
+        } else {
+          this.#etags.delete(path);
           entry.at = this.now() - keep + SNAPSHOT_MS;
-          throw error;
         }
-        this.#asked.delete(path);
-        if (!this.#read.has(path)) throw error;
-      },
-    ).catch((error) => {
-      this.#etags.delete(path);
-      throw error;
-    });
+        throw error;
+      });
     this.#asked.set(path, entry);
     return entry.answer;
   }

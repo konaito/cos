@@ -112,10 +112,19 @@ describe("表示のための PR の読み取り", () => {
     const url = pull(1).html_url;
     expect(await checkPr(command, url, pulls)).toMatchObject({ state: "unknown" });
     expect(await checkPr(command, url, pulls)).toMatchObject({ state: "unknown" });
-    expect(calls).toHaveLength(2);
+    expect(calls.map((call) => call.status)).toEqual([200, 502, 502]);
     world.down = false;
     clock.now += 60_000;
     expect(await checkPr(command, url, pulls)).toMatchObject({ state: "OPEN" });
+  });
+
+  test("1回だけの失敗は、打ち直して答える", async () => {
+    const { world, clock, command } = setup();
+    world.all = [pull(1)];
+    let fail = false;
+    const flaky = new Pulls(async (cmd) => (fail ? ((fail = false), { code: 1, stdout: "", stderr: "HTTP 502" }) : command(cmd)), () => clock.now);
+    fail = true;
+    expect((await flaky.one("alice/demo", 1)).state).toBe("OPEN");
   });
 
   for (const [name, set] of [
