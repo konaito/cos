@@ -37,8 +37,8 @@ function putFakeGh(): void {
   const fakeGh = join(RUN_DIR, "bin", "gh");
   mkdirSync(dirname(fakeGh), { recursive: true });
   writeFileSync(GH_ANSWER, "fail");
-  // pr view には PR を1つ、pr list には空の一覧を返す。中身が fail なら失敗する。
-  writeFileSync(fakeGh, `#!/bin/bash\nanswer=$(cat ${JSON.stringify(GH_ANSWER)})\nif [ "$answer" = fail ]; then echo "HTTP 502" >&2; exit 1; fi\nif [ "$2" = list ]; then echo "[]"; else echo "$answer"; fi\n`);
+  // 呼ばれるのは gh api -i <パス>。一覧には空を返し、PR を1つ聞かれたら中身を返す。中身が fail なら失敗する。
+  writeFileSync(fakeGh, `#!/bin/bash\nanswer=$(cat ${JSON.stringify(GH_ANSWER)})\nif [ "$answer" = fail ]; then echo "HTTP 502" >&2; exit 1; fi\nprintf 'HTTP/2.0 200 OK\\n\\r\\n'\ncase "$3" in *\\?*) echo "[]" ;; *) echo "$answer" | sed "s/\\"number\\":0/\\"number\\":\${3##*/}/" ;; esac\n`);
   chmodSync(fakeGh, 0o755);
 }
 

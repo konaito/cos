@@ -189,7 +189,7 @@ async function resolve(panel: Panel, worktree: string): Promise<void> {
   const { run } = panel;
   const { browser } = run;
   // gh の聞き直しは60秒おき。
-  writeFileSync(GH_ANSWER, JSON.stringify({ state: "MERGED", headRefOid: "0".repeat(40) }));
+  writeFileSync(GH_ANSWER, JSON.stringify({ number: 0, html_url: "https://github.com/example/demo/pull/0", state: "closed", merged_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", head: { sha: "0".repeat(40), ref: "fix" } }));
   rmSync(worktree, { recursive: true, force: true });
   await panel.open();
   // 返事と bot の未読は、片付けでは消えない。
