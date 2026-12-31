@@ -168,6 +168,9 @@ export function clashes(agents: AgentFile[]): Clash[] {
     .map(([name, same]) => ({ name, files: same.map((agent) => agent.file), replacesDefault: same.some((agent) => agent.origin === "default") }));
 }
 
+// 起動1回の往復の合計は、定義の maxTurns の10倍まで。知らせが届き続ける bot も、ここで止まる。
+export const lifeTurnsOf = (perTurn: number) => perTurn * 10;
+
 export function memoryDirOf(space: string, agent: Pick<AgentFile, "name" | "memory">): string | undefined {
   if (agent.memory !== "project" && agent.memory !== "local") return undefined;
   return join(space, ".claude", MEMORY_DIRS[agent.memory], agent.name);

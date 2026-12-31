@@ -70,7 +70,8 @@ function factsOf(bot: BotSummary): string[] {
     `記憶${bot.memoryFileCount}ファイル`,
     bot.lastJobAt ? `最後の仕事 ${formatDateTime(bot.lastJobAt)}` : undefined,
     bot.model,
-    bot.maxTurns !== undefined ? `最大${bot.maxTurns}ターン` : undefined,
+    bot.maxTurns !== undefined ? `1回の作業で最大${bot.maxTurns}ターン` : undefined,
+    bot.maxTotalTurns !== undefined ? `合計で最大${bot.maxTotalTurns}ターン` : undefined,
   ].filter((fact): fact is string => Boolean(fact));
 }
 
