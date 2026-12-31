@@ -7,7 +7,9 @@ import type { World } from "./world.ts";
 
 const GITHUB_URL = /^(?:https:\/\/(?:[^@/]+@)?github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i;
 
-type Push = { dir: string; remote: string; branches: string[] };
+const PLAIN_FLAGS = new Set(["-u", "--set-upstream", "-q", "--quiet", "-v", "--verbose", "--porcelain", "--progress"]);
+
+type Push = { dir: string; remote: string; branches: string[]; plain: boolean };
 
 function pushesOf(command: string, cwd: string, home: string): Push[] | string {
   const commands = looseCommands(command);
@@ -39,8 +41,10 @@ function pushesOf(command: string, cwd: string, home: string): Push[] | string {
     if (sub === "push") {
       if (dir === undefined) return "push するディレクトリを読み取れません。パスをそのまま書いてください";
       if (configured) return "git push の前には、-C 以外の指定を付けないでください";
-      const [remote = "", ...branches] = args.slice(i + 1).filter((arg) => !arg.startsWith("-"));
-      pushes.push({ dir, remote, branches });
+      const given = args.slice(i + 1);
+      const [remote = "", ...branches] = given.filter((arg) => !arg.startsWith("-"));
+      const plain = branches.length > 0 && given.every((arg) => !arg.startsWith("-") || PLAIN_FLAGS.has(arg));
+      pushes.push({ dir, remote, branches, plain });
     }
     dir = before;
   }
@@ -73,6 +77,7 @@ async function targetViolation(url: string, push: Push, command: string, judged:
   if (push.branches.some((branch) => branch.replace(/^refs\/heads\//, "") === facts.defaultBranch)) return `${facts.defaultBranch} は ${repo} の既定のブランチです。直接は push できません`;
   if (facts.visibility === "PRIVATE") return undefined;
   const open = judged.assumed(repo) ? "公開範囲を調べられないので public とみなします" : "public です";
+  if (judged.assumed(repo) && !push.plain) return `${repo} は ${open}。送る中身を確かめられるように、git push -u origin <ブランチ> の形で打ってください`;
   if (!isAlone(command)) return `${repo} は ${open}。push する内容を確認してから通すので、push だけを単独のコマンドで実行してください`;
   return exposedBy(push, repo, open, judged.references);
 }

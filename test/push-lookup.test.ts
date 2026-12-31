@@ -172,6 +172,24 @@ describe("実装の bot の push", () => {
   });
 
   test.each([
+    "git -C /w/x push origin",
+    "git -C /w/x push --all origin",
+    "git -C /w/x push --mirror origin",
+    "git -C /w/x push --tags origin fix",
+    "git -C /w/x push --follow-tags origin fix",
+  ])("両方失敗したら、送る中身を確かめきれない形は止める: %s", async (command) => {
+    const s = await remembered();
+    s.set({ ...down(), emails: "me@example.com" });
+    expect(await s.push(command)).toContain("git push -u origin <ブランチ> の形");
+  });
+
+  test("両方失敗しても、-u を付けたブランチの push は条件を満たせば通す", async () => {
+    const s = await remembered();
+    s.set(down());
+    expect(await s.push("git -C /w/x push -u origin fix")).toBeUndefined();
+  });
+
+  test.each([
     ["fork", { fork: true }, "fork"],
     ["移った repo", { name: "alice/renamed" }, "移っています"],
     ["main でない既定のブランチ", { branch: "fix" }, "既定のブランチです"],
