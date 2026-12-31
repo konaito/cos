@@ -70,6 +70,30 @@ describe("対応待ちの読み直し", () => {
     expect(attention.state().items.map((item) => item.key).filter((key) => key.endsWith("/made"))).toHaveLength(1);
   });
 
+  test("裏の確かめがまとめて終わっても、控えのファイルは1件ごとに書かない", async () => {
+    const root = temp();
+    const paths = Array.from({ length: 20 }, (_, n) => join(root, "demo.wt", `gone-${n}`));
+    const log = events(...paths.flatMap((path, n) => add(`w${n}`, path)));
+    const source: AttentionSource = {
+      conversations: () => [{ id: "c1", title: "会話1", running: false, replying: false }],
+      events: () => ({ events: log, damaged: false }),
+      isRunning: () => false,
+      waiting: () => 0,
+    };
+    const home = temp();
+    const attention = new Attention(home, source, { roots: [root], command: async () => ({ code: 1, stdout: "", stderr: "no" }) });
+    const write = spyOn(fs, "writeFileSync");
+    try {
+      attention.state();
+      await attention.settled();
+      expect(write.mock.calls.length).toBeLessThanOrEqual(2);
+    } finally {
+      write.mockRestore();
+    }
+    const saved = JSON.parse(fs.readFileSync(join(home, "attention.json"), "utf8"));
+    expect(Object.keys(saved.worktrees)).toHaveLength(paths.length);
+  });
+
   test("控えが変わらなければ、出来事を写し直さない", () => {
     const home = temp();
     mkdirSync(join(home, "conversations"), { recursive: true });
