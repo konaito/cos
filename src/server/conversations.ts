@@ -90,6 +90,25 @@ export class ConversationManager {
     return this.#store.log(id);
   }
 
+  #warming?: Promise<void>;
+
+  // 控えの初回の読み込みは、全部の会話で百MBを超える。続けて読むと、混んだ Mac では何十秒も配信が待たされるので、1会話ずつ手を離す。
+  warm(): Promise<void> {
+    return (this.#warming ??= (async () => {
+      for (const id of this.#store.ids()) {
+        await new Promise<void>((next) => setTimeout(next, 0));
+        try {
+          this.log(id);
+        } catch (error) {
+          console.error(`会話 ${id} の控えを読めない: ${String(error)}`);
+        }
+      }
+    })().catch((error: unknown) => {
+      this.#warming = undefined;
+      throw error;
+    }));
+  }
+
   create(): ConversationSummary {
     const now = new Date().toISOString();
     const record: ConversationRecord = {
@@ -298,6 +317,7 @@ export class ConversationManager {
   }
 
   async recover(): Promise<void> {
+    await this.warm();
     for (const { id } of this.list()) await this.open(id).catch((error) => console.error(`会話 ${id} を開けなかった: ${String(error)}`));
     await Promise.all(this.#releasing.splice(0));
   }

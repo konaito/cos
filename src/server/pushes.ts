@@ -4,7 +4,7 @@ import { publicLeak } from "./leaks.ts";
 import { NO_OWNER, pushableRepo } from "./owners.ts";
 import { judging, Unreadable } from "./pushlook.ts";
 import { reachesDefault, unverified } from "./pushrefs.ts";
-import type { RepoFacts, World } from "./world.ts";
+import type { Outgoing, RepoFacts, World } from "./world.ts";
 
 const GITHUB_URL = /^(?:https:\/\/(?:[^@/]+@)?github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i;
 
@@ -67,14 +67,19 @@ function pushesOf(command: string, cwd: string, home: string): Push[] | string {
   return pushes;
 }
 
+export async function outgoingViolation(repo: string, outgoing: Outgoing, world: World, open = "public です", upstream?: { dir: string; remote: string }): Promise<string | undefined> {
+  const exposed = outgoing.emails.find((email) => !/(^|@)(users\.)?noreply\.github\.com$|^noreply@github\.com$/i.test(email));
+  if (exposed && upstream) return `${repo} は ${open}。コミットの名義に ${exposed} が出ます。上流の他人のコミットなら、書き換えずに git -C ${upstream.dir} fetch ${upstream.remote} をしてから打ち直してください。自分のコミットなら、git -c user.email=${world.github.commitEmail} を付けて直してください（形を直す: 直してから、push だけを単独で打ち直す）`;
+  if (exposed) return `${repo} は ${open}。コミットの名義に ${exposed} が出ます。git -c user.email=${world.github.commitEmail} commit --amend --reset-author --no-edit で直してください（形を直す: 直してから、push だけを単独で打ち直す）`;
+  const leak = await publicLeak(outgoing.files, outgoing.text, world);
+  return leak ? `${repo} は ${open}。push するコミットを確認したところ、${leak}` : undefined;
+}
+
 async function exposedBy({ dir, remote, branches }: Push, repo: string, open: string, known: string[], world: World): Promise<string | undefined> {
   for (const branch of branches) {
     const outgoing = await world.outgoing(dir, remote, branch, known);
-    const exposed = outgoing.emails.find((email) => !/(^|@)(users\.)?noreply\.github\.com$|^noreply@github\.com$/i.test(email));
-    if (exposed && known.length > 0) return `${repo} は ${open}。コミットの名義に ${exposed} が出ます。上流の他人のコミットなら、書き換えずに git -C ${dir} fetch ${known[0]} をしてから打ち直してください。自分のコミットなら、git -c user.email=${world.github.commitEmail} を付けて直してください（形を直す: 直してから、push だけを単独で打ち直す）`;
-    if (exposed) return `${repo} は ${open}。コミットの名義に ${exposed} が出ます。git -c user.email=${world.github.commitEmail} commit --amend --reset-author --no-edit で直してください（形を直す: 直してから、push だけを単独で打ち直す）`;
-    const leak = await publicLeak(outgoing.files, outgoing.text, world);
-    if (leak) return `${repo} は ${open}。push するコミットを確認したところ、${leak}`;
+    const reason = await outgoingViolation(repo, outgoing, world, open, known[0] === undefined ? undefined : { dir, remote: known[0] });
+    if (reason) return reason;
   }
   return undefined;
 }

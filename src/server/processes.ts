@@ -2,6 +2,7 @@ import type { SpawnedProcess, SpawnOptions } from "@anthropic-ai/claude-agent-sd
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Session } from "./execguard/judge.ts";
 
 type Note = { startedAt: string; owner: number; ownerStartedAt: string };
 
@@ -25,13 +26,14 @@ function signalGroup(pid: number, signal: NodeJS.Signals): void {
 export class ClaudeProcesses {
   readonly #dir: string;
   readonly #live = new Set<number>();
+  readonly #sessions = new Map<number, Session>();
   readonly #me = startOf(process.pid) ?? "";
 
   constructor(home: string) {
     this.#dir = join(home, "claude-processes");
   }
 
-  spawn({ command, args, cwd, env, signal }: SpawnOptions, onStderr: (text: string) => void): SpawnedProcess {
+  spawn({ command, args, cwd, env, signal }: SpawnOptions, onStderr: (text: string) => void, session?: Session): SpawnedProcess {
     const child: ChildProcess = spawn(command, args, { cwd, env: env as NodeJS.ProcessEnv, signal, stdio: ["pipe", "pipe", "pipe"], detached: true });
     child.stderr!.on("data", (data) => onStderr(String(data)));
     const { pid } = child;
@@ -50,8 +52,10 @@ export class ClaudeProcesses {
         throw new Error(`claude の保存データを書けないので、始めません（${(error as { code?: string }).code ?? String(error)}）`);
       }
       this.#live.add(pid);
+      if (session) this.#sessions.set(pid, session);
       child.once("exit", () => {
         this.#live.delete(pid);
+        this.#sessions.delete(pid);
         // ここで投げると、サーバーごと落ちる。残った控えは、次に立てたときに捨てる。
         try {
           rmSync(file, { force: true });
@@ -61,6 +65,10 @@ export class ClaudeProcesses {
       });
     }
     return child as unknown as SpawnedProcess;
+  }
+
+  sessionOf(pid: number): Session | undefined {
+    return this.#sessions.get(pid);
   }
 
   // サーバーが終わるとき。控えは残し、止まり切らなかった分を次に立てたときに止める。

@@ -12,7 +12,7 @@ import { verifyWorktreeName, verifyWorktreeOf, workRoot } from "./workplace.ts";
 
 type Role = "implement" | "verify";
 
-const PROTECTED = /^(refs\/heads\/)?(main|master|develop|trunk|production|gh-pages|release.*)$/;
+export const PROTECTED = /^(refs\/heads\/)?(main|master|develop|trunk|production|gh-pages|release.*)$/;
 const GH_WRITES: Record<Role, ReadonlySet<string>> = {
   implement: new Set(["pr create", "pr edit", "pr comment", "issue create", "issue edit", "issue comment", "repo clone"]),
   verify: new Set(),

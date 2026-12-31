@@ -3,13 +3,14 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { approvalsDir } from "./approvals.ts";
 import { looseCommands, programOf } from "./commands.ts";
+import { guardDir } from "./execguard/install.ts";
 import { confineScript, INSTRUCTION_FILES, MEMORIES, modelChoiceFile, settingsBackupDir, settingsDraftPrefix, type Places } from "./guard.ts";
 import { realOrSelf } from "./paths.ts";
 import { projectsDir } from "./transcript.ts";
 import { updateDir } from "./updatefiles.ts";
 import { runningDir } from "./workplace.ts";
 
-const NAMES = "claude(\\.local)?\\.md|agents\\.md|\\.mcp\\.json|\\.claude";
+const NAMES = "claude(\\.local)?\\.md|agents\\.md|\\.mcp\\.json|\\.claude|execguard";
 const SANDBOX = "/usr/bin/sandbox-exec";
 export const CHECK = "cos-confine-check";
 
@@ -85,7 +86,7 @@ export function confineProfile({ agentsRoot, home, space, settingsFile }: Places
       // worktree の git は本体の .git に書く。検証の証拠は本体の artifacts に置く。
       except(under(root), under(git), under(join(root, "artifacts")), under(join(root, "node_modules"))),
     ].join(" ")})`,
-    `(deny file-write* ${[`(regex #"^${pattern(git)}/([iI][nN][dD][eE][xX]|[hH][eE][aA][dD]|[hH][oO][oO][kK][sS])([.]lock)?(/|$)")`, ...linkTargets(join(work, ".claude", "skills")).map((path) => under(path))].join(" ")})`,
+    `(deny file-write* ${[`(regex #"^${pattern(git)}/([iI][nN][dD][eE][xX]|[hH][eE][aA][dD]|[hH][oO][oO][kK][sS])([.]lock)?(/|$)")`, under(real(guardDir(home))), ...linkTargets(join(work, ".claude", "skills")).map((path) => under(path))].join(" ")})`,
     `(deny file-write-unlink ${kept.map((path) => `(literal ${quoted(path)})`).join(" ")})`,
   ].join("\n");
 }
@@ -108,6 +109,7 @@ export function keyProfile({ home }: Places): string {
     "(allow default)",
     `(allow process-exec (with no-sandbox) (literal "/bin/ps"))`,
     `(deny file-read-data file-write* file-link file-clone ${under(dir)})`,
+    `(deny file-write* ${under(realOrSelf(resolve(guardDir(home))))})`,
     `(deny file-write-unlink ${ancestors(dir).map((path) => `(literal ${quoted(path)})`).join(" ")})`,
   ].join("\n");
 }

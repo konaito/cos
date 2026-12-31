@@ -2,6 +2,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import type { Config, Github } from "./config.ts";
 import { countGh, limitNote } from "./ghlimit.ts";
+import { lines, outgoingOf, type Outgoing } from "./outgoing.ts";
 import { GH_TIMEOUT_MS as TIMEOUT_MS, isUnresolved, lookRepo, remember, viewedFacts, viewRepo, type Known, type Look } from "./repolookup.ts";
 
 export type Visibility = "PUBLIC" | "PRIVATE" | "INTERNAL" | "MISSING";
@@ -17,7 +18,7 @@ export type PrFacts = {
   checks: Check[];
   closes: { repo: string; number: number }[];
 };
-export type Outgoing = { emails: string[]; files: string[]; text: string };
+export type { Outgoing };
 export type Seed = { root: string; branch: string; commits: number; dirty: boolean; remotes: number; files: string[]; text: string };
 
 export type Thread = "issue" | "pr";
@@ -58,8 +59,6 @@ const outputWith = (exec: Exec) => async (cmd: string[]) => {
   if (code !== 0) throw await failed(exec, cmd.slice(0, 5).join(" "), err);
   return out;
 };
-
-const lines = (text: string) => text.split("\n").filter((line) => line !== "");
 
 type RollupItem = { name?: string; context?: string; status?: string; conclusion?: string; state?: string };
 
@@ -132,18 +131,7 @@ const worldWith = ({ github, projectsDir }: Settled, exec: Exec, output: (cmd: s
       return found ? [{ name: found[1]!, url: found[2]! }] : [];
     });
   },
-  outgoing: async (dir, remote, branch, known = []) => {
-    const published = [remote, ...known].map((name) => `--remotes=${name}`);
-    const log = (...args: string[]) => output(["git", "-C", dir, "log", "--no-ext-diff", "--no-textconv", ...args, branch, "--not", ...published, "--"]);
-    const [emails, files, messages, patch] = await Promise.all([
-      log("--format=%ae%n%ce"),
-      log("--format=", "--name-only", "--diff-filter=d", "--cc"),
-      log("--format=%an%n%B"),
-      log("--format=", "-p", "--cc", "--text"),
-    ]);
-    const added = lines(patch).filter((line) => /^ *\+/.test(line)).join("\n");
-    return { emails: [...new Set(lines(emails))], files: lines(files), text: `${branch}\n${messages}\n${added}` };
-  },
+  outgoing: (dir, remote, branch, known) => outgoingOf((args) => output(["git", "-C", dir, ...args]), remote, [branch], known),
   git: (dir, args) => exec(["git", "-C", dir, ...args], TIMEOUT_MS),
   seed: async (dir) => {
     const git = (...args: string[]) => output(["git", "-C", dir, ...args]);

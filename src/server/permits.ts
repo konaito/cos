@@ -9,12 +9,30 @@ type Entry = Permit & { key: string; answer?: (allow: boolean) => void };
 const MAX_PENDING = 50;
 // 押した後、bot が打ち直さないまま残った許可の期限。
 const GRANT_MS = 60 * 60_000;
+// 画面の許可で通った Bash が、確認役に届くまでの期限。
+const PASS_MS = 10 * 60_000;
 
 export class Permits {
   readonly #pending = new Map<string, Entry>();
   readonly #granted = new Map<string, number[]>();
 
+  // セッションごとの、確認役が1回ずつ使う券。
+  readonly #passes = new WeakMap<object, { kind: string; until: number }[]>();
+
   constructor(private readonly now: () => number = Date.now) {}
+
+  pass(session: object, kinds: string[]): void {
+    const until = this.now() + PASS_MS;
+    this.#passes.set(session, [...(this.#passes.get(session) ?? []), ...kinds.map((kind) => ({ kind, until }))]);
+  }
+
+  usePass(session: object, kind: string): boolean {
+    const passes = (this.#passes.get(session) ?? []).filter((pass) => pass.until > this.now());
+    const at = passes.findIndex((pass) => pass.kind === kind);
+    if (at >= 0) passes.splice(at, 1);
+    this.#passes.set(session, passes);
+    return at >= 0;
+  }
 
   list(): Permit[] {
     return [...this.#pending.values()].map(({ key: _key, answer: _answer, ...permit }) => ({ ...permit }));

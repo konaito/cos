@@ -1,4 +1,4 @@
-import type { BotDetail, BotSummary, JobSummary, LimitInfo, ServerState, UpdateState } from "../shared/protocol.ts";
+import type { BotDetail, BotSummary, JobSummary, LimitInfo, LogEvent, ServerState, UpdateState } from "../shared/protocol.ts";
 import type { Policy } from "./access.ts";
 import { callerCheck, testClients, type CallerCheck } from "./commandcaller.ts";
 import { clashes, lifeTurnsOf, memoryDirOf, readMemory, type AgentFile } from "./agents.ts";
@@ -27,6 +27,7 @@ export class App {
   private readonly suggester: ThreadSuggester;
   private limit?: LimitInfo & { profile: string };
   private loadedLastRun?: Set<string>;
+  private readonly read = new Map<string, { revision: number; events: LogEvent[] }>();
   version?: string;
   // コマンドを動かす要求の、呼び出し元の確かめ。
   readonly commandCaller: CallerCheck;
@@ -53,13 +54,23 @@ export class App {
         conversations: () => this.conversations.list(),
         events: (id) => {
           const log = this.conversations.log(id);
-          return { events: log.read(), revision: log.revision, damaged: log.damaged, damagedAt: this.conversations.damagedAt(id), unwrittenFrom: log.unwrittenFrom, savedAt: this.conversations.savedAt(id) };
+          return { events: this.eventsOf(id), revision: log.revision, damaged: log.damaged, damagedAt: this.conversations.damagedAt(id), unwrittenFrom: log.unwrittenFrom, savedAt: this.conversations.savedAt(id) };
         },
         isRunning: (id, jobId) => this.conversations.isRunning(id, jobId),
         waiting: () => floorOf(config).slots.state.waiting,
       },
       { roots: [config.projectsDir, `${config.agentsRoot}.wt`], owner: config.github.owner },
     );
+  }
+
+  // 対応待ちは数秒ごとに全部の会話を聞くので、控えが変わらない間は出来事を写し直さない。
+  private eventsOf(id: string): LogEvent[] {
+    const log = this.conversations.log(id);
+    const known = this.read.get(id);
+    if (known?.revision === log.revision) return known.events;
+    const events = log.read();
+    this.read.set(id, { revision: log.revision, events });
+    return events;
   }
 
   search(query: string, signal: AbortSignal): Promise<SearchResponse> {

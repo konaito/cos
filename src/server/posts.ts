@@ -55,6 +55,12 @@ async function upstreamTarget(verb: string, repo: string, flags: Post, world: Wo
   return facts;
 }
 
+// 実行の直前の確認役は、解けた後の引数を渡してくる。
+export async function upstreamPost(verb: string, repo: string, args: string[], world: World): Promise<RepoFacts | string> {
+  const flags = readFlags(args, POST_VALUES, POST_SWITCHES);
+  return typeof flags === "string" ? `gh ${verb} の指定を読めませんでした。${flags}（形を直す）` : upstreamTarget(verb, repo, flags, world);
+}
+
 export async function postViolation(command: string, cwd: string, world: World): Promise<string | undefined> {
   for (const [path = "", ...args] of looseCommands(command)) {
     if (programOf(path) !== "gh") continue;
