@@ -20,7 +20,6 @@ describe("更新の指示と状態は bot に触らせない", () => {
     "/r/scripts/update/cli.ts tick",
     "bash -c 'bun run updater approve abc1234'",
     "echo x > /tmp/cos-home/update/approval.json",
-    "cat ../update/state.json",
     "F=control.json; cat ../update/$F",
     "cd /tmp/cos-home; cd update && echo x > approval.json",
     "cd /tmp/cos-home && cd update; rm state.json",
@@ -46,7 +45,8 @@ describe("更新の指示と状態は bot に触らせない", () => {
 
   test("ファイルの道具も止める", async () => {
     expect(await denied("Write", { file_path: join(HOME, "update", "approval.json") })).toBe(true);
-    expect(await denied("Read", { file_path: "../update/state.json" })).toBe(true);
+    expect(await denied("Edit", { file_path: "../update/state.json" })).toBe(true);
+    expect(await denied("Read", { file_path: "../update/state.json" })).toBe(false);
     expect(await denied("Read", { file_path: "/r/scripts/update/cli.ts" })).toBe(false);
   });
 });
