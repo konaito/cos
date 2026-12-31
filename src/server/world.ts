@@ -4,7 +4,7 @@ import type { Config, Github } from "./config.ts";
 import { countGh, limitNote } from "./ghlimit.ts";
 
 export type Visibility = "PUBLIC" | "PRIVATE" | "INTERNAL" | "MISSING";
-export type RepoFacts = { nameWithOwner: string; visibility: Visibility; isFork: boolean; defaultBranch: string };
+export type RepoFacts = { nameWithOwner: string; visibility: Visibility; isFork: boolean; defaultBranch: string; parent?: string };
 type Check = { name: string; state: "passed" | "failed" | "pending" };
 export type PrFacts = {
   state: string;
@@ -26,11 +26,12 @@ export type World = {
   github: Github;
   projectsDir: string;
   view: (kind: Thread, repo: string, selector: string, fields: string[]) => Promise<Record<string, unknown>>;
-  authors: (kind: Thread, repo: string) => Promise<string[]>;
   repo: (repo: string) => Promise<RepoFacts | undefined>;
   pr: (repo: string, number: number) => Promise<PrFacts>;
   pushUrls: (dir: string, remote: string) => Promise<string[]>;
-  outgoing: (dir: string, remote: string, branch: string) => Promise<Outgoing>;
+  remotes?: (dir: string) => Promise<{ name: string; url: string }[]>;
+  // known は、push 先のほかに、もう公開されている分を持つ remote。
+  outgoing: (dir: string, remote: string, branch: string, known?: string[]) => Promise<Outgoing>;
   seed: (dir: string) => Promise<Seed>;
   exists: (path: string) => boolean;
   read: (path: string) => string;
@@ -76,21 +77,17 @@ const worldWith = ({ github, projectsDir }: Settled, exec: Exec, output: (cmd: s
   home: homedir(),
   view: async (kind, repo, selector, fields) =>
     JSON.parse(await output(["gh", kind, "view", selector, "-R", repo, "--json", [...new Set(fields)].join(",")])) as Record<string, unknown>,
-  authors: async (kind, repo) => {
-    const items = JSON.parse(await output(["gh", kind, "list", "-R", repo, "--state", "all", "--limit", "1000", "--json", "author"])) as { author: { login?: string } | null }[];
-    return [...new Set(items.map((item) => item.author?.login ?? ""))];
-  },
   exists: existsSync,
   read: (path) => readFileSync(path, "utf8"),
   repo: async (repo) => {
     countGh("hook の GraphQL");
-    const { out, err, code } = await exec(["gh", "repo", "view", repo, "--json", "nameWithOwner,visibility,isFork,defaultBranchRef"], TIMEOUT_MS);
+    const { out, err, code } = await exec(["gh", "repo", "view", repo, "--json", "nameWithOwner,visibility,isFork,defaultBranchRef,parent"], TIMEOUT_MS);
     if (code !== 0) {
       if (/Could not resolve to a Repository/i.test(err)) return undefined;
       throw await failed(exec, `gh repo view ${repo}`, err);
     }
-    const facts = JSON.parse(out) as { nameWithOwner: string; visibility: Visibility; isFork: boolean; defaultBranchRef: { name: string } | null };
-    return { nameWithOwner: facts.nameWithOwner, visibility: facts.visibility, isFork: facts.isFork, defaultBranch: facts.defaultBranchRef?.name || "main" };
+    const facts = JSON.parse(out) as { nameWithOwner: string; visibility: Visibility; isFork: boolean; defaultBranchRef: { name: string } | null; parent?: { name: string; owner: { login: string } } | null };
+    return { nameWithOwner: facts.nameWithOwner, visibility: facts.visibility, isFork: facts.isFork, defaultBranch: facts.defaultBranchRef?.name || "main", parent: facts.parent ? `${facts.parent.owner.login}/${facts.parent.name}` : undefined };
   },
   pr: async (repo, number) => {
     const fields = "state,isDraft,author,isCrossRepository,baseRefName,headRefOid,statusCheckRollup,closingIssuesReferences";
@@ -119,8 +116,17 @@ const worldWith = ({ github, projectsDir }: Settled, exec: Exec, output: (cmd: s
     const { out, code } = await exec(["git", "-C", dir, "remote", "get-url", "--push", "--all", remote], TIMEOUT_MS);
     return code === 0 ? lines(out) : [];
   },
-  outgoing: async (dir, remote, branch) => {
-    const log = (...args: string[]) => output(["git", "-C", dir, "log", "--no-ext-diff", "--no-textconv", ...args, branch, "--not", `--remotes=${remote}`, "--"]);
+  remotes: async (dir) => {
+    const { out, code } = await exec(["git", "-C", dir, "remote", "-v"], TIMEOUT_MS);
+    if (code !== 0) return [];
+    return lines(out).flatMap((line) => {
+      const found = /^(\S+)\t(\S+) \(fetch\)/.exec(line);
+      return found ? [{ name: found[1]!, url: found[2]! }] : [];
+    });
+  },
+  outgoing: async (dir, remote, branch, known = []) => {
+    const published = [remote, ...known].map((name) => `--remotes=${name}`);
+    const log = (...args: string[]) => output(["git", "-C", dir, "log", "--no-ext-diff", "--no-textconv", ...args, branch, "--not", ...published, "--"]);
     const [emails, files, messages, patch] = await Promise.all([
       log("--format=%ae%n%ce"),
       log("--format=", "--name-only", "--diff-filter=d", "--cc"),

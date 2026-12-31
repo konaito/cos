@@ -1,6 +1,7 @@
 import type { HookCallback } from "@anthropic-ai/claude-agent-sdk";
 import { join } from "node:path";
 import type { Policy } from "./access.ts";
+import { apiViolation } from "./apiwrites.ts";
 import type { Approvals } from "./approvals.ts";
 import { looseCommands, programOf } from "./commands.ts";
 import type { Github } from "./config.ts";
@@ -99,8 +100,10 @@ export function guardAuthority(policy: Policy, space: string, approvals: Approva
       let reason: string | undefined;
       if (triesMerge(command)) {
         reason = mergers(policy).includes(bot ?? "") ? await mergeViolation(command, approvals, world) : `マージするのは ${mergers(policy)[0] ?? "マネージャー"} だけです。${bot ?? "この bot"} はマージできません`;
-      } else if (policy.is(bot, "implement")) {
-        reason = await workerViolation(command, input.cwd, join(workRoot(space), bot!), world);
+      } else {
+        const implement = policy.is(bot, "implement");
+        reason = await apiViolation(command, input.cwd, implement, world);
+        if (implement) reason ??= await workerViolation(command, input.cwd, join(workRoot(space), bot!), world);
       }
       return reason ? refuseFixable(reason) : {};
     } catch (error) {

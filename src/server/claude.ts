@@ -23,7 +23,6 @@ import { readSettings } from "./settings.ts";
 import { guardSettings } from "./settingsguard.ts";
 import { guardTracker, serveClaims } from "./trackerguard.ts";
 import { denyUpdateAccess } from "./updateguard.ts";
-import { withholdOutsiders } from "./trust.ts";
 import { realWorld } from "./world.ts";
 
 type Who = {
@@ -104,7 +103,6 @@ export function sessionOptions(config: Config, launcher: string | undefined, { b
     { matcher: "Bash|Read|Write|Edit|NotebookEdit|Grep|Glob", hooks: [denyUpdateAccess(config.home)], onFailure: "block" },
     { matcher: "Bash", hooks: [asSession(denyPublicRepo(policy, config.github))], timeout: 120, onFailure: "block" },
     { matcher: "Bash", hooks: [asSession(guardAuthority(policy, config.space, approvals, world))], timeout: 120, onFailure: "block" },
-    { matcher: "Bash|WebFetch", hooks: [withholdOutsiders(world)], timeout: 120, onFailure: "block" },
   ];
   const fences: NonNullable<Options["hooks"]>["PreToolUse"] = [
     // 担当を取る CLI は gh を何回か呼ぶ。
