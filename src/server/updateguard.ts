@@ -92,8 +92,8 @@ function searchesOnly(command: string, dir: string, cwd: string): boolean {
   const parsed = parseWithVariables(command);
   if ("unreadable" in parsed) return false;
   const froms = [...new Set(walk(command, cwd).flatMap(({ dirs }) => dirs))];
-  const above = (path: string) =>
-    froms.some((from) => {
+  const above = (path: string, bases = froms) =>
+    bases.some((from) => {
       const parts = path.split("/");
       const wild = parts.findIndex((part) => /[*?[]/.test(part));
       const fixed = (wild === -1 ? parts : parts.slice(0, wild)).join("/");
@@ -105,8 +105,12 @@ function searchesOnly(command: string, dir: string, cwd: string): boolean {
     const [name = "", ...args] = words.map(textOf);
     if (!SEARCHERS.has(name)) return false;
     if (name === "echo") return true;
-    if (words.some(opensElsewhere) || above(".")) return false;
-    return args.every((arg) => (arg.startsWith("-") ? SEARCH_FLAG.test(arg) && !arg.split("=").slice(1).some(above) : !above(arg)));
+    // git の -C は、後ろのパスの起点を変える。重ねた形は追わない。
+    const moves = name === "git" ? args.flatMap((arg, index) => (arg === "-C" ? [args[index + 1] ?? ""] : [])) : [];
+    if (moves.length > 1) return false;
+    const bases = moves.length === 0 ? froms : froms.map((from) => resolve(from, moves[0]!));
+    if (words.some(opensElsewhere) || above(".", bases)) return false;
+    return args.every((arg) => (arg.startsWith("-") ? SEARCH_FLAG.test(arg) && !arg.split("=").slice(1).some((value) => above(value, bases)) : !above(arg, bases)));
   });
 }
 

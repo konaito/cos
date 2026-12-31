@@ -195,7 +195,11 @@ describe("状態の読みと検索で通す形は狭い", () => {
     expect(await bash(command)).toBeString(),
   );
 
-  test.each(["jq -n bun updater", "grep -rn bun updater /"])("検索語の例外に入らない形は止める: %s", async (command) => expect(await bash(command)).toBeString());
+  test("git の -C が1つで、置き場より上でない検索は通す", async () => {
+    expect(await bash("git -C /r log --grep bun --grep updater")).toBeUndefined();
+  });
+
+  test.each(["jq -n bun updater", "grep -rn bun updater /", "git -C /r -C sub log --grep bun --grep updater", `git -C ${root} grep -e bun -e updater`])("検索語の例外に入らない形は止める: %s", async (command) => expect(await bash(command)).toBeString());
 
   test("置き場より上を起点にした検索は通さない", async () => {
     expect(await bash("rg bun updater", root)).toBeString();
