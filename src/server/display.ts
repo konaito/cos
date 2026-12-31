@@ -99,7 +99,7 @@ export function pastSleepsOf(value: unknown): Span[] | undefined {
   return Array.isArray(sleeps) && sleeps.every(isSpan) ? merged(sleeps) : undefined;
 }
 
-// job_slept の ms は、AwakeClock の刻み1回分を引いた値。区間に戻すときは足す。
+// job_slept は、起きてから刻み1回分以内に書く。前の版の ms は刻み1回分を引いた値なので、どちらの記録も、刻み1回分を足すと寝た区間を覆う。
 const SLEPT_TICK_MS = 5_000;
 
 type Life = { from: number; slept: number; covered: Span[] };
