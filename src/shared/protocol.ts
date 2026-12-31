@@ -39,6 +39,12 @@ export const eventsPath = (conversationId: string, after: string) => `/api/conve
 // brief の流れで、過去の分の前と後に送る SSE の種類。
 export const REPLAY_STARTED = "replay";
 export const REPLAY_ENDED = "ready";
+// 接続が生きている知らせの SSE の種類。data は、次を送るまでの間隔（ミリ秒）。
+// SSE のコメント行は EventSource から見えないので、種類を付けて送る。古い画面は、知らない種類を読まない。
+export const PING = "ping";
+// 返事の途中までの本文の SSE の種類。記録に残らないので、つないだ時にサーバーが持っている全文を送る。data は Draft の配列。
+export const DRAFTS = "drafts";
+export type Draft = { jobId?: string; text: string };
 export const toolPath = (conversationId: string, toolId: string) => `/api/conversations/${conversationId}/tools/${encodeURIComponent(toolId)}`;
 
 // CoS に渡す1通の中身。

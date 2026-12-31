@@ -1,8 +1,8 @@
-import { REPLAY_ENDED, REPLAY_STARTED, type StreamEvent } from "../shared/protocol.ts";
+import { DRAFTS, PING, REPLAY_ENDED, REPLAY_STARTED, type StreamEvent } from "../shared/protocol.ts";
 import { briefEvent } from "./brief.ts";
 import type { EventLog } from "./events.ts";
 
-const HEARTBEAT_MS = 15_000;
+const HEARTBEAT_MS = 3000;
 
 // SSE の id は「番号:時刻」。控えが作り直されたり欠けたりすると、同じ番号が別の出来事を指すので、時刻でも確かめる。
 function resumeFrom(log: EventLog, cursor: string): number {
@@ -28,6 +28,8 @@ export function sse(log: EventLog, cursor: string, signal: AbortSignal, brief: b
       };
       // Bun は最初のチャンクまで応答のヘッダを送らないので、記録が空の会話でもすぐ1行書く
       write(": open\n\n");
+      const ping = () => write(`event: ${PING}\ndata: ${HEARTBEAT_MS}\n\n`);
+      ping();
       // 過去の分が何回に分かれて届いても、画面が途中を出さずに待てるよう、始まりと終わりを知らせる。
       if (brief) write(`event: ${REPLAY_STARTED}\ndata: {}\n\n`);
       // 始めから流すときは、画面が前に持っていた分を捨てさせる。
@@ -45,11 +47,13 @@ export function sse(log: EventLog, cursor: string, signal: AbortSignal, brief: b
         lastSeq = event.seq;
         send(event);
       }
+      const drafts = log.drafts();
+      if (drafts.length > 0) write(`event: ${DRAFTS}\ndata: ${JSON.stringify(drafts)}\n\n`);
       if (brief) write(`event: ${REPLAY_ENDED}\ndata: {}\n\n`);
       // 閉じた流れに書くと投げる。タイマーの中で投げると、サーバーごと落ちる。
       const heartbeat = setInterval(() => {
         try {
-          write(": keep-alive\n\n");
+          ping();
         } catch {
           cleanup();
         }
