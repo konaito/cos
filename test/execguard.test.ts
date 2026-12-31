@@ -256,6 +256,20 @@ describe("gh の語の読み方", () => {
     expect(ghWords(["some-extension"], aliases)).toBe("pass");
     expect(ghWords(["-R", "a/b", "issue", "new"], aliases)).toEqual(["issue", "create", "-R", "a/b"]);
   });
+
+  test("短いフラグのまとまりから宛先を読み切れない書き込みは止める", () => {
+    const run = (out: string) => () => ({ code: 0, out, err: "" });
+    const read = (...words: string[]) =>
+      ghFacts(words, { gh: run(""), git: run("origin\thttps://github.com/alice/closed.git (push)"), cwd: scratch, env: {}, home: scratch, stdin: () => "" }) as GhFacts & { opaque?: string };
+    for (const words of [["release", "create", "v1", "-zR", "alice/open"], ["label", "create", "x", "-zRalice/open"], ["issue", "comment", "1", "-zR", "alice/open"]]) {
+      expect(read(...words).opaque).toContain("短いフラグ");
+    }
+    for (const words of [["label", "create", "x", "-R", "alice/open"], ["label", "create", "x", "-Ralice/open"], ["issue", "comment", "1", "-R=alice/open", "-b", "b"], ["pr", "create", "-Ralice/open"]]) {
+      expect(read(...words)).toMatchObject({ repos: expect.arrayContaining(["alice/open"]) });
+      expect(read(...words).opaque).toBeUndefined();
+    }
+    expect(read("gist", "create", "-zR", "-").opaque).toBeUndefined();
+  });
 });
 
 describe("送る物の読み方", () => {
@@ -302,6 +316,13 @@ describe("送る物の読み方", () => {
     const tree = await sent("tree");
     expect(tree.files).toEqual(["blob.txt"]);
     expect(tree.text).toContain("blob-word");
+  });
+
+  test("名前で送る注記つきタグの文も、public の検査に掛ける", async () => {
+    must("tag", "-a", "noted", "-m", "alice/closed#3");
+    const facts = push("alice/open", [ref("refs/tags/noted", "refs/tags/noted")], ["push", "origin", "noted"]) as Extract<Facts, { tool: "git" }>;
+    const outgoing = { "https://github.com/alice/open.git": await sent("noted") };
+    expect(reason(await judge({ ...facts, outgoing }, call("implementer"), rules()))).toContain("private");
   });
 
   test("宛先で消えたブランチのコミットは、手元の追跡 ref に残っていても読む", async () => {

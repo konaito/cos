@@ -76,6 +76,23 @@ describe("実装する bot の Bash", () => {
     "bun run build 2>&1 | tail -5",
   ];
   for (const command of allowed) test(`通す: ${command}`, () => expect(devViolation(command, "implement")).toBeUndefined());
+
+  for (const tail of ["2>&1", "2>&1 | tail -3", ">/dev/null 2>&1", ">&2"]) {
+    test(`出力のまとめ先は、ブランチの名前に数えない: ${tail}`, () => {
+      expect(devViolation(`git -C ${W} push -u origin 12-fix ${tail}`, "implement")).toBeUndefined();
+      expect(devViolation(`git -C ${W} push origin main ${tail}`, "implement")).toContain("直接 push しないで");
+    });
+  }
+
+  test("出力のまとめ先の後ろの語も、送るブランチとして読む", () => {
+    expect(devViolation(`git -C ${W} push origin 2>&1 main`, "implement")).toContain("直接 push しないで");
+  });
+
+  test("ファイルへの出力を付けた push は、リダイレクトだと伝えて断る", () => {
+    const reason = devViolation(`git -C ${W} push -u origin 12-fix > push.log`, "implement");
+    expect(reason).toContain("リダイレクト");
+    expect(reason).not.toContain("から読み取れません");
+  });
 });
 
 describe("検証の台本を全部流す指定", () => {

@@ -257,12 +257,14 @@ const GH_FLAGS: Record<string, string> = {
 // sure でない語は、直前の分からないフラグの値かもしれない。
 type Word = { value: string; sure: boolean };
 
-function readGhArgs(words: string[], table: string): { named: Word[]; positional: Word[] } {
+// tangled は、表に無い短いフラグの後ろに R が続き、宛先の指定かもしれないこと。
+function readGhArgs(words: string[], table: string): { named: Word[]; positional: Word[]; tangled: boolean } {
   const takesValue = new Map<string, boolean>();
   for (const flag of `-R= --repo= --help ${table}`.split(" ")) takesValue.set(flag.replace(/=$/, ""), flag.endsWith("="));
   const named: Word[] = [];
   const positional: Word[] = [];
   let unsure = false;
+  let tangled = false;
   for (let i = 0; i < words.length; i++) {
     const word = words[i]!;
     const sure = !unsure;
@@ -288,13 +290,15 @@ function readGhArgs(words: string[], table: string): { named: Word[]; positional
       if (last + 1 < word.length) value = word.slice(last + 1).replace(/^=/, "");
     }
     const takes = takesValue.get(name);
-    if (takes === undefined) unsure = !/^(--[^=]+|-[^-])=/.test(word);
-    else if (takes) {
+    if (takes === undefined) {
+      unsure = !/^(--[^=]+|-[^-])=/.test(word);
+      tangled ||= /^-[^-=][^=]*R/.test(word);
+    } else if (takes) {
       value ??= words[++i];
       if ((name === "-R" || name === "--repo") && value !== undefined) named.push({ value, sure });
     }
   }
-  return { named, positional };
+  return { named, positional, tangled };
 }
 
 // 対象の位置の語が指すリポジトリ。ほかのグループの位置の引数は、番号、名前、ファイル、本文。
@@ -315,6 +319,8 @@ function reposOf(words: string[], { git, env }: GhContext): string[] | { opaque:
   const api = group === "api";
   const args = readGhArgs(words.slice(api ? 1 : 2), GH_FLAGS[api ? "api" : `${group} ${verb}`] ?? "");
   const fallback = () => (env.GH_REPO ? [env.GH_REPO] : lines(git(["remote", "-v"]).out).flatMap((line) => GITHUB_PATH.exec(line.split(/\s+/)[1] ?? "")?.[1] ?? []));
+  // gist の宛先はリポジトリではない。
+  if (args.tangled && group !== "gist") return { opaque: "短いフラグのまとまりから書き込み先を読めません。短いフラグはまとめず、値も離して書いてください（形を直す: -R <owner/repo> を分けて書く）" };
   const named = args.named.map(({ value }) => value);
   if (api) {
     const endpoint = args.positional[0]?.value ?? "";

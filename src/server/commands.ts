@@ -7,6 +7,8 @@ export const programOf = (path: string) => path.split("/").at(-1)!;
 const REDIRECTS = [/^2>&1(?=$|[\s;|&])/, /^[12]?>\s?\/dev\/null(?=$|[\s;|&])/];
 // 読むだけの判定だけが読む形。どれもファイルを作らない。
 const READ_REDIRECTS = [...REDIRECTS, /^1?>&2(?=$|[\s;|&])/, /^(&|[12])?>>?\s?\/dev\/null(?=$|[\s;|&])/, /^0?<\s?\/dev\/null(?=$|[\s;|&])/];
+// 出力をまとめる指定と捨てる指定は、コマンドの引数にならない。空白の後ろの分だけを外すので、ref の名前は変わらない。
+export const withoutMergedOutput = (command: string) => command.replace(/(?<=\s)(?:\d?>&\d|[&\d]?>>?\s?\/dev\/null)(?=$|[\s;|&)'"])/g, "");
 const OPERATORS = ["&&", "||", ";", "|", "\n"];
 
 export type Part = { text: string; quoted: boolean } | { variable: string; quoted: boolean };
