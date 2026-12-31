@@ -6,7 +6,7 @@ import { lines, outgoingOf, type Outgoing } from "./outgoing.ts";
 import { GH_TIMEOUT_MS as TIMEOUT_MS, isUnresolved, lookRepo, remember, viewedFacts, viewRepo, type Known, type Look } from "./repolookup.ts";
 
 export type Visibility = "PUBLIC" | "PRIVATE" | "INTERNAL" | "MISSING";
-export type RepoFacts = { nameWithOwner: string; visibility: Visibility; isFork: boolean; defaultBranch: string };
+export type RepoFacts = { nameWithOwner: string; visibility: Visibility; isFork: boolean; defaultBranch: string; parent?: string };
 type Check = { name: string; state: "passed" | "failed" | "pending" };
 export type PrFacts = {
   state: string;
@@ -34,7 +34,8 @@ export type World = {
   look: (repo: string) => Promise<Look>;
   pr: (repo: string, number: number) => Promise<PrFacts>;
   pushUrls: (dir: string, remote: string) => Promise<string[]>;
-  outgoing: (dir: string, remote: string, branch: string) => Promise<Outgoing>;
+  remotes?: (dir: string) => Promise<{ name: string; url: string }[]>;
+  outgoing: (dir: string, remote: string, branch: string, known?: string[]) => Promise<Outgoing>;
   // 手元の設定と ref を読むだけの git に使う。
   git: (dir: string, args: string[]) => Promise<{ out: string; code: number }>;
   seed: (dir: string) => Promise<Seed>;
@@ -122,7 +123,15 @@ const worldWith = ({ github, projectsDir }: Settled, exec: Exec, output: (cmd: s
     const { out, code } = await exec(["git", "-C", dir, "remote", "get-url", "--push", "--all", remote], TIMEOUT_MS);
     return code === 0 ? lines(out) : [];
   },
-  outgoing: (dir, remote, branch) => outgoingOf((args) => output(["git", "-C", dir, ...args]), remote, [branch]),
+  remotes: async (dir) => {
+    const { out, code } = await exec(["git", "-C", dir, "remote", "-v"], TIMEOUT_MS);
+    if (code !== 0) return [];
+    return lines(out).flatMap((line) => {
+      const found = /^(\S+)\t(\S+) \(fetch\)/.exec(line);
+      return found ? [{ name: found[1]!, url: found[2]! }] : [];
+    });
+  },
+  outgoing: (dir, remote, branch, known) => outgoingOf((args) => output(["git", "-C", dir, ...args]), remote, [branch], known),
   git: (dir, args) => exec(["git", "-C", dir, ...args], TIMEOUT_MS),
   seed: async (dir) => {
     const git = (...args: string[]) => output(["git", "-C", dir, ...args]);

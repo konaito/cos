@@ -41,7 +41,7 @@ if ("failed" in collected) {
   process.exit(collected.failed.code);
 }
 
-type Answer = { allow?: boolean; deny?: string; outgoing?: boolean };
+type Answer = { allow?: boolean; deny?: string; outgoing?: boolean; parents?: Record<string, string> };
 
 async function ask(facts: unknown): Promise<Answer> {
   try {
@@ -57,7 +57,7 @@ async function ask(facts: unknown): Promise<Answer> {
 
 let answer = await ask(collected);
 if (answer.outgoing && collected.tool === "git") {
-  const outgoing = await collectOutgoing(args, collected.destinations, git, outgoingOf).catch((error) => stop(`push するコミットを読めないので、実行していません（${String(error).slice(0, 200)}）`));
+  const outgoing = await collectOutgoing(args, collected.destinations, git, outgoingOf, answer.parents).catch((error) => stop(`push するコミットを読めないので、実行していません（${String(error).slice(0, 200)}）`));
   answer = await ask({ ...collected, outgoing });
 }
 if (answer.allow === true) process.exit(0);

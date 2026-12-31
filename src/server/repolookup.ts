@@ -8,30 +8,30 @@ type Exec = typeof run;
 export const GH_TIMEOUT_MS = 25_000;
 
 // 公開範囲は、後で使わないように持たない。
-export type KnownRepo = Pick<RepoFacts, "nameWithOwner" | "isFork" | "defaultBranch">;
+export type KnownRepo = Pick<RepoFacts, "nameWithOwner" | "isFork" | "defaultBranch" | "parent">;
 export type Known = Map<string, KnownRepo>;
 
 export type Look = { facts: RepoFacts | undefined; byRest?: true } | { explain: () => Promise<string>; last?: KnownRepo };
 
 export function remember(known: Known, repo: string, facts: RepoFacts | undefined): void {
   const key = repo.toLowerCase();
-  if (facts) known.set(key, { nameWithOwner: facts.nameWithOwner, isFork: facts.isFork, defaultBranch: facts.defaultBranch });
+  if (facts) known.set(key, { nameWithOwner: facts.nameWithOwner, isFork: facts.isFork, defaultBranch: facts.defaultBranch, parent: facts.parent });
   else known.delete(key);
 }
 
 export function viewRepo(exec: Exec, repo: string) {
   countGh("hook の GraphQL");
-  return exec(["gh", "repo", "view", repo, "--json", "nameWithOwner,visibility,isFork,defaultBranchRef"], GH_TIMEOUT_MS);
+  return exec(["gh", "repo", "view", repo, "--json", "nameWithOwner,visibility,isFork,defaultBranchRef,parent"], GH_TIMEOUT_MS);
 }
 
 export function viewedFacts(out: string): RepoFacts {
-  const facts = JSON.parse(out) as { nameWithOwner: string; visibility: Visibility; isFork: boolean; defaultBranchRef: { name: string } | null };
-  return { nameWithOwner: facts.nameWithOwner, visibility: facts.visibility, isFork: facts.isFork, defaultBranch: facts.defaultBranchRef?.name || "main" };
+  const facts = JSON.parse(out) as { nameWithOwner: string; visibility: Visibility; isFork: boolean; defaultBranchRef: { name: string } | null; parent?: { name: string; owner: { login: string } } | null };
+  return { nameWithOwner: facts.nameWithOwner, visibility: facts.visibility, isFork: facts.isFork, defaultBranch: facts.defaultBranchRef?.name || "main", parent: facts.parent ? `${facts.parent.owner.login}/${facts.parent.name}` : undefined };
 }
 
 export const isUnresolved = (err: string) => /Could not resolve to a Repository/i.test(err);
 
-const RestRepo = z.object({ full_name: z.string(), visibility: z.enum(["public", "private", "internal"]), fork: z.boolean(), default_branch: z.string().min(1) });
+const RestRepo = z.object({ full_name: z.string(), visibility: z.enum(["public", "private", "internal"]), fork: z.boolean(), default_branch: z.string().min(1), parent: z.object({ full_name: z.string() }).optional() });
 
 type Failure = { failure: string; resetAt?: number };
 
@@ -59,7 +59,7 @@ async function byRest(exec: Exec, repo: string): Promise<{ facts: RepoFacts } | 
     const { out, err, code } = await exec(["gh", "api", "-i", `repos/${repo}`], GH_TIMEOUT_MS);
     if (code !== 0) return { failure: err, resetAt: restResetAt(out) };
     const found = RestRepo.parse(JSON.parse(out.slice(/\r?\n\r?\n/.exec(out)?.index ?? 0)));
-    return { facts: { nameWithOwner: found.full_name, visibility: found.visibility.toUpperCase() as Visibility, isFork: found.fork, defaultBranch: found.default_branch } };
+    return { facts: { nameWithOwner: found.full_name, visibility: found.visibility.toUpperCase() as Visibility, isFork: found.fork, defaultBranch: found.default_branch, parent: found.parent?.full_name } };
   } catch (error) {
     return { failure: String(error) };
   }

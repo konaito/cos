@@ -217,7 +217,7 @@ const IN_LOOP: ReadonlySet<string> = new Set(["gh", "git", "echo", "jq", "grep",
 const EXPANSION_LIMIT = 200;
 
 type Unrolled = { words: string[]; inLoop: boolean };
-type Run = { variables: Map<string, string>; commands: Unrolled[]; expanded: boolean; steps: number };
+type Run = { variables: Map<string, string>; commands: Unrolled[]; steps: number };
 type Expanded = { value: string } | { reason: string };
 
 const plain = (word: Word | undefined) => {
@@ -239,7 +239,6 @@ function expand(word: Word, run: Run, joins = false): Expanded {
     if (!joins && parts.length > 1) return { reason: `$${part.variable} はほかの文字とつなげず、1つの引数にしてください（echo では使えます）（形を直す）` };
     const found = run.variables.get(part.variable);
     if (found === undefined) return { reason: `$${part.variable} の値が、同じ文の中で決まりません（形を直す）` };
-    run.expanded = true;
     value += found;
   }
   return { value };
@@ -276,7 +275,6 @@ function unrollLoop(clauses: Clause[], start: number, end: number, run: Run): st
   const last = clauses[end]!;
   if (plain(inWord) !== "in" || items.length === 0 || plain(first.words[0]) !== "do" || !separated(first) || !separated(last) || last.words.length !== 1) return "for は for n in 1 2; do …; done の形だけ読み取れます（形を直す）";
   if (!assignable(name)) return `for の変数名 ${name} は使えません（小文字の名前にしてください）（形を直す）`;
-  run.expanded = true;
   const body = [{ words: first.words.slice(1), before: first.before }, ...clauses.slice(start + 2, end)].filter((clause) => clause.words.length > 0);
   for (const item of items) {
     if (++run.steps > EXPANSION_LIMIT) return "繰り返しが多すぎて確認できません（形を直す）";
@@ -312,7 +310,6 @@ function unrollClauses(clauses: Clause[], run: Run, inLoop: boolean): string | u
         const expanded = number(value, run);
         if ("reason" in expanded) return expanded.reason;
         run.variables.set(name, expanded.value);
-        run.expanded = true;
       }
       continue;
     }
@@ -331,20 +328,9 @@ function unrollClauses(clauses: Clause[], run: Run, inLoop: boolean): string | u
 function unroll(command: string): Run | { reason: string } {
   const parsed = parseWithVariables(command);
   if ("unreadable" in parsed) return { reason: `${parsed.unreadable}があり、読むだけのコマンドだと確認できません` };
-  const run: Run = { variables: new Map(), commands: [], expanded: false, steps: 0 };
+  const run: Run = { variables: new Map(), commands: [], steps: 0 };
   const reason = unrollClauses(parsed.clauses, run, false);
   return reason ? { reason } : run;
-}
-
-const quote = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`;
-
-// 変数か for を使う文を、開いた後の文にする。開けない文と、使わない文は undefined。
-// exact は、開いた値のとおりに動くと言えること。言えないときは、開く前の文も調べる。
-// read、eval、export などは変数を書き換えるので、全部が読むコマンドの一覧にある形のときだけ言える。
-export function unrolledCommand(command: string): { text: string; exact: boolean } | undefined {
-  const result = unroll(command);
-  if ("reason" in result || !result.expanded) return undefined;
-  return { text: result.commands.map(({ words }) => words.map(quote).join(" ")).join("\n"), exact: result.commands.every(({ words }) => segmentViolation(words) === undefined) };
 }
 
 export function writeViolation(command: string, extras: Extras = {}): string | undefined {

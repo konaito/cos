@@ -73,6 +73,69 @@ const gh = (words: string[], repos: string[] = ["alice/open"], files: { name: st
 const reason = (verdict: Verdict) => ("deny" in verdict ? verdict.deny : undefined);
 const SECRET = `ghp_${"x".repeat(36)}`;
 
+describe("確認役の、上流への貢献の判断", () => {
+  const facts = (nameWithOwner: string, more: object = {}) => ({ nameWithOwner, visibility: "PUBLIC" as const, isFork: false, defaultBranch: "main", ...more });
+  const repos: Record<string, ReturnType<typeof facts>> = {
+    "up/lib": facts("up/lib"),
+    "up/secret": { ...facts("up/secret"), visibility: "PRIVATE" as never },
+    "alice/lib": facts("alice/lib", { isFork: true, parent: "up/lib" }),
+    "alice/orphan": facts("alice/orphan", { isFork: true, parent: "up/secret" }),
+  };
+  const upstream = rules({
+    world: world({
+      repo: async (repo) => repos[repo],
+      look: async (repo) => ({ facts: repos[repo] }),
+      view: async (_kind, _repo, number) => ({ author: { login: number === "3" ? "alice" : "mallory" } }),
+    }),
+  });
+  const posted = (...words: string[]) => judge(gh(words, ["up/lib"]), call("implementer"), upstream);
+
+  test("上流への PR とコメントは通し、ほかの書き込みは止める", async () => {
+    expect(await posted("pr", "create", "-R", "up/lib", "--head", "alice:12-fix", "--title", "t", "--body", "b")).toEqual({ allow: true });
+    expect(await posted("pr", "comment", "3", "-R", "up/lib", "--body", "b")).toEqual({ allow: true });
+    expect(await posted("issue", "comment", "5", "-R", "up/lib", "--body", "b")).toEqual({ allow: true });
+    expect(await posted("pr", "edit", "3", "-R", "up/lib", "--title", "t")).toEqual({ allow: true });
+    expect(reason(await posted("pr", "edit", "4", "-R", "up/lib", "--title", "t"))).toContain("PR ではありません");
+    expect(reason(await posted("issue", "create", "-R", "up/lib", "--title", "t", "--body", "b"))).toContain("コメントだけ");
+    expect(reason(await posted("pr", "create", "-R", "up/lib", "--head", "mallory:x", "--title", "t", "--body", "b"))).toContain("--head alice:");
+    expect(reason(await posted("pr", "comment", "3", "-R", "up/lib", "--body", SECRET))).toContain("鍵の形");
+    expect(reason(await judge(gh(["pr", "comment", "3", "-R", "up/secret", "--body", "b"], ["up/secret"]), call("implementer"), upstream))).toContain("public ではない");
+  });
+
+  test("fork への push は、親を知らせて送る中身を確かめてから通す", async () => {
+    const sent = push("alice/lib");
+    expect(await judge(sent, call("implementer"), upstream)).toEqual({ outgoing: true, parents: { "https://github.com/alice/lib.git": "up/lib" } });
+    const checked = { ...sent, outgoing: { "https://github.com/alice/lib.git": { emails: [NOREPLY], files: [], text: "fix" } } } as Facts;
+    expect(await judge(checked, call("implementer"), upstream)).toEqual({ allow: true });
+  });
+
+  test("fork でも、既定のブランチ、削除、強制、確かめられない親は止める", async () => {
+    expect(reason(await judge(push("alice/lib", [ref("refs/heads/main")]), call("implementer"), upstream))).toContain("既定のブランチ");
+    expect(reason(await judge(push("alice/lib", [ref("refs/heads/work", "", "-")]), call("implementer"), upstream))).toContain("fork");
+    expect(reason(await judge(push("alice/lib", [ref("refs/tags/v1", "refs/tags/v1")]), call("implementer"), upstream))).toContain("fork");
+    expect(reason(await judge(push("alice/lib", [ref("refs/heads/work", "refs/heads/work", "+")]), call("implementer"), upstream))).toContain("強制 push");
+    expect(reason(await judge(push("alice/orphan"), call("implementer"), upstream))).toContain("確かめられない fork");
+    expect(reason(await judge(push("up/lib"), call("implementer"), upstream))).toContain("alice のリポジトリではありません");
+  });
+
+  test("送るコミットからは、親を指す remote の分だけを除く", async () => {
+    const answers: Record<string, string> = {
+      remote: "origin\nupstream\nother",
+      "remote get-url --push --all origin": "https://github.com/alice/lib.git",
+      "remote get-url --push --all upstream": "https://github.com/up/lib.git",
+      "remote get-url --push --all other": "https://github.com/alice/closed.git",
+      "remote get-url --all origin": "https://github.com/alice/lib.git",
+      "remote get-url --all upstream": "ssh://github.com/up/lib.git",
+      "remote get-url --all other": "https://github.com/alice/closed.git",
+    };
+    const git: Run = (args) => ({ code: 0, out: answers[args.join(" ")] ?? "", err: "" });
+    const seen: string[][] = [];
+    const url = "https://github.com/alice/lib.git";
+    await collectOutgoing(["push", "origin", "work"], [{ url, refs: [ref("refs/heads/work")] }], git, async (_git, remote, _branches, known) => (seen.push([remote, ...(known ?? [])]), { emails: [], files: [], text: "" }), { [url]: "up/lib" });
+    expect(seen).toEqual([["origin", "upstream"]]);
+  });
+});
+
 describe("確認役の push の判断", () => {
   test("public と本体のリポジトリへは、実装の役でなければ送れない", async () => {
     for (const repo of ["alice/open", "alice/cos-app", "alice/unknown"]) {
@@ -167,10 +230,10 @@ describe("確認役の gh の書き込みの判断", () => {
     expect(reason(await judge(gh(["api", "-X", "PUT", "repos/alice/open/contents/a"]), call("progress"), rules()))).toContain("中身を確かめられません");
   });
 
-  test("実装の役は、issue と PR の文だけを調べ、持ち主のリポジトリだけに書ける", async () => {
+  test("実装の役は、issue と PR の文だけを調べ、ほかの人のリポジトリに issue は作れない", async () => {
     expect(await judge(gh(["issue", "comment", "1", "-F", "-"], ["alice/open"], [{ name: "-", text: "ok" }]), call("implementer"), rules())).toEqual({ allow: true });
     expect(reason(await judge(gh(["issue", "comment", "1", "-F", "-"], ["alice/open"], [{ name: "-", text: SECRET }]), call("implementer"), rules()))).toContain("鍵の形");
-    expect(reason(await judge(gh(["issue", "comment", "1", "-b", "b"], ["other/open"]), call("implementer"), rules()))).toContain("alice のリポジトリではありません");
+    expect(reason(await judge(gh(["issue", "create", "-t", "t", "-b", "b"], ["other/open"]), call("implementer"), rules()))).toContain("alice のリポジトリではありません");
     expect(await judge(gh(["release", "create", "v1", "--notes", SECRET]), call("implementer"), rules())).toEqual({ allow: true });
   });
 

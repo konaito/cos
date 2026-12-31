@@ -95,7 +95,8 @@ export async function collectOutgoing(
   args: string[],
   destinations: Destination[],
   git: Run,
-  outgoing: (git: (args: string[]) => Promise<string>, remote: string, branches: string[]) => Promise<Outgoing>,
+  outgoing: (git: (args: string[]) => Promise<string>, remote: string, branches: string[], known: string[]) => Promise<Outgoing>,
+  parents: Record<string, string> = {},
 ): Promise<Record<string, Outgoing>> {
   const globals = args.slice(0, globalsEnd(args));
   const read = async (more: string[]) => {
@@ -107,11 +108,14 @@ export async function collectOutgoing(
   const found: Record<string, Outgoing> = {};
   for (const { url, refs } of destinations) {
     let name: string | undefined;
+    const known: string[] = [];
+    const parent = parents[url]?.toLowerCase();
     for (const remote of remotes) {
+      if (parent && lines(await read(["remote", "get-url", "--all", remote])).some((other) => repoOfDestination(other)?.toLowerCase() === parent)) known.push(remote);
       if (lines(await read(["remote", "get-url", "--push", "--all", remote])).some((other) => withoutUser(other) === withoutUser(url))) name ??= remote;
     }
     const sources = refs.filter((ref) => ref.src !== "" && ref.flag !== "=").map((ref) => ref.src);
-    if (name && sources.length > 0) found[url] = await outgoing(read, name, sources);
+    if (name && sources.length > 0) found[url] = await outgoing(read, name, sources, known);
   }
   return found;
 }

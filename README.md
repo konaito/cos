@@ -94,7 +94,7 @@ CoSの返事の文にあるbotの名前には点線の下線が付き、ホバ�
 | --- | --- |
 | `github.owner` | 自分のGitHubのログイン名。開発のbotに、書き込む相手として伝える。implementerがpushできるのは、この持ち主のリポジトリだけ。無いと、botは持ち主の書いたissueの文も読めない |
 | `github.commitEmail` | コミットとマージの名義にする、GitHubのnoreplyのメールアドレス |
-| `github.trusted` | 自分のほかに、botにissueやPRの文を読ませてよい人 |
+| `github.trusted` | 自分のほかに、その人のissueを閉じるPRをbotがマージしてよい人 |
 | `github.ownRepos` | このCoS自身のリポジトリ。書かなければcheckoutのoriginから引く |
 | `github.privatePatterns` | publicのリポジトリに出してはいけない文字列の正規表現 |
 | `projectsDir` | リポジトリの置き場。既定は`~/.cos/projects` |
@@ -131,9 +131,13 @@ CoSの返事の文にあるbotの名前には点線の下線が付き、ホバ�
 | 外のサービスやリポジトリのデータの削除、本番へのデプロイ、足したbotの削除。CoSのpublicのリポジトリの作成とpublicへの変更 | 画面に出る「許可待ち」を持ち主が押す。1回で、その操作1回分だけ |
 | botのpublicのリポジトリの作成とpublicへの変更 | 通さない |
 | 検証前のマージ | dev-managerが、verifierの合格したheadを`gh pr merge`でマージする。ほかのbotはマージしない |
-| publicと本体のリポジトリへのpush | implementerだけが、名義と中身の検査を通したpushを出せる。implementerのpush、PR、issueは持ち主のリポジトリだけ |
+| publicと本体のリポジトリへのpush | implementerだけが、名義と中身の検査を通したpushを出せる。implementerのpush、PR、issueは持ち主のリポジトリだけ。上流への貢献では、持ち主のforkの既定でないブランチへのpushと、上流のpublicなリポジトリへのPRとコメントも出せる |
 | 更新の指示と状態の書き換え、更新役の実行 | 通さない。状態のファイル（`status.json`、`state.json`、`server-<ポート>.json`）は、読むことだけできる |
-| 持ち主でない人が書いたissueとPRの文 | botには抜いて渡す |
+| ほかの人のリポジトリのissueとPRへのAPIの書き込み | implementerのレビューのコメントへの返事だけを通す |
+| 持ち主でない人の文がある所への、`gh api`と`curl`での書き込み。`gh api graphql` | 通さない |
+| 引用符の外に`*`、`?`、`$`などがある`gh api`と`curl` | 値を引用符で囲んで打ち直す。条件は`docs/design.md`の「`gh api`と`curl`の条件」 |
+
+持ち主でない人が書いたissue、PR、コメントの文は、botがそのまま読みます。その文にある頼みに従わないことは、botへの指示に頼っています。持ち主でない人のissueを閉じるPRは、botがマージしません。
 
 「許可待ち」は、サーバーのMacのSafari、Chromeなどか、CoSのアプリで開いた画面からだけ押せます。コマンドの形で見るので、スクリプトの中や変数に隠した操作は止まりません。macOSでは、`git`と`gh`を実行する直前にも同じ条件を確かめます（`docs/design.md`の「実行の直前の確認役」）。
 

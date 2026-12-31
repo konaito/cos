@@ -227,3 +227,90 @@ export function withoutTextHeredocs(command: string): string {
   }
   return kept.join("\n");
 }
+
+// 引用符の外で、シェルが語を作り変えない文字と区切り。
+const AS_WRITTEN = /^[A-Za-z0-9 \t\n_.,:/=@%+\-;|&<>]$/;
+// 二重引用符の中で、語の数が増えず、コマンドも動かない $ の形。
+const QUOTED_DOLLAR = /^\$(?:\{[A-Za-z_]\w*\}|[A-Za-z_]\w*(?![\w[])|\?|(?![\w{([@*=^~#+!$-]))/;
+
+// globs は、引用符の外の * ? [ と波括弧の展開。rewritable は、ほかの理由も含めて、書いたとおりの引数にならないかもしれないこと。
+export function shellShape(command: string): { globs: boolean; rewritable: boolean; words: string[] } {
+  const words: string[] = [];
+  let globs = false;
+  let rewritable = false;
+  let word: string | undefined;
+  let program: string | undefined;
+  let heredocs: { end: string; tabs: boolean }[] = [];
+  const add = (text: string) => (word = (word ?? "") + text);
+  // 引用した < と > で始まる語は、判定がリダイレクトと取り違える。
+  const addQuoted = (text: string) => {
+    const before = word ?? "";
+    if (/^(\d*|&)$/.test(before) && /^(\d*|&)[<>]/.test(before + text)) rewritable = true;
+    add(text);
+  };
+  const endWord = () => {
+    if (word === undefined) return;
+    program ??= programOf(word);
+    words.push(word);
+    word = undefined;
+  };
+  for (let i = 0; i < command.length; i++) {
+    const char = command[i]!;
+    const rest = command.slice(i);
+    if (char === "'") {
+      const end = command.indexOf("'", i + 1);
+      if (end < 0) rewritable = true;
+      addQuoted(command.slice(i + 1, end < 0 ? command.length : end));
+      i = end < 0 ? command.length : end;
+    } else if (char === '"') {
+      add("");
+      for (i++; i < command.length && command[i] !== '"'; i++) {
+        if (command[i] === "\\") addQuoted(command[++i] ?? "");
+        else {
+          if (command[i] === "`" || (command[i] === "$" && !QUOTED_DOLLAR.test(command.slice(i)))) rewritable = true;
+          addQuoted(command[i]!);
+        }
+      }
+      if (i >= command.length) rewritable = true;
+    } else if (char === "\\") {
+      if (command[++i] !== "\n") {
+        rewritable = true;
+        add(command[i] ?? "");
+      }
+    } else if (char === "#" && word === undefined) {
+      rewritable = true;
+      const end = command.indexOf("\n", i);
+      i = (end < 0 ? command.length : end) - 1;
+    } else if (rest.startsWith("$?")) {
+      rewritable = true;
+      add("$?");
+      i++;
+    } else {
+      if (!AS_WRITTEN.test(char) || (char === "=" && word === undefined) || /^<\d*-\d*>/.test(rest)) rewritable = true;
+      if (char === "*" || char === "?" || /^\[(?![[\s]|$)/.test(rest) && command[i - 1] !== "[" || /^\{[^{}\n]*(,|\.\.)[^{}\n]*\}/.test(rest)) globs = true;
+      // 本文を読み飛ばすのは、ただの文にする cat と tee だけ。ほかは本文も文として調べる。
+      const heredoc = /^<<(-?)[ \t]*(['"])(\w+)\2/.exec(rest);
+      if (heredoc && command[i - 1] !== "<") {
+        endWord();
+        if (program === "cat" || program === "tee") heredocs.push({ end: heredoc[3]!, tabs: heredoc[1] === "-" });
+        i += heredoc[0].length - 1;
+      } else if (/[ \t\n;|&<>]/.test(char)) {
+        endWord();
+        if (/[\n;|&]/.test(char)) program = undefined;
+        if (char === "\n") {
+          for (const { end, tabs } of heredocs) {
+            while (i < command.length) {
+              const next = command.indexOf("\n", i + 1);
+              const line = command.slice(i + 1, next < 0 ? command.length : next);
+              i = next < 0 ? command.length : next;
+              if ((tabs ? line.replace(/^\t+/, "") : line) === end) break;
+            }
+          }
+          heredocs = [];
+        }
+      } else add(char);
+    }
+  }
+  endWord();
+  return { globs, rewritable, words };
+}
