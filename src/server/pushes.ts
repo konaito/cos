@@ -58,6 +58,8 @@ function pushesOf(command: string, cwd: string, home: string): Push[] | string {
     if (!READS.has(sub ?? "")) settled = false;
     dir = before;
   }
+  // looseCommands は波括弧で語を切るので、シェルが展開した後の引数を読めない。
+  if (pushes.length > 0 && /\bpush\b[^;&|\n]*\{[^{}\s]*(,|\.\.)[^{}\s]*\}/.test(command)) return "push の引数に波括弧の展開があり、送る先を読み取れません。ブランチの名前を書いてください（形を直す: git -C <worktree の絶対パス> push -u origin <ブランチ>）";
   if (pushes.length > 0 && rewires) return "push と同じコマンドで、git の設定や環境変数を変えないでください（形を直す: 設定と環境変数の変更はやめ、commit と push は別のコマンドにして、push は git -C <worktree の絶対パス> push -u origin <ブランチ> だけを単独で打つ）";
   return pushes;
 }

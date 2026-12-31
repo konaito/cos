@@ -117,7 +117,7 @@ describe("宛先が既定のブランチになる push", () => {
     "シェルが展開する引数は、読み取れないと断る",
     async () => {
       const reason = await repository().judge("private");
-      expect(await reason('"$BRANCH"')).toContain("読み取れません");
+      for (const spelled of ['"$BRANCH"', "ma{in,}"]) expect(await reason(spelled)).toContain("読み取れません");
     },
     SLOW,
   );
