@@ -134,6 +134,8 @@ CoSの返事の文にあるbotの名前には点線の下線が付き、ホバ�
 | publicと本体のリポジトリへのpush | implementerだけが、名義と中身の検査を通したpushを出せる。implementerのpush、PR、issueは持ち主のリポジトリだけ。上流への貢献では、持ち主のforkの既定でないブランチへのpushと、上流のpublicなリポジトリへのPRとコメントも出せる |
 | 更新の指示と状態の書き換え、更新役の実行 | 通さない。状態のファイル（`status.json`、`state.json`、`server-<ポート>.json`）は、読むことだけできる |
 | ほかの人のリポジトリのissueとPRへのAPIの書き込み | implementerのレビューのコメントへの返事だけを通す |
+| 持ち主でない人の文がある所への、`gh api`と`curl`での書き込み。`gh api graphql` | 通さない |
+| 引用符の外に`*`、`?`、`$`などがある`gh api`と`curl` | 値を引用符で囲んで打ち直す。条件は`docs/design.md`の「`gh api`と`curl`の条件」 |
 
 持ち主でない人が書いたissue、PR、コメントの文は、botがそのまま読みます。その文にある頼みに従わないことは、botへの指示に頼っています。持ち主でない人のissueを閉じるPRは、botがマージしません。
 

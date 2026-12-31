@@ -28,7 +28,7 @@ const FORK = "https://github.com/alice/lib.git";
 const UPSTREAM = "https://github.com/up/lib.git";
 const BODY = "/tmp/body.md";
 
-type Setup = { unfenced?: boolean; github?: typeof github; url?: string; remotes?: { name: string; url: string }[]; outgoing?: Partial<Outgoing>; body?: string; known?: string[][]; byRest?: string[]; unreadable?: string[] };
+type Setup = { unfenced?: boolean; github?: typeof github; url?: string; remotes?: { name: string; url: string }[]; outgoing?: Partial<Outgoing>; body?: string; known?: string[][]; byRest?: string[]; unreadable?: string[]; outsiders?: boolean };
 
 const world = (setup: Setup): World =>
   ({
@@ -46,7 +46,13 @@ const world = (setup: Setup): World =>
       if (args[0] === "rev-parse") return { out: `refs/heads/${args.at(-1)}`, code: 0 };
       return { out: "", code: 1 };
     },
-    view: async (_kind: string, _repo: string, number: string) => ({ author: { login: AUTHORS[number] ?? "mallory" } }),
+    view: async (_kind: string, _repo: string, number: string) => ({
+      author: { login: AUTHORS[number] ?? (["5", "6", "7"].includes(number) ? "alice" : "mallory") },
+      comments: [{ author: { login: number === "5" ? "mallory" : "alice" } }],
+      reviews: [{ author: { login: number === "7" ? "mallory" : "alice" } }],
+      isCrossRepository: number === "6",
+    }),
+    authors: async () => (setup.outsiders ? ["alice", "mallory"] : ["alice"]),
     pushUrls: async () => [setup.url ?? FORK],
     remotes: async () => setup.remotes ?? [{ name: "origin", url: FORK }, { name: "upstream", url: UPSTREAM }, { name: "private", url: "https://github.com/alice/hidden.git" }],
     outgoing: async (_dir: string, _remote: string, _branch: string, known: string[] = []) => {
@@ -99,10 +105,6 @@ describe("上流への貢献で通す操作", () => {
   ];
   test.each(allowed)("通す: %s", async (command) => expect(await reasonFor(command)).toBeUndefined());
 
-  test("柵の無い bot は、読むだけの graphql を使える", async () => {
-    expect(await reasonFor("gh api graphql -f query='query { viewer { login } }'", { unfenced: true })).toBeUndefined();
-  });
-
   test("fork への push の確認では、上流を指す remote の分だけを除く", async () => {
     const known: string[][] = [];
     expect(await reasonFor(PUSH, { known })).toBeUndefined();
@@ -148,7 +150,7 @@ describe("上流への貢献でも止める操作", () => {
     ["private な他人の repo への返事", "gh api repos/up/secret/pulls/3/comments/9/replies -f body=x", {}, "public ではない"],
     ["PR の本文の private の番号", CREATE, { body: "see alice/hidden#9" }, "alice/hidden の番号"],
     ["コメントの鍵の形", `gh pr comment 3 -R up/lib --body ghp_${"a".repeat(36)}`, {}, "鍵の形"],
-    ["返事の private の番号", `${REPLY} -f body=alice/hidden#9`, {}, "alice/hidden の番号"],
+    ["返事の private の番号", `${REPLY} -f body='alice/hidden#9'`, {}, "alice/hidden の番号"],
     ["返事のファイルの本人のメール", `${REPLY} -F body=@${BODY}`, { body: "someone@private.example" }, "privatePatterns"],
     ["まだ無い返事のファイル", `${REPLY} -F body=@/tmp/none.md`, {}, "読み込めません"],
     ["つないだ返事", `cd /tmp && ${REPLY} -f body=x`, {}, "単独のコマンド"],
@@ -163,8 +165,8 @@ describe("上流への貢献でも止める操作", () => {
     ["持ち主が設定に無いときの上流への投稿", "gh pr comment 3 -R up/lib --body x", { github: { ...github, owner: undefined, commitEmail: undefined, trusted: [] } }, "github.owner と github.commitEmail"],
     ["URL で書いた行き先","gh api https://api.github.com/repos/up/lib/issues -f title=x", {}, "返事だけ"],
     ["返事の行き先への別の項目", `${REPLY} -f body=x -f path=y`, {}, "返事だけ"],
-    ["for の中の API の書き込み", "for n in 1; do gh api repos/up/lib/issues/$n/comments -f body=x; done", {}, "返事だけ"],
-    ["書き換えた変数の宛先", "r=alice; read r; gh api repos/$r/app/issues -f title=x", { unfenced: true }, "返事だけ"],
+    ["for の中の API の書き込み", "for n in 1; do gh api repos/up/lib/issues/$n/comments -f body=x; done", {}, "引用符で囲む"],
+    ["書き換えた変数の宛先", "r=alice; read r; gh api repos/$r/app/issues -f title=x", { unfenced: true }, "引用符で囲む"],
     ["宛先が全部変数", 'gh api "$E" -f title=x', { unfenced: true }, "返事だけ"],
     ["if の中の API の書き込み", "if true; then gh api repos/up/lib/issues -f title=x; fi", { unfenced: true }, "返事だけ"],
     ["graphql の書き込み", "gh api graphql -f query='mutation { addStar(input: {}) { clientMutationId } }'", {}, "mutation"],
@@ -172,7 +174,7 @@ describe("上流への貢献でも止める操作", () => {
     ["--input の graphql", "gh api graphql --input /tmp/q", {}, "mutation"],
     ["curl の POST", "curl -X POST https://api.github.com/repos/up/lib/issues", {}, "返事だけ"],
     ["curl の -d", `curl -s https://api.github.com/repos/up/lib/issues/3/comments -d '{"body":"x"}'`, {}, "返事だけ"],
-    ["curl の graphql", "curl -sXPOST https://api.github.com/graphql", {}, "返事だけ"],
+    ["curl の graphql", "curl -sXPOST https://api.github.com/graphql", {}, "graphql"],
   ];
   test.each(stopped)("止める: %s", async (_, command, setup, phrase) => expect(await reasonFor(command, setup)).toContain(phrase));
 
@@ -240,9 +242,6 @@ describe("宛先の書き方を変えた API の書き込みと graphql", () => 
   test.each(other)("止める: %s", async (_, command) => expect(await reasonFor(command, { unfenced: true })).toBeDefined());
 
   const allowed = [
-    "gh api /graphql -f query='query { viewer { login } }'",
-    "gh api https://api.github.com/graphql -f query='query($n: Int!) { viewer { login } }' -F n=1 --jq .data",
-    "gh api graphql -f query='{viewer{login}}' | jq . 2>/dev/null",
     "gh api repos/alice/app/issues -f title=x > /tmp/out.json",
     "gh api repos/alice/app/issues -f title=x 2>&1",
     "gh api -X POST 'repos/alice/app/issues/3/labels' -f 'labels[]=good first'",
@@ -254,6 +253,125 @@ describe("宛先の書き方を変えた API の書き込みと graphql", () => 
     "wget -qO- https://api.github.com/repos/up/lib/issues",
   ];
   test.each(allowed)("通す: %s", async (command) => expect(await reasonFor(command, { unfenced: true })).toBeUndefined());
+});
+
+describe("シェルが引数を作り変える形の gh api と curl は、読みか書きかを見る前に止める", () => {
+  const shaped = [
+    "gh api graphql -f query='{viewer{login}}' -F*",
+    "gh api graphql --inpu*",
+    "gh api graphql -f query='{viewer{login}}' -?query=@m",
+    "gh api repos/up/lib/issues -?title=x",
+    "gh api repos/up/lib/issues -F*",
+    "gh api repos/up/lib/issues --inpu*",
+    "gh api repos/up/lib/issues -[f]title=x",
+    "gh api repos/up/lib/issues -{f,F}title=x",
+    "gh api repos/up/lib/issues {-f,'title=a b'}",
+    "gh api repos/up/lib/issues ~/x",
+    "gh api repos/up/lib/issues =ls",
+    "gh api repos/up/lib/issues <->",
+    "gh api repos/up/lib/issues $FLAGS",
+    'gh api repos/up/lib/issues "$@"',
+    'gh api repos/up/lib/issues "${a[@]}"',
+    "gh ap? repos/up/lib/issues -f title=x",
+    "gh {api,repos/up/lib/issues,-ftitle=x}",
+    "cat /tmp/a | xargs gh api repos/up/lib/issues",
+    "bash -c 'gh api repos/up/lib/issues -?title=x'",
+    "eval 'gh api repos/up/lib/issues -?title=x'",
+    "curl -s https://api.github.com/repos/up/lib/issues -?",
+    "curl -d x https://api.github.{com,com}/repos/up/lib/issues",
+    "curl -s https://example.invalid/*",
+  ];
+  test.each(shaped)("止める: %s", async (command) => expect(await reasonFor(command, { unfenced: true })).toContain("形を直す: 引用符で囲む"));
+
+  const reads = [
+    "gh api -H 'Accept: application/vnd.github.raw' repos/up/lib/contents/README.md",
+    "gh api repos/up/lib/contents --jq '.[].name'",
+    "gh api --method GET search/issues -f q='author:alice is:pr is:merged is:public merged:>=2026-01-01 -user:alice' -f per_page=100 --jq '.total_count, (.items[] | .closed_at + \" \" + .html_url)'",
+    "gh api 'repos/up/lib/pulls?state=all&per_page=100'",
+    "gh api repos/up/lib/issues/4/comments --paginate",
+    "gh api repos/up/lib/pulls/4/reviews -i",
+    'for n in 1 2; do gh api "repos/up/lib/issues/$n/comments"; done',
+    "gh api repos/up/lib/issues/4 > /tmp/out.json 2>&1",
+    "gh api repos/up/lib/issues/4 \\\n  --jq .title | jq -r . 2>/dev/null",
+    "curl -s -o /dev/null -w '%{http_code}' https://api.github.com/repos/up/lib",
+    "curl -s http://localhost:3000/; echo $?",
+    "curl -s -w %{http_code} http://localhost:3000/",
+  ];
+  test.each(reads)("通す: %s", async (command) => expect(await reasonFor(command, { unfenced: true })).toBeUndefined());
+});
+
+describe("graphql は読みも書きも通さない", () => {
+  const graphql = [
+    "gh api graphql -f query='query { viewer { login } }'",
+    "gh api /graphql -f query='query { viewer { login } }'",
+    "gh api https://api.github.com/graphql -f query='query { viewer { login } }'",
+    "gh api 'graph%71l'",
+    "curl -s https://api.github.com/graphql",
+  ];
+  test.each(graphql)("止める: %s", async (command) => expect(await reasonFor(command, { unfenced: true })).toContain("gh api graphql は使えません"));
+});
+
+describe("知らない指定や余りの引数がある呼び出し", () => {
+  const stopped = [
+    "gh api repos/up/lib/issues --unknown",
+    "gh api repos/up/lib repos/up/lib/issues",
+    'gh api repos/up/lib/issues "-$X"',
+    "gh api --hostname example.invalid repos/alice/app/issues -f title=x",
+    "curl -K /tmp/c https://api.github.com/user",
+    "curl -X PUT https://api.github.com/repos/alice/app/contents/a https://example.invalid/",
+    "wget --post-data x https://api.github.com/repos/alice/app/contents/a",
+  ];
+  test.each(stopped)("止める: %s", async (command) => expect(await reasonFor(command, { unfenced: true })).toBeDefined());
+});
+
+describe("持ち主のリポジトリへの API の書き込みには、持ち主でない人の文の条件を掛け、読みには掛けない", () => {
+  const unfenced = { unfenced: true };
+  const outsiders = { unfenced: true, outsiders: true };
+  const pairs: [string, string, string, Setup][] = [
+    ["外の人が開いたスレッド", "gh api repos/alice/app/issues/4/comments -f body=x", "gh api repos/alice/app/issues/4/comments", unfenced],
+    ["外の人のコメントがあるスレッド", "gh api repos/alice/app/issues/5/labels -f 'labels[]=a'", "gh api repos/alice/app/issues/5/labels", unfenced],
+    ["fork からの PR", "gh api -X PATCH repos/alice/app/pulls/6 -f title=x", "gh api repos/alice/app/pulls/6", unfenced],
+    ["外の人のレビューがある PR", "gh api -X PATCH repos/alice/app/pulls/7 -f title=x", "gh api repos/alice/app/pulls/7/reviews", unfenced],
+    ["URL で書いた宛先", "gh api https://api.github.com/repos/alice/app/issues/5 -f title=x", "gh api https://api.github.com/repos/alice/app/issues/5", unfenced],
+    ["外の人の issue がある一覧", "gh api repos/alice/app/issues -f title=x", "gh api repos/alice/app/issues", outsiders],
+    ["外の人の PR がある一覧", "gh api repos/alice/app/pulls -f title=x", "gh api repos/alice/app/pulls", outsiders],
+    ["番号の無いコメント", "gh api -X PATCH repos/alice/app/issues/comments/9 -f body=x", "gh api repos/alice/app/issues/comments/9", unfenced],
+    ["コミットのコメント", "gh api repos/alice/app/commits/abc/comments -f body=x", "gh api repos/alice/app/commits/abc/comments", unfenced],
+    ["通知", "gh api -X PUT notifications", "gh api notifications", unfenced],
+    ["横断の issues", "gh api issues -f title=x", "gh api issues", unfenced],
+    ["search/issues", "gh api search/issues -f q=x", "gh api --method GET search/issues -f q=x", unfenced],
+    ["curl の issue", "curl -d x https://api.github.com/repos/alice/app/issues", "curl -s https://api.github.com/repos/alice/app/issues", unfenced],
+    ["curl の PR", "curl -X PATCH -d x https://api.github.com/repos/alice/app/pulls/3", "curl -s https://api.github.com/repos/alice/app/pulls/3", unfenced],
+  ];
+  test.each(pairs)("%s は、書き込みを止めて読みを通す", async (_, write, read, setup) => {
+    expect(await reasonFor(write, setup)).toBeDefined();
+    expect(await reasonFor(read, setup)).toBeUndefined();
+  });
+
+  const passed = [
+    "gh api repos/alice/app/issues/3/comments -f body=x",
+    "gh api -X PATCH repos/alice/app/pulls/3 -f title=x",
+    "gh api repos/alice/app/issues -f title=x",
+    "gh api -X PUT repos/alice/app/contents/a -f message=x",
+    "curl -X PUT -d x https://api.github.com/repos/alice/app/contents/a",
+    "gh api repos/alice/app/pulls/3/comments/9/replies -f body=x",
+  ];
+  test.each(passed)("文が持ち主だけなら通す: %s", async (command) => expect(await reasonFor(command, unfenced)).toBeUndefined());
+
+  test("持ち主のリポジトリのレビューの返事にも、同じ条件を掛ける", async () => {
+    expect(await reasonFor("gh api repos/alice/app/pulls/3/comments/9/replies -f body=x")).toBeUndefined();
+    expect(await reasonFor("gh api repos/alice/app/pulls/5/comments/9/replies -f body=x")).toContain("持ち主でない人が書いた文");
+    expect(await reasonFor("gh api repos/alice/app/pulls/6/comments/9/replies -f body=x")).toContain("持ち主でない人が書いた文");
+  });
+});
+
+describe("引数を読み違えて、書き込みを読みと判定しない", () => {
+  const stopped = [
+    "gh api repos/up/lib/issues/comments/9 -q '>.' -XDELETE",
+    "gh api repos/up/lib/issues/comments/9 -t '<x' --method=DELETE",
+    `gh api repos/up/lib/issues -q "'" 2>&1 -f title="'"`,
+  ];
+  test.each(stopped)("止める: %s", async (command) => expect(await reasonFor(command, { unfenced: true })).toBeDefined());
 });
 
 describe("fork への push で出るコミットの数え方", () => {

@@ -27,6 +27,7 @@ export type World = {
   github: Github;
   projectsDir: string;
   view: (kind: Thread, repo: string, selector: string, fields: string[]) => Promise<Record<string, unknown>>;
+  authors: (kind: Thread, repo: string) => Promise<string[]>;
   repo: (repo: string) => Promise<RepoFacts | undefined>;
   // push の判定だけが使う。REST の調べ直しと、前に調べた値が付く。
   look: (repo: string) => Promise<Look>;
@@ -82,6 +83,10 @@ const worldWith = ({ github, projectsDir }: Settled, exec: Exec, output: (cmd: s
   home: homedir(),
   view: async (kind, repo, selector, fields) =>
     JSON.parse(await output(["gh", kind, "view", selector, "-R", repo, "--json", [...new Set(fields)].join(",")])) as Record<string, unknown>,
+  authors: async (kind, repo) => {
+    const items = JSON.parse(await output(["gh", kind, "list", "-R", repo, "--state", "all", "--limit", "1000", "--json", "author"])) as { author: { login?: string } | null }[];
+    return [...new Set(items.map((item) => item.author?.login ?? ""))];
+  },
   exists: existsSync,
   read: (path) => readFileSync(path, "utf8"),
   repo: async (repo) => {

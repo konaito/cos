@@ -48,6 +48,7 @@ function world(setup: Setup): World {
     github: setup.github ?? github,
     projectsDir: `${HOME}/projects`,
     view: async (_kind, repo, number) => ({ author: { login: `${repo}#${number}` === "alice/open#5" ? "mallory" : "alice" } }),
+    authors: async () => [],
     home: HOME,
     repo: async (repo) => {
       if (setup.broken) throw new Error("gh が落ちた");
