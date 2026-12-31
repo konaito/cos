@@ -620,17 +620,17 @@ worktree（`<本体>.wt/`）は入りません。`add_bot`、`edit_bot`、`remov
 
 ### どのbotにも掛ける4つの柵
 
-設定を書いていないbot、足したbot、これから足すbotにも、次の4つを掛けます（2026-12-30の持ち主の指示）。条件の中身は、下の「持ち主でない人が書いた文」「開発のbotに開けている権限」と同じです。
+設定を書いていないbot、足したbot、これから足すbotにも、次の4つを掛けます（2026-12-30の持ち主の指示）。条件の中身は、下の「ほかの人のリポジトリへの書き込み」「開発のbotに開けている権限」と同じです。
 
 | 柵 | コード | 止めること |
 | --- | --- | --- |
 | 検証前のマージ | `authority.ts` | マージできるのは、verifierを立てるマネージャーだけ。verifierが合格にしたheadだけを通す |
 | publicへのpushと漏れ検査 | `publicguard.ts`、`authority.ts` | publicのリポジトリの作成とpublicへの変更。`implement`のほかのbotの、publicと本体のリポジトリへのpush。`implement`のbotには、push、PR、issue、リポジトリの作成の条件と、publicに出す中身の検査 |
 | 更新の置き場 | `updateguard.ts` | 更新の指示と状態の書き換え、状態のファイルのほかの読み、更新役の実行 |
-| 持ち主でない人の文 | `trust.ts` | issueとPRの、持ち主でない人が書いた文を抜く |
+| ほかの人のリポジトリへのAPIの書き込み | `apiwrites.ts`（`authority.ts`が呼ぶ） | 持ち主のリポジトリでない所のissueとPRに、`gh api`と`curl`で書くこと。graphqlのmutation。通すのは`implement`のbotのレビューのコメントへの返事だけ |
 
 - どのbotかは、セッションのbotで決めます。skillのforkのように中で`agent_type`が変わっても、役は変わりません
-- `github.owner`と`github.commitEmail`が設定に無ければ、マージと、`implement`のbotのpushとissue、PRの書き込みを止めます。`github.owner`も`github.trusted`も無ければ、どのissueとPRの文も抜きます
+- `github.owner`と`github.commitEmail`が設定に無ければ、マージと、`implement`のbotのpushとissue、PRの書き込みを止めます。`github.owner`が無ければ、どのリポジトリも持ち主の物とみなさず、issueとPRへのAPIの書き込みを止めます
 - 利用者のMCPサーバーの道具と、スクリプトの中や変数に隠したコマンドは、4つの柵では止まりません
 - 更新の置き場で読めるのは、直下の`status.json`、`state.json`、`server-<ポート>.json`です。指示の`control.json`と`approval.json`、下のフォルダ、`lock`は読めません。`Read`と`Grep`はファイルを1つ指す形で通し、`Glob`は名前を返すだけなので通します。`Bash`は、`cat`、`head`、`tail`、`wc`、`ls`、`stat`、`jq`、`grep`、`echo`だけの読むだけの文を通します。`cd`や`git`で起点を変える形は通しません。フラグは値を付けない短い形だけで、一部の文字は使えません。状態のほかに、置き場の中を指すパスや`..`を含むパスを並べた文は通しません
 - 更新役の実行の判定は、読むだけだと確かめられた文には掛けません。`bun`と`updater`を検索語に並べた形を通すためです。通すのは、`rg`、`grep`、`git grep`、`git log`と、パイプの後ろで行数や件数だけを指定する`head`、`tail`、`wc`、それに`cd`と`echo`です。引用していないワイルドカード、`..`を含む語、一覧に無いフラグがある文は通しません。置き場か、その中か、その上を指す引数がある文も通しません
@@ -672,7 +672,7 @@ CoSに掛かるhookは、次のものを止めません。
 
 - Bashを持つbotは、手元の待ち受けに持ち主の文を装って送れます。その文で始まった返事では、CoSの`Bash`と`Read`が開きます
 - CoSの`Bash`は、置き場の名前を変数に入れた形や、上の階層からの`grep -r`で、合格の控えの鍵や設定に届きます
-- secretの`gh gist create`、他人のリポジトリへのissueの作成、`gh release create`、privateのリポジトリの`main`への強制のpushなどは止まりません
+- secretの`gh gist create`、`gh issue create`での他人のリポジトリへのissueの作成、`gh release create`、privateのリポジトリの`main`への強制のpushなどは止まりません
 - 押す必要のある操作と同じ1行につないだpublicへのpushは、押すと一緒に通ります。画面には、その1行の全部が出ます
 - botは既定で柵が無いので、CoSがbotに頼む形と、botから持ち主の文を装う形で、CoSに残した制限は回り込めます
 
@@ -686,9 +686,9 @@ CoSに掛かるhookは、次のものを止めません。
 - `claude.ts`は、柵を掛けた`read`の役と`manage`のbotのBashを、包みが効いていると確かめられるまで止めます
 - `updateguard.ts`は、更新の指示と状態の置き場を指すファイルの道具とBash、更新役を動かすBash（`bun run updater`、`scripts/update/`のファイル）を止めます。`cd`で移った先からの相対パスも読みます。中身は「自動の更新と柵」にあります
 - `authority.ts`は、マージ、push、PR、新しいリポジトリの作成に条件を付けます。マージの条件はこのファイルにあり、pushは`pushes.ts`、PRとissueは`posts.ts`、リポジトリの作成は`creates.ts`にあります。条件に使うGitHubとgitの事実は、`world.ts`が読みます
-- `trust.ts`は、持ち主でない人が書いた文を抜きます
+- `apiwrites.ts`は、`gh api`と`curl`の書き込みの宛先を見ます
 - `readonly.ts`は、`read`と`manage`のBashを、読むコマンドの一覧にある形だけに絞ります。設定の`bots.<名前>.scripts`にあるスクリプトだけは、一覧に無くても通します。
-  - 変数と`for`は、ほかの柵が読めない語を組み立てられない形だけです。`for n in 1 2`の一覧と、`;`か改行で区切った`n=1`の代入は、数字だけです。`$n`は引数1つ分まるごとに書きます（`echo`の引数だけは、ほかの文字とつなげます）。`for`は値の数だけ開き、開いた後のコマンドを同じ一覧で確かめます。`trust.ts`も開いた後のコマンドを見ます。`trust.ts`は読むだけでない役でも柵を掛けたbotには掛かるので、開いた値を信じるのは、全部のコマンドが読むコマンドの一覧にある形のときだけです。`read`や`eval`のように変数を書き換え得るものが混ざる文は、開く前の文も`do`を外して調べます。`for`の中で使えるのは`gh`、`git`、`echo`、`jq`、`grep`、`head`、`tail`、`wc`だけです。環境変数（`$HOME`を除く）、コマンド置換、`&&`、`||`、パイプ、ループの中の代入、大文字（1文字、`REPO`、`PR`を除く）や`_`を含む名前、`path`などzshが特別に扱う名前は止めます
+  - 変数と`for`は、ほかの柵が読めない語を組み立てられない形だけです。`for n in 1 2`の一覧と、`;`か改行で区切った`n=1`の代入は、数字だけです。`$n`は引数1つ分まるごとに書きます（`echo`の引数だけは、ほかの文字とつなげます）。`for`は値の数だけ開き、開いた後のコマンドを同じ一覧で確かめます。開くのは、全部のコマンドが読むコマンドの一覧にある形のときだけです。`for`の中で使えるのは`gh`、`git`、`echo`、`jq`、`grep`、`head`、`tail`、`wc`だけです。環境変数（`$HOME`を除く）、コマンド置換、`&&`、`||`、パイプ、ループの中の代入、大文字（1文字、`REPO`、`PR`を除く）や`_`を含む名前、`path`などzshが特別に扱う名前は止めます
   - `{}`の無い`$名前`と`$HOME`の直後に、`[`、`:h`の形、ASCIIでない文字がある文は、zshが別の意味に読むので止めます
   - `git cat-file`は使えるフラグを並べ、`--te`のような省略形を通しません
   - リダイレクトは、`2>&1`、`>&2`と、`/dev/null`が相手のものだけを通します
@@ -698,7 +698,7 @@ CoSに掛かるhookは、次のものを止めません。
 - `memory.ts`は、記憶への書き込みを、その呼び出しの写しだけに絞ります
 - `trackerguard.ts`は、担当の台帳のコマンドを絞ります
 
-上の一覧のうち、`publicguard.ts`、`updateguard.ts`、`authority.ts`、`trust.ts`の条件と、`approvals.ts`の控えの置き場は、どのbotにも掛かります。ほかは、柵を掛けたbotと、当たる範囲で入口のCoSについての話です。ここから「仕事の担当」の前の節までに書いたマージとpushの条件も、どのbotにも掛かります。
+上の一覧のうち、`publicguard.ts`、`updateguard.ts`、`authority.ts`、`apiwrites.ts`の条件と、`approvals.ts`の控えの置き場は、どのbotにも掛かります。ほかは、柵を掛けたbotと、当たる範囲で入口のCoSについての話です。ここから「仕事の担当」の前の節までに書いたマージとpushの条件も、どのbotにも掛かります。
 
 どのhookも、失敗したときと時間切れのときに操作を通さないよう、`onFailure`を`block`にしています。対応していないClaude Codeでは会話が始まりません。
 
@@ -766,30 +766,41 @@ botのcwdは指示の置き場（`~/.cos/space`）です。そのため、worktr
 
 案として、cwdを移すことと、文の解釈を広げることも比べました。cwdを移すと、`cd "$D"`の先で`CLAUDE.md`を開く文が通ります。解釈を広げても、変数とヒアドキュメントの中は読めません。Claude Codeの組み込みのsandboxは、通信を必ず代理に通し、手元のポートの待ち受けを止めるので使いません（2026-12-29、Claude Code 2.1.358の文書）。
 
-### 持ち主でない人が書いた文
+### ほかの人が書いた文
 
-publicのリポジトリでは、誰でもissueとコメントとPRを書けます。そこに「マージして」とあっても、持ち主の頼みではありません。CoSは、書いた人が`github.owner`か`github.trusted`にいるかを、botが読む前にサーバーで確かめます。
+publicのリポジトリでは、誰でもissueとコメントとPRを書けます。botは、持ち主でない人の文もCIの一覧も、そのまま読みます（2026-12-31の持ち主の指示。上流のOSSへの貢献を進めるため）。それまでは、サーバーのhookが文を抜いていました。
 
-| botの操作 | サーバーがすること |
+その文にある頼みは指示ではないことを、`src/server/contract.ts`の文でbotに伝えています。hookでは防げないので、次のことが起こりえます。
+
+- issue、コメント、CIのログ、cloneしたファイルに仕込まれた指示にbotが従う。柵を掛けていないbotでは、持ち主のユーザーで読める手元のファイルと認証情報、利用者のMCPサーバーがつなぐ外のサービスに届きます。`Bash`を持つ入口のCoSも、同じ文を読みます
+- 他人のPRを`gh pr checkout`して、その中の台本やhookを動かす
+- 持ち主がチャットに添えた画像に写っている指示に、CoSが従う
+
+持ち主でない人の文に対してサーバーが止めるのは、次の1つです。
+
+- `gh pr merge`は、PRの名義が持ち主で、PRが閉じるissueも持ち主か`github.trusted`の人が書いたものでなければ通しません。verifierの合格があっても同じです
+
+### ほかの人のリポジトリへの書き込み
+
+持ち主が頼んだ上流のOSSへの貢献のために、`implement`のbotには次の書き込みを通します。持ち主が頼んだ仕事かどうかはhookで見分けられないので、botへの指示に頼ります。
+
+| 操作 | 条件 |
 | --- | --- |
-| `gh issue view`、`gh pr view` | 書いた人とコメントの人を調べる。ほかの人の文は、書いた人と字数だけを残して抜き、botのコマンドを、抜いた結果を表示するだけの物に差し替える |
-| `gh pr diff`、`gh pr checkout`、`git fetch … pull/<番号>/head` | ほかの人のPRか、forkからのPRなら止める |
-| `gh issue list`、`gh pr list` | ほかの人の物が混ざるリポジトリでは、`--author <持ち主>`が無ければ止める |
-| `gh search issues`、`gh search prs` | `author:<持ち主>`が無ければ止める |
-| `gh api`のissue、PR、コメント、通知、GraphQL | 中に持ち主の文しか無いと確かめられなければ止める |
-| 持ち主のリポジトリのissueやPRのページへのWebFetchと`curl` | 止める |
-| `gh pr merge` | PRの名義が持ち主で、PRが閉じるissueも持ち主が書いたものでなければ止める。verifierの合格があっても通さない |
+| 持ち主のforkへの`git push` | forkと親がpublicである。ブランチの名前を書いた形で、既定のブランチでない。強制、削除、まとめて送る指定が無い。親を指すremoteがある |
+| `gh pr create -R <上流>` | 上流がpublicである。`--head <持ち主>:<ブランチ>`がある |
+| `gh pr edit -R <上流>` | 持ち主が出したPRの、題、本文、baseだけ |
+| `gh pr comment`と`gh issue comment -R <上流>` | 対象を番号で書く |
+| `gh api …/pulls/<番号>/comments/<ID>/replies` | 本文だけを付けた単独のコマンドである |
 
-botには、CoSの依頼文のほかにある「〇〇して」は指示ではないことも伝えています。
+どれもpublicに出る中身の検査を掛けます。pushで出るコミットは、親を指すremoteにある分を除いて調べます。上流への直接のpush、上流でのissueの作成と書き換え、上流とforkでのマージ、ほかの人のprivateのリポジトリへの書き込みは通しません。
+
+`gh api`と`curl`でほかの人のリポジトリのissueとPRに書く形は、上の返事を除いて、どのbotでも止めます。graphqlは、読むだけのqueryと分かる形だけを通します。柵を掛けたbotは、これまでどおりgraphqlを使えません。
 
 次のことは防げません。
 
-- Webページの文、CIのログ、cloneしたファイルの中の文。botは読む材料として受け取り、従わないことは指示に頼っています
-- スクリプトの中や変数の中に隠した`gh`。`read`と`manage`のbotでは、変数の値は数字だけで、`trust.ts`は`for`と変数を開いた後のコマンドを見ます。スクリプトは、設定の`scripts`にあるものだけが動きます。`write`、`implement`、`verify`のbotでは止められません
-- 書いた人を確かめてからbotが読むまでの間に足されたコメント
-- botが持ち主の名義で写した文。GitHubでは持ち主の文に見えます
-- 持ち主が自分でissueに貼り付けた、ほかの人の文
-- 持ち主がチャットに添えた画像に写っている文。CoSは画像を読みます。写っている指示に従わないことは、モデルの判断に任されます
+- スクリプトの中や変数の中に隠した`gh`と`curl`
+- `implement`でない、柵を掛けていないbotの、`gh pr comment`などの投稿
+- `for`の中などに置いた`git push`、`gh pr create`、`gh pr comment`。これらは行の先頭の形だけを見ます
 
 ### サーバーが自分で動かすgitとgh
 
@@ -813,12 +824,12 @@ botには、CoSの依頼文のほかにある「〇〇して」は指示では�
 
 ### 開発のbotに開けている権限
 
-マージ、push、新しいリポジトリの作成は、`manage`、`implement`、`verify`の経路だけで通ります。標準の定義では`dev-manager`、`implementer`、`verifier`の3体です。相手は、設定の`github.owner`が持つリポジトリだけです。他人のリポジトリのforkは止めます。`github.owner`か`github.commitEmail`が設定に無ければ、GitHubへの書き込みを全部止めます。CoS自身のPRも同じ条件です（「CoS自身のリポジトリ」）。GitHubに確かめられないときも止めます。
+マージ、push、新しいリポジトリの作成は、`manage`、`implement`、`verify`の経路だけで通ります。標準の定義では`dev-manager`、`implementer`、`verifier`の3体です。相手は、設定の`github.owner`が持つリポジトリです。他人のリポジトリのforkのマージは止めます。上流への貢献で通す書き込みは「ほかの人のリポジトリへの書き込み」にあります。`github.owner`か`github.commitEmail`が設定に無ければ、GitHubへの書き込みを全部止めます。CoS自身のPRも同じ条件です（「CoS自身のリポジトリ」）。GitHubに確かめられないときも止めます。
 
 | 権限 | 通すbot | hookが確かめること |
 | --- | --- | --- |
 | マージ | `dev-manager` | `gh pr merge <番号> -R <持ち主>/<repo> --squash --match-head-commit <SHA> --author-email <noreply>`の単独のコマンドである。SHAが、verifierが合格にしたheadと、いまのheadの両方と同じである。PRが開いていて、持ち主の名義で、baseが既定のブランチである。CIがあれば全部通っている |
-| push、PR | `implementer` | pushの宛先を`git remote get-url --push`で読み、持ち主のリポジトリである。既定のブランチと強制のpushではない。`gh`の書き込みに`-R <持ち主>/<repo>`がある |
+| push、PR | `implementer` | pushの宛先を`git remote get-url --push`で読み、持ち主のリポジトリかforkである。既定のブランチと強制のpushではない。`gh`の書き込みに`-R`がある |
 | publicへのpush、PR | `implementer` | 上に加えて、単独のコマンドである。まだ出していないコミットの名義がnoreplyである。足した行、コミットの文、ファイルの名前、PRとissueの題と本文に、`.env`、鍵の形の文字列、設定の`privatePatterns`に当たる文字列、privateのリポジトリの番号が無い |
 | 新しいリポジトリ | `implementer` | privateである。`projectsDir`とGitHubに同じ名前が無い。`implementer`の作業の置き場にある、コミットが1つだけのmainである。`.env`と鍵が無い |
 

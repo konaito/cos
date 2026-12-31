@@ -1,11 +1,8 @@
 import { resolve } from "node:path";
-import { looseCommands, parseSimpleCommands, programOf } from "./commands.ts";
+import { looseCommands, parseSimpleCommands, programOf, TEXT_COMMANDS } from "./commands.ts";
 import { publicLeak } from "./leaks.ts";
 import { ownedName, pushableRepo, upstreamRepo } from "./owners.ts";
-import { unrolledCommand } from "./readonly.ts";
 import type { World } from "./world.ts";
-
-// gh api と curl で GitHub の issue、PR、コメント、レビューに書く形。gh pr と gh issue の書き込みは posts.ts が見る。
 
 const API_HOST = /^https:\/\/api\.github\.com(?=\/|$)/i;
 const REPLY = /^repos\/([\w-]+\/[\w.-]+)\/pulls\/\d+\/comments\/\d+\/replies$/;
@@ -64,7 +61,6 @@ function mutates({ fields, input }: ApiCall): boolean {
 
 type Reply = { repo: string; body: Field };
 
-// レビューのコメントへの返事。args は `gh api` より後ろ。
 export function reviewReply(args: string[]): Reply | undefined {
   const call = readApi(args);
   const repo = REPLY.exec(call.endpoint)?.[1];
@@ -90,8 +86,9 @@ async function replyViolation(command: string, { repo, body }: Reply, cwd: strin
   return leak ? `${repo} は public です。返事の本文を確認したところ、${leak}` : undefined;
 }
 
-// 持ち主の repo でない所の issue と PR に API で書く形。
 function writesOutside(endpoint: string, world: World): boolean {
+  const target = /^repos\/([^/?]*(?:\/[^/?]*)?)/.exec(endpoint)?.[1];
+  if (target !== undefined && /[$`{*]/.test(target)) return true;
   const thread = THREADS.exec(endpoint);
   if (thread) return ownedName(thread[1]!, world.github) === undefined;
   const repo = /^repos\/([\w-]+\/[\w.-]+)\//.exec(endpoint)?.[1];
@@ -109,8 +106,13 @@ function httpWrites(args: string[]): boolean {
 
 const REFUSED = "ほかの人のリポジトリの issue と PR に API で書けるのは、実装の bot がするレビューのコメントへの返事だけです";
 
-async function callViolation([path = "", ...args]: string[], command: string, cwd: string, implement: boolean, world: World): Promise<string | undefined> {
-  const name = programOf(path);
+async function callViolation(words: string[], command: string, cwd: string, implement: boolean, world: World): Promise<string | undefined> {
+  if (TEXT_COMMANDS.has(programOf(words[0] ?? ""))) return undefined;
+  // for の do や env の後ろに置いた形も見る。
+  const at = words.findIndex((word) => /^(gh|curl|wget)$/.test(programOf(word)));
+  if (at < 0) return undefined;
+  const name = programOf(words[at]!);
+  const args = words.slice(at + 1);
   if (name === "curl" || name === "wget") {
     const target = args.find((arg) => /api\.github\.com\//i.test(arg))?.replace(/^.*?api\.github\.com\//i, "");
     if (target === undefined || !httpWrites(args)) return undefined;
@@ -125,14 +127,12 @@ async function callViolation([path = "", ...args]: string[], command: string, cw
     const reply = reviewReply(rest);
     if (reply) return replyViolation(command, reply, cwd, world);
   }
-  return writesOutside(call.endpoint, world) ? REFUSED : undefined;
+  const unread = call.endpoint === "" && call.others.some((arg) => /[$`]/.test(arg));
+  return unread || writesOutside(call.endpoint, world) ? REFUSED : undefined;
 }
 
 export async function apiViolation(command: string, cwd: string, implement: boolean, world: World): Promise<string | undefined> {
-  // 変数と for は開いてから見る。開いた値を信じられない文は、開く前の文も、do を外して調べる。
-  const unrolled = unrolledCommand(command);
-  const calls = unrolled === undefined ? looseCommands(command) : [...looseCommands(unrolled.text), ...(unrolled.exact ? [] : looseCommands(command.replace(/(?<=(^|[;\n])\s*)do(?=\s)/g, ";")))];
-  for (const call of calls) {
+  for (const call of looseCommands(command)) {
     const reason = await callViolation(call, command, cwd, implement, world);
     if (reason) return reason;
   }

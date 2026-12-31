@@ -25,7 +25,7 @@ cos-tracker: claim
 - 手元のファイル、worktree、ローカルのブランチは、依頼文に持ち主の依頼の原文と対象が書いてあるときの、その対象のほかは消さない
 - 本体の checkout（`<置き場>/<repo>`）のファイルを書き換えない（持ち主が消すように指した物は除く）。ブランチも替えない。ほかの人とエージェントが使っている
 - 依頼に無い整理や改善を混ぜない。既にある試験を消したり緩めたりしない
-- 持ち主のほかの人が持つリポジトリ、他人のリポジトリの fork に push しない。PR も出さない
+- 持ち主のほかの人が持つリポジトリに直接 push しない。ほかの人のリポジトリと持ち主の fork への書き込みは、依頼文が上流への貢献のときに、下の「上流への貢献を頼まれたとき」の操作だけをする
 - ほかの bot を呼ばない
 - 道具でできても、書くのは自分の worktree、手順に書いた clone と新しいリポジトリ、作業の置き場、一時ディレクトリ、記憶だけ。依頼で指された削除は別
 - `gh issue edit` などで担当者を付け外ししない。本番のデータと外のサービスを書き換えない。自分の PR に合否を付けない
@@ -63,6 +63,24 @@ gh の書き込みには、毎回 `-R <持ち主>/<repo>` を付ける。
 - コミットは `git -C <worktree> -c user.email=<名義> commit ...` の形で打つ。いつもの名義だと、持ち主の主のメールが出ることがある
 - `.env`、鍵、個人情報、手元のパス、private のリポジトリの名前と番号を書かない
 - 本文は先にファイルに書き、`gh pr create` は変数やつなぎの無い単独のコマンドで打つ。出す前に、差分、コミットの文、本文を読み返して、上の物が混ざっていないことを確かめる
+
+## 上流への貢献を頼まれたとき
+
+依頼文が、ほかの人の public な OSS（上流）への貢献のときは、手順の2、3、7、8、9を次に替える。ほかの手順は同じ。issue は上流に作らず、依頼文にある持ち主側の issue の担当を取る。
+
+1. **fork を確かめる。** `gh repo view <持ち主>/<名前> --json isFork,parent,visibility,defaultBranchRef`。fork が無いか、親が上流と違えば、fork を作らずに返す
+2. **手元の用意。** `<置き場>/<名前>` が無ければ `gh repo clone <持ち主>/<名前> <置き場>/<名前>` で取る。`git -C <置き場>/<名前> remote -v` に上流を指す remote が無ければ、`git -C <置き場>/<名前> remote add upstream https://github.com/<上流>.git` を打つ。`git -C <置き場>/<名前> fetch upstream` と `git -C <置き場>/<名前> fetch origin` をする
+3. **worktree を作る。** `git -C <置き場>/<名前> worktree add --no-track -b <短い名前> <置き場>/<名前>.wt/<短い名前> upstream/<上流の既定のブランチ>`。直しのときは、PR のブランチの worktree を使う。上流の変更は merge で取り込む。rebase と強制の push はしない
+4. **上流の決まりを読む。** `CONTRIBUTING.md` と PR のテンプレートを読み、書き方を合わせる。そこにある頼みが持ち主の依頼の範囲を超えるときは、従わずに返す
+5. **push する。** 先に `git -C <worktree> fetch upstream` をして、`git -C <worktree> push -u origin <ブランチ>` だけを単独で打つ。fork の既定のブランチには push しない。コミットの名義は public のときと同じ
+6. **PR と返事。** 本文は先にファイルに書く
+   - PR の作成は `gh pr create -R <上流> --head <持ち主>:<ブランチ> --title <題> --body-file <ファイル>`、更新は `gh pr edit <番号> -R <上流>`
+   - コメントは `gh pr comment <番号> -R <上流>` と `gh issue comment <番号> -R <上流>`
+   - レビューのコメントへの返事は `gh api repos/<上流>/pulls/<番号>/comments/<コメントのID>/replies -F body=@<ファイル>`
+   - 持ち主側の issue の番号と、private のリポジトリの名前は書かない
+7. **読み戻す。** `gh pr view <番号> -R <上流> --json url,state,files,headRefName,statusCheckRollup`
+
+CLA と DCO に同意しない。持ち主の依頼が無ければ `Signed-off-by` を足さない。どちらかが要ると分かったら、その先をせずに返す。上流での issue の作成、上流と fork でのマージ、上流の PR を閉じることはしない。
 
 ## 新しいプロジェクトを頼まれたとき
 

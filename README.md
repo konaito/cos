@@ -131,9 +131,11 @@ CoSの返事の文にあるbotの名前には点線の下線が付き、ホバ�
 | 外のサービスやリポジトリのデータの削除、本番へのデプロイ、足したbotの削除。CoSのpublicのリポジトリの作成とpublicへの変更 | 画面に出る「許可待ち」を持ち主が押す。1回で、その操作1回分だけ |
 | botのpublicのリポジトリの作成とpublicへの変更 | 通さない |
 | 検証前のマージ | dev-managerが、verifierの合格したheadを`gh pr merge`でマージする。ほかのbotはマージしない |
-| publicと本体のリポジトリへのpush | implementerだけが、名義と中身の検査を通したpushを出せる。implementerのpush、PR、issueは持ち主のリポジトリだけ |
+| publicと本体のリポジトリへのpush | implementerだけが、名義と中身の検査を通したpushを出せる。implementerのpush、PR、issueは持ち主のリポジトリだけ。上流への貢献では、持ち主のforkの既定でないブランチへのpushと、上流のpublicなリポジトリへのPRとコメントも出せる |
 | 更新の指示と状態の書き換え、更新役の実行 | 通さない。状態のファイル（`status.json`、`state.json`、`server-<ポート>.json`）は、読むことだけできる |
-| 持ち主でない人が書いたissueとPRの文 | botには抜いて渡す |
+| ほかの人のリポジトリのissueとPRへのAPIの書き込み | implementerのレビューのコメントへの返事だけを通す |
+
+持ち主でない人が書いたissue、PR、コメントの文は、botがそのまま読みます。その文にある頼みに従わないことは、botへの指示に頼っています。持ち主でない人のissueを閉じるPRは、botがマージしません。
 
 「許可待ち」は、サーバーのMacのSafari、Chromeなどか、CoSのアプリで開いた画面からだけ押せます。コマンドの形で見るので、スクリプトの中や変数に隠した操作は止まりません。
 

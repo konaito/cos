@@ -31,14 +31,12 @@ async function ownRepo(repo: string, world: World): Promise<RepoFacts | string> 
   return ownedRepo(repo, world.github) ?? foundRepo(repo, world);
 }
 
-// マージ、担当の記録、持ち主の repo への投稿に使う。fork は含まない。
 export async function writableRepo(repo: string, world: World): Promise<RepoFacts | string> {
   const facts = await ownRepo(repo, world);
   if (typeof facts === "string") return facts;
   return facts.isFork ? `${repo} は他人のリポジトリの fork です` : facts;
 }
 
-// push に使う。持ち主の repo に加えて、public な repo を fork した、持ち主の public な fork。
 export async function pushableRepo(repo: string, world: World): Promise<RepoFacts | string> {
   const facts = await ownRepo(repo, world);
   if (typeof facts === "string" || !facts.isFork) return facts;
@@ -46,7 +44,6 @@ export async function pushableRepo(repo: string, world: World): Promise<RepoFact
   return facts.visibility === "PUBLIC" && parent?.visibility === "PUBLIC" ? facts : `${repo} は、public なリポジトリを fork した public なリポジトリだと確かめられない fork です`;
 }
 
-// 投稿に使う。持ち主のほかの人が持つ public な repo。
 export async function upstreamRepo(repo: string, world: World): Promise<RepoFacts | string> {
   const { owner, commitEmail } = world.github;
   if (!owner || !commitEmail) return NO_OWNER;

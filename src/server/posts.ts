@@ -23,7 +23,6 @@ const POST_VALUES = Object.fromEntries(
 );
 const POST_SWITCHES = { "-d": "draft", "--draft": "draft", "-f": "fill", "--fill": "fill", "--fill-first": "fill", "--edit-last": "last" };
 
-// 持ち主のほかの人の repo でできる投稿と、付けてよい指定。
 const UPSTREAM_POSTS: Record<string, ReadonlySet<string>> = {
   "pr create": new Set(["repo", "title", "body", "file", "head", "base", "draft"]),
   "pr edit": new Set(["repo", "title", "body", "file", "base"]),

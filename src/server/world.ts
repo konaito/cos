@@ -30,7 +30,6 @@ export type World = {
   pr: (repo: string, number: number) => Promise<PrFacts>;
   pushUrls: (dir: string, remote: string) => Promise<string[]>;
   remotes?: (dir: string) => Promise<{ name: string; url: string }[]>;
-  // known は、push 先のほかに、もう公開されている分を持つ remote。
   outgoing: (dir: string, remote: string, branch: string, known?: string[]) => Promise<Outgoing>;
   seed: (dir: string) => Promise<Seed>;
   exists: (path: string) => boolean;
