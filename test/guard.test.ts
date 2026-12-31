@@ -48,6 +48,36 @@ describe("public のリポジトリを作らせない", () => {
   }
 });
 
+describe("語を含むだけの読むコマンドは止めない", () => {
+  const reads = [
+    "grep -rn 'gh repo create' src",
+    "rg 'gh repo create' docs",
+    "git log --oneline --grep 'gh repo create'",
+    "gh search issues 'gh repo create' --repo alice/open",
+    "git -C /tmp/alice.wt/push-visibility-fallback log --oneline -3",
+    "git -C /tmp/x diff origin/main...215-push-budget",
+    "cd /tmp/x && git status && git log --grep push | head -5",
+  ];
+  for (const command of reads) {
+    test(`通す: ${command}`, async () => {
+      expect(publicRepoViolation(command)).toBeUndefined();
+      expect(await publicPushViolation(command, tmpdir(), async () => "PUBLIC", async () => "origin\thttps://github.com/alice/open.git (push)")).toBeUndefined();
+    });
+  }
+
+  const acts = ["git log --oneline; git push origin work", "cat notes.txt | sh -c 'git push origin work'", "git status && git -C /tmp/x push origin work"];
+  for (const command of acts) {
+    test(`読むコマンドが混ざっていても止める: ${command}`, async () => {
+      expect(await publicPushViolation(command, tmpdir(), async () => "PUBLIC", async () => "origin\thttps://github.com/alice/open.git (push)")).toBeString();
+    });
+  }
+
+  test("読むコマンドの後ろで作るものは止める", () => {
+    expect(publicRepoViolation("git status && gh repo create alice/x --public --source . --push")).toBeString();
+    expect(publicRepoViolation("grep -rn x src; gh repo create alice/x")).toBeString();
+  });
+});
+
 describe("public のリポジトリに push させない", () => {
   const visibility = (map: Record<string, Visibility>) => async (repo: string) => map[repo] ?? "MISSING";
   const remotes = (text: string) => async () => text;

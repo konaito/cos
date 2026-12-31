@@ -190,10 +190,24 @@ describe("調べ直した push と public とみなした push", () => {
   );
 
   test.each(NARROWED)(
+    "出力の指定はブランチの名前と呼ばず、リダイレクトだと伝える: %s",
+    async (lookup) => {
+      const reason = await repository().judge(lookup);
+      for (const tail of ["2>&1", ">/dev/null"]) {
+        const given = await reason(`fix ${tail}`);
+        expect(given).toContain("リダイレクト");
+        expect(given).not.toContain("がローカルのブランチの名前だと確かめられません");
+      }
+    },
+    SLOW,
+  );
+
+  test.each(NARROWED)(
     "ref や設定を変えうるコマンドの後ろでは通さない: %s",
     async (lookup) => {
       const reason = await repository().judge(lookup);
       expect(await reason("fix", "git tag fix && ")).toBeDefined();
+      expect(await reason("fix", "git commit -q -m x && ")).toBeDefined();
       expect(await reason("fix", "HOME=/tmp ")).toBeDefined();
     },
     SLOW,

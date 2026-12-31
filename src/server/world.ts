@@ -131,7 +131,7 @@ const worldWith = ({ github, projectsDir }: Settled, exec: Exec, output: (cmd: s
       return found ? [{ name: found[1]!, url: found[2]! }] : [];
     });
   },
-  outgoing: (dir, remote, branch, known) => outgoingOf((args) => output(["git", "-C", dir, ...args]), remote, [branch], known),
+  outgoing: (dir, remote, branch, known = []) => outgoingOf((args) => output(["git", "--no-replace-objects", "-C", dir, ...args]), [remote, ...known].map((name) => `--remotes=${name}`), [branch]),
   git: (dir, args) => exec(["git", "-C", dir, ...args], TIMEOUT_MS),
   seed: async (dir) => {
     const git = (...args: string[]) => output(["git", "-C", dir, ...args]);

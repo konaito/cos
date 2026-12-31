@@ -5,6 +5,7 @@ import { looseCommands } from "./commands.ts";
 import type { Github } from "./config.ts";
 import { commandOf, refuseFixable } from "./hooks.ts";
 import { candidateDirs } from "./paths.ts";
+import { writeViolation } from "./readonly.ts";
 import { releaseKind } from "./releaseguard.ts";
 import { lookRepo } from "./repolookup.ts";
 import { run, type Visibility } from "./world.ts";
@@ -19,7 +20,13 @@ function statements(command: string): string[] {
     .filter((part) => part.length > 0);
 }
 
-export function publicRepoViolation(command: string): string | undefined {
+// 読むコマンドだけの文は、語を含んでいても何も作らず、何も送らない。
+const onlyReads = (command: string) => writeViolation(command) === undefined;
+
+export const publicRepoViolation = (command: string): string | undefined => (onlyReads(command) ? undefined : publicRepoWords(command));
+
+// 実行する直前の引数は、引用を解いた後なので、文として読み直さずに語だけを見る。
+export function publicRepoWords(command: string): string | undefined {
   for (const part of statements(command)) {
     if (/\bgh\s+repo\s+create\b/.test(part)) {
       if (/--(public|internal)\b/.test(part)) return "gh repo create に --public か --internal が付いています";
@@ -47,6 +54,7 @@ export function publicRepoViolation(command: string): string | undefined {
 const GITHUB_REPO = /github\.com[:/]([\w.-]+)\/([\w.-]+?)(?:\.git)?(?=$|[\s"'/])/g;
 
 function pushesIn(command: string): string[] {
+  if (onlyReads(command)) return [];
   return statements(command).filter((part) => /\bgit\b[^|;]*\bpush\b/.test(part) || /\bgh\s+repo\s+sync\b/.test(part));
 }
 

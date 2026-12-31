@@ -76,6 +76,15 @@ describe("実装する bot の Bash", () => {
     "bun run build 2>&1 | tail -5",
   ];
   for (const command of allowed) test(`通す: ${command}`, () => expect(devViolation(command, "implement")).toBeUndefined());
+
+  for (const tail of ["2>&1", "2>&1 | tail -3", ">/dev/null 2>&1", ">&2", "> push.log"]) {
+    test(`出力の指定を付けた push は、リダイレクトだと伝えて断る: ${tail}`, () => {
+      const reason = devViolation(`git -C ${W} push -u origin 12-fix ${tail}`, "implement");
+      expect(reason).toContain("リダイレクト");
+      expect(reason).toContain("形を直す");
+      expect(reason).not.toContain("から読み取れません");
+    });
+  }
 });
 
 describe("検証の台本を全部流す指定", () => {

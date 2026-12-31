@@ -92,7 +92,7 @@ async function reshaped({ dir, remote, branches }: Refs, world: World): Promise<
 // 引数がローカルのブランチそのもので、同じ名前のブランチへ届くと確かめられなければ、理由を返す。
 export async function unverified(push: Refs, world: World): Promise<string | undefined> {
   if (!push.settled) return "push の前に、状態を変えうるコマンドがつないであります";
-  for (const ref of push.branches) if (!(await isLocalBranch(ref, push.dir, world))) return `${ref} がローカルのブランチの名前だと確かめられません`;
+  for (const ref of push.branches) if (!(await isLocalBranch(ref, push.dir, world))) return /[<>]/.test(ref) ? "出力や入力の指定（リダイレクト）が付いています" : `${ref} がローカルのブランチの名前だと確かめられません`;
   const setting = await reshaped(push, world);
   return setting ? `git の設定（${setting}）で、送る先や送る物が変わりえます` : undefined;
 }

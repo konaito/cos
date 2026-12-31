@@ -128,11 +128,11 @@ describe("確認役の、上流への貢献の判断", () => {
       "remote get-url --all upstream": "ssh://github.com/up/lib.git",
       "remote get-url --all other": "https://github.com/alice/closed.git",
     };
-    const git: Run = (args) => ({ code: 0, out: answers[args.join(" ")] ?? "", err: "" });
+    const git: Run = (args) => ({ code: 0, out: answers[args.filter((word) => word !== "--no-replace-objects").join(" ")] ?? "", err: "" });
     const seen: string[][] = [];
     const url = "https://github.com/alice/lib.git";
-    await collectOutgoing(["push", "origin", "work"], [{ url, refs: [ref("refs/heads/work")] }], git, async (_git, remote, _branches, known) => (seen.push([remote, ...(known ?? [])]), { emails: [], files: [], text: "" }), { [url]: "up/lib" });
-    expect(seen).toEqual([["origin", "upstream"]]);
+    await collectOutgoing(["push", "origin", "work"], [{ url, refs: [ref("refs/heads/work")] }], git, async (_git, have) => (seen.push(have), { emails: [], files: [], text: "" }), { [url]: "up/lib" });
+    expect(seen).toEqual([["--remotes=upstream"]]);
   });
 });
 
@@ -318,6 +318,94 @@ describe("gh の語の読み方", () => {
     expect(ghWords(["y"], aliases)).toBe("pass");
     expect(ghWords(["some-extension"], aliases)).toBe("pass");
     expect(ghWords(["-R", "a/b", "issue", "new"], aliases)).toEqual(["issue", "create", "-R", "a/b"]);
+  });
+
+  test("短いフラグのまとまりから宛先を読み切れない書き込みは止める", () => {
+    const run = (out: string) => () => ({ code: 0, out, err: "" });
+    const read = (...words: string[]) =>
+      ghFacts(words, { gh: run(""), git: run("origin\thttps://github.com/alice/closed.git (push)"), cwd: scratch, env: {}, home: scratch, stdin: () => "" }) as GhFacts & { opaque?: string };
+    for (const words of [["release", "create", "v1", "-zR", "alice/open"], ["label", "create", "x", "-zRalice/open"], ["issue", "comment", "1", "-zR", "alice/open"]]) {
+      expect(read(...words).opaque).toContain("短いフラグ");
+    }
+    for (const words of [["label", "create", "x", "-R", "alice/open"], ["label", "create", "x", "-Ralice/open"], ["issue", "comment", "1", "-R=alice/open", "-b", "b"], ["pr", "create", "-Ralice/open"]]) {
+      expect(read(...words)).toMatchObject({ repos: expect.arrayContaining(["alice/open"]) });
+      expect(read(...words).opaque).toBeUndefined();
+    }
+    expect(read("gist", "create", "-zR", "-").opaque).toBeUndefined();
+  });
+});
+
+describe("送る物の読み方", () => {
+  const dir = join(scratch, "objects");
+  const bare = join(dir, "remote.git");
+  const work = join(dir, "work");
+  mkdirSync(dir, { recursive: true });
+  const ssh = join(dir, "ssh");
+  writeFileSync(ssh, `#!/bin/sh\nfor last; do :; done\nexec sh -c "\${last%% *} '${bare}'"\n`);
+  chmodSync(ssh, 0o755);
+  const env = { PATH: "/usr/bin:/bin", HOME: dir, GIT_CONFIG_NOSYSTEM: "1", GIT_SSH_COMMAND: ssh, GIT_SSH_VARIANT: "simple", GIT_AUTHOR_NAME: "author", GIT_AUTHOR_EMAIL: NOREPLY, GIT_COMMITTER_NAME: "committer-word", GIT_COMMITTER_EMAIL: NOREPLY };
+  const git: Run = (args) => {
+    const { exitCode, stdout, stderr } = Bun.spawnSync(["/usr/bin/git", "-C", work, ...args], { env, stdout: "pipe", stderr: "pipe" });
+    return { code: exitCode ?? 1, out: stdout.toString().replace(/\n$/, ""), err: stderr.toString() };
+  };
+  const must = (...args: string[]) => {
+    const ran = git(args);
+    expect(ran.code).toBe(0);
+    return ran.out;
+  };
+  const url = "github.com:alice/open.git";
+  const sent = async (source: string, dst = `refs/tags/${source}`) => (await collectOutgoing(["push", "origin", source], [{ url, refs: [ref(dst, source)] }], git, outgoingOf))[url]!;
+  Bun.spawnSync(["/usr/bin/git", "init", "-q", "--bare", "-b", "main", bare], { env });
+  Bun.spawnSync(["/usr/bin/git", "init", "-q", "-b", "main", work], { env });
+  must("commit", "-q", "--allow-empty", "-m", "published-word");
+  must("remote", "add", "origin", `git@${url}`);
+  must("push", "-q", "origin", "main");
+  must("commit", "-q", "--allow-empty", "-m", "fresh-word");
+
+  test("コミットは書かれたまま読み、宛先にある分は除く", async () => {
+    const { text } = await sent("main", "refs/heads/dst-word");
+    for (const word of ["fresh-word", "committer-word", "dst-word"]) expect(text).toContain(word);
+    expect(text).not.toContain("published-word");
+  });
+
+  test("タグは、タグ自体の欄と、指す先の中身を読む", async () => {
+    must("-c", "user.name=tagger-word", "-c", `user.email=${NOREPLY}`, "tag", "-a", "annotated", "-m", "note-word");
+    expect((await sent("annotated")).text).toContain("note-word");
+    writeFileSync(join(work, "blob.txt"), "blob-word\n");
+    must("tag", "blob", must("hash-object", "-w", "blob.txt"));
+    expect((await sent("blob")).text).toContain("blob-word");
+    must("add", "blob.txt");
+    must("tag", "tree", must("write-tree"));
+    const tree = await sent("tree");
+    expect(tree.files).toEqual(["blob.txt"]);
+    expect(tree.text).toContain("blob-word");
+  });
+
+  test("宛先にある物を聞けないときは、送る物を読まずに失敗する", async () => {
+    const silent: Run = (args) => (args.includes("ls-remote") ? { code: 128, out: "", err: "ls-remote-word" } : git(args));
+    await expect(collectOutgoing(["push", "origin", "main"], [{ url, refs: [ref("refs/heads/main", "main")] }], silent, outgoingOf)).rejects.toThrow("ls-remote-word");
+  });
+
+  test("名前で送る注記つきタグの文も、public の検査に掛ける", async () => {
+    must("tag", "-a", "noted", "-m", "alice/closed#3");
+    const facts = push("alice/open", [ref("refs/tags/noted", "refs/tags/noted")], ["push", "origin", "noted"]) as Extract<Facts, { tool: "git" }>;
+    const outgoing = { "https://github.com/alice/open.git": await sent("noted") };
+    expect(reason(await judge({ ...facts, outgoing }, call("implementer"), rules()))).toContain("private");
+  });
+
+  test("宛先で消えたブランチのコミットは、手元の追跡 ref に残っていても読む", async () => {
+    must("checkout", "-q", "-b", "gone", "origin/main");
+    must("commit", "-q", "--allow-empty", "-m", "removed-word");
+    must("push", "-q", "origin", "gone");
+    Bun.spawnSync(["/usr/bin/git", "-C", bare, "update-ref", "-d", "refs/heads/gone"], { env });
+    expect((await sent("gone", "refs/heads/gone")).text).toContain("removed-word");
+    must("checkout", "-q", "main");
+  });
+
+  test("手元の見え方の差し替えを使わずに読む", async () => {
+    const clean = must("commit-tree", "HEAD^{tree}", "-p", "HEAD~1", "-m", "other-word");
+    must("replace", "HEAD", clean);
+    expect((await sent("main", "refs/heads/main")).text).toContain("fresh-word");
   });
 });
 

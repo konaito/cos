@@ -43,6 +43,7 @@ function gitViolation(args: string[], role: Role): string | undefined {
   for (const ref of refs) {
     if (ref.startsWith("+")) return "強制 push をしないでください";
     // : と * は、消す、まとめて送る指定になるので、打ち直しを案内しない。
+    if (/[<>]/.test(ref)) return `git push に、出力や入力の指定（リダイレクト）を付けないでください${/[:*]/.test(ref) ? "" : "（形を直す: 指定を外して、git push -u origin <ブランチ> だけを単独で打つ）"}`;
     if (!/^[\w./-]+$/.test(ref) || ref === "HEAD") return `push 先のブランチを ${ref} から読み取れません。ブランチの名前をそのまま書いてください${/[:*]/.test(ref) ? "" : "（形を直す）"}`;
     if (PROTECTED.test(ref)) return `${ref} へ直接 push しないでください`;
   }
