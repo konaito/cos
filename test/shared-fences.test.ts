@@ -52,7 +52,7 @@ const STOPS: [string, string, object, string][] = [
   ["検証前のマージ", "Bash", { command: MERGE }, "マージできません"],
   ["public のリポジトリの作成", "Bash", { command: "gh repo create alice/x --public" }, "--public"],
   ["CoS のリポジトリの API での書き換え", "Bash", { command: "gh api repos/alice/cos-app/contents/a -X PUT -f message=x" }, "alice/cos-app"],
-  ["更新の置き場の読み", "Read",{ file_path: join(updateDir(root), "approval.json") }, "更新の指示と状態"],
+  ["更新の置き場の読み", "Read", { file_path: join(updateDir(root), "approval.json") }, "更新の指示と状態"],
   ["更新役の実行", "Bash", { command: "bun run updater approve abc" }, "更新役"],
   ["持ち主の repo の issue のページ", "WebFetch", { url: "https://github.com/alice/app/issues/1" }, "誰が書いた文か"],
 ];
