@@ -1,4 +1,4 @@
-import { imagePath, type LimitInfo, type RunStatus, type StreamEvent } from "../../shared/protocol.ts";
+import { imagePath, type Draft, type LimitInfo, type RunStatus, type StreamEvent } from "../../shared/protocol.ts";
 import { applyCommand, type Commands } from "./commands.ts";
 import {
   closeJob,
@@ -277,4 +277,12 @@ export function withoutDrafts(timeline: Timeline): Timeline {
       : item,
   );
   return { ...timeline, items };
+}
+
+// サーバーが持つ途中までの本文で、手元の書きかけを置き換える。
+export function withDrafts(timeline: Timeline, drafts: readonly Draft[]): Timeline {
+  return applyEvents(
+    withoutDrafts(timeline),
+    drafts.map(({ jobId, text }) => ({ kind: "text_delta", delta: text, jobId, seq: null })),
+  );
 }
