@@ -581,12 +581,14 @@ worktree（`<本体>.wt/`）は入りません。`add_bot`、`edit_bot`、`remov
 | --- | --- | --- |
 | 検証前のマージ | `authority.ts` | マージできるのは、verifierを立てるマネージャーだけ。verifierが合格にしたheadだけを通す |
 | publicへのpushと漏れ検査 | `publicguard.ts`、`authority.ts` | publicのリポジトリの作成とpublicへの変更。`implement`のほかのbotの、publicと本体のリポジトリへのpush。`implement`のbotには、push、PR、issue、リポジトリの作成の条件と、publicに出す中身の検査 |
-| 更新の置き場 | `updateguard.ts` | 更新の指示と状態の読み書き、更新役の実行 |
+| 更新の置き場 | `updateguard.ts` | 更新の指示と状態の書き換え、状態のファイルのほかの読み、更新役の実行 |
 | 持ち主でない人の文 | `trust.ts` | issueとPRの、持ち主でない人が書いた文を抜く |
 
 - どのbotかは、セッションのbotで決めます。skillのforkのように中で`agent_type`が変わっても、役は変わりません
 - `github.owner`と`github.commitEmail`が設定に無ければ、マージと、`implement`のbotのpushとissue、PRの書き込みを止めます。`github.owner`も`github.trusted`も無ければ、どのissueとPRの文も抜きます
 - 利用者のMCPサーバーの道具と、スクリプトの中や変数に隠したコマンドは、4つの柵では止まりません
+- 更新の置き場で読めるのは、直下の`status.json`、`state.json`、`control.json`、`approval.json`、`server-<ポート>.json`です。下のフォルダと`lock`は読めません。`Read`と`Grep`はファイルを1つ指す形で通し、`Glob`は名前を返すだけなので通します。`Bash`は、`cat`、`head`、`tail`、`wc`、`ls`、`stat`、`jq`、`grep`、`echo`だけの読むだけの文を通します。`cd`や`git`で起点を変える形は通しません
+- 更新役の実行の判定は、読むだけだと確かめられた文には掛けません。`bun`と`updater`を検索語に並べた形を通すためです
 
 ### どのbotにも残る決まり
 
