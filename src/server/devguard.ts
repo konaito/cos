@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, resolve } from "node:path";
 import type { Policy } from "./access.ts";
 import { reviewReply } from "./apiwrites.ts";
-import { looseCommands, programOf, TEXT_COMMANDS, withoutMergedOutput } from "./commands.ts";
+import { looseCommands, programOf, TEXT_COMMANDS } from "./commands.ts";
 import { singleGh } from "./ghargs.ts";
 import { commandOf, denyFixable, writeTarget } from "./hooks.ts";
 import { isInside } from "./paths.ts";
@@ -39,11 +39,11 @@ function gitViolation(args: string[], role: Role): string | undefined {
   const [remote, ...refs] = rest.filter((arg) => !arg.startsWith("-"));
   const odd = flags.find((flag) => !/^(-u|--set-upstream|-q|--quiet|-v|--verbose|-n|--dry-run|--porcelain)$/.test(flag));
   if (odd) return `git push に ${odd} を付けないでください`;
-  if ([remote, ...refs].some((word) => /[<>]/.test(word ?? ""))) return "git push に、ファイルへの出力や入力の指定（リダイレクト）を付けないでください（形を直す: 指定を外して、git push -u origin <ブランチ> だけを単独で打つ）";
   if (remote === undefined || refs.length === 0) return "git push は、push するブランチの名前を書いた形だけにしてください（形を直す: git push -u origin <ブランチ>）";
   for (const ref of refs) {
     if (ref.startsWith("+")) return "強制 push をしないでください";
     // : と * は、消す、まとめて送る指定になるので、打ち直しを案内しない。
+    if (/[<>]/.test(ref)) return `git push に、出力や入力の指定（リダイレクト）を付けないでください${/[:*]/.test(ref) ? "" : "（形を直す: 指定を外して、git push -u origin <ブランチ> だけを単独で打つ）"}`;
     if (!/^[\w./-]+$/.test(ref) || ref === "HEAD") return `push 先のブランチを ${ref} から読み取れません。ブランチの名前をそのまま書いてください${/[:*]/.test(ref) ? "" : "（形を直す）"}`;
     if (PROTECTED.test(ref)) return `${ref} へ直接 push しないでください`;
   }
@@ -84,7 +84,7 @@ export function devViolation(command: string, role: Role): string | undefined {
   if (role === "implement" && runsWholeVerification(command)) {
     return "実装する bot は、検証用スクリプトをすべて実行する指定（all）を使えません。SKILL.md にある機能の一覧から、変更に関係する機能の名前だけを渡して実行してください。すべてを実行してよいのは、検証する bot が PR ごとに1回までです（形を直す: 変更に関係する機能の名前だけを渡す）";
   }
-  for (const [path = "", ...args] of looseCommands(withoutMergedOutput(command))) {
+  for (const [path = "", ...args] of looseCommands(command)) {
     const name = programOf(path);
     if (name === "git") {
       const reason = gitViolation(args, role);

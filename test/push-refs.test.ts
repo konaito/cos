@@ -190,12 +190,14 @@ describe("調べ直した push と public とみなした push", () => {
   );
 
   test.each(NARROWED)(
-    "出力のまとめ先は、送るブランチに数えない: %s",
+    "出力の指定はブランチの名前と呼ばず、リダイレクトだと伝える: %s",
     async (lookup) => {
       const reason = await repository().judge(lookup);
-      expect(await reason("fix 2>&1")).toBeUndefined();
-      expect(await reason("fix >/dev/null 2>&1")).toBeUndefined();
-      expect(await reason("2>&1 main")).toContain(DEFAULT);
+      for (const tail of ["2>&1", ">/dev/null"]) {
+        const given = await reason(`fix ${tail}`);
+        expect(given).toContain("リダイレクト");
+        expect(given).not.toContain("がローカルのブランチの名前だと確かめられません");
+      }
     },
     SLOW,
   );

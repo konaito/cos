@@ -8,7 +8,7 @@ import { publicLeak } from "../leaks.ts";
 import { ownedName, pushableRepo, writableRepo } from "../owners.ts";
 import type { Permits } from "../permits.ts";
 import { upstreamPost } from "../posts.ts";
-import { publicRepoViolation, publicRepoWords } from "../publicguard.ts";
+import { publicRepoWords } from "../publicguard.ts";
 import { outgoingViolation } from "../pushes.ts";
 import { judging, Unreadable } from "../pushlook.ts";
 import { releaseKindOf } from "../releaseguard.ts";

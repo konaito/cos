@@ -1,5 +1,5 @@
 import { isAbsolute, resolve } from "node:path";
-import { looseCommands, parseSimpleCommands, programOf, withoutMergedOutput } from "./commands.ts";
+import { looseCommands, parseSimpleCommands, programOf } from "./commands.ts";
 import { publicLeak } from "./leaks.ts";
 import { NO_OWNER, pushableRepo } from "./owners.ts";
 import { judging, Unreadable } from "./pushlook.ts";
@@ -18,8 +18,7 @@ const FORK_PUSH_FLAGS = /^(-u|--set-upstream|-q|--quiet|-v|--verbose|-n|--dry-ru
 
 const READS = new Set(["status", "log", "diff", "show", "rev-parse"]);
 
-function pushesOf(given: string, cwd: string, home: string): Push[] | string {
-  const command = withoutMergedOutput(given);
+function pushesOf(command: string, cwd: string, home: string): Push[] | string {
   const commands = looseCommands(command);
   const pushes: Push[] = [];
   let dir: string | undefined = cwd;
@@ -54,10 +53,10 @@ function pushesOf(given: string, cwd: string, home: string): Push[] | string {
     if (sub === "push") {
       if (dir === undefined) return "push するディレクトリを読み取れません。パスをそのまま書いてください（形を直す: git -C <worktree の絶対パス> push -u origin <ブランチ>）";
       if (configured) return "git push の前には、-C 以外の指定を付けないでください（形を直す: -c などの指定を外して、git -C <worktree の絶対パス> push -u origin <ブランチ> だけを単独で打つ）";
-      const rest = args.slice(i + 1);
-      const [remote = "", ...branches] = rest.filter((arg) => !arg.startsWith("-"));
-      const plain = branches.length > 0 && rest.every((arg) => !arg.startsWith("-") || PLAIN_FLAGS.has(arg));
-      pushes.push({ dir, remote, branches, flags: rest.filter((arg) => arg.startsWith("-")), plain, settled });
+      const given = args.slice(i + 1);
+      const [remote = "", ...branches] = given.filter((arg) => !arg.startsWith("-"));
+      const plain = branches.length > 0 && given.every((arg) => !arg.startsWith("-") || PLAIN_FLAGS.has(arg));
+      pushes.push({ dir, remote, branches, flags: given.filter((arg) => arg.startsWith("-")), plain, settled });
     }
     if (!READS.has(sub ?? "")) settled = false;
     dir = before;
