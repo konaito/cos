@@ -1,5 +1,6 @@
 import type { RunStatus } from "../shared/protocol.ts";
 import type { Policy } from "./access.ts";
+import { lifeTurnsOf } from "./agents.ts";
 import { currentPolicy, type TurnResult } from "./claude.ts";
 import type { Config } from "./config.ts";
 import { botContract, ownPlace } from "./contract.ts";
@@ -14,9 +15,6 @@ import { letter } from "./mail.ts";
 import type { Life, Member, Members, PausedBot } from "./members.ts";
 import type { Replies } from "./replies.ts";
 import type { Turns } from "./turns.ts";
-
-// 起動1回の往復の合計は、定義の maxTurns のこの倍数まで。知らせが届き続ける bot も、ここで止まる。
-const LIFE_TURNS_FACTOR = 10;
 
 // bot を1体ずつ動かす。それぞれ別のセッション（別のプロセス）で動き、受信箱に文が届くたびに続きから動く。
 export class BotLives {
@@ -113,7 +111,7 @@ export class BotLives {
       const begun = this.#floor.runs.begin({ id: record.id, bot: record.bot, resumed: before !== undefined }, life.policy);
       const rules = `${botContract(this.config, this.config.tracker ? life.claims.id : undefined)}\n\n${ownPlace(this.config.space, life.policy, record, begun, this.config.agentsDir)}`;
       const perTurn = life.policy.agents.find((agent) => agent.name === record.bot)?.maxTurns ?? this.config.maxTurns;
-      const perLife = perTurn * LIFE_TURNS_FACTOR;
+      const perLife = lifeTurnsOf(perTurn);
       for (;;) {
         signal.throwIfAborted();
         const waiting = this.members.children(record.id).some((child) => this.members.isRunning(child.record.id));
@@ -126,7 +124,7 @@ export class BotLives {
         // 新しい文で起きた番は数え直す。更新で切れた番の続きだけなら、その番の残りを使う。
         const wanted = member.inbox.every(({ text }) => text === RESUME_TEXT) ? (turnRest ?? perTurn) : perTurn;
         const budget = Math.min(wanted, perLife - spent);
-        const exhausted = budget < wanted ? `ターン数の合計の上限（${perLife}）に達しました` : `ターン数の上限（1回の番で${perTurn}）に達しました`;
+        const exhausted = budget < wanted ? `ターン数の上限（合計で最大${perLife}ターン）に達しました` : `ターン数の上限（1回の作業で最大${perTurn}ターン）に達しました`;
         if (budget <= 0) {
           cut("max_turns", exhausted);
           break;

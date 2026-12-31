@@ -467,7 +467,7 @@ describe("ターン数の上限", () => {
     expect(new Set(budgets).size).toBe(1);
   });
 
-  test("1回の番で終わらない bot は止まり、文には定義の上限が出る", async () => {
+  test("1回の作業で終わらない bot は止まり、文には定義の上限が出る", async () => {
     const { manager, turns } = world(async (request) => {
       if (request.bot === "cos") return request.text === "頼む" ? void (await request.use("start_bot", startDev)) : "見た";
       return spend(Number.POSITIVE_INFINITY, request);
@@ -479,7 +479,7 @@ describe("ターン数の上限", () => {
     expect(dev.length).toBe(1);
     expect(devOf(manager).status).toBe("max_turns");
     const [finished] = kinds(manager.log(id).read(), "job_finished") as Extract<LogEvent, { kind: "job_finished" }>[];
-    expect(finished!.reply).toContain(`ターン数の上限（1回の番で${dev[0]!.maxTurns}）に達しました`);
+    expect(finished!.reply).toContain(`ターン数の上限（1回の作業で最大${dev[0]!.maxTurns}ターン）に達しました`);
   });
 
   test("bot を立て続けるマネージャーは、合計の上限で下の bot ごと止まる", async () => {
@@ -497,7 +497,7 @@ describe("ターン数の上限", () => {
     expect(budgets.reduce((sum, budget) => sum + Math.min(45, budget), 0)).toBe(full * 10);
     expect(devOf(manager).status).toBe("max_turns");
     const finished = kinds(manager.log(id).read(), "job_finished") as Extract<LogEvent, { kind: "job_finished" }>[];
-    expect(finished.find((event) => event.botId === "dev-manager")!.reply).toContain(`ターン数の合計の上限（${full * 10}）に達しました`);
+    expect(finished.find((event) => event.botId === "dev-manager")!.reply).toContain(`ターン数の上限（合計で最大${full * 10}ターン）に達しました`);
     expect(manager.jobs().filter((job) => job.status === "running")).toEqual([]);
   });
 });
