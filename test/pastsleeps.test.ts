@@ -14,8 +14,10 @@ const sleep = (from: number, to: number): Span => [from * MIN, to * MIN];
 const started = (minute: number, jobId = "a"): [number, PersistedBody] => [minute, { kind: "job_started", jobId, botId: "w", description: "d", prompt: "p", detached: true }];
 const told = (minute: number): [number, PersistedBody] => [minute, { kind: "job_message", jobId: "a", text: "続き" }];
 const resumed = (minute: number): [number, PersistedBody] => [minute, { kind: "job_resumed", jobId: "a" }];
-// AwakeClock は、飛んだ分から刻みの5秒を引いた値を、起きた直後に書く。
+// 前の版は、飛んだ分から刻みの5秒を引いた値を、起きた直後に書いた。
 const slept = (wake: number, minutes: number): [number, PersistedBody] => [wake, { kind: "job_slept", jobId: "a", ms: minutes * MIN - 5_000 }];
+// いまの版は、寝た長さをそのまま、起きてから刻み1回分（5秒）以内に書く。
+const sleptExact = (wake: number, minutes: number): [number, PersistedBody] => [wake + 5 / 60, { kind: "job_slept", jobId: "a", ms: minutes * MIN }];
 const finished = (minute: number, minutes: number, jobId = "a"): [number, PersistedBody] => [minute, { kind: "job_finished", jobId, botId: "w", status: "done", reply: "", durationMs: minutes * MIN }];
 const log = (...entries: [number, PersistedBody][]) => entries.map(([minute, body], index) => ({ ...body, seq: index + 1, at: at(minute) }) as LogEvent);
 const minutesOf = (events: LogEvent[], sleeps: Span[]) => samplesOf(events, sleeps).map(({ ms }) => Math.round((ms / MIN) * 10) / 10);
@@ -30,6 +32,16 @@ describe("過去のスリープを、見本の所要時間から引く", () => {
   test("job_slept がある仕事は、同じ区間を二重に引かない", () => {
     const events = log(started(0), slept(50, 30), finished(100, 70.1));
     expect(minutesOf(events, [sleep(20.05, 49.95)])).toEqual([70.1]);
+  });
+
+  test("いまの形の job_slept も、同じ区間を二重に引かない", () => {
+    const events = log(started(0), sleptExact(50, 30), finished(100, 70));
+    expect(minutesOf(events, [sleep(20, 50)])).toEqual([70]);
+  });
+
+  test("前の形といまの形の job_slept が混ざっても、二重に引かない", () => {
+    const events = log(started(0), slept(40, 10), sleptExact(80, 20), finished(100, 70.1));
+    expect(minutesOf(events, [sleep(30.05, 39.95), sleep(60, 80)])).toEqual([70.1]);
   });
 
   test("反映をまたいだ仕事は、job_slept の無い前の分だけを引く", () => {

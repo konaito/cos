@@ -1,16 +1,60 @@
+import { dlopen } from "bun:ffi";
+
 const TICK_MS = 5_000;
-// 刻みの間隔がこれ以上空いたら、寝ていたと数える。25秒ほどの詰まりは、動いていた時間に残す。
-export const SLEEP_GAP_MS = 60_000;
+// 2つの時計は別々に読むので、そのずれより十分に大きくする。届かない分は持ち越して、合計が届いたときに引く。
+const MIN_SLEEP_MS = 1_000;
+const MAX_READ_MS = 1;
+const READS = 5;
+// macOS の <time.h> の番号。MONOTONIC_RAW は寝ている間も進み、UPTIME_RAW は止まる（man clock_gettime）。
+const CLOCK_MONOTONIC_RAW = 4;
+const CLOCK_UPTIME_RAW = 8;
+
+// ミリ秒。読めないときは 0。
+export type Clock = (id: number) => number;
+// ある時点からの寝た時間の合計（ミリ秒）。この回は読めなければ undefined。
+export type SleptReader = () => number | undefined;
+
+export function sleptReader(clock: Clock): SleptReader {
+  return () => {
+    for (let read = 0; read < READS; read++) {
+      const before = clock(CLOCK_UPTIME_RAW);
+      const monotonic = clock(CLOCK_MONOTONIC_RAW);
+      const after = clock(CLOCK_UPTIME_RAW);
+      if (!before || !monotonic || !after) return undefined;
+      // 読みの間でプロセスが待たされた回は、差がその分ずれる。
+      if (after - before <= MAX_READ_MS) return monotonic - (before + after) / 2;
+    }
+    return undefined;
+  };
+}
+
+function systemReader(): SleptReader | null {
+  if (process.platform !== "darwin") return null;
+  try {
+    const { symbols } = dlopen("/usr/lib/libSystem.B.dylib", { clock_gettime_nsec_np: { args: ["i32"], returns: "u64" } });
+    const clock: Clock = (id) => Number(symbols.clock_gettime_nsec_np(id)) / 1e6;
+    return clock(CLOCK_MONOTONIC_RAW) && clock(CLOCK_UPTIME_RAW) ? sleptReader(clock) : null;
+  } catch {
+    return null;
+  }
+}
 
 // パソコンがスリープしていた時間を進めない時計。
-// スリープ中に performance.now() が止まるとは確かめられないので、定期の刻みの間に壁時計が飛んだ分を引く。
+// 刻みの空きはサーバーが止まっていただけのときにもできるので、寝た時間は2つの時計の差で測る。
 export class AwakeClock {
-  #seen = Date.now();
+  readonly #read: SleptReader | null;
+  #start: number | undefined;
   #slept = 0;
   readonly #listeners = new Set<(ms: number) => void>();
 
-  constructor() {
+  constructor(read: SleptReader | null = systemReader()) {
+    this.#read = read;
+    this.#start = read?.();
     setInterval(() => this.tick(), TICK_MS).unref();
+  }
+
+  get measuring(): boolean {
+    return this.#read !== null;
   }
 
   now(): number {
@@ -19,11 +63,11 @@ export class AwakeClock {
   }
 
   tick(): void {
-    const now = Date.now();
-    const gap = now - this.#seen;
-    this.#seen = now;
-    if (gap < SLEEP_GAP_MS) return;
-    const ms = gap - TICK_MS;
+    const read = this.#read?.();
+    if (read === undefined) return;
+    this.#start ??= read;
+    const ms = Math.round(read - this.#start - this.#slept);
+    if (ms < MIN_SLEEP_MS) return;
     this.#slept += ms;
     for (const listener of this.#listeners) listener(ms);
   }

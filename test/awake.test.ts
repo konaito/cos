@@ -26,7 +26,14 @@ afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
+// 壁時計だけが進むのは、サーバーが止まっていた間と時計の補正。寝ている間は、2つの時計の差も同じだけ増える。
 const jump = (ms: number) => void setSystemTime(new Date(Date.now() + ms));
+let asleep = 0;
+const readAsleep = () => asleep;
+const sleep = (ms: number) => {
+  asleep += ms;
+  jump(ms);
+};
 
 async function until(check: () => boolean): Promise<void> {
   for (let i = 0; i < 400; i++) {
@@ -69,6 +76,7 @@ async function working() {
     }
     return { ...base, status: "done", text: "できた" };
   };
+  floorOf(config).awake = new AwakeClock(readAsleep);
   const manager = new ConversationManager(config, new EventLogs(), { turn, link: async () => ({ state: "none" }) });
   const { id } = manager.create();
   manager.send(id, "頼む");
@@ -97,7 +105,7 @@ const durations = (events: LogEvent[]) => events.flatMap((event) => (event.kind 
 describe("パソコンがスリープしていた時間", () => {
   test("動いている親と子の経過時間にも、終わった後の所要時間にも入らない", async () => {
     const world = await working();
-    jump(2 * HOUR);
+    sleep(2 * HOUR);
     const listing = await world.ask();
     expect(listing).not.toContain("時間");
 
@@ -114,7 +122,7 @@ describe("パソコンがスリープしていた時間", () => {
   test("何度も寝ると、寝た分を足して引く", async () => {
     const world = await working();
     for (let i = 0; i < 3; i++) {
-      jump(1_000_000);
+      sleep(1_000_000);
       await world.ask();
     }
     for (const ms of elapsed(world.events())) expect(ms).toBeLessThan(AWAKE);
@@ -123,7 +131,7 @@ describe("パソコンがスリープしていた時間", () => {
 
   test("記録を読み直しても同じ。立て直しで閉じる bot の時間にも入らない", async () => {
     const world = await working();
-    jump(2 * HOUR);
+    sleep(2 * HOUR);
     await world.ask();
     const events = JSON.parse(JSON.stringify(world.events())) as LogEvent[];
     for (const ms of elapsed(events)) expect(ms).toBeLessThan(AWAKE);
@@ -137,7 +145,7 @@ describe("パソコンがスリープしていた時間", () => {
     const world = await working();
     const { config } = world;
     const { gate } = floorOf(config);
-    jump(2 * HOUR);
+    sleep(2 * HOUR);
     writeJson(controlFile(config.home), { id: "x", mode: "pause", until: Date.now() + HOUR });
     gate.graceMs = 0;
     gate.sync(() => world.manager.busy());
@@ -150,7 +158,7 @@ describe("パソコンがスリープしていた時間", () => {
 
   test("job_slept は、知っていると伝えた画面にだけ流す", async () => {
     const world = await working();
-    jump(2 * HOUR);
+    sleep(2 * HOUR);
     await world.ask();
     const streamed = async (slept: boolean) => {
       const abort = new AbortController();
@@ -175,27 +183,88 @@ describe("パソコンがスリープしていた時間", () => {
     for (const ms of durations(await world.finish())) expect(ms).toBeGreaterThanOrEqual(0);
   });
 
-  test("25秒の詰まりは、動いていた時間に数える", async () => {
+  test("サーバーが止まっていただけなら、長くても引かない", async () => {
     const world = await working();
-    jump(25_000);
+    jump(2 * HOUR);
     await world.ask();
-    for (const ms of elapsed(world.events())) expect(ms).toBeGreaterThanOrEqual(25_000);
-    for (const ms of durations(await world.finish())) expect(ms).toBeGreaterThanOrEqual(25_000);
+    expect(world.events().filter((event) => event.kind === "job_slept")).toEqual([]);
+    for (const ms of elapsed(world.events())) expect(ms).toBeGreaterThanOrEqual(2 * HOUR);
+    for (const ms of durations(await world.finish())) expect(ms).toBeGreaterThanOrEqual(2 * HOUR);
+  });
+
+  test("短いスリープも引く", async () => {
+    const world = await working();
+    sleep(30 * 60_000);
+    jump(AWAKE);
+    sleep(30_000);
+    await world.ask();
+    const slept = world.events().flatMap((event) => (event.kind === "job_slept" ? [event.ms] : []));
+    expect(slept.reduce((total, ms) => total + ms, 0)).toBe(2 * (30 * 60_000 + 30_000));
+    for (const ms of elapsed(world.events())) expect(ms).toBeLessThan(AWAKE + 10_000);
+    await world.finish();
   });
 });
 
 describe("スリープを除く時計", () => {
-  test("大きく飛んだ分だけを、刻み1回分を残して引き、1回だけ知らせる", () => {
+  function watched(read: (() => number | undefined) | null) {
     setSystemTime(new Date("2026-01-01T00:00:00Z"));
-    const clock = new AwakeClock();
+    const clock = new AwakeClock(read);
     const slept: number[] = [];
     clock.onSleep((ms) => slept.push(ms));
     const start = clock.now();
-    jump(25_000);
-    expect(clock.now() - start).toBe(25_000);
+    return { clock, slept, passed: () => clock.now() - start };
+  }
+
+  test("壁時計が飛んだだけでは引かない", () => {
+    const { slept, passed } = watched(readAsleep);
     jump(HOUR);
-    expect(clock.now() - start).toBe(30_000);
+    expect(passed()).toBe(HOUR);
+    expect(slept).toEqual([]);
+  });
+
+  test("寝た長さをそのまま引き、1回だけ知らせる", () => {
+    const { clock, slept, passed } = watched(readAsleep);
+    sleep(30_000);
+    expect(passed()).toBe(0);
     clock.tick();
-    expect(slept).toEqual([HOUR - 5_000]);
+    expect(slept).toEqual([30_000]);
+  });
+
+  test("1秒に届かない差は持ち越し、届いたら合計を引く", () => {
+    const { slept, passed } = watched(readAsleep);
+    sleep(600);
+    expect(passed()).toBe(600);
+    sleep(600);
+    expect(passed()).toBe(0);
+    expect(slept).toEqual([1_200]);
+  });
+
+  test("2つの時計の読みのずれが正負に揺れても、足し込まない", () => {
+    let noise = 0;
+    const { slept, passed } = watched(() => noise);
+    for (let i = 0; i < 100; i++) {
+      noise = i % 2 ? -400 : 400;
+      expect(passed()).toBe(0);
+    }
+    expect(slept).toEqual([]);
+  });
+
+  test("ある回だけ時計を読めなければ、次に読めた回で引く", () => {
+    let readable = true;
+    const { slept, passed } = watched(() => (readable ? asleep : undefined));
+    readable = false;
+    sleep(HOUR);
+    expect(passed()).toBe(HOUR);
+    readable = true;
+    expect(passed()).toBe(0);
+    expect(slept).toEqual([HOUR]);
+  });
+
+  test("時計を読めない環境では、引かない", () => {
+    const { clock, slept, passed } = watched(null);
+    sleep(HOUR);
+    expect(passed()).toBe(HOUR);
+    expect(slept).toEqual([]);
+    expect(clock.measuring).toBe(false);
   });
 });
