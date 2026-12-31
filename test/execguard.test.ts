@@ -271,6 +271,15 @@ describe("送る物の読み方", () => {
     expect(tree.text).toContain("blob-word");
   });
 
+  test("宛先で消えたブランチのコミットは、手元の追跡 ref に残っていても読む", async () => {
+    must("checkout", "-q", "-b", "gone", "origin/main");
+    must("commit", "-q", "--allow-empty", "-m", "removed-word");
+    must("push", "-q", "origin", "gone");
+    Bun.spawnSync(["/usr/bin/git", "-C", bare, "update-ref", "-d", "refs/heads/gone"], { env });
+    expect((await sent("gone", "refs/heads/gone")).text).toContain("removed-word");
+    must("checkout", "-q", "main");
+  });
+
   test("手元の見え方の差し替えを使わずに読む", async () => {
     const clean = must("commit-tree", "HEAD^{tree}", "-p", "HEAD~1", "-m", "other-word");
     must("replace", "HEAD", clean);

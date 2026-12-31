@@ -92,11 +92,12 @@ export function gitFacts(args: string[], git: Run, externalExists: (name: string
 
 // 手元の追跡 ref は、読み出し元が push 先と違うと宛先の中身を表さないので、push 先に聞く。
 async function haveOf(read: (args: string[]) => Promise<string>, { name, url }: { name: string; url: string }): Promise<string[]> {
-  const advertised = lines(await read(["ls-remote", "--refs", url])).map((line) => line.split("\t")[0]!);
-  const known = advertised.length > 0 ? lines(await read(["rev-list", "--no-walk", "--ignore-missing", ...advertised])) : [];
-  // 宛先の先頭が手元に無いと履歴を全部読むので、読み出し元が同じなら追跡 ref も使う。
-  const same = (await read(["remote", "get-url", name])).trim() === url;
-  return same ? [...known, `--remotes=${name}`] : known;
+  const advertised = lines(await read(["ls-remote", "--refs", url])).map((line) => line.split("\t"));
+  const known = advertised.length > 0 ? lines(await read(["rev-list", "--no-walk", "--ignore-missing", ...advertised.map(([id]) => id!)])) : [];
+  const fetched = advertised.every(([id, ref]) => !ref!.startsWith("refs/heads/") || known.includes(id!));
+  // 宛先のブランチの先頭が手元に無いと、送らない古い履歴まで読むので、そのときだけ追跡 ref でも除く。
+  const tracked = !fetched && (await read(["remote", "get-url", name])).trim() === url;
+  return tracked ? [...known, `--remotes=${name}`] : known;
 }
 
 // 名前の付いた remote の宛先なら、その remote にまだ無いコミットを返す。
