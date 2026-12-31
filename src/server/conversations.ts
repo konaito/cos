@@ -103,7 +103,10 @@ export class ConversationManager {
           console.error(`会話 ${id} の控えを読めない: ${String(error)}`);
         }
       }
-    })());
+    })().catch((error: unknown) => {
+      this.#warming = undefined;
+      throw error;
+    }));
   }
 
   create(): ConversationSummary {

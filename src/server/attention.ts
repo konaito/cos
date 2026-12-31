@@ -19,7 +19,7 @@ export class Attention {
   readonly #checks: AttentionChecks;
   readonly #kept = new Map<string, Kept>();
   readonly #scan: WorktreeScan;
-  #written?: string;
+  #written: string;
 
   constructor(
     home: string,
@@ -29,6 +29,7 @@ export class Attention {
     this.#store = new AttentionStore(home);
     this.#checks = new AttentionChecks(this.#store, options);
     this.#scan = new WorktreeScan(options.roots);
+    this.#written = JSON.stringify(this.#store.saved.tracked);
   }
 
   ack(key: string, fingerprint: string): void {
@@ -84,8 +85,8 @@ export class Attention {
   #saveTracked(tracked: object): void {
     const text = JSON.stringify(tracked);
     if (text === this.#written) return;
-    this.#store.save();
     this.#written = text;
+    this.#store.save();
   }
 
   // 裏で進めている確かめが終わるまで待つ。試験で使う。

@@ -94,6 +94,37 @@ describe("対応待ちの読み直し", () => {
     expect(Object.keys(saved.worktrees)).toHaveLength(paths.length);
   });
 
+  test("控えを書けない間も、変化の無い読み直しは投げない", async () => {
+    const root = temp();
+    const home = temp();
+    let log = events(...add("w0", join(root, "demo.wt", "gone")));
+    const source: AttentionSource = {
+      conversations: () => [{ id: "c1", title: "会話1", running: false, replying: false }],
+      events: () => ({ events: log, damaged: false }),
+      isRunning: () => false,
+      waiting: () => 0,
+    };
+    const options = { roots: [root], command: async () => ({ code: 1, stdout: "", stderr: "no" }) };
+    const first = new Attention(home, source, options);
+    first.state();
+    await first.settled();
+    const restarted = new Attention(home, source, options);
+    const write = spyOn(fs, "writeFileSync").mockImplementation(() => {
+      throw new Error("ENOSPC");
+    });
+    const report = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(() => restarted.state()).not.toThrow();
+      log = [...log, ...events(...add("w1", join(root, "demo.wt", "another")))];
+      expect(() => restarted.state()).toThrow("ENOSPC");
+      expect(() => restarted.state()).not.toThrow();
+      await restarted.settled();
+    } finally {
+      write.mockRestore();
+      report.mockRestore();
+    }
+  });
+
   test("控えが変わらなければ、出来事を写し直さない", () => {
     const home = temp();
     mkdirSync(join(home, "conversations"), { recursive: true });
