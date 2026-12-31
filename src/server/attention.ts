@@ -19,6 +19,7 @@ export class Attention {
   readonly #checks: AttentionChecks;
   readonly #kept = new Map<string, Kept>();
   readonly #scan: WorktreeScan;
+  #written: string;
 
   constructor(
     home: string,
@@ -28,6 +29,7 @@ export class Attention {
     this.#store = new AttentionStore(home);
     this.#checks = new AttentionChecks(this.#store, options);
     this.#scan = new WorktreeScan(options.roots);
+    this.#written = JSON.stringify(this.#store.saved.tracked);
   }
 
   ack(key: string, fingerprint: string): void {
@@ -38,7 +40,6 @@ export class Attention {
   // 返すのは、いま分かっていること。git と gh の確かめは裏で進め、次の呼び出しに反映する。
   state(): AttentionState {
     const { acks, tracked } = this.#store.saved;
-    const before = JSON.stringify(tracked);
     const running = { bots: 0, replies: 0, waiting: this.source.waiting() };
     const items: AttentionItem[] = [];
     const push = (item: AttentionItem | undefined) => {
@@ -73,11 +74,19 @@ export class Attention {
         for (const url of [result.url, ...(result.more ?? [])]) if (!prs.has(url)) prs.set(url, { ...sighting, value: url });
       } else if (!sighting.working) push(worktreeItem(sighting, result));
     }
-    if (JSON.stringify(tracked) !== before) this.#store.save();
+    this.#saveTracked(tracked);
 
     for (const sighting of prs.values()) push(prItem(sighting, this.#checks.pr(sighting.value)));
 
     return { items: items.sort(byPriority), running };
+  }
+
+  // tracked は百KBを超える。前後で2回文字列にせず、前に書いた形と比べる。
+  #saveTracked(tracked: object): void {
+    const text = JSON.stringify(tracked);
+    if (text === this.#written) return;
+    this.#written = text;
+    this.#store.save();
   }
 
   // 裏で進めている確かめが終わるまで待つ。試験で使う。

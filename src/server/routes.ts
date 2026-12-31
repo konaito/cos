@@ -46,6 +46,7 @@ export function answerApi(call: Call): Response | Promise<Response> {
 async function read(call: Call): Promise<Response> {
   const { app, url, path } = call;
   const [resource, id, action] = path;
+  if (resource === "attention" || resource === "bots") await app.conversations.warm();
   if (!id) {
     if (resource === "state") return json(app.state());
     if (`/api/${resource}` === SETTINGS_PATH) return readSettingsScreen(call);
