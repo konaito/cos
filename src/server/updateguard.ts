@@ -1,15 +1,37 @@
 import type { HookCallback } from "@anthropic-ai/claude-agent-sdk";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, resolve } from "node:path";
-import { looseCommands } from "./commands.ts";
-import { refuseFinal } from "./hooks.ts";
-import { findPath, isInside, mentionsPath } from "./paths.ts";
+import { basename, dirname, resolve } from "node:path";
+import { looseCommands, parseWithVariables, type Word } from "./commands.ts";
+import { refuseFinal, refuseFixable } from "./hooks.ts";
+import { findPath, isInside, isKept, mentionsPath, realOrSelf } from "./paths.ts";
+import { writeViolation } from "./readonly.ts";
 import { updateDir } from "./updatefiles.ts";
 
 const RUNNERS = new Set(["bun", "bunx", "node", "deno", "npm", "pnpm", "yarn"]);
 // macOS のファイル名は、大文字と小文字を区別しない。
 const UPDATER = /\/scripts\/update(\/|$)/i;
 const UPDATER_FILE = /\/scripts\/update\/[\w-]+\.ts$/i;
+// 置き場の直下の状態だけ。下のフォルダには、確かめ用の複製と依存が入る。
+const STATE_FILE = /^(status|state|server-\d+)\.json$/;
+const SERVER_FILES = "server-*.json";
+// cd と git は相対パスの起点を変えるので、入れない。
+const STATE_READERS = new Set(["cat", "head", "tail", "wc", "ls", "stat", "jq", "grep", "echo"]);
+const PLAIN_FLAG = /^(-|--|-[A-Za-z0-9]+)$/;
+const STATE_FLAG_BANS: Record<string, RegExp> = { grep: /[dfrR]/, jq: /[fL]/, ls: /R/ };
+// jq のフィルターは、この語でファイルを読み込める。
+const JQ_LOADS = /\b(import|include|modulemeta)\b/;
+const SEARCH_FLAGS: Record<string, RegExp> = {
+  rg: /^-[inlwcovxqHhsSFPNeABCmgtuI0-9]+$/,
+  grep: /^-[inlwcovxqHhsFEPreABCmILa0-9]+$/,
+  "git grep": /^-[inlwcvqhHFEPeABCmpWIo0-9]+$/,
+  "git log": /^-[inE0-9]+$/,
+};
+const LONG_SEARCH_FLAG =
+  /^--(glob|type|type-not|include|exclude|exclude-dir|line-number|ignore-case|smart-case|fixed-strings|extended-regexp|word-regexp|only-matching|count|files|files-with-matches|files-without-match|recursive|hidden|no-ignore|heading|no-heading|context|after-context|before-context|max-count|color|regexp|oneline|all|grep|author|since|until|format|pretty|stat)(=.*)?$/;
+const PIPE_TAILS = new Set(["head", "tail", "wc"]);
+const PIPE_FLAG = /^-[nclqv0-9]+$/;
+const UP = /(^|\/)\.\.(\/|$)/;
 
 const expand = (word: string) => word.replace(/^(~|\$HOME|\$\{HOME\})(?=$|\/)/, homedir());
 const within = (dir: string, target: string, cwd: string) => isInside(dir.toLowerCase(), target.toLowerCase(), cwd.toLowerCase());
@@ -60,14 +82,110 @@ function pointsInside(command: string, dir: string, cwd: string): boolean {
   });
 }
 
+const isDir = (dir: string, path: string) => realOrSelf(path).toLowerCase() === realOrSelf(dir).toLowerCase();
+
+function isStateFile(dir: string, target: string, cwd: string): boolean {
+  const real = realOrSelf(resolve(cwd, target));
+  return STATE_FILE.test(basename(real)) && isDir(dir, dirname(real));
+}
+
+const quote = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`;
+
+const textOf = (word: Word) => word.map((part) => ("text" in part ? part.text : "")).join("");
+const hasGlob = (word: Word) => word.some((part) => !part.quoted && "text" in part && /[*?[^#]/.test(part.text));
+// ~名前、~+、先頭の = は、zsh が別の場所に開く。
+const opensElsewhere = (word: Word) => !word[0]!.quoted && /^[~=]/.test(textOf(word));
+
+function searchesOnly(command: string, dir: string, cwd: string): boolean {
+  const parsed = parseWithVariables(command);
+  if ("unreadable" in parsed) return false;
+  const froms = [...new Set(walk(command, cwd).flatMap(({ dirs }) => dirs))];
+  const reaches = (path: string, bases: string[]) =>
+    bases.some((from) => {
+      const target = resolve(from, path);
+      return isKept(dir, target, "/") || (existsSync(target) && isKept(target, dir, "/"));
+    });
+  return parsed.clauses.every(({ words, before }) => {
+    if (words.some((word) => word.some((part) => !("text" in part)) || opensElsewhere(word) || hasGlob(word) || UP.test(textOf(word)))) return false;
+    const [name = "", ...args] = words.map(textOf);
+    if (name === "echo") return true;
+    if (name === "cd") return args.length === 1 && !args[0]!.startsWith("-") && !reaches(args[0]!, froms);
+    if (PIPE_TAILS.has(name)) return before.includes("|") && args.every((arg, index) => PIPE_FLAG.test(arg) || (/^\d+$/.test(arg) && /^-[nc]$/.test(args[index - 1] ?? "")));
+    let command = name;
+    let rest = args;
+    let bases = froms;
+    if (name === "git") {
+      if (rest[0] === "-C") {
+        bases = froms.map((from) => resolve(from, rest[1] ?? ""));
+        rest = rest.slice(2);
+      }
+      if (rest[0] === "--no-pager") rest = rest.slice(1);
+      command = `git ${rest[0]}`;
+      rest = rest.slice(1);
+    }
+    const flags = Object.hasOwn(SEARCH_FLAGS, command) ? SEARCH_FLAGS[command]! : undefined;
+    if (flags === undefined || reaches(".", bases)) return false;
+    const end = rest.indexOf("--");
+    return rest.every((arg, index) => {
+      if ((end !== -1 && index > end) || !arg.startsWith("-")) return !reaches(arg, bases);
+      if (index === end) return true;
+      if (!flags.test(arg) && !LONG_SEARCH_FLAG.test(arg)) return false;
+      const value = arg.indexOf("=");
+      return value === -1 || !reaches(arg.slice(value + 1), bases);
+    });
+  });
+}
+
+function readsStateOnly(command: string, dir: string, cwd: string): boolean {
+  if (writeViolation(command) !== undefined) return false;
+  const parsed = parseWithVariables(command);
+  if ("unreadable" in parsed) return false;
+  const rest: string[] = [];
+  for (const { words } of parsed.clauses) {
+    const name = textOf(words[0]!);
+    if (!STATE_READERS.has(name)) return false;
+    const kept: string[] = [];
+    for (const word of words) {
+      if (word.some((part) => !("text" in part))) return false;
+      const text = textOf(word);
+      if (opensElsewhere(word)) return false;
+      if (name !== "echo" && text.startsWith("-") && (!PLAIN_FLAG.test(text) || STATE_FLAG_BANS[name]?.test(text))) return false;
+      if (name === "jq" && JQ_LOADS.test(text)) return false;
+      const glob = word.some((part) => !part.quoted && "text" in part && /[*?[]/.test(part.text));
+      if (glob && !(basename(text) === SERVER_FILES && isDir(dir, resolve(cwd, dirname(text))))) return false;
+      const hidden = glob || isStateFile(dir, text, cwd) || (name === "ls" && isDir(dir, resolve(cwd, text)));
+      if (name !== "echo" && !hidden && (UP.test(text) || isKept(dir, text, cwd))) return false;
+      kept.push(hidden ? "x" : quote(text));
+    }
+    rest.push(kept.join(" "));
+  }
+  return !pointsInside(rest.join(" ; "), dir, cwd);
+}
+
 export function denyUpdateAccess(home: string): HookCallback {
   const dir = updateDir(home);
+  const rule = `サーバーの更新の指示と状態（${dir}）の書き換えと、更新役のコマンド（scripts/update/、bun run updater）の実行は、持ち主と更新役だけができます。bot が読めるのは、直下の状態のファイル（status.json、state.json、server-<ポート>.json）だけです`;
+  const verdict = (tool: string, input: Record<string, unknown>, cwd: string): "final" | "fixable" | undefined => {
+    if (tool === "Bash") {
+      const command = String(input.command ?? "");
+      const reads = writeViolation(command) === undefined;
+      const runs = runsUpdater(command, cwd);
+      if (runs && !reads) return "final";
+      if (!pointsInside(command, dir, cwd)) return runs && !searchesOnly(command, dir, cwd) ? "final" : undefined;
+      if (readsStateOnly(command, dir, cwd)) return undefined;
+      return reads ? "fixable" : "final";
+    }
+    const target = String(input.file_path ?? input.notebook_path ?? input.path ?? "");
+    // Glob は名前を返すだけで、中身を出さない。
+    if (target === "" || tool === "Glob" || !within(dir, target, cwd)) return undefined;
+    if (tool !== "Read" && tool !== "Grep") return "final";
+    const opened = String((tool === "Read" ? input.file_path : input.path) ?? "");
+    return isStateFile(dir, opened, cwd) ? undefined : "final";
+  };
   return async (input) => {
     if (input.hook_event_name !== "PreToolUse") return {};
-    const { command, file_path, notebook_path, path } = input.tool_input as Record<string, unknown>;
-    const target = String(file_path ?? notebook_path ?? path ?? "");
-    const touches = input.tool_name === "Bash" ? runsUpdater(String(command ?? ""), input.cwd) || pointsInside(String(command ?? ""), dir, input.cwd) : target !== "" && within(dir, target, input.cwd);
-    if (!touches) return {};
-    return refuseFinal(`サーバーの更新の指示と状態（${dir}）、更新役のコマンド（scripts/update/、bun run updater）は、持ち主と更新役だけが使えます。bot は読み書きも実行もできません`);
+    const found = verdict(input.tool_name, input.tool_input as Record<string, unknown>, input.cwd);
+    if (found === undefined) return {};
+    return found === "final" ? refuseFinal(rule) : refuseFixable(`${rule}。状態のファイルを読むときは、Read か、絶対パスを渡した cat、jq に形を直すと通ります`);
   };
 }

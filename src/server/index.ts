@@ -5,6 +5,8 @@ import { createFetch } from "./http.ts";
 import { floorOf } from "./floor.ts";
 import { headOf } from "./version.ts";
 import { currentPolicy } from "./claude.ts";
+import { reportGh } from "./ghlimit.ts";
+import { runCommand } from "./probe.ts";
 import { surviveFaults } from "./processes.ts";
 
 const app = new App();
@@ -38,6 +40,7 @@ const report = () => {
 };
 report();
 setInterval(report, 1000);
+setInterval(() => void reportGh(runCommand).catch((error) => console.error(`gh の使用を記録できなかった: ${String(error)}`)), 10 * 60_000);
 // 待ち受けに失敗したときは落とす。それより後の失敗では落とさない。
 surviveFaults(processes);
 

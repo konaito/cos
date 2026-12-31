@@ -132,7 +132,7 @@ CoSの返事の文にあるbotの名前には点線の下線が付き、ホバ�
 | botのpublicのリポジトリの作成とpublicへの変更 | 通さない |
 | 検証前のマージ | dev-managerが、verifierの合格したheadを`gh pr merge`でマージする。ほかのbotはマージしない |
 | publicと本体のリポジトリへのpush | implementerだけが、名義と中身の検査を通したpushを出せる。implementerのpush、PR、issueは持ち主のリポジトリだけ |
-| 更新の指示と状態の読み書き、更新役の実行 | 通さない |
+| 更新の指示と状態の書き換え、更新役の実行 | 通さない。状態のファイル（`status.json`、`state.json`、`server-<ポート>.json`）は、読むことだけできる |
 | 持ち主でない人が書いたissueとPRの文 | botには抜いて渡す |
 
 「許可待ち」は、サーバーのMacのSafari、Chromeなどか、CoSのアプリで開いた画面からだけ押せます。コマンドの形で見るので、スクリプトの中や変数に隠した操作は止まりません。
@@ -250,6 +250,8 @@ bun test
 bun run talk "BunのSQLiteの使い方を調べて"
 bun run routing production
 ```
+
+全部の`bun test`は、worktreeをまたいで同時に1本だけ流れます。ほかで流れている間は、順番を待つ表示が出ます。ファイルを指定した試験は待ちません。
 
 `talk`は画面なしで会話を流します。`routing production`は、CoSが依頼ごとにどのbotを選ぶかを見ます。この2つはClaude Codeを呼ぶので、利用枠を使います。ほかの確かめ方は`docs/design.md`にあります。
 
