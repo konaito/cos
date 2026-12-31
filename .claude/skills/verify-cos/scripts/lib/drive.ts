@@ -5,6 +5,7 @@ import { driveChat } from "../features/chat.ts";
 import { driveCommands } from "../features/commands.ts";
 import { driveConnection } from "../features/connection.ts";
 import { driveDelegation } from "../features/delegation.ts";
+import { driveLauncher } from "../features/launcher.ts";
 import { driveLimits } from "../features/limits.ts";
 import { driveOpen } from "../features/open.ts";
 import { drivePipeline } from "../features/pipeline.ts";
@@ -44,6 +45,7 @@ const DRIVERS: Record<string, (run: Run) => Promise<void>> = {
   sending: driveSending,
   ack: driveAck,
   search: driveSearch,
+  launcher: driveLauncher,
   shortcuts: driveShortcuts,
   settings: driveSettings,
 };
