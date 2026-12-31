@@ -44,7 +44,7 @@ const goodSeed: Seed = { root: SEED, branch: "main", commits: 1, dirty: false, r
 type Setup = { github?: Github; pr?: Partial<PrFacts>; url?: string; outgoing?: Partial<Outgoing>; seed?: Partial<Seed>; existing?: string[]; body?: string; verdict?: string; broken?: boolean };
 
 function world(setup: Setup): World {
-  return {
+  const made: World = {
     github: setup.github ?? github,
     projectsDir: `${HOME}/projects`,
     view: async (_kind, repo, number) => ({ author: { login: `${repo}#${number}` === "alice/open#5" ? "mallory" : "alice" } }),
@@ -56,10 +56,13 @@ function world(setup: Setup): World {
     pr: async () => ({ ...goodPr, ...setup.pr }),
     pushUrls: async () => (setup.url === undefined ? ["https://github.com/alice/closed.git"] : setup.url === "" ? [] : [setup.url]),
     outgoing: async () => ({ ...cleanOutgoing, ...setup.outgoing }),
+    git: async () => ({ out: "", code: 1 }),
     seed: async () => ({ ...goodSeed, ...setup.seed }),
     exists: (path) => (setup.existing ?? []).includes(path),
     read: () => setup.body ?? "",
+    look: async (repo) => ({ facts: await made.repo(repo) }),
   };
+  return made;
 }
 
 const newApprovals = () => new Approvals(join(mkdtempSync(join(tmpdir(), "cos-approvals-")), "approvals"));

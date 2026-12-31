@@ -37,10 +37,10 @@ export async function writableRepo(repo: string, world: World): Promise<RepoFact
   return facts.isFork ? `${repo} は他人のリポジトリの fork です` : facts;
 }
 
-export async function pushableRepo(repo: string, world: World): Promise<RepoFacts | string> {
+export async function pushableRepo(repo: string, world: World, parents: World = world): Promise<RepoFacts | string> {
   const facts = await ownRepo(repo, world);
   if (typeof facts === "string" || !facts.isFork) return facts;
-  const parent = facts.parent === undefined ? undefined : await world.repo(facts.parent);
+  const parent = facts.parent === undefined ? undefined : await parents.repo(facts.parent);
   return facts.visibility === "PUBLIC" && parent?.visibility === "PUBLIC" ? facts : `${repo} は、public なリポジトリを fork した public なリポジトリだと確かめられない fork です`;
 }
 

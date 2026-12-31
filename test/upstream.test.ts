@@ -6,6 +6,7 @@ import { Approvals } from "../src/server/approvals.ts";
 import { guardAuthority } from "../src/server/authority.ts";
 import { denyDevWorker } from "../src/server/devguard.ts";
 import { denyPublicRepo } from "../src/server/publicguard.ts";
+import { lookRepo } from "../src/server/repolookup.ts";
 import { realWorld, type Outgoing, type RepoFacts, type World } from "../src/server/world.ts";
 import { github, NOREPLY, policy, signal, SPACE, type HookOutput } from "./support.ts";
 
@@ -27,7 +28,7 @@ const FORK = "https://github.com/alice/lib.git";
 const UPSTREAM = "https://github.com/up/lib.git";
 const BODY = "/tmp/body.md";
 
-type Setup = { unfenced?: boolean; github?: typeof github; url?: string; remotes?: { name: string; url: string }[]; outgoing?: Partial<Outgoing>; body?: string; known?: string[][] };
+type Setup = { unfenced?: boolean; github?: typeof github; url?: string; remotes?: { name: string; url: string }[]; outgoing?: Partial<Outgoing>; body?: string; known?: string[][]; byRest?: string[]; unreadable?: string[] };
 
 const world = (setup: Setup): World =>
   ({
@@ -35,6 +36,16 @@ const world = (setup: Setup): World =>
     home: "/nonexistent",
     projectsDir: "/w",
     repo: async (repo: string) => REPOS[repo.toLowerCase()],
+    look: async (repo: string) => {
+      const found = REPOS[repo.toLowerCase()];
+      if (setup.unreadable?.includes(repo)) return { explain: async () => "回数制限です", last: found };
+      return { facts: found, byRest: setup.byRest?.includes(repo) || undefined };
+    },
+    git: async (_dir: string, args: string[]) => {
+      if (args[0] === "for-each-ref") return { out: `${args.at(-1)} `, code: 0 };
+      if (args[0] === "rev-parse") return { out: `refs/heads/${args.at(-1)}`, code: 0 };
+      return { out: "", code: 1 };
+    },
     view: async (_kind: string, _repo: string, number: string) => ({ author: { login: AUTHORS[number] ?? "mallory" } }),
     pushUrls: async () => [setup.url ?? FORK],
     remotes: async () => setup.remotes ?? [{ name: "origin", url: FORK }, { name: "upstream", url: UPSTREAM }, { name: "private", url: "https://github.com/alice/hidden.git" }],
@@ -97,6 +108,12 @@ describe("上流への貢献で通す操作", () => {
     expect(await reasonFor(PUSH, { known })).toBeUndefined();
     expect(known).toEqual([["upstream"]]);
   });
+});
+
+describe("GraphQL で調べられないときの fork への push", () => {
+  test("REST で親まで調べられれば通す", async () => expect(await reasonFor(PUSH, { byRest: ["alice/lib", "up/lib"] })).toBeUndefined());
+  test("fork が調べられなくても、親を調べられれば通す", async () => expect(await reasonFor(PUSH, { unreadable: ["alice/lib"] })).toBeUndefined());
+  test("親を調べられなければ、前に調べた値があっても止める", async () => expect(await reasonFor(PUSH, { unreadable: ["up/lib"] })).toContain("調べられないので"));
 });
 
 describe("上流への貢献でも止める操作", () => {
@@ -286,4 +303,10 @@ describe("gh repo view の読み取り", () => {
   };
   test("fork の親は owner/name にする", async () => expect(await read({ name: "lib", owner: { login: "up" } })).toBe("up/lib"));
   test("fork でなければ親は無い", async () => expect(await read(null)).toBeUndefined());
+  test("REST で調べ直しても、fork の親を読む", async () => {
+    const rest = JSON.stringify({ full_name: "o/app", visibility: "public", fork: true, default_branch: "main", parent: { full_name: "up/lib" } });
+    const exec = async (cmd: string[]) => (cmd[1] === "repo" ? { out: "", err: "boom", code: 1 } : { out: `HTTP/2.0 200 OK\r\n\r\n${rest}`, err: "", code: 0 });
+    const found = await lookRepo(exec, "o/app");
+    expect("facts" in found && found.facts?.parent).toBe("up/lib");
+  });
 });

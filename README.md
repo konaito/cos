@@ -101,7 +101,7 @@ CoSの返事の文にあるbotの名前には点線の下線が付き、ホバ�
 | `bots.<名前>.access` | `fenced`と書くと、そのbotの道具と書き込みを定義の役に絞る。書かなければ絞らない。「どのbotでも止まること」はどちらでも掛かる |
 | `bots.<名前>.notes` | そのbotにだけ渡す追記 |
 | `bots.<名前>.scripts` | 柵を掛けた読むだけのbotに動かしてよいスクリプトの絶対パス |
-| `cam` | 複数のアカウントを使い分ける[cam](https://github.com/konaito/ClaudeAccountManager)の置き場 |
+| `cam` | 複数のアカウントを使い分ける[cam](https://github.com/konaito/ClaudeAccountManager)の置き場。動かした分の使用率を、camが読める形で`<置き場>/statusline/`に書く |
 | `tracker` | issueの担当を取るCLI。`docs/design.md`の「仕事の担当」 |
 | `bashGuard` | 自分のPreToolUse hookをbotのBashにも掛けるときの、スクリプトのパス |
 | `service` | 常駐と自動の更新。`docs/service.md` |
