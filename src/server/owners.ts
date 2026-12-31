@@ -48,6 +48,7 @@ export async function upstreamRepo(repo: string, world: World): Promise<RepoFact
   const { owner, commitEmail } = world.github;
   if (!owner || !commitEmail) return NO_OWNER;
   if (!/^[\w-]+\/[\w.-]+$/.test(repo)) return `宛先を -R <持ち主>/<repo> の形で書いてください（形を直す）`;
+  if (repo.split("/")[0]!.toLowerCase() === owner.toLowerCase()) return `${repo} は ${owner} のリポジトリですが、名前が英数字で始まらないので書き込めません`;
   const facts = await foundRepo(repo, world);
   if (typeof facts === "string") return facts;
   return facts.visibility === "PUBLIC" ? facts : `${repo} は public ではない、${owner} のほかの人のリポジトリです`;

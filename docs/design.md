@@ -627,7 +627,7 @@ worktree（`<本体>.wt/`）は入りません。`add_bot`、`edit_bot`、`remov
 | 検証前のマージ | `authority.ts` | マージできるのは、verifierを立てるマネージャーだけ。verifierが合格にしたheadだけを通す |
 | publicへのpushと漏れ検査 | `publicguard.ts`、`authority.ts` | publicのリポジトリの作成とpublicへの変更。`implement`のほかのbotの、publicと本体のリポジトリへのpush。`implement`のbotには、push、PR、issue、リポジトリの作成の条件と、publicに出す中身の検査 |
 | 更新の置き場 | `updateguard.ts` | 更新の指示と状態の書き換え、状態のファイルのほかの読み、更新役の実行 |
-| ほかの人のリポジトリへのAPIの書き込み | `apiwrites.ts`（`authority.ts`が呼ぶ） | 持ち主のリポジトリでない所のissueとPRに、`gh api`と`curl`で書くこと。graphqlのmutation。通すのは`implement`のbotのレビューのコメントへの返事だけ |
+| ほかの人のリポジトリへのAPIの書き込み | `apiwrites.ts`（`authority.ts`が呼ぶ） | 持ち主のリポジトリでない所のissueとPRに、`gh api`と`curl`で書くこと。graphqlのmutation。決まった形でない宛先への書き込み。通すのは`implement`のbotのレビューのコメントへの返事だけ |
 
 - どのbotかは、セッションのbotで決めます。skillのforkのように中で`agent_type`が変わっても、役は変わりません
 - `github.owner`と`github.commitEmail`が設定に無ければ、マージと、`implement`のbotのpushとissue、PRの書き込みを止めます。`github.owner`が無ければ、どのリポジトリも持ち主の物とみなさず、issueとPRへのAPIの書き込みを止めます
@@ -686,7 +686,7 @@ CoSに掛かるhookは、次のものを止めません。
 - `claude.ts`は、柵を掛けた`read`の役と`manage`のbotのBashを、包みが効いていると確かめられるまで止めます
 - `updateguard.ts`は、更新の指示と状態の置き場を指すファイルの道具とBash、更新役を動かすBash（`bun run updater`、`scripts/update/`のファイル）を止めます。`cd`で移った先からの相対パスも読みます。中身は「自動の更新と柵」にあります
 - `authority.ts`は、マージ、push、PR、新しいリポジトリの作成に条件を付けます。マージの条件はこのファイルにあり、pushは`pushes.ts`、PRとissueは`posts.ts`、リポジトリの作成は`creates.ts`にあります。条件に使うGitHubとgitの事実は、`world.ts`が読みます
-- `apiwrites.ts`は、`gh api`と`curl`の書き込みの宛先を見ます
+- `apiwrites.ts`は、`gh api`と`curl`の書き込みの宛先とgraphqlを見ます。条件は「ほかの人のリポジトリへの書き込み」にあります
 - `readonly.ts`は、`read`と`manage`のBashを、読むコマンドの一覧にある形だけに絞ります。設定の`bots.<名前>.scripts`にあるスクリプトだけは、一覧に無くても通します。
   - 変数と`for`は、ほかの柵が読めない語を組み立てられない形だけです。`for n in 1 2`の一覧と、`;`か改行で区切った`n=1`の代入は、数字だけです。`$n`は引数1つ分まるごとに書きます（`echo`の引数だけは、ほかの文字とつなげます）。`for`は値の数だけ開き、開いた後のコマンドを同じ一覧で確かめます。`for`の中で使えるのは`gh`、`git`、`echo`、`jq`、`grep`、`head`、`tail`、`wc`だけです。環境変数（`$HOME`を除く）、コマンド置換、`&&`、`||`、パイプ、ループの中の代入、大文字（1文字、`REPO`、`PR`を除く）や`_`を含む名前、`path`などzshが特別に扱う名前は止めます
   - `{}`の無い`$名前`と`$HOME`の直後に、`[`、`:h`の形、ASCIIでない文字がある文は、zshが別の意味に読むので止めます
@@ -794,7 +794,15 @@ publicのリポジトリでは、誰でもissueとコメントとPRを書けま�
 
 どれもpublicに出る中身の検査を掛けます。pushで出るコミットは、親を指すremoteにある分を除いて調べます。上流への直接のpush、上流でのissueの作成と書き換え、上流とforkでのマージ、ほかの人のprivateのリポジトリへの書き込みは通しません。
 
-`gh api`と`curl`でほかの人のリポジトリのissueとPRに書く形は、上の返事を除いて、どのbotでも止めます。graphqlは、読むだけのqueryと分かる形だけを通します。柵を掛けたbotは、これまでどおりgraphqlを使えません。
+名前が`.`などで始まる持ち主のリポジトリ（`<持ち主>/.github`など）は、上流の扱いにせず、投稿と返事を通しません。
+
+`gh api`と`curl`でほかの人のリポジトリのissueとPRに書く形は、上の返事を除いて、どのbotでも止めます。`gh`と`curl`は宛先をほぼ書いたまま送るので、書き方を変えた宛先をGitHubがどう読むかは確かめられません。書き込みとgraphqlは、次の形だけを判定し、ほかは止めます。
+
+- 宛先は、`repos/<持ち主>/<repo>/…`のような素の形です。先頭の`/`1つ、末尾の`/`1つ、クエリ文字列、`https://api.github.com/`は付けられます。`//`、`.`、`..`、`#`、`%20`を除く`%`、大文字で始まる宛先、`repositories/<ID>`、変数とコマンド置換は判定しません
+- graphqlは、宛先が`graphql`、`/graphql`、`https://api.github.com/graphql`のどれかで、`query`の指定が1つだけあり、読むだけの形だと文面から分かるときに通します。変数の展開、波括弧の展開、`xargs`、`bash -c`で引数が変わりうる形は止めます。`curl`と`wget`でgraphqlに送る形は、読み取りでも止めます
+- ほかの人のissueとPRを指す`curl`と`wget`は、知っている読み取りの指定だけでできた形を通します。知らない指定、省いた長い指定、`-K`があれば、書き込みとして扱います
+
+柵を掛けたbotは、これまでどおりgraphqlを使えません。
 
 次のことは防げません。
 

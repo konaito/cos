@@ -20,6 +20,7 @@ const REPOS: Record<string, RepoFacts> = {
   "alice/orphan": facts("alice/orphan", { isFork: true, parent: "up/secret" }),
   "alice/app": facts("alice/app", { visibility: "PRIVATE" }),
   "alice/hidden": facts("alice/hidden", { visibility: "PRIVATE" }),
+  "alice/.github": facts("alice/.github"),
 };
 const AUTHORS: Record<string, string> = { "3": "alice", "4": "mallory" };
 const FORK = "https://github.com/alice/lib.git";
@@ -167,6 +168,75 @@ describe("上流への貢献でも止める操作", () => {
     expect(await reasonFor(`${REPLY} -f body=x`, { github: nobody })).toContain("github.owner");
     expect(await reasonFor("gh api repos/up/lib/issues -f title=x", { github: nobody }, "progress")).toBeDefined();
   });
+});
+
+// gh は宛先を書いたまま送るので、決まった形でない書き込みと graphql は、どこに届くかを判定せずに止める。
+describe("宛先の書き方を変えた API の書き込みと graphql", () => {
+  const MUTATE = "-F query=@/tmp/m.graphql";
+  const graphql = [
+    "'graphql?a=1'", "graphql/", "/graphql/", "//graphql", "'graphql#x'", "GraphQL", "./graphql", "x/../graphql", "graph%71l", "%2Fgraphql",
+    "https://api.github.com/graphql/", "https://API.GITHUB.COM/GraphQL", "https://api.github.com//graphql", "https://api.github.com:443/graphql", "http://api.github.com/graphql", "$'graphql'",
+  ];
+  test.each(graphql)("ファイルから読む query を止める: %s", async (endpoint) => expect(await reasonFor(`gh api ${endpoint} ${MUTATE}`, { unfenced: true })).toBeDefined());
+
+  const writes = [
+    "//repos/up/lib/issues", "./repos/up/lib/issues", "x/../repos/up/lib/issues", "repos//up/lib/issues", "repos/up/lib/./issues", "repos/up/lib/x/../issues",
+    "Repos/up/lib/issues", "repos/up/lib/Issues", "repos/up/lib/%69ssues", "repos/up/lib%2Fissues", "repos/up/lib/issues/", "'repos/up/lib/issues#x'", "'repos/up/lib/issues?a=1'",
+    "http://api.github.com/repos/up/lib/issues", "https://api.github.com:443/repos/up/lib/issues", "https://api.github.com//repos/up/lib/issues", "repositories/1/issues",
+    "repos/up/lib/issues{,}", "repos/up/lib/$p", "$'repos/up/lib/issues'", "$(cat /tmp/e)",
+  ];
+  test.each(writes)("書き込みを止める: %s", async (endpoint) => expect(await reasonFor(`gh api ${endpoint} -f title=x`, { unfenced: true })).toBeDefined());
+
+  const other: [string, string][] = [
+    ["後ろの query がファイル", "gh api graphql -f query='query { viewer { login } }' -F query=@/tmp/m.graphql"],
+    ["query の中の変数", 'gh api graphql -f query="query { viewer { login } } $M"'],
+    ["波括弧で足した指定", "gh api graphql -f query='query { viewer { login } }' {-F,query=@/tmp/m.graphql}"],
+    ["xargs で足した指定", "cat /tmp/a | xargs gh api graphql -f query='query { viewer { login } }'"],
+    ["bash -c の中の変数", `bash -c 'gh api graphql -f query="query { viewer { login } } $M"'`],
+    ["バッククォートで足した指定", "gh api repos/up/lib/issues `echo -f title=x`"],
+    ["宛先の後ろのコマンド置換", "gh api repos/up/lib/issues$(echo ' -f title=x')"],
+    ["api の前に書いた指定", "gh -f title=x api repos/up/lib/issues"],
+    ["api の前に書いた method", "gh -X DELETE api repos/up/lib/issues/comments/9"],
+    ["curl の graphql の GET", "curl -G https://api.github.com/graphql -d query=mutation"],
+    ["2>&1 の後ろの指定", "gh api repos/up/lib/issues 2>&1 -f title=x"],
+    ["&> の後ろの指定", "gh api repos/up/lib/issues &>/tmp/o -f title=x"],
+    [">| の後ろの指定", "gh api repos/up/lib/issues >|/tmp/o -f title=x"],
+    ["xargs で足した宛先", "cat /tmp/a | xargs gh api -f title=x"],
+    ["変数で足した指定", "gh api repos/up/lib/issues $FLAGS"],
+    ["GET を POST に読み替えるヘッダー", "gh api -X GET repos/up/lib/issues -H 'X-HTTP-Method-Override: POST'"],
+    ["curl の大文字の宛先", "curl -d x https://api.github.com/REPOS/up/lib/ISSUES"],
+    ["curl の大文字の graphql", "curl -d x https://api.github.com/GraphQL"],
+    ["curl の .. を挟んだ graphql", "curl -d x https://api.github.com/x/../graphql"],
+    ["curl の // の宛先", "curl -d x https://api.github.com//repos/up/lib/issues"],
+    ["curl の port 付きの宛先", "curl -d x https://api.github.com:443/repos/up/lib/issues"],
+    ["curl の % の宛先", "curl -d x https://api.github.com/repos/up/lib/%69ssues"],
+    ["curl の変数の宛先", "curl -d x https://api.github.com/$E"],
+    ["curl の2つ目の URL", "curl -d x https://api.github.com/user https://api.github.com/repos/up/lib/issues"],
+    ["curl の後ろの -X", "curl -X GET -X POST https://api.github.com/repos/up/lib/issues"],
+    ["curl の省いた長い指定", "curl --dat x https://api.github.com/repos/up/lib/issues"],
+    ["curl の設定ファイル", "curl -K /tmp/c https://api.github.com/repos/up/lib/issues"],
+    ["curl の G を含む本文", "curl -dG=1 https://api.github.com/repos/up/lib/issues"],
+    ["wget の省いた長い指定", "wget --post-d x https://api.github.com/repos/up/lib/issues"],
+    ["持ち主の . で始まる public なリポジトリへのコメント", "gh pr comment 3 -R alice/.github --body x"],
+    ["持ち主の . で始まるリポジトリへの返事", "gh api repos/alice/.github/pulls/3/comments/9/replies -f body=x"],
+  ];
+  test.each(other)("止める: %s", async (_, command) => expect(await reasonFor(command, { unfenced: true })).toBeDefined());
+
+  const allowed = [
+    "gh api /graphql -f query='query { viewer { login } }'",
+    "gh api https://api.github.com/graphql -f query='query($n: Int!) { viewer { login } }' -F n=1 --jq .data",
+    "gh api graphql -f query='{viewer{login}}' | jq . 2>/dev/null",
+    "gh api repos/alice/app/issues -f title=x > /tmp/out.json",
+    "gh api repos/alice/app/issues -f title=x 2>&1",
+    "gh api -X POST 'repos/alice/app/issues/3/labels' -f 'labels[]=good first'",
+    "gh api -X DELETE repos/alice/app/issues/3/labels/good%20first",
+    "gh api '//repos/up/lib/issues'",
+    "gh api repos/up/lib/contents/a%20b.md",
+    "curl -sSL -H 'Accept: application/vnd.github+json' -o /tmp/o.json https://api.github.com/repos/up/lib/issues",
+    "curl -sfL --max-time 10 https://api.github.com/repos/up/lib/pulls/3",
+    "wget -qO- https://api.github.com/repos/up/lib/issues",
+  ];
+  test.each(allowed)("通す: %s", async (command) => expect(await reasonFor(command, { unfenced: true })).toBeUndefined());
 });
 
 describe("fork への push で出るコミットの数え方", () => {
