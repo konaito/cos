@@ -53,7 +53,7 @@ export async function driveLauncher(run: Run): Promise<void> {
   await openLauncher();
   browser.fill(INPUT, "あいまい 水やりを毎日18時");
   browser.focus(INPUT);
-  browser.eval(`document.querySelector('${INPUT}').setSelectionRange(3, 3)`);
+  browser.eval(`(document.querySelector('${INPUT}').setSelectionRange(3, 3), true)`);
   await judged(garden);
   const promoted = panel();
   run.check("合う会話が先頭で送り先になり、新しい会話は下に残る", promoted.rows[0] === garden && promoted.rows[1] === "new" && promoted.best === garden && promoted.selected === garden, JSON.stringify(promoted));

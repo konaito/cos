@@ -44,7 +44,10 @@ finish() {
 }
 trap finish EXIT
 first_then_restart() {
-  run drive "$server" && grep -q '^drive: 全部通った' "$work/drive.log" && run restart "$server" && run launcher "$server"
+  local status=0
+  run drive "$server" && grep -q '^drive: 全部通った' "$work/drive.log" && run restart "$server" || status=1
+  run launcher "$server" || status=1
+  return $status
 }
 
 jobs=()

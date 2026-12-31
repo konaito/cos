@@ -243,7 +243,8 @@ async function suggest(prompt: string): Promise<void> {
   if (input.includes("上限")) return replay("sdk-usage-limit.jsonl", resetsLater);
   if (input.includes("壊れた答え")) return void out(result("わかりません"));
   const word = /あいまい (\S+)/.exec(input)?.[1];
-  const found = material.split(/^## /m).slice(1).find((block) => word && block.includes(word));
+  // 後から出来た会話にも同じ語があるので、いちばん古い会話を返す。
+  const found = material.split(/^## /m).slice(1).findLast((block) => word && block.includes(word));
   out(result(`${found ? parseInt(found, 10) : "NONE"}\nNEAR -`));
 }
 

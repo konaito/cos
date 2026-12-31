@@ -1,5 +1,5 @@
 import { MessageSquareIcon, SearchIcon, SquarePenIcon } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { cn } from "@/lib/utils";
 import { THREAD_LIMIT } from "../../shared/launcher.ts";
 import { api } from "../lib/api.ts";
@@ -28,6 +28,7 @@ export function Launcher() {
   const input = useRef<HTMLTextAreaElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const reorderedAt = useRef(0);
+  const pointer = useRef<string>(undefined);
   const { judged, asking } = useSuggest(text, composing);
   const { sending, failure, launch, clearFailure } = useLaunch(() => {
     setText("");
@@ -60,10 +61,18 @@ export function Launcher() {
   // 並びが変わった直後は、ポインターの下の行が別の行になっている。
   const settled = () => performance.now() - reorderedAt.current >= ARM_MS;
 
+  // 止まったポインターの下で行が動いても選ばないように、ポインターが動いたときだけ選ぶ。
+  const pointed = (event: MouseEvent, id: string) => {
+    const at = `${event.screenX},${event.screenY}`;
+    if (pointer.current !== undefined && pointer.current !== at && settled()) setPicked(id);
+    pointer.current = at;
+  };
+
   const refresh = conversations.refresh;
   useEffect(() => {
     const onShown = () => {
       setPicked(undefined);
+      pointer.current = undefined;
       setShown((count) => count + 1);
       refresh();
       input.current?.focus();
@@ -152,7 +161,7 @@ export function Launcher() {
               data-row={row.id}
               data-best={row.kind === "thread" && row.best ? "true" : undefined}
               className={cn("flex w-full min-w-0 items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm", row.id === selected && "bg-accent")}
-              onMouseMove={() => settled() && setPicked(row.id)}
+              onMouseMove={(event) => pointed(event, row.id)}
               onClick={() => settled() && submit(row.id)}
             >
               <Icon className="text-muted-foreground size-4 shrink-0" />
@@ -167,8 +176,15 @@ export function Launcher() {
         <p role="status" data-part="launcher-status" className={cn("min-w-0 truncate", failure && "text-destructive")}>
           {failure ?? (sending ? "送信中です…" : asking ? "合う会話を探しています…" : "")}
         </p>
-        <p data-part="launcher-target" data-target={selected} className="max-w-[60%] shrink-0 truncate">
-          {target.kind === "new" ? "⏎ 新しい会話へ" : `⏎ 「${target.thread.title}」へ送る ・ ⌘⏎ 新しい会話へ`}
+        <p data-part="launcher-target" data-target={selected} className="flex min-w-0 flex-1 justify-end whitespace-nowrap">
+          {target.kind === "new" ? (
+            "⏎ 新しい会話へ"
+          ) : (
+            <>
+              <span className="truncate">⏎ 「{target.thread.title}」へ送る</span>
+              <span className="shrink-0">・⌘⏎ 新しい会話へ</span>
+            </>
+          )}
         </p>
       </div>
     </div>

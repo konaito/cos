@@ -481,21 +481,26 @@ enum Check {
         expect("ほかの会話には届かない", elsewhere == 0, elsewhere)
 
         // ⌘Enter は、合う会話が先頭のときも、選び直した後も、計算中も、新しい会話に送る。
-        let cases: [(String, String, () async -> Void)] = [
-            ("合う会話が先頭", "あいまい \(tag) 一", { _ = await wait(10) { await target() == made } }),
+        let aimsThread = { await wait(10) { await target() != "new" } }
+        let cases: [(String, String, () async -> Bool)] = [
+            ("合う会話が先頭", "あいまい \(tag) 一", aimsThread),
             ("別の候補を選んだ後", "あいまい \(tag) 二", {
-                _ = await wait(10) { await target() == made }
+                guard await aimsThread() else { return false }
+                let top = await target()
                 panel.sendEvent(panelKey("\u{F701}", kVK_DownArrow))
-                panel.sendEvent(panelKey("\u{F700}", kVK_UpArrow))
-                _ = await wait(3) { await target() == made }
+                panel.sendEvent(panelKey("\u{F701}", kVK_DownArrow))
+                return await wait(3) { let now = await target(); return now != "new" && now != top }
             }),
-            ("計算中", "ゆっくり あいまい \(tag) 三", { await pause(1.2) }),
+            ("計算中", "ゆっくり あいまい \(tag) 三", {
+                await pause(1.2)
+                return await target() == "new"
+            }),
         ]
         for (name, text, ready) in cases {
             await open()
             let prior = await conversations()
             await type(text)
-            await ready()
+            let stage = await ready()
             let aimed = await target()
             await page("window.got = []; addEventListener('keydown', (e) => got.push([e.key, e.metaKey, e.keyCode, e.isComposing].join()), true)")
             if name == "合う会話が先頭" { await shot("launcher-3-command") }
@@ -507,8 +512,8 @@ enum Check {
             _ = await wait { let now = await path(); return now.hasPrefix("/c/") && !prior.contains(String(now.dropFirst(3))) }
             let new = String(await path().dropFirst(3))
             await pause(1)
-            let (arrived, old, after) = (await said(new), await said(made), await conversations())
-            expect("⌘Enter で新しい会話に送る: \(name)", !prior.contains(new) && arrived == [text] && !old.contains(text) && after.count == prior.count + 1, "new=\(new) 届いた=\(arrived) 件数=\(prior.count)→\(after.count) 直前の送り先=\(aimed == made ? "合う会話" : aimed) 受けた段=\(handled ? "キー相当" : "keyDown")")
+            let (arrived, picked, after) = (await said(new), aimed == "new" ? [] : await said(aimed), await conversations())
+            expect("⌘Enter で新しい会話に送る: \(name)", stage && !prior.contains(new) && arrived == [text] && !picked.contains(text) && after.count == prior.count + 1, "new=\(new) 届いた=\(arrived) 件数=\(prior.count)→\(after.count) 直前の送り先=\(aimed) 受けた段=\(handled ? "キー相当" : "keyDown")")
         }
 
         await open()
