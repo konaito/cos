@@ -66,6 +66,13 @@ export function findSession(sessionId: string): Found {
     const found = inspect(join(root, known, `${sessionId}.jsonl`));
     if (found.state !== "missing") return found;
   }
+  // 会話の記録は、ほとんどが同じいくつかのディレクトリにある。数千ある一覧を読む前に、そこを見る。
+  for (const name of new Set(folders.values())) {
+    const found = inspect(join(root, name, `${sessionId}.jsonl`));
+    if (found.state !== "present") continue;
+    folders.set(`${root}/${sessionId}`, name);
+    return found;
+  }
   let names: string[];
   try {
     names = readdirSync(root);

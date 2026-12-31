@@ -172,6 +172,22 @@ describe("会話の流れ", () => {
     store.stop();
   });
 
+  test("閉じた接続の後の確認に返事が無くても、打ち切ってつなぎ直す", async () => {
+    Object.assign(globalThis, {
+      fetch: (_url: string, init?: RequestInit) => new Promise((_done, fail) => init?.signal?.addEventListener("abort", () => fail(init.signal!.reason))),
+    });
+    const { store, source } = opened();
+    source.readyState = FakeSource.CLOSED;
+    source.onerror?.();
+    for (let waited = 0; waited < 12; waited++) {
+      jest.advanceTimersByTime(1000);
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+    expect(FakeSource.all.map(after)).toEqual(["0", "2"]);
+    store.stop();
+  });
+
   test("返事の無い接続は、間隔を倍に伸ばしながらつなぎ直す", () => {
     const store = new ConversationStore("c-1");
     store.start();

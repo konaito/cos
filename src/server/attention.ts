@@ -1,7 +1,7 @@
 import type { AttentionItem, AttentionState } from "../shared/attention.ts";
 import { AttentionChecks, type CheckOptions } from "./attention-checks.ts";
 import { byPriority, damagedItem, failedItem, prItem, reviewItem, unreadableItem, worktreeItem, type ConversationLog } from "./attention-items.ts";
-import { readLog, startedJobs } from "./attention-log.ts";
+import { readLog, startedJobs, type FromLog } from "./attention-log.ts";
 import { AttentionStore } from "./attention-store.ts";
 import { keepLatest, WorktreeTrail, type Sighting } from "./attention-trail.ts";
 
@@ -12,9 +12,12 @@ export type AttentionSource = {
   waiting: () => number;
 };
 
+type Kept = { revision?: number; started: string[]; key?: string; found?: FromLog };
+
 export class Attention {
   readonly #store: AttentionStore;
   readonly #checks: AttentionChecks;
+  readonly #kept = new Map<string, Kept>();
 
   constructor(
     home: string,
@@ -52,8 +55,8 @@ export class Attention {
         continue;
       }
       const isRunning = (jobId: string) => this.source.isRunning(id, jobId);
-      running.bots += startedJobs(log.events).filter(isRunning).length;
-      const found = readLog(log.events, { isRunning, owner: this.options.owner, unwrittenFrom: log.unwrittenFrom, savedAt: log.savedAt });
+      const { found, bots } = this.#found(id, log, isRunning);
+      running.bots += bots;
       push(damagedItem(place, log, lastStatus));
       push(failedItem(place, found.failed, acks));
       push(reviewItem(place, found.review, acks));
@@ -78,6 +81,22 @@ export class Attention {
   // 裏で進めている確かめが終わるまで待つ。試験で使う。
   settled(): Promise<void> {
     return this.#checks.settled();
+  }
+
+  // 画面は数秒ごとに聞くので、控えも動いている bot も変わらない会話は、前に読んだ結果を使う。
+  // 全部の会話を毎回読み直すと、混んだ Mac ではサーバーの順番が回らず、会話の配信まで何十秒も待たされる。
+  #found(id: string, log: ConversationLog, isRunning: (jobId: string) => boolean): { found: FromLog; bots: number } {
+    const { events, revision, unwrittenFrom, savedAt } = log;
+    const known = this.#kept.get(id);
+    const kept: Kept = known && revision !== undefined && known.revision === revision ? known : { revision, started: startedJobs(events) };
+    this.#kept.set(id, kept);
+    const running = kept.started.filter(isRunning);
+    const key = JSON.stringify([running, unwrittenFrom, savedAt]);
+    if (kept.key !== key) {
+      kept.found = readLog(events, { isRunning, owner: this.options.owner, unwrittenFrom, savedAt });
+      kept.key = key;
+    }
+    return { found: kept.found!, bots: running.length };
   }
 
   // 1つ読めないだけで、ほかの会話の分まで出なくならないようにする。
