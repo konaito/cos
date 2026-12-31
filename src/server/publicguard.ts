@@ -1,10 +1,14 @@
 import type { HookCallback } from "@anthropic-ai/claude-agent-sdk";
+import { homedir } from "node:os";
 import { ENTRANCE_AGENT } from "../shared/protocol.ts";
 import type { Policy } from "./access.ts";
-import { looseCommands } from "./commands.ts";
+import { looseCommands, programOf, withoutTextHeredocs } from "./commands.ts";
 import type { Github } from "./config.ts";
 import { commandOf, refuseFinal } from "./hooks.ts";
+import { operands } from "./ghargs.ts";
 import { candidateDirs } from "./paths.ts";
+import { commandsOf, GITHUB_URL, pushesOf } from "./pushes.ts";
+import { writeViolation } from "./readonly.ts";
 import { releaseKind } from "./releaseguard.ts";
 import { run, type Visibility } from "./world.ts";
 
@@ -19,8 +23,10 @@ function statements(command: string): string[] {
 }
 
 export function publicRepoViolation(command: string): string | undefined {
+  // 読むコマンドの一覧にある形は、書いてある文字列を実行しない。
+  if (writeViolation(command) === undefined) return undefined;
   for (const part of statements(command)) {
-    if (/\bgh\s+repo\s+create\b/.test(part)) {
+    if (/\bgh\s+repo\s+(create|new)\b/.test(part)) {
       if (/--(public|internal)\b/.test(part)) return "gh repo create に --public か --internal が付いています";
       if (!/--private\b/.test(part)) return "gh repo create に --private がありません";
     }
@@ -59,7 +65,7 @@ const ghVisibility: VisibilityLookup = async (repo) => {
   throw new Error(`gh repo view ${repo} が失敗しました: ${err.trim().slice(0, 200)}`);
 };
 
-const gitRemotes: RemoteLookup = async (dir) => {
+export const gitRemotes: RemoteLookup = async (dir) => {
   const { out, code } = await run(["git", "-C", dir, "remote", "-v"]);
   return code === 0 ? out : "";
 };
@@ -71,8 +77,18 @@ export async function publicPushViolation(
   remotes: RemoteLookup = gitRemotes,
   ownRepos: string[] = [],
 ): Promise<string | undefined> {
+  const syncs = await syncViolation(command, visibility, ownRepos);
+  if (syncs) return syncs;
+  // 解析で決めた宛先の検査に足して、文字列での検査も残す。解析が push を読まない形を、ここで止める。
+  const read = pushesOf(withoutTextHeredocs(command), cwd, homedir());
+  if (typeof read === "string") return read;
   const pushes = pushesIn(command);
-  if (pushes.length === 0) return undefined;
+  if (pushes.length === 0 && read.length === 0) return undefined;
+
+  for (const { dir, remote } of read) {
+    const reason = await targetViolation(dir, remote, visibility, remotes, ownRepos);
+    if (reason) return reason;
+  }
 
   const sources = [...pushes];
   for (const dir of candidateDirs(command, cwd)) sources.push(await remotes(dir));
@@ -94,6 +110,46 @@ export async function publicPushViolation(
   return undefined;
 }
 
+// private だと確かめられたリポジトリだけを通す。
+async function closedViolation(label: string, repo: string, visibility: VisibilityLookup, ownRepos: string[]): Promise<string | undefined> {
+  if (ownRepos.includes(repo.toLowerCase())) return `${label}の ${repo} は、bot の定義とサーバーのコードがあるリポジトリです`;
+  try {
+    const found = await visibility(repo);
+    if (found === "PRIVATE") return undefined;
+    return found === "MISSING" ? `${label}の ${repo} が GitHub に見つからず、公開範囲を確認できませんでした` : `${label}の ${repo} は ${found} のリポジトリです`;
+  } catch (error) {
+    return `${label}の ${repo} の公開範囲を確認できませんでした（${String(error)}）`;
+  }
+}
+
+async function targetViolation(dir: string, remote: string, visibility: VisibilityLookup, remotes: RemoteLookup, ownRepos: string[]): Promise<string | undefined> {
+  const direct = GITHUB_URL.exec(remote)?.[1];
+  if (direct) return closedViolation("push 先", direct, visibility, ownRepos);
+  const lines = (await remotes(dir)).split("\n").map((line) => line.split(/\s+/));
+  const urls = lines.filter(([name, url, kind]) => url && kind === "(push)" && (remote === "" || name === remote)).map(([, url]) => url!);
+  if (urls.length === 0) return `push 先を確認できません。${dir} の remote の名前（origin など）を、変数を使わずに書いてください`;
+  for (const url of urls) {
+    const repo = GITHUB_URL.exec(url)?.[1];
+    if (!repo) return `push 先の ${url} は、公開範囲を確認できる GitHub のリポジトリではありません`;
+    const reason = await closedViolation("push 先", repo, visibility, ownRepos);
+    if (reason) return reason;
+  }
+  return undefined;
+}
+
+// gh repo sync に宛先を書くと、そのリポジトリのブランチが書き換わる。
+async function syncViolation(command: string, visibility: VisibilityLookup, ownRepos: string[]): Promise<string | undefined> {
+  for (const { words: [path = "", ...args] } of commandsOf(withoutTextHeredocs(command))) {
+    if (programOf(path) !== "gh") continue;
+    const [group, verb, target] = operands(args.filter((arg, i) => !/^(-b|--branch|-s|--source)$/.test(args[i - 1] ?? "") && !/^(-b|--branch|-s|--source)$/.test(arg)));
+    if (group !== "repo" || verb !== "sync" || target === undefined) continue;
+    if (!/^[\w.-]+\/[\w.-]+$/.test(target)) return "gh repo sync の宛先は <owner>/<repo> の形で書いてください";
+    const reason = await closedViolation("同期先", target, visibility, ownRepos);
+    if (reason) return reason;
+  }
+  return undefined;
+}
+
 // push を通さずに、API でファイルやブランチを書き換える形。
 function apiWrites(command: string, ownRepos: string[]): string | undefined {
   const calls = looseCommands(command).filter(([name = "", ...args]) => (/(^|\/)gh$/.test(name) && args.includes("api")) || /(^|\/)curl$/.test(name));
@@ -105,7 +161,95 @@ function apiWrites(command: string, ownRepos: string[]): string | undefined {
   return undefined;
 }
 
-export function denyPublicRepo(policy: Policy, { ownRepos }: Github): HookCallback {
+type Option = [name: string, value: string | undefined];
+
+// 短いフラグは束ねて書け、値を後ろに付けられる。
+function options(args: string[], valued: ReadonlySet<string>): { options: Option[]; rest: string[] } {
+  const found: { options: Option[]; rest: string[] } = { options: [], rest: [] };
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg.startsWith("--")) {
+      const at = arg.indexOf("=");
+      const name = at < 0 ? arg : arg.slice(0, at);
+      found.options.push([name, at >= 0 ? arg.slice(at + 1) : valued.has(name) ? args[++i] : undefined]);
+    } else if (arg.length > 1 && arg.startsWith("-")) {
+      for (let j = 1; j < arg.length; j++) {
+        const name = `-${arg[j]}`;
+        if (!valued.has(name)) {
+          found.options.push([name, undefined]);
+          continue;
+        }
+        found.options.push([name, arg.slice(j + 1).replace(/^=/, "") || args[++i]]);
+        break;
+      }
+    } else found.rest.push(arg);
+  }
+  return found;
+}
+
+const GH_API_VALUES = new Set(["-X", "--method", "-f", "--raw-field", "-F", "--field", "--input", "-H", "--header", "-q", "--jq", "-t", "--template", "-p", "--preview", "--cache", "--hostname"]);
+const CURL_DATA = ["-d", "--data", "--data-raw", "--data-binary", "--data-ascii", "--data-urlencode", "--json"];
+const CURL_UPLOADS = ["-F", "--form", "--form-string", "-T", "--upload-file"];
+const CURL_VALUES = new Set([...CURL_DATA, ...CURL_UPLOADS, "-X", "--request", "--url", "--output", "--header", "--user", "--user-agent", "--referer", "--cookie", "--cookie-jar", "--config", "--write-out", "--max-time", "--connect-timeout", "--retry", "--proxy", "--cert", "--key", "--cacert", "-o", "-H", "-u", "-A", "-e", "-b", "-c", "-K", "-w", "-m", "-x", "-E", "-r", "-C", "-y", "-Y", "-z", "-D", "-Q", "-t", "-U", "-P"]);
+const API_HOST = /^(?:https?:\/\/)?(?:[^/@]*@)?(?:api|uploads)\.github\.com\.?(?::\d+)?(?=$|[/?#])/i;
+
+// 書き込み先のリポジトリ。無い先（repo でない API）は空、読み取れない先は理由。
+function apiTarget(endpoint: string, queries: (string | undefined)[]): { repo?: string } | string {
+  const path = endpoint.replace(API_HOST, "").replace(/^\/+/, "");
+  if (/[$`%]|\.\./.test(path)) return "書き込み先を読み取れません。リクエスト先は変数を使わずに書いてください";
+  const repo = /^repos\/([\w.-]+\/[\w.-]+)(?=$|[/?#])/i.exec(path)?.[1];
+  if (repo) return { repo };
+  if (/^(repos|repositories)\b|[{}]/i.test(path)) return "書き込み先のリポジトリを読み取れません。repos/<owner>/<repo> の形で書いてください";
+  if (!/^graphql\b/i.test(path)) return {};
+  const readable = queries.length > 0 && queries.every((query) => query !== undefined && !/^\s*[$@`]|\bmutation\b/i.test(query));
+  return readable ? {} : "GraphQL の書き込みは、書き込み先を確認できません";
+}
+
+function ghApiTargets(args: string[]): ({ repo?: string } | string)[] {
+  const parsed = options(args, GH_API_VALUES);
+  const [group, endpoint] = parsed.rest;
+  if (group !== "api") return [];
+  const values = (...names: string[]) => parsed.options.filter(([name]) => names.includes(name)).map(([, value]) => value);
+  const method = values("-X", "--method").at(-1);
+  const fields = values("-f", "--raw-field", "-F", "--field");
+  const input = values("--input").length > 0;
+  if (method === undefined ? fields.length === 0 && !input : /^(GET|HEAD)$/i.test(method)) return [];
+  if (endpoint === undefined) return ["書き込み先がありません"];
+  const queries = input ? [undefined] : fields.filter((field) => field?.startsWith("query=")).map((field) => field!.slice(6));
+  return [apiTarget(endpoint, queries)];
+}
+
+function curlTargets(args: string[], command: string): ({ repo?: string } | string)[] {
+  const parsed = options(args, CURL_VALUES);
+  const values = (names: string[]) => parsed.options.filter(([name]) => names.includes(name)).map(([, value]) => value);
+  const method = values(["-X", "--request"]).at(-1);
+  const data = values(CURL_DATA);
+  const sends = data.length > 0 && values(["-G", "--get"]).length === 0;
+  const writes = method === undefined ? sends || values(CURL_UPLOADS).length > 0 : !/^(GET|HEAD)$/i.test(method);
+  if (!writes) return [];
+  const urls = [...parsed.rest, ...values(["--url"]).map((url) => url ?? "")];
+  return urls.flatMap((url) => {
+    if (API_HOST.test(url)) return [apiTarget(url, data)];
+    return /[$`]/.test(url) && /github|gh auth/i.test(command) ? ["書き込み先の URL を読み取れません。変数を使わずに書いてください"] : [];
+  });
+}
+
+// API での書き込みは中身を検査できないので、private だと確かめられたリポジトリにだけ通す。
+async function publicApiViolation(command: string, visibility: VisibilityLookup, ownRepos: string[]): Promise<string | undefined> {
+  const text = withoutTextHeredocs(command);
+  for (const { words: [path = "", ...args] } of commandsOf(text)) {
+    const name = programOf(path);
+    const targets = name === "gh" ? ghApiTargets(args) : name === "curl" ? curlTargets(args, text) : [];
+    for (const target of targets) {
+      if (typeof target === "string") return target;
+      const reason = target.repo && (await closedViolation("API の書き込み先", target.repo, visibility, ownRepos));
+      if (reason) return reason;
+    }
+  }
+  return undefined;
+}
+
+export function denyPublicRepo(policy: Policy, { ownRepos }: Github, visibility = ghVisibility, remotes = gitRemotes): HookCallback {
   return async (input) => {
     if (input.hook_event_name !== "PreToolUse" || input.tool_name !== "Bash") return {};
     const command = commandOf(input.tool_input);
@@ -115,7 +259,10 @@ export function denyPublicRepo(policy: Policy, { ownRepos }: Github): HookCallba
     const reason =
       publicRepoViolation(command) ??
       apiWrites(command, ownRepos) ??
-      (policy.is(input.agent_type, "implement") ? undefined : await publicPushViolation(command, input.cwd, ghVisibility, gitRemotes, ownRepos));
+      (await publicApiViolation(command, visibility, ownRepos)) ??
+      (policy.is(input.agent_type, "implement")
+        ? await syncViolation(command, visibility, ownRepos)
+        : await publicPushViolation(command, input.cwd, visibility, remotes, ownRepos));
     if (!reason) return {};
     return refuseFinal(`${reason}。bot が作れるのは private のリポジトリだけで、public のリポジトリへ push できるのは実装の bot だけです`);
   };

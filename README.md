@@ -131,7 +131,8 @@ CoSの返事の文にあるbotの名前には点線の下線が付き、ホバ�
 | 外のサービスやリポジトリのデータの削除、本番へのデプロイ、足したbotの削除。CoSのpublicのリポジトリの作成とpublicへの変更 | 画面に出る「許可待ち」を持ち主が押す。1回で、その操作1回分だけ |
 | botのpublicのリポジトリの作成とpublicへの変更 | 通さない |
 | 検証前のマージ | dev-managerが、verifierの合格したheadを`gh pr merge`でマージする。ほかのbotはマージしない |
-| publicと本体のリポジトリへのpush | implementerだけが、名義と中身の検査を通したpushを出せる。implementerのpush、PR、issueは持ち主のリポジトリだけ |
+| publicと本体のリポジトリへのpush | implementerだけが、名義と中身の検査を通したpushを出せる。implementerのpush、PR、issueは持ち主のリポジトリだけ。ほかのbotのpush、issue、PRは、宛先がprivateと確かめられなければ止める。publicへのissueとPRは、implementerと同じ検査を通れば出せる |
+| publicのリポジトリへのAPIでの書き込みと`gh repo sync` | 通さない |
 | 更新の指示と状態の読み書き、更新役の実行 | 通さない |
 | 持ち主でない人が書いたissueとPRの文 | botには抜いて渡す |
 

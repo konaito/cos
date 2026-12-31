@@ -2,14 +2,34 @@ import { isAbsolute, resolve } from "node:path";
 import { looseCommands, parseSimpleCommands, programOf } from "./commands.ts";
 import { publicLeak } from "./leaks.ts";
 import { NO_OWNER, writableRepo } from "./owners.ts";
+import { segmentViolation } from "./readonly.ts";
 import type { World } from "./world.ts";
 
-const GITHUB_URL = /^(?:https:\/\/(?:[^@/]+@)?github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i;
+export const GITHUB_URL = /^(?:https:\/\/(?:[^@/]+@)?github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i;
 
 type Push = { dir: string; remote: string; branches: string[] };
 
-function pushesOf(command: string, cwd: string, home: string): Push[] | string {
-  const commands = looseCommands(command);
+const KEYWORDS = new Set(["do", "then", "else", "elif", "if", "while", "until", "!", "builtin", "nocorrect", "noglob", "coproc", "time", "-"]);
+const TOOLS = new Set(["git", "gh", "curl"]);
+// 引数に書いた文を、git が別のコマンドとして動かすか、push と同じことをする形。
+const PUSHES_WITHIN = new Set(["submodule", "rebase", "bisect", "filter-branch", "subtree", "lfs"]);
+
+// wrapped は、知らないコマンドの引数に書いた git、gh、curl。どこで動くかは決められない。
+type Command = { words: string[]; wrapped: boolean };
+
+// looseCommands は先頭の語を名前と読むので、予約語や知らないコマンドの後ろも拾い直す。
+export function commandsOf(command: string): Command[] {
+  return looseCommands(command).flatMap((all) => {
+    const start = all.findIndex((word) => !KEYWORDS.has(word));
+    const words = start < 0 ? [] : all.slice(start);
+    if (words.length === 0) return [];
+    if (TOOLS.has(programOf(words[0]!)) || segmentViolation(words) === undefined) return [{ words, wrapped: false }];
+    const at = words.findIndex((word, i) => i > 0 && TOOLS.has(programOf(word)));
+    return [{ words, wrapped: false }, ...(at < 0 ? [] : [{ words: words.slice(at), wrapped: true }])];
+  });
+}
+
+export function pushesOf(command: string, cwd: string, home: string): Push[] | string {
   const pushes: Push[] = [];
   let dir: string | undefined = cwd;
   let rewires = /\bGIT_\w+=/.test(command);
@@ -18,7 +38,7 @@ function pushesOf(command: string, cwd: string, home: string): Push[] | string {
     if (/[$`*?]/.test(path) || (dir === undefined && !isAbsolute(full))) dir = undefined;
     else dir = resolve(dir ?? "/", full);
   };
-  for (const [path = "", ...args] of commands) {
+  for (const { words: [path = "", ...args], wrapped } of commandsOf(command)) {
     const name = programOf(path);
     if (name === "pushd" || name === "popd") rewires = true;
     if (name === "cd") move(args[0] ?? home);
@@ -33,11 +53,15 @@ function pushesOf(command: string, cwd: string, home: string): Push[] | string {
         if (args[i] === "-c") i++;
       }
     }
-    const sub = args[i];
+    const sub = args[i] ?? "";
     if (sub === "remote" || sub === "config") rewires = true;
+    if (args.slice(0, i).some((arg) => arg.startsWith("alias.")) || sub.includes("$") || sub === "send-pack") return "git のサブコマンドを読み取れません。git push の形で書いてください";
+    if (PUSHES_WITHIN.has(sub) && args.slice(i + 1).some((arg) => /\bpush\b/.test(arg))) return `git ${sub} の中の push は宛先を読み取れません。git push の形で書いてください`;
     if (sub === "push") {
+      if (wrapped) return "git push の前に、ほかのコマンドを置かないでください";
       if (dir === undefined) return "push するディレクトリを読み取れません。パスをそのまま書いてください";
       if (configured) return "git push の前には、-C 以外の指定を付けないでください";
+      if (args.slice(i + 1).some((arg) => arg.startsWith("--rep"))) return "push 先は --repo ではなく、remote の名前で書いてください";
       const [remote = "", ...branches] = args.slice(i + 1).filter((arg) => !arg.startsWith("-"));
       pushes.push({ dir, remote, branches });
     }

@@ -1,13 +1,14 @@
 import { join, resolve } from "node:path";
-import { looseCommands, programOf } from "./commands.ts";
+import { programOf } from "./commands.ts";
 import { operands, readFlags, singleGh } from "./ghargs.ts";
 import { secretIn } from "./leaks.ts";
 import { NO_OWNER, ownedName } from "./owners.ts";
+import { commandsOf } from "./pushes.ts";
 import { isInside } from "./paths.ts";
 import type { World } from "./world.ts";
 
 export function createsRepo(command: string): boolean {
-  return looseCommands(command).some(([path = "", ...args]) => programOf(path) === "gh" && operands(args).slice(0, 2).join(" ") === "repo create");
+  return commandsOf(command).some(({ words: [path = "", ...args] }) => programOf(path) === "gh" && /^repo (create|new)$/.test(operands(args).slice(0, 2).join(" ")));
 }
 
 export async function createViolation(command: string, cwd: string, place: string, world: World): Promise<string | undefined> {

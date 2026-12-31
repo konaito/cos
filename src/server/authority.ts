@@ -2,15 +2,16 @@ import type { HookCallback } from "@anthropic-ai/claude-agent-sdk";
 import { join } from "node:path";
 import type { Policy } from "./access.ts";
 import type { Approvals } from "./approvals.ts";
-import { looseCommands, programOf } from "./commands.ts";
+import { programOf } from "./commands.ts";
 import type { Github } from "./config.ts";
 import { createsRepo, createViolation } from "./creates.ts";
 import { callableBots } from "./delegation.ts";
 import { operands, readFlags, singleGh } from "./ghargs.ts";
 import { commandOf, refuseFixable } from "./hooks.ts";
 import { isTrusted, NO_OWNER, ownedRepo, writableRepo } from "./owners.ts";
-import { postViolation } from "./posts.ts";
-import { pushViolation } from "./pushes.ts";
+import { outsiderPostViolation, postViolation } from "./posts.ts";
+import { gitRemotes } from "./publicguard.ts";
+import { commandsOf, pushViolation } from "./pushes.ts";
 import { workRoot } from "./workplace.ts";
 import type { PrFacts, RepoFacts, World } from "./world.ts";
 
@@ -19,7 +20,7 @@ const SHA = /^[0-9a-f]{40}$/;
 const MERGE_API = /pulls\/[^/\s]+\/merge\b|repos\/[^\s]+\/merges\b|mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|mergeBranch/;
 
 export function triesMerge(command: string): boolean {
-  return looseCommands(command).some(([path = "", ...args]) => {
+  return commandsOf(command).some(({ words: [path = "", ...args] }) => {
     const name = programOf(path);
     if (name === "gh") {
       const [group, verb] = operands(args);
@@ -90,7 +91,7 @@ async function workerViolation(command: string, cwd: string, place: string, worl
 // マージするのは、verifier を立てるマネージャーだけ。ほかのマネージャー（bot-maker）はマージしない。
 const mergers = (policy: Policy) => policy.agents.filter((agent) => policy.is(agent.name, "manage") && callableBots(agent)?.some((name) => policy.is(name, "verify"))).map((agent) => agent.name);
 
-export function guardAuthority(policy: Policy, space: string, approvals: Approvals, world: World): HookCallback {
+export function guardAuthority(policy: Policy, space: string, approvals: Approvals, world: World, remotes = gitRemotes): HookCallback {
   return async (input) => {
     if (input.hook_event_name !== "PreToolUse" || input.tool_name !== "Bash") return {};
     const command = commandOf(input.tool_input);
@@ -101,6 +102,8 @@ export function guardAuthority(policy: Policy, space: string, approvals: Approva
         reason = mergers(policy).includes(bot ?? "") ? await mergeViolation(command, approvals, world) : `マージするのは ${mergers(policy)[0] ?? "マネージャー"} だけです。${bot ?? "この bot"} はマージできません`;
       } else if (policy.is(bot, "implement")) {
         reason = await workerViolation(command, input.cwd, join(workRoot(space), bot!), world);
+      } else {
+        reason = await outsiderPostViolation(command, input.cwd, world, remotes);
       }
       return reason ? refuseFixable(reason) : {};
     } catch (error) {
