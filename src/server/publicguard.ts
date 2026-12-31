@@ -52,7 +52,7 @@ function pushesIn(command: string): string[] {
 type VisibilityLookup = (repo: string) => Promise<Visibility>;
 type RemoteLookup = (dir: string) => Promise<string>;
 
-const ghVisibility: VisibilityLookup = async (repo) => {
+export const ghVisibility: VisibilityLookup = async (repo) => {
   const { out, err, code } = await run(["gh", "repo", "view", repo, "--json", "visibility", "--jq", ".visibility"]);
   if (code === 0) return out.trim() as Visibility;
   if (/Could not resolve to a Repository/i.test(err)) return "MISSING";

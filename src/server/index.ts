@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { App } from "./app.ts";
 import { createFetch } from "./http.ts";
+import { startExecGuard } from "./execguard/wire.ts";
 import { floorOf } from "./floor.ts";
 import { headOf } from "./version.ts";
 import { currentPolicy } from "./claude.ts";
@@ -43,6 +44,8 @@ setInterval(report, 1000);
 setInterval(() => void reportGh(runCommand).catch((error) => console.error(`gh の使用を記録できなかった: ${String(error)}`)), 10 * 60_000);
 // 待ち受けに失敗したときは落とす。それより後の失敗では落とさない。
 surviveFaults(processes);
+// bot を始める前に、git と gh の確認役を立てる。
+startExecGuard(app.config);
 
 console.log(`CoS http://${server.hostname}:${server.port}`);
 console.log(`bot の定義 ${app.config.agentsDir}`);

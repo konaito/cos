@@ -18,16 +18,17 @@ const SHA = /^[0-9a-f]{40}$/;
 
 const MERGE_API = /pulls\/[^/\s]+\/merge\b|repos\/[^\s]+\/merges\b|mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|mergeBranch/;
 
-export function triesMerge(command: string): boolean {
-  return looseCommands(command).some(([path = "", ...args]) => {
-    const name = programOf(path);
-    if (name === "gh") {
-      const [group, verb] = operands(args);
-      return (group === "pr" && verb === "merge") || (group === "api" && MERGE_API.test(args.join(" ")));
-    }
-    return name === "curl" && MERGE_API.test(args.join(" "));
-  });
+// 引用と展開が済んだ1つのコマンドを見る。
+export function mergesPr([path = "", ...args]: string[]): boolean {
+  const name = programOf(path);
+  if (name === "gh") {
+    const [group, verb] = operands(args);
+    return (group === "pr" && verb === "merge") || (group === "api" && MERGE_API.test(args.join(" ")));
+  }
+  return name === "curl" && MERGE_API.test(args.join(" "));
 }
+
+export const triesMerge = (command: string): boolean => looseCommands(command).some(mergesPr);
 
 type Merge = { repo: string; number: number; head: string };
 
@@ -66,7 +67,7 @@ async function prViolation({ repo, number, head }: Merge, facts: RepoFacts, worl
   return undefined;
 }
 
-async function mergeViolation(command: string, approvals: Approvals, world: World): Promise<string | undefined> {
+export async function mergeViolation(command: string, approvals: Approvals, world: World): Promise<string | undefined> {
   const { github } = world;
   if (!github.owner || !github.commitEmail) return NO_OWNER;
   const merge = readMerge(command, github);
@@ -88,7 +89,7 @@ async function workerViolation(command: string, cwd: string, place: string, worl
 }
 
 // マージするのは、verifier を立てるマネージャーだけ。ほかのマネージャー（bot-maker）はマージしない。
-const mergers = (policy: Policy) => policy.agents.filter((agent) => policy.is(agent.name, "manage") && callableBots(agent)?.some((name) => policy.is(name, "verify"))).map((agent) => agent.name);
+export const mergers = (policy: Policy) => policy.agents.filter((agent) => policy.is(agent.name, "manage") && callableBots(agent)?.some((name) => policy.is(name, "verify"))).map((agent) => agent.name);
 
 export function guardAuthority(policy: Policy, space: string, approvals: Approvals, world: World): HookCallback {
   return async (input) => {

@@ -2,7 +2,7 @@ import { isAbsolute, resolve } from "node:path";
 import { looseCommands, parseSimpleCommands, programOf } from "./commands.ts";
 import { publicLeak } from "./leaks.ts";
 import { NO_OWNER, writableRepo } from "./owners.ts";
-import type { World } from "./world.ts";
+import type { Outgoing, World } from "./world.ts";
 
 const GITHUB_URL = /^(?:https:\/\/(?:[^@/]+@)?github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i;
 
@@ -47,13 +47,17 @@ function pushesOf(command: string, cwd: string, home: string): Push[] | string {
   return pushes;
 }
 
+export async function outgoingViolation(repo: string, outgoing: Outgoing, world: World): Promise<string | undefined> {
+  const exposed = outgoing.emails.find((email) => !/(^|@)(users\.)?noreply\.github\.com$|^noreply@github\.com$/i.test(email));
+  if (exposed) return `${repo} は public で、コミットの名義に ${exposed} が出ます。git -c user.email=${world.github.commitEmail} commit --amend --reset-author --no-edit で直してください（形を直す: 直してから、push だけを単独で打ち直す）`;
+  const leak = await publicLeak(outgoing.files, outgoing.text, world);
+  return leak ? `${repo} は public です。push するコミットを確認したところ、${leak}` : undefined;
+}
+
 async function exposedBy({ dir, remote, branches }: Push, repo: string, world: World): Promise<string | undefined> {
   for (const branch of branches) {
-    const outgoing = await world.outgoing(dir, remote, branch);
-    const exposed = outgoing.emails.find((email) => !/(^|@)(users\.)?noreply\.github\.com$|^noreply@github\.com$/i.test(email));
-    if (exposed) return `${repo} は public で、コミットの名義に ${exposed} が出ます。git -c user.email=${world.github.commitEmail} commit --amend --reset-author --no-edit で直してください（形を直す: 直してから、push だけを単独で打ち直す）`;
-    const leak = await publicLeak(outgoing.files, outgoing.text, world);
-    if (leak) return `${repo} は public です。push するコミットを確認したところ、${leak}`;
+    const reason = await outgoingViolation(repo, await world.outgoing(dir, remote, branch), world);
+    if (reason) return reason;
   }
   return undefined;
 }

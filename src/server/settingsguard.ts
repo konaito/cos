@@ -6,6 +6,7 @@ import { looseCommands, programOf, withoutTextHeredocs } from "./commands.ts";
 import type { Config } from "./config.ts";
 import { denyFinal, writeTarget } from "./hooks.ts";
 import { isKept, mentionsPath } from "./paths.ts";
+import { guardDir } from "./execguard/install.ts";
 import { confineScript } from "./guard.ts";
 
 // 動いている CoS の権限の設定を、bot が書き換えないようにする。柵の無い bot にも掛ける。
@@ -63,6 +64,7 @@ export function keptPlaces(config: Config, userDir = process.env.CLAUDE_CONFIG_D
       ...checkouts.flatMap((root) => CODE.map((name) => join(root, name))),
       join(config.space, ".claude", "agents"),
       confineScript(config.home),
+      guardDir(config.home),
       ...(config.bashGuard ? [config.bashGuard] : []),
       ...settings.flatMap((file) => hookFiles(readJson(file), config.space)),
     ],
