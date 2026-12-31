@@ -77,7 +77,7 @@ async function targetViolation(url: string, push: Push, command: string, judged:
   if (push.branches.some((branch) => branch.replace(/^refs\/heads\//, "") === facts.defaultBranch)) return `${facts.defaultBranch} は ${repo} の既定のブランチです。直接は push できません`;
   if (facts.visibility === "PRIVATE") return undefined;
   const open = judged.assumed(repo) ? "公開範囲を調べられないので public とみなします" : "public です";
-  if (judged.assumed(repo) && !push.plain) return `${repo} は ${open}。送る中身を確かめられるように、git push -u origin <ブランチ> の形で打ってください（形を直す: git -C <worktree の絶対パス> push -u origin <ブランチ> だけを単独で打つ）`;
+  if (judged.assumed(repo) && !push.plain) return `${repo} は ${open}。送る中身を確かめられるように、git push -u origin <ブランチ> の形で打ってください`;
   if (!isAlone(command)) return `${repo} は ${open}。push する内容を確認してから通すので、push だけを単独のコマンドで実行してください（形を直す: git -C <worktree の絶対パス> push -u origin <ブランチ>）`;
   return exposedBy(push, repo, open, judged.references);
 }

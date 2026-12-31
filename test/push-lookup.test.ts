@@ -181,9 +181,7 @@ describe("実装の bot の push", () => {
   ])("両方失敗したら、送る中身を確かめきれない形は止める: %s", async (command) => {
     const s = await remembered();
     s.set({ ...down(), emails: "me@example.com" });
-    const reason = await s.push(command);
-    expect(reason).toContain("git push -u origin <ブランチ> の形");
-    expect(reason).toContain("（形を直す");
+    expect(await s.push(command)).toContain("git push -u origin <ブランチ> の形");
   });
 
   test("両方失敗しても、-u を付けたブランチの push は条件を満たせば通す", async () => {
