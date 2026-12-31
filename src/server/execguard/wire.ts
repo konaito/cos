@@ -4,7 +4,6 @@ import { readAgents } from "../agents.ts";
 import { mergers } from "../authority.ts";
 import type { Config } from "../config.ts";
 import { floorOf } from "../floor.ts";
-import { ghVisibility } from "../publicguard.ts";
 import { readSettings } from "../settings.ts";
 import { workRoot } from "../workplace.ts";
 import { realWorld } from "../world.ts";
@@ -26,14 +25,15 @@ export function startExecGuard(config: Config, env: Record<string, string | unde
   }
   const policy = () => new Policy(readAgents(config.agentsDir), readSettings(config.settingsFile).bots, config.space);
   const { processes, approvals, permits } = floorOf(config);
+  const world = realWorld(config);
   const server = serveGuard((pid) => processes.sessionOf(pid), {
     implements: (bot) => policy().is(bot, "implement"),
     verifies: (bot) => policy().is(bot, "verify"),
     mergers: () => mergers(policy()),
     ownRepos: config.github.ownRepos,
-    visibility: ghVisibility,
+    visibility: async (repo) => (await world.repo(repo))?.visibility ?? "MISSING",
     workPlace: (bot) => join(workRoot(config.space), bot),
-    world: realWorld(config),
+    world,
     approvals,
     permits,
   });

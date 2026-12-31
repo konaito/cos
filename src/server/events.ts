@@ -1,6 +1,6 @@
 import { appendFileSync, existsSync, linkSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import type { EventBody, LogEvent, Notice, PersistedBody, StreamEvent, TransientKind } from "../shared/protocol.ts";
+import type { Draft, EventBody, LogEvent, Notice, PersistedBody, StreamEvent, TransientKind } from "../shared/protocol.ts";
 
 type Listener = (event: StreamEvent) => void;
 export type TimedEvent = { at: string; body: PersistedBody };
@@ -45,6 +45,14 @@ export function opens(event: PersistedBody, open: boolean): boolean {
   return (event.kind === "user" || event.kind === "notices") && !event.during ? true : open;
 }
 
+// 本文が確定する出来事と、返事や bot が終わる出来事で、書きかけが要らなくなる相手。CoS の分は鍵が空。
+function settledDraft(event: PersistedBody): string | undefined {
+  if (event.kind === "text") return event.jobId ?? "";
+  if (event.kind === "job_finished") return event.jobId;
+  if (event.kind === "run_finished") return "";
+  return (event.kind === "user" || event.kind === "notices") && !event.during ? "" : undefined;
+}
+
 // 画面に速く出すための控え。会話の正本は Claude Code の記録で、控えは消えても作り直せる。
 export class EventLog {
   private events: LogEvent[];
@@ -58,6 +66,8 @@ export class EventLog {
   // ファイルに、覚えていない行がある。書き直す前に元を残す。
   private unread: boolean;
   private open = false;
+  // 流れている途中の本文。あとからつないだ画面にも、始めから見せる。
+  private writing = new Map<string, string>();
   // 出来事が足されるか入れ替わるたびに進む。控えから計算した物を、使い回せるかの見分けに使う。
   revision = 0;
 
@@ -78,6 +88,8 @@ export class EventLog {
     this.events.push(event);
     this.revision++;
     this.open = opens(body, this.open);
+    const settled = settledDraft(body);
+    if (settled !== undefined) this.writing.delete(settled);
     this.persist(event);
     this.notify(event);
     this.flushNotices();
@@ -142,7 +154,13 @@ export class EventLog {
   }
 
   emitTransient(body: Extract<EventBody, { kind: TransientKind }>): void {
+    const key = body.jobId ?? "";
+    this.writing.set(key, (this.writing.get(key) ?? "") + body.delta);
     this.notify({ ...body, seq: null });
+  }
+
+  drafts(): Draft[] {
+    return [...this.writing].map(([jobId, text]) => ({ ...(jobId ? { jobId } : {}), text }));
   }
 
   read(afterSeq = 0): LogEvent[] {

@@ -28,13 +28,18 @@ export async function graphqlBuckets(exec: Exec, done: (found: Bucket) => boolea
 
 const spent = (bucket: Bucket) => bucket.remaining === 0 || bucket.retryAt !== undefined;
 
+export async function limitUntil(exec: Exec): Promise<number | undefined> {
+  const bucket = (await graphqlBuckets(exec, spent).catch(() => [])).find(spent);
+  return bucket && (bucket.retryAt ?? bucket.resetAt);
+}
+
 // 断りの文に足すだけで、通すかどうかには使わない。
 export async function limitNote(exec: Exec, failure: string): Promise<string> {
   if (!/rate limit/i.test(failure)) return "";
-  const bucket = (await graphqlBuckets(exec, spent).catch(() => [])).find(spent);
-  return bucket
-    ? `（GitHub の API の上限。${clockOf(bucket.retryAt ?? bucket.resetAt)}に解けるので、それまで打ち直さない）`
-    : "（GitHub の API の上限。解ける時刻は読めないので、10分ほど空けて打ち直す）";
+  const at = await limitUntil(exec);
+  return at === undefined
+    ? "（GitHub の API の上限。解ける時刻は読めないので、10分ほど空けて打ち直す）"
+    : `（GitHub の API の上限。${clockOf(at)}に解けるので、それまで打ち直さない）`;
 }
 
 const counts = new Map<string, number>();

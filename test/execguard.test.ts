@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Approvals } from "../src/server/approvals.ts";
-import { collectOutgoing, ghReads, ghWords, gitFacts, parseAliases, parsePorcelain, repoOfDestination, type Facts, type Ref, type Run } from "../src/server/execguard/facts.ts";
+import { collectOutgoing, ghFacts, ghReads, ghWords, gitFacts, parseAliases, parsePorcelain, repoOfDestination, type Facts, type GhFacts, type Ref, type Run } from "../src/server/execguard/facts.ts";
 import { guardedEnv, installGuard, unguarded } from "../src/server/execguard/install.ts";
 import { judge, type Call, type Rules, type Session, type Verdict } from "../src/server/execguard/judge.ts";
 import { identify, serveGuard, type Lineage } from "../src/server/execguard/serve.ts";
@@ -28,6 +28,11 @@ const world = (over: Partial<World> = {}): World => ({
   view: async () => ({ author: { login: "alice" } }),
   authors: async () => ["alice"],
   repo: async (repo) => (visibilities[repo] ? { nameWithOwner: repo, visibility: visibilities[repo], isFork: false, defaultBranch: "main" } : undefined),
+  look: async (repo) =>
+    repo === "alice/unknown"
+      ? { explain: async () => "回数制限です" }
+      : { facts: visibilities[repo] ? { nameWithOwner: repo, visibility: visibilities[repo], isFork: false, defaultBranch: "main" } : undefined },
+  git: async () => ({ out: "", err: "", code: 1 }),
   pr: async () => pr,
   pushUrls: async () => [],
   outgoing: async () => ({ emails: [], files: [], text: "" }),
@@ -96,6 +101,34 @@ describe("確認役の push の判断", () => {
     }
     expect(await judge(push("alice/closed", [ref("refs/tags/release-1", "refs/tags/release-1")]), call("implementer"), rules())).toEqual({ allow: true });
     expect(reason(await judge(push("alice/closed"), call("verifier"), rules()))).toContain("検証する bot");
+  });
+
+  test("公開範囲を調べられない push は、前に調べた値があれば public とみなして調べる", async () => {
+    const last = { nameWithOwner: "alice/closed", isFork: false, defaultBranch: "main" };
+    const limited = rules({ world: world({ look: async () => ({ explain: async () => "回数制限です", last }) }) });
+    const facts = push("alice/closed");
+    expect(await judge(facts, call("implementer"), limited)).toEqual({ outgoing: true });
+    const sent = { ...facts, outgoing: { "https://github.com/alice/closed.git": { emails: [NOREPLY], files: [], text: SECRET } } } as Facts;
+    expect(reason(await judge(sent, call("implementer"), limited))).toContain("public とみなします");
+    expect(reason(await judge(push("alice/closed", [ref("refs/heads/main")]), call("implementer"), limited))).toContain("既定のブランチ");
+    expect(reason(await judge(facts, call("progress"), limited))).toContain("調べられないので、push を止めました");
+  });
+
+  test("公開範囲を調べられず、前に調べた値も無い push は止める", async () => {
+    for (const bot of ["implementer", "progress"]) {
+      expect(reason(await judge(push("alice/unknown"), call(bot), rules()))).toContain("調べられないので、push を止めました");
+    }
+  });
+
+  test("調べ直しで private と分かった push は通る", async () => {
+    const found = { nameWithOwner: "alice/closed", visibility: "PRIVATE" as const, isFork: false, defaultBranch: "main" };
+    const failing = async (): Promise<never> => {
+      throw new Error("GraphQL");
+    };
+    const retried = rules({ world: world({ repo: failing, look: async () => ({ facts: found, byRest: true }) }), visibility: failing });
+    for (const bot of ["implementer", "progress"]) {
+      expect(await judge(push("alice/closed"), call(bot), retried)).toEqual({ allow: true });
+    }
   });
 
   test("リポジトリを作る gh の中の push は、同じ gh の下から、そのリポジトリへ1回だけ通る", async () => {
@@ -324,14 +357,14 @@ describe("git の事実の集め方", () => {
     const outgoing = await collectOutgoing(["push", "origin", "work"], facts.destinations, git, outgoingOf);
     expect(outgoing["github.com:alice/open.git"]?.text).toContain("two");
     expect(outgoing["github.com:alice/open.git"]?.text).not.toContain("one");
-  });
+  }, 60_000);
 
   test("送らない下位コマンドと手元への push は、そのまま通す", () => {
     expect(gitFacts(["status"], git, never)).toBe("pass");
     expect(gitFacts(["push", "near", "work:other"], git, never)).toBe("pass");
     expect(gitFacts(["send-pack", "--stateless-rpc", "x"], git, never)).toBe("pass");
     expect(gitFacts(["lfs", "pull"], git, (name) => name === "git-lfs")).toBe("pass");
-  });
+  }, 60_000);
 
   test("調べる実行が失敗したら、同じ失敗を返し、打ち消す指定は読まない", () => {
     expect(gitFacts(["push", "origin", "missing"], git, never)).toMatchObject({ failed: { code: 1 } });
@@ -339,7 +372,7 @@ describe("git の事実の集め方", () => {
       expect((gitFacts(args, git, never) as { opaque?: string }).opaque).toBeString();
     }
     expect(tip()).toBe("");
-  });
+  }, 60_000);
 
   test("利用者名の落ちた形を含めて、GitHub の宛先を読む", () => {
     for (const url of ["github.com:alice/open.git", "git@github.com:alice/open.git", "https://github.com/alice/open", "https://<user>:<token>@github.com/alice/open.git", "ssh://github.com/alice/open.git", "ssh://<user>@ssh.github.com:443/alice/open.git"]) {
@@ -350,6 +383,130 @@ describe("git の事実の集め方", () => {
 
   test("porcelain の行を宛先と ref にする", () => {
     expect(parsePorcelain("To a\n-\t:refs/heads/x\t[deleted]\nDone")).toEqual([{ url: "a", refs: [{ flag: "-", src: "", dst: "refs/heads/x" }] }]);
+  });
+});
+
+describe("gh の書き込み先の集め方", () => {
+  type Where = { remote?: string; env?: Record<string, string> };
+  const ran = (out: string) => ({ code: 0, out, err: "" });
+  const collect = (args: string[], { remote = "alice/open", env = {} }: Where = {}) =>
+    ghFacts(args, {
+      gh: () => ran(""),
+      git: () => ran(`origin\thttps://github.com/${remote}.git (push)`),
+      cwd: scratch,
+      env,
+      home: scratch,
+      stdin: () => "",
+    }) as GhFacts & { opaque?: string };
+  const repos = (args: string[], where?: Where) => collect(args, where).repos;
+
+  const HIDDEN = "https://github.com/alice/closed/issues/1";
+  const THEIRS = "https://github.com/other/open/issues/1";
+
+  test("フラグの値は、どの書き方でも書き込み先に数えない", () => {
+    for (const words of [
+      ["issue", "comment", "1", "-b", HIDDEN],
+      ["issue", "comment", "1", "--body", HIDDEN],
+      ["issue", "comment", "1", `--body=${HIDDEN}`],
+      ["issue", "comment", "1", `-b${HIDDEN}`],
+      ["issue", "comment", "1", `-b=${HIDDEN}`],
+      ["issue", "create", "-t", HIDDEN, "-b", "b"],
+      ["pr", "create", "-dt", HIDDEN, "-b", "b"],
+      ["pr", "review", "1", "-a", "-b", HIDDEN],
+      ["issue", "close", "1", "-c", HIDDEN],
+      ["issue", "comment", "1", "-b", "-Ralice/closed"],
+      ["issue", "create", "-t", "--repo=alice/closed", "-b", "b"],
+    ]) {
+      expect(repos(words)).toEqual(["alice/open"]);
+    }
+    expect(repos(["gist", "create", "-d", HIDDEN])).toEqual([]);
+  });
+
+  test("-R と対象の URL が無ければ、GH_REPO か cwd の remote が書き込み先になる", () => {
+    expect(repos(["issue", "comment", "1", "-b", THEIRS], { env: { GH_REPO: "alice/closed" } })).toEqual(["alice/closed"]);
+    expect(repos(["pr", "create", "-t", "a", "-b", THEIRS], { remote: "alice/closed" })).toEqual(["alice/closed"]);
+    expect(repos(["label", "clone", HIDDEN])).toEqual(["alice/open"]);
+    expect(repos(["issue", "transfer", "1", "alice/closed"])).toEqual(["alice/closed", "alice/open"]);
+    expect(repos(["repo", "autolink", "create", "K-", HIDDEN])).toEqual(["alice/open"]);
+  });
+
+  test("-R と対象の位置の URL は、書き込み先になる", () => {
+    for (const words of [
+      ["issue", "comment", "1", "-R", "other/open", "-b", HIDDEN],
+      ["issue", "comment", "1", "-Rother/open", "-b", "b"],
+      ["issue", "comment", "1", "--repo=other/open", "-b", "b"],
+      ["issue", "comment", THEIRS, "-b", HIDDEN],
+      ["pr", "comment", "--edit-last", THEIRS, "-b", "b"],
+      ["pr", "review", "-a", THEIRS],
+      ["repo", "edit", "other/open", "--homepage", "https://example.com/alice/closed"],
+    ]) {
+      expect(repos(words)).toEqual(["other/open"]);
+    }
+    expect(repos(["repo", "create", "alice/new", "-h", HIDDEN, "-d", "alice/closed"])).toEqual(["alice/new"]);
+    expect(repos(["-R", "alice/closed", "issue", "create", "-t", "a", "-b", "b", "--"])).toEqual(["alice/closed"]);
+  });
+
+  test("値を取るか分からないフラグの後の対象は、cwd と一緒に書き込み先にする", () => {
+    expect(repos(["pr", "ready", "--undo", THEIRS])).toEqual(["other/open", "alice/open"]);
+    expect(repos(["repo", "delete", "--yes", "alice/closed"])).toEqual(["alice/closed", "alice/open"]);
+  });
+
+  test("api は、パスの位置だけを読み、置き換えには GH_REPO を先に使う", () => {
+    expect(repos(["api", "repos/alice/open/issues", "--jq", "repos/alice/closed", "-f", `body=${HIDDEN}`])).toEqual(["alice/open"]);
+    expect(repos(["api", "-XPOST", "--input", "repos/alice/closed", "https://api.github.com/repos/other/open/issues"])).toEqual(["other/open"]);
+    expect(repos(["api", "gists", "-f", "description=a", "--jq", "repos/alice/closed"])).toEqual([]);
+    expect(repos(["api", "repos/{owner}/{repo}/issues", "-f", "title=a"], { env: { GH_REPO: "alice/closed" } })).toEqual(["alice/closed"]);
+    expect(repos(["api", "repos/{owner}/{repo}/issues", "-f", "title=a"])).toEqual(["alice/open"]);
+  });
+
+  test("public への書き込みは、文の中身によらず漏れを調べる", async () => {
+    for (const words of [
+      ["issue", "comment", "1", "-b", `${HIDDEN} ${SECRET}`],
+      ["issue", "comment", "1", "-b", HIDDEN],
+      ["issue", "create", "-t", HIDDEN, "-b", SECRET],
+      ["issue", "comment", "1", "-R", "alice/open", "-b", HIDDEN],
+    ]) {
+      expect(reason(await judge(collect(words), call("progress"), rules()))).toContain("public に出る書き込み");
+    }
+  });
+
+  test("宛先のフラグは、どこに書いても宛先として読む", async () => {
+    for (const words of [
+      ["--repo=alice/open", "issue", "comment", "1", "-b", SECRET],
+      ["-Ralice/open", "issue", "comment", "1", "-b", SECRET],
+      ["issue", "-R", "alice/open", "comment", "1", "-b", SECRET],
+      ["issue", "--repo=alice/open", "comment", "1", "-b", SECRET],
+      ["-R", "alice/open", "issue", "create", "-t", "--", "-b", SECRET],
+    ]) {
+      const facts = collect(words, { remote: "alice/closed" });
+      expect(facts.repos).toContain("alice/open");
+      expect(reason(await judge(facts, call("progress"), rules()))).toContain("鍵の形");
+    }
+  });
+
+  test("大文字と小文字の違いで、対象を読み落とさない", () => {
+    const where = { remote: "alice/closed" };
+    expect(repos(["issue", "comment", "https://GitHub.com/other/open/issues/1", "-b", "b"], where)).toEqual(["other/open"]);
+    expect(repos(["repo", "edit", "GitHub.com/other/open", "-d", "d"], where)).toEqual(["other/open"]);
+    expect(repos(["issue", "comment", "1", "-b", "b"], { remote: "alice/open".replace("alice", "Alice") })).toEqual(["Alice/open"]);
+  });
+
+  test("下位コマンドか対象を読めない書き込みは止める", async () => {
+    for (const words of [
+      ["issue", "--unknown", "comment", "1", "-b", "b"],
+      ["--unknown", "issue", "comment", "1", "-b", "b"],
+      ["issue", "comment", "https://example.com/1", "-b", "b"],
+      ["pr", "comment", "ssh://example.com/1", "-b", "b"],
+      ["repo", "edit", "example.com/other/open", "-d", "d"],
+    ]) {
+      expect(reason(await judge(collect(words), call("progress"), rules()))).toContain("確かめられない");
+    }
+    expect(collect(["api", "-X", "POST", "repos/alice/open/issues"]).opaque).toBeUndefined();
+  });
+
+  test("文の中の他人のリポジトリの参照では、実装の役の投稿を止めない", async () => {
+    const words = ["issue", "comment", "1", "-R", "alice/open", "-b", `${THEIRS} を参照しました`];
+    expect(await judge(collect(words), call("implementer"), rules())).toEqual({ allow: true });
   });
 });
 

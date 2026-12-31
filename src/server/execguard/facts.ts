@@ -198,10 +198,16 @@ export function parseAliases(text: string): Alias[] {
 export function ghWords(args: string[], aliases: Alias[]): string[] | "pass" | { opaque: string } {
   let words = args;
   const lead: string[] = [];
-  while (words[0] === "-R" || words[0] === "--repo") {
-    lead.push(...words.slice(0, 2));
-    words = words.slice(2);
-  }
+  const takeRepo = () => {
+    for (;;) {
+      const [word = ""] = words;
+      const length = word === "-R" || word === "--repo" ? 2 : /^(-R.|--repo=)/.test(word) ? 1 : 0;
+      if (length === 0) return;
+      lead.push(...words.slice(0, length));
+      words = words.slice(length);
+    }
+  };
+  takeRepo();
   const [alias] = aliases.filter(({ name }) => `${words.join(" ")} `.startsWith(`${name} `)).sort((a, b) => b.name.length - a.name.length);
   if (alias) {
     if (alias.expansion.startsWith("!")) return "pass";
@@ -216,26 +222,113 @@ export function ghWords(args: string[], aliases: Alias[]): string[] | "pass" | {
     );
     words = [...expanded, ...rest.filter((_word, i) => !used.has(i))];
   } else if (words[0] && !words[0].startsWith("-") && !GH_GROUPS.has(words[0])) return "pass";
-  const [group = "", verb, ...more] = words;
-  return [group, ...(verb === undefined ? [] : [verb === "new" ? "create" : verb]), ...more, ...lead];
+  const [group = "", ...tail] = words;
+  words = tail;
+  takeRepo();
+  const [verb, ...more] = words;
+  // 宛先のフラグは下位コマンドの直後に置く。値を取るフラグや "--" の後に置くと、フラグとして読めなくなる。
+  if (group === "api") return [group, ...lead, ...words];
+  return [group, ...(verb === undefined ? [] : [verb === "new" ? "create" : verb]), ...lead, ...more];
 }
 
 export type GhContext = { gh: Run; git: Run; cwd: string; env: Record<string, string | undefined>; home: string; stdin: () => string };
 
-const REPO = /^(?:https?:\/\/)?(?:github\.com\/)?([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/;
-const GITHUB_PATH = /github\.com[:/]+([\w.-]+\/[\w.-]+?)(?:\.git)?(?=$|[/?#\s])/;
+const REPO = /^(?:https?:\/\/)?(?:github\.com\/)?([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i;
+const GITHUB_PATH = /github\.com[:/]+([\w.-]+\/[\w.-]+?)(?:\.git)?(?=$|[/?#\s])/i;
 
-function reposOf(words: string[], { git, env }: GhContext): string[] {
-  const named = valuesOf(words, ["-R", "--repo"]);
-  const [group = "", , target = ""] = words;
-  if (group === "api") named.push(...words.flatMap((word) => /^\/?repos\/([\w.-]+\/[\w.-]+)/.exec(word)?.[1] ?? []));
-  if (group === "repo" && REPO.test(target)) named.push(REPO.exec(target)![1]!);
-  named.push(...words.flatMap((word) => (word.startsWith("https://") ? (GITHUB_PATH.exec(word)?.[1] ?? []) : [])));
-  const fromCwd = () => lines(git(["remote", "-v"]).out).flatMap((line) => GITHUB_PATH.exec(line.split(/\s+/)[1] ?? "")?.[1] ?? []);
-  if (named.length === 0) {
-    // gist と repo の外の api は、宛先がリポジトリではない。
-    if (group === "api") named.push(...(words.some((word) => word.includes("{owner}")) ? fromCwd() : []));
-    else if (group !== "gist") named.push(...(env.GH_REPO ? [env.GH_REPO] : fromCwd()));
+// フラグが値を取るかは下位コマンドごとに違う。gh 2.108 の --help の写しで、= が付く名前は値を取る。
+const GH_FLAGS: Record<string, string> = {
+  api: "--allow-escape-sequences --cache= -F= --field= -H= --header= --hostname= -i --include --input= -q= --jq= -X= --method= --paginate -p= --preview= -f= --raw-field= --silent --slurp -t= --template= --verbose",
+  "issue create": "-a= --assignee= --attach= --blocked-by= --blocking= -b= --body= -F= --body-file= -e --editor -l= --label= -m= --milestone= --parent= -p= --project= --recover= -T= --template= -t= --title= --type= -w --web",
+  "issue comment": "--attach= -b= --body= -F= --body-file= --create-if-none --delete-last --edit-last -e --editor -w --web --yes",
+  "issue edit": "--add-assignee= --add-blocked-by= --add-blocking= --add-label= --add-project= --add-sub-issue= --attach= -b= --body= -F= --body-file= -m= --milestone= --parent= --remove-assignee= --remove-blocked-by= --remove-blocking= --remove-label= --remove-milestone --remove-parent --remove-project= --remove-sub-issue= --remove-type -t= --title= --type=",
+  "issue close": "-c= --comment= --duplicate-of= -r= --reason=",
+  "issue reopen": "-c= --comment=",
+  "pr create": "-a= --assignee= --attach= -B= --base= -b= --body= -F= --body-file= -d --draft --dry-run -e --editor -f --fill --fill-first --fill-verbose -H= --head= -l= --label= -m= --milestone= --no-maintainer-edit -p= --project= --recover= -r= --reviewer= -T= --template= -t= --title= -w --web",
+  "pr comment": "--attach= -b= --body= -F= --body-file= --create-if-none --delete-last --edit-last -e --editor -w --web --yes",
+  "pr edit": "--add-assignee= --add-label= --add-project= --add-reviewer= --attach= -B= --base= -b= --body= -F= --body-file= -m= --milestone= --remove-assignee= --remove-label= --remove-milestone --remove-project= --remove-reviewer= -t= --title=",
+  "pr close": "-c= --comment= -d --delete-branch",
+  "pr reopen": "-c= --comment=",
+  "pr review": "-a --approve --attach= -b= --body= -F= --body-file= -c --comment -r --request-changes",
+  "repo create": "--add-readme -c --clone -d= --description= --disable-issues --disable-wiki -g= --gitignore= --hash-algorithm= -h= --homepage= --include-all-branches --internal -l= --license= --private --public --push -r= --remote= -s= --source= -t= --team= -p= --template=",
+  "repo edit": "--accept-visibility-change-consequences --add-topic= --allow-forking --allow-update-branch --default-branch= --delete-branch-on-merge -d= --description= --enable-advanced-security --enable-auto-merge --enable-discussions --enable-issues --enable-merge-commit --enable-projects --enable-rebase-merge --enable-secret-scanning --enable-secret-scanning-push-protection --enable-squash-merge --enable-wiki -h= --homepage= --remove-topic= --squash-merge-commit-message= --template --visibility=",
+};
+
+// sure でない語は、直前の分からないフラグの値かもしれない。
+type Word = { value: string; sure: boolean };
+
+function readGhArgs(words: string[], table: string): { named: Word[]; positional: Word[] } {
+  const takesValue = new Map<string, boolean>();
+  for (const flag of `-R= --repo= --help ${table}`.split(" ")) takesValue.set(flag.replace(/=$/, ""), flag.endsWith("="));
+  const named: Word[] = [];
+  const positional: Word[] = [];
+  let unsure = false;
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i]!;
+    const sure = !unsure;
+    unsure = false;
+    if (word === "--") {
+      positional.push(...words.slice(i + 1).map((value) => ({ value, sure: true })));
+      break;
+    }
+    if (word === "-" || !word.startsWith("-")) {
+      positional.push({ value: word, sure });
+      continue;
+    }
+    let name: string;
+    let value: string | undefined;
+    if (word.startsWith("--")) {
+      const at = word.indexOf("=");
+      name = at < 0 ? word : word.slice(0, at);
+      if (at >= 0) value = word.slice(at + 1);
+    } else {
+      let last = 1;
+      while (takesValue.get(`-${word[last]}`) === false && last + 1 < word.length && word[last + 1] !== "=") last++;
+      name = `-${word[last]}`;
+      if (last + 1 < word.length) value = word.slice(last + 1).replace(/^=/, "");
+    }
+    const takes = takesValue.get(name);
+    if (takes === undefined) unsure = !/^(--[^=]+|-[^-])=/.test(word);
+    else if (takes) {
+      value ??= words[++i];
+      if ((name === "-R" || name === "--repo") && value !== undefined) named.push({ value, sure });
+    }
+  }
+  return { named, positional };
+}
+
+// 対象の位置の語が指すリポジトリ。ほかのグループの位置の引数は、番号、名前、ファイル、本文。
+// null は、宛先を指す形なのに読めない語。
+function targetRepo(group: string, verb: string, target: string, at: number): string | null | undefined {
+  const url = /:\/\/|^git@/.test(target);
+  if (group === "pr" || group === "issue") {
+    if (url) return GITHUB_PATH.exec(target)?.[1] ?? null;
+    return verb === "transfer" ? REPO.exec(target)?.[1] : undefined;
+  }
+  if (group !== "repo" || ["autolink", "deploy-key", "gitignore", "license"].includes(verb)) return undefined;
+  if (url) return GITHUB_PATH.exec(target)?.[1] ?? null;
+  return REPO.exec(target)?.[1] ?? (at === 0 && target.includes("/") ? null : undefined);
+}
+
+function reposOf(words: string[], { git, env }: GhContext): string[] | { opaque: string } {
+  const [group = "", verb = ""] = words;
+  const api = group === "api";
+  const args = readGhArgs(words.slice(api ? 1 : 2), GH_FLAGS[api ? "api" : `${group} ${verb}`] ?? "");
+  const fallback = () => (env.GH_REPO ? [env.GH_REPO] : lines(git(["remote", "-v"]).out).flatMap((line) => GITHUB_PATH.exec(line.split(/\s+/)[1] ?? "")?.[1] ?? []));
+  const named = args.named.map(({ value }) => value);
+  if (api) {
+    const endpoint = args.positional[0]?.value ?? "";
+    const path = /^(?:https:\/\/api\.github\.com)?\/?repos\/([\w.-]+\/[\w.-]+)/i.exec(endpoint)?.[1];
+    if (path) named.push(path);
+    if (/\{(owner|repo)\}/.test(endpoint)) named.push(...fallback());
+  } else {
+    const read = args.positional.map(({ value, sure }, at) => ({ repo: targetRepo(group, verb, value, at), sure, at }));
+    if (read.some(({ repo, sure }) => repo === null && sure)) return { opaque: "書き込み先の指定を読めません" };
+    const targets = read.flatMap(({ repo, sure, at }) => (repo ? [{ repo, sure, at }] : []));
+    named.push(...targets.map(({ repo }) => repo));
+    const located = args.named.some(({ sure }) => sure) || targets.some(({ sure, at }) => sure && at === 0);
+    // gist の宛先はリポジトリではない。
+    if (!located && group !== "gist") named.push(...fallback());
   }
   return [...new Set(named.map((repo) => REPO.exec(repo)?.[1] ?? repo))];
 }
@@ -286,7 +379,12 @@ export function ghFacts(args: string[], context: GhContext): Collected {
     }
   };
   if (ghReads(words, readFile)) return "pass";
-  const facts: GhFacts = { tool: "gh", words, repos: reposOf(words, context), files: [] };
+  const unreadable = (opaque: string): Facts => ({ tool: "gh", words, repos: [], files: [], opaque });
+  const [group = "", verb = ""] = words;
+  if (group.startsWith("-") || (group !== "api" && verb.startsWith("-"))) return unreadable("下位コマンドより前のフラグは読めません。フラグは下位コマンドの後に書いてください");
+  const repos = reposOf(words, context);
+  if (!Array.isArray(repos)) return unreadable(repos.opaque);
+  const facts: GhFacts = { tool: "gh", words, repos, files: [] };
   if (["pr", "issue", "gist", "release"].includes(words[0]!) && words.some((word) => /^(--web|--editor|-w|-e)$/.test(word))) return { ...facts, opaque: "ブラウザやエディタで書く文は、中身を確かめられません" };
   const files = filesOf(words, context);
   return Array.isArray(files) ? { ...facts, files } : { ...facts, opaque: files.opaque };

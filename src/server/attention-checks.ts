@@ -80,6 +80,14 @@ export class AttentionChecks {
     while (this.#checking.size > 0) await Promise.all(this.#checking.values());
   }
 
+  #save(): void {
+    try {
+      this.#store.save();
+    } catch (error) {
+      console.error(`確かめた結果を控えられなかった: ${String(error)}`);
+    }
+  }
+
   #stale(known: Checked<unknown> | undefined, after: number): boolean {
     return !known || this.#now() - known.at >= after;
   }
@@ -91,7 +99,6 @@ export class AttentionChecks {
       else this.#busy++;
       try {
         await run();
-        this.#store.save();
       } catch (error) {
         console.error(`仕事の後の状態を確かめられなかった: ${String(error)}`);
       } finally {
@@ -99,6 +106,8 @@ export class AttentionChecks {
         if (next) next();
         else this.#busy--;
         this.#checking.delete(key);
+        // 控えは百KBを超える。確かめは数百件が続けて終わるので、1件ごとには書かず、出そろってから書く。
+        if (this.#checking.size === 0) this.#save();
       }
     })();
     this.#checking.set(key, task);

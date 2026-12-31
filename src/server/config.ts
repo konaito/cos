@@ -41,6 +41,8 @@ export type Config = {
   port: number;
   camHome?: string;
   fixedProfile?: string;
+  // cam に渡す使用率の置き場。無ければ <camHome>/statusline。
+  statuslineDir?: string;
   claude?: string;
   model?: string;
   effort?: Effort;
@@ -100,6 +102,7 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     port,
     camHome: process.env.CAM_HOME || settings.cam,
     fixedProfile: process.env.COS_PROFILE || undefined,
+    statuslineDir: process.env.CAM_STATUSLINE_DIR || undefined,
     claude: process.env.COS_CLAUDE || undefined,
     model: process.env.COS_MODEL || DEFAULT_MODEL,
     effort: (process.env.COS_EFFORT as Effort | undefined) || undefined,
