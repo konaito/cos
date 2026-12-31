@@ -105,7 +105,7 @@ export class ConversationStore {
     source.addEventListener(REPLAY_STARTED, current(() => this.expectReplayEnd()));
     source.addEventListener(REPLAY_ENDED, current(() => this.finishReplay()));
     source.addEventListener("reset", current(() => this.startOver()));
-    source.addEventListener(PING, current((message: MessageEvent<string>) => this.beat(Number(message.data))));
+    source.addEventListener(PING, current((message?: MessageEvent<string>) => this.beat(Number(message?.data))));
     source.addEventListener(DRAFTS, current((message: MessageEvent<string>) => this.receiveDrafts(message)));
     source.onmessage = current((message: MessageEvent<string>) => this.receive(message));
     source.onerror = current(() => {
@@ -149,6 +149,7 @@ export class ConversationStore {
   }
 
   private beat(everyMs: number): void {
+    if (!(everyMs > 0)) return;
     if (this.beatMs === 0) this.beatSince = Date.now();
     else if (Date.now() - this.beatSince >= HEALTHY_MS) this.silences = 0;
     this.beatMs = everyMs;
