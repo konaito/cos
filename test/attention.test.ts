@@ -56,8 +56,23 @@ function setup(world: World, options: { home?: string; command?: Command; roots?
 
 const kinds = async (subject: { look: () => Promise<{ kind: string }[]> }) => (await subject.look()).map((item) => item.kind);
 
-const gh = (answer: { state: string; headRefOid: string } | unknown[] | "fail"): Command => async () =>
-  answer === "fail" ? { code: 1, stdout: "", stderr: "HTTP 502" } : { code: 0, stdout: JSON.stringify(answer), stderr: "" };
+type Fake = { url?: string; state: string; headRefOid: string };
+// gh api -i の返事。REST の PR の形で返す。
+const rest = (pull: Fake, ref: string) => ({
+  number: Number(/\d+$/.exec(pull.url ?? PR)![0]),
+  html_url: pull.url ?? PR,
+  state: pull.state === "OPEN" ? "open" : "closed",
+  merged_at: pull.state === "MERGED" ? "2026-01-01T00:00:00Z" : null,
+  updated_at: "2026-01-01T00:00:00Z",
+  head: { sha: pull.headRefOid, ref },
+});
+const gh = (answer: Fake | unknown[] | "fail"): Command => async (cmd) => {
+  if (answer === "fail") return { code: 1, stdout: "", stderr: "HTTP 502" };
+  const ref = /[?&]head=[^:&]+:([^&]+)/.exec(cmd[3] ?? "")?.[1] ?? "fix";
+  const body = Array.isArray(answer) ? answer.map((pull) => rest(pull as Fake, decodeURIComponent(ref))) : rest(answer, ref);
+  const listing = (cmd[3] ?? "").includes("?");
+  return { code: 0, stdout: `HTTP/2.0 200 OK\n\r\n${JSON.stringify(listing ? [body].flat() : [body].flat()[0])}`, stderr: "" };
+};
 
 async function makeRepo() {
   const root = realpathSync(temp());
@@ -200,6 +215,24 @@ describe("未マージの PR", () => {
     pull = "fail";
     now += 120_000;
     expect((await subject.look())[0]).toMatchObject({ kind: "pr", check: "unknown" });
+  });
+
+  test("GitHub の上限の間は、前の結果を残し、まだ読んでいない PR は確かめていないと出す", async () => {
+    let now = 0;
+    let limited = false;
+    const open = gh({ state: "OPEN", headRefOid: "a" });
+    const command: Command = async (cmd) =>
+      limited ? { code: 1, stdout: "HTTP/2.0 403 X\nX-Ratelimit-Remaining: 0\r\nX-Ratelimit-Reset: 3600\r\n\r\n", stderr: "gh: HTTP 403" } : open(cmd);
+    const world: World = { log: made(), running: false };
+    const subject = setup(world, { command, now: () => now });
+    await subject.look();
+    limited = true;
+    now += 120_000;
+    expect((await subject.look())[0]).toMatchObject({ kind: "pr" });
+    expect((await subject.look())[0]?.check).toBeUndefined();
+    world.log.push(...events(...bash("u", "gh pr create -R alice/other --fill", "https://github.com/alice/other/pull/1")));
+    now += 120_000;
+    expect((await subject.look()).filter((item) => item.kind === "pr").map((item) => item.check)).toContain("unknown");
   });
 
   test("確かめる前から出る", () => {

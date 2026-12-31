@@ -1,6 +1,7 @@
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, sep } from "node:path";
+import { Deferred, Pulls, type Pull } from "./pulls.ts";
 
 // git と gh に、仕事の後が片付いたかを聞く。読むだけで、書き換えない。
 
@@ -36,20 +37,16 @@ async function ask(command: Command, cmd: string[]): Promise<string> {
   return stdout;
 }
 
-type Pull = { url: string; state: "OPEN" | "MERGED" | "CLOSED"; headRefOid: string };
-const STATES = new Set(["OPEN", "MERGED", "CLOSED"]);
+const PR_URL = /^https:\/\/github\.com\/([\w-]+\/[\w.-]+)\/pull\/(\d+)/i;
 
-function pullOf(value: unknown): Pull {
-  const pull = value as Partial<Pull> | null;
-  if (!pull || !STATES.has(pull.state ?? "") || typeof pull.headRefOid !== "string") throw new Error("gh の返事を解釈できません");
-  return pull as Pull;
-}
-
-export async function checkPr(command: Command, url: string): Promise<PrCheck> {
+export async function checkPr(command: Command, url: string, listing = new Pulls(command)): Promise<PrCheck> {
   try {
-    const pull = pullOf(JSON.parse(await ask(command, ["gh", "pr", "view", url, "--json", "state,headRefOid"])));
+    const [, repo, number] = PR_URL.exec(url) ?? [];
+    if (!repo) return { state: "unknown", why: "PR の URL を読み取れません" };
+    const pull = await listing.one(repo, Number(number));
     return { state: pull.state, head: pull.headRefOid };
   } catch (error) {
+    if (error instanceof Deferred) throw error;
     return { state: "unknown", why: why(messageOf(error)) };
   }
 }
@@ -148,8 +145,7 @@ async function refreshTips(git: Git, tips: Tracked["tips"]): Promise<void> {
   }
 }
 
-function pullFinder(command: Command, git: Git, base: string, branches: string[]): (sha: string) => Promise<Pull[]> {
-  const asked = new Map<string, Pull[]>();
+function pullFinder(listing: Pulls, git: Git, base: string, branches: string[]): (sha: string) => Promise<Pull[]> {
   let repo: string | undefined | null = null;
   return async (sha) => {
     if (repo === null) repo = /github\.com[:/]([\w-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec((await git.run("remote", "get-url", "origin")).stdout)?.[1];
@@ -157,13 +153,7 @@ function pullFinder(command: Command, git: Git, base: string, branches: string[]
     const remotes = (await git.read("for-each-ref", "--format=%(refname:lstrip=3)", "--contains", sha, "refs/remotes/origin")).split("\n").filter((ref) => ref !== "" && ref !== "HEAD" && `origin/${ref}` !== base);
     const pulls: Pull[] = [];
     for (const candidate of [...new Set([...branches, ...remotes])].slice(0, 10)) {
-      let listed = asked.get(candidate);
-      if (!listed) {
-        const answer: unknown = JSON.parse(await ask(command, ["gh", "pr", "list", "-R", repo, "--head", candidate, "--state", "all", "--json", "url,state,headRefOid"]));
-        if (!Array.isArray(answer)) throw new Error("gh の返事を解釈できません");
-        asked.set(candidate, (listed = answer.map(pullOf)));
-      }
-      pulls.push(...listed);
+      pulls.push(...(await listing.ofBranch(repo, candidate)));
     }
     return pulls;
   };
@@ -181,12 +171,12 @@ async function holding(git: Git, pulls: Pull[], sha: string): Promise<Pull[]> {
 }
 
 // PR に入っていないコミットの理由（loose）と、中身が入っている開いた PR（open）。
-async function commitsOf(command: Command, git: Git, tips: Tracked["tips"]): Promise<{ loose: string[]; open: string[] }> {
+async function commitsOf(listing: Pulls, git: Git, tips: Tracked["tips"]): Promise<{ loose: string[]; open: string[] }> {
   const loose: string[] = [];
   const open = new Set<string>();
   const base = (await git.run("symbolic-ref", "--short", "refs/remotes/origin/HEAD")).stdout || "origin/main";
   const branches = Object.keys(tips).filter((key) => key !== "HEAD" && !SHA.test(key));
-  const pullsWith = pullFinder(command, git, base, branches);
+  const pullsWith = pullFinder(listing, git, base, branches);
   const checked = new Set<string>();
   // ブランチを先に見て、同じコミットはブランチの名前で知らせる。
   for (const key of [...branches, ...Object.keys(tips).filter((key) => !branches.includes(key))]) {
@@ -207,7 +197,7 @@ async function commitsOf(command: Command, git: Git, tips: Tracked["tips"]): Pro
   return { loose, open: [...open] };
 }
 
-export async function checkWorktree(command: Command, written: string, roots: string[], tracked: Tracked = { tips: {} }): Promise<WorktreeCheck> {
+export async function checkWorktree(command: Command, written: string, roots: string[], tracked: Tracked = { tips: {} }, listing = new Pulls(command)): Promise<WorktreeCheck> {
   const place = placeOf(written, roots, tracked.repo);
   if ("state" in place) return place;
   const { path, dir, exists } = place;
@@ -219,7 +209,7 @@ export async function checkWorktree(command: Command, written: string, roots: st
     const { branch, changed, dirty }: Seen = exists ? await look(git, dir, tracked) : { changed: 0, dirty: "" };
     await refreshTips(git, tips);
     mark = `${[...new Set(Object.values(tips).filter(Boolean))].sort().join(",")}:${dirty}`;
-    const { loose, open } = await commitsOf(command, git, tips);
+    const { loose, open } = await commitsOf(listing, git, tips);
 
     const uncommitted = changed > 0 ? `コミットしていない変更が${changed}件あります` : "";
     const unshipped = (reasons: string[]): WorktreeCheck => ({ state: "unshipped", why: reasons.filter(Boolean).join("。"), mark });
@@ -232,6 +222,7 @@ export async function checkWorktree(command: Command, written: string, roots: st
     if (url) return { state: "in_pr", url, ...(more.length > 0 ? { more } : {}) };
     return { state: "resolved" };
   } catch (error) {
+    if (error instanceof Deferred) throw error;
     return { state: "unknown", why: why(messageOf(error)), mark };
   }
 }

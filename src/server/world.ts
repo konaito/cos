@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import type { Config, Github } from "./config.ts";
+import { countGh, limitNote } from "./ghlimit.ts";
 
 export type Visibility = "PUBLIC" | "PRIVATE" | "INTERNAL" | "MISSING";
 export type RepoFacts = { nameWithOwner: string; visibility: Visibility; isFork: boolean; defaultBranch: string };
@@ -43,11 +44,16 @@ export async function run(cmd: string[], timeout?: number): Promise<{ out: strin
   return { out, err, code };
 }
 
-async function output(cmd: string[]): Promise<string> {
-  const { out, err, code } = await run(cmd, TIMEOUT_MS);
-  if (code !== 0) throw new Error(`${cmd.slice(0, 5).join(" ")} が失敗した: ${err.trim().slice(0, 160)}`);
+type Exec = typeof run;
+
+const failed = async (exec: Exec, command: string, err: string) => new Error(`${command} が失敗した${await limitNote(exec, err)}: ${err.trim().slice(0, 160)}`);
+
+const outputWith = (exec: Exec) => async (cmd: string[]) => {
+  if (cmd[0] === "gh") countGh("hook の GraphQL");
+  const { out, err, code } = await exec(cmd, TIMEOUT_MS);
+  if (code !== 0) throw await failed(exec, cmd.slice(0, 5).join(" "), err);
   return out;
-}
+};
 
 const lines = (text: string) => text.split("\n").filter((line) => line !== "");
 
@@ -60,14 +66,16 @@ export function checkOf(item: RollupItem): Check {
   return { name, state: /^(SUCCESS|NEUTRAL|SKIPPED)$/.test(item.conclusion ?? "") ? "passed" : "failed" };
 }
 
-const threadJson = async (kind: Thread, repo: string, selector: string, fields: string[]) =>
-  JSON.parse(await output(["gh", kind, "view", selector, "-R", repo, "--json", [...new Set(fields)].join(",")])) as Record<string, unknown>;
+type Settled = Pick<Config, "github" | "projectsDir">;
 
-export const realWorld = ({ github, projectsDir }: Pick<Config, "github" | "projectsDir">): World => ({
+export const realWorld = (config: Settled, exec: Exec = run): World => worldWith(config, exec, outputWith(exec));
+
+const worldWith = ({ github, projectsDir }: Settled, exec: Exec, output: (cmd: string[]) => Promise<string>): World => ({
   github,
   projectsDir,
   home: homedir(),
-  view: threadJson,
+  view: async (kind, repo, selector, fields) =>
+    JSON.parse(await output(["gh", kind, "view", selector, "-R", repo, "--json", [...new Set(fields)].join(",")])) as Record<string, unknown>,
   authors: async (kind, repo) => {
     const items = JSON.parse(await output(["gh", kind, "list", "-R", repo, "--state", "all", "--limit", "1000", "--json", "author"])) as { author: { login?: string } | null }[];
     return [...new Set(items.map((item) => item.author?.login ?? ""))];
@@ -75,10 +83,11 @@ export const realWorld = ({ github, projectsDir }: Pick<Config, "github" | "proj
   exists: existsSync,
   read: (path) => readFileSync(path, "utf8"),
   repo: async (repo) => {
-    const { out, err, code } = await run(["gh", "repo", "view", repo, "--json", "nameWithOwner,visibility,isFork,defaultBranchRef"], TIMEOUT_MS);
+    countGh("hook の GraphQL");
+    const { out, err, code } = await exec(["gh", "repo", "view", repo, "--json", "nameWithOwner,visibility,isFork,defaultBranchRef"], TIMEOUT_MS);
     if (code !== 0) {
       if (/Could not resolve to a Repository/i.test(err)) return undefined;
-      throw new Error(`gh repo view ${repo} が失敗した: ${err.trim().slice(0, 160)}`);
+      throw await failed(exec, `gh repo view ${repo}`, err);
     }
     const facts = JSON.parse(out) as { nameWithOwner: string; visibility: Visibility; isFork: boolean; defaultBranchRef: { name: string } | null };
     return { nameWithOwner: facts.nameWithOwner, visibility: facts.visibility, isFork: facts.isFork, defaultBranch: facts.defaultBranchRef?.name || "main" };
@@ -107,7 +116,7 @@ export const realWorld = ({ github, projectsDir }: Pick<Config, "github" | "proj
     };
   },
   pushUrls: async (dir, remote) => {
-    const { out, code } = await run(["git", "-C", dir, "remote", "get-url", "--push", "--all", remote], TIMEOUT_MS);
+    const { out, code } = await exec(["git", "-C", dir, "remote", "get-url", "--push", "--all", remote], TIMEOUT_MS);
     return code === 0 ? lines(out) : [];
   },
   outgoing: async (dir, remote, branch) => {
