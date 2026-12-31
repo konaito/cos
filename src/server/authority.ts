@@ -19,7 +19,7 @@ const SHA = /^[0-9a-f]{40}$/;
 
 const MERGE_API = /pulls\/[^/\s]+\/merge\b|repos\/[^\s]+\/merges\b|mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|mergeBranch/;
 
-export function triesMerge(command: string): boolean {
+function triesMerge(command: string): boolean {
   return looseCommands(command).some(([path = "", ...args]) => {
     const name = programOf(path);
     if (name === "gh") {

@@ -208,3 +208,12 @@ describe("fork への push で出るコミットの数え方", () => {
     expect(outgoing.files.sort()).toEqual(["kept", "mine"]);
   });
 });
+
+describe("gh repo view の読み取り", () => {
+  const read = async (parent: unknown) => {
+    const exec = async () => ({ out: JSON.stringify({ nameWithOwner: "o/app", visibility: "PUBLIC", isFork: parent !== null, defaultBranchRef: { name: "main" }, parent }), err: "", code: 0 });
+    return (await realWorld({ github, projectsDir: "/nonexistent" }, exec).repo("o/app"))?.parent;
+  };
+  test("fork の親は owner/name にする", async () => expect(await read({ name: "lib", owner: { login: "up" } })).toBe("up/lib"));
+  test("fork でなければ親は無い", async () => expect(await read(null)).toBeUndefined());
+});
