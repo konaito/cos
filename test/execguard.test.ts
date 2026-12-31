@@ -28,6 +28,11 @@ const world = (over: Partial<World> = {}): World => ({
   view: async () => ({ author: { login: "alice" } }),
   authors: async () => ["alice"],
   repo: async (repo) => (visibilities[repo] ? { nameWithOwner: repo, visibility: visibilities[repo], isFork: false, defaultBranch: "main" } : undefined),
+  look: async (repo) =>
+    repo === "alice/unknown"
+      ? { explain: async () => "回数制限です" }
+      : { facts: visibilities[repo] ? { nameWithOwner: repo, visibility: visibilities[repo], isFork: false, defaultBranch: "main" } : undefined },
+  git: async () => ({ out: "", err: "", code: 1 }),
   pr: async () => pr,
   pushUrls: async () => [],
   outgoing: async () => ({ emails: [], files: [], text: "" }),
@@ -96,6 +101,34 @@ describe("確認役の push の判断", () => {
     }
     expect(await judge(push("alice/closed", [ref("refs/tags/release-1", "refs/tags/release-1")]), call("implementer"), rules())).toEqual({ allow: true });
     expect(reason(await judge(push("alice/closed"), call("verifier"), rules()))).toContain("検証する bot");
+  });
+
+  test("公開範囲を調べられない push は、前に調べた値があれば public とみなして調べる", async () => {
+    const last = { nameWithOwner: "alice/closed", isFork: false, defaultBranch: "main" };
+    const limited = rules({ world: world({ look: async () => ({ explain: async () => "回数制限です", last }) }) });
+    const facts = push("alice/closed");
+    expect(await judge(facts, call("implementer"), limited)).toEqual({ outgoing: true });
+    const sent = { ...facts, outgoing: { "https://github.com/alice/closed.git": { emails: [NOREPLY], files: [], text: SECRET } } } as Facts;
+    expect(reason(await judge(sent, call("implementer"), limited))).toContain("public とみなします");
+    expect(reason(await judge(push("alice/closed", [ref("refs/heads/main")]), call("implementer"), limited))).toContain("既定のブランチ");
+    expect(reason(await judge(facts, call("progress"), limited))).toContain("調べられないので、push を止めました");
+  });
+
+  test("公開範囲を調べられず、前に調べた値も無い push は止める", async () => {
+    for (const bot of ["implementer", "progress"]) {
+      expect(reason(await judge(push("alice/unknown"), call(bot), rules()))).toContain("調べられないので、push を止めました");
+    }
+  });
+
+  test("調べ直しで private と分かった push は通る", async () => {
+    const found = { nameWithOwner: "alice/closed", visibility: "PRIVATE" as const, isFork: false, defaultBranch: "main" };
+    const failing = async (): Promise<never> => {
+      throw new Error("GraphQL");
+    };
+    const retried = rules({ world: world({ repo: failing, look: async () => ({ facts: found, byRest: true }) }), visibility: failing });
+    for (const bot of ["implementer", "progress"]) {
+      expect(await judge(push("alice/closed"), call(bot), retried)).toEqual({ allow: true });
+    }
   });
 
   test("リポジトリを作る gh の中の push は、同じ gh の下から、そのリポジトリへ1回だけ通る", async () => {

@@ -6,6 +6,7 @@ import type { Github } from "./config.ts";
 import { commandOf, refuseFixable } from "./hooks.ts";
 import { candidateDirs } from "./paths.ts";
 import { releaseKind } from "./releaseguard.ts";
+import { lookRepo } from "./repolookup.ts";
 import { run, type Visibility } from "./world.ts";
 
 const REPO_CREATE_ENDPOINT = /(^|[\s"'/])(user\/repos|orgs\/[^\s/"']+\/repos)(?=$|[\s"'?])/;
@@ -52,23 +53,22 @@ function pushesIn(command: string): string[] {
 type VisibilityLookup = (repo: string) => Promise<Visibility>;
 type RemoteLookup = (dir: string) => Promise<string>;
 
-export const ghVisibility: VisibilityLookup = async (repo) => {
-  const { out, err, code } = await run(["gh", "repo", "view", repo, "--json", "visibility", "--jq", ".visibility"]);
-  if (code === 0) return out.trim() as Visibility;
-  if (/Could not resolve to a Repository/i.test(err)) return "MISSING";
-  throw new Error(`gh repo view ${repo} が失敗しました: ${err.trim().slice(0, 200)}`);
+const visibilityBy = (exec: typeof run): VisibilityLookup => async (repo) => {
+  const found = await lookRepo(exec, repo);
+  if ("facts" in found) return found.facts?.visibility ?? "MISSING";
+  throw new Error(await found.explain());
 };
 
-const gitRemotes: RemoteLookup = async (dir) => {
-  const { out, code } = await run(["git", "-C", dir, "remote", "-v"]);
+const remotesBy = (exec: typeof run): RemoteLookup => async (dir) => {
+  const { out, code } = await exec(["git", "-C", dir, "remote", "-v"]);
   return code === 0 ? out : "";
 };
 
 export async function publicPushViolation(
   command: string,
   cwd: string,
-  visibility: VisibilityLookup = ghVisibility,
-  remotes: RemoteLookup = gitRemotes,
+  visibility: VisibilityLookup = visibilityBy(run),
+  remotes: RemoteLookup = remotesBy(run),
   ownRepos: string[] = [],
 ): Promise<string | undefined> {
   const pushes = pushesIn(command);
@@ -87,7 +87,7 @@ export async function publicPushViolation(
     try {
       found = await visibility(repo);
     } catch (error) {
-      return `push 先の ${repo} の公開範囲を確認できませんでした（${String(error)}）`;
+      return `push 先の ${repo} の公開範囲を確認できませんでした。public とみなして止めます。${error instanceof Error ? error.message : String(error)}`;
     }
     if (found === "PUBLIC" || found === "INTERNAL") return `push 先の ${repo} は ${found} のリポジトリです`;
   }
@@ -105,7 +105,7 @@ function apiWrites(command: string, ownRepos: string[]): string | undefined {
   return undefined;
 }
 
-export function denyPublicRepo(policy: Policy, { ownRepos }: Github): HookCallback {
+export function denyPublicRepo(policy: Policy, { ownRepos }: Github, exec: typeof run = run): HookCallback {
   return async (input) => {
     if (input.hook_event_name !== "PreToolUse" || input.tool_name !== "Bash") return {};
     const command = commandOf(input.tool_input);
@@ -115,7 +115,7 @@ export function denyPublicRepo(policy: Policy, { ownRepos }: Github): HookCallba
     const reason =
       publicRepoViolation(command) ??
       apiWrites(command, ownRepos) ??
-      (policy.is(input.agent_type, "implement") ? undefined : await publicPushViolation(command, input.cwd, ghVisibility, gitRemotes, ownRepos));
+      (policy.is(input.agent_type, "implement") ? undefined : await publicPushViolation(command, input.cwd, visibilityBy(exec), remotesBy(exec), ownRepos));
     if (!reason) return {};
     return refuseFixable(`${reason}。bot が作れるのは private のリポジトリだけで、public のリポジトリへ push できるのは実装の bot だけです`);
   };

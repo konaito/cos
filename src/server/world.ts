@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import type { Config, Github } from "./config.ts";
 import { countGh, limitNote } from "./ghlimit.ts";
 import { lines, outgoingOf, type Outgoing } from "./outgoing.ts";
+import { GH_TIMEOUT_MS as TIMEOUT_MS, isUnresolved, lookRepo, remember, viewedFacts, viewRepo, type Known, type Look } from "./repolookup.ts";
 
 export type Visibility = "PUBLIC" | "PRIVATE" | "INTERNAL" | "MISSING";
 export type RepoFacts = { nameWithOwner: string; visibility: Visibility; isFork: boolean; defaultBranch: string };
@@ -29,15 +30,17 @@ export type World = {
   view: (kind: Thread, repo: string, selector: string, fields: string[]) => Promise<Record<string, unknown>>;
   authors: (kind: Thread, repo: string) => Promise<string[]>;
   repo: (repo: string) => Promise<RepoFacts | undefined>;
+  // push の判定だけが使う。REST の調べ直しと、前に調べた値が付く。
+  look: (repo: string) => Promise<Look>;
   pr: (repo: string, number: number) => Promise<PrFacts>;
   pushUrls: (dir: string, remote: string) => Promise<string[]>;
   outgoing: (dir: string, remote: string, branch: string) => Promise<Outgoing>;
+  // 手元の設定と ref を読むだけの git に使う。
+  git: (dir: string, args: string[]) => Promise<{ out: string; code: number }>;
   seed: (dir: string) => Promise<Seed>;
   exists: (path: string) => boolean;
   read: (path: string) => string;
 };
-
-const TIMEOUT_MS = 25_000;
 
 export async function run(cmd: string[], timeout?: number): Promise<{ out: string; err: string; code: number }> {
   const proc = Bun.spawn(cmd, { stdout: "pipe", stderr: "pipe", timeout });
@@ -67,9 +70,12 @@ export function checkOf(item: RollupItem): Check {
 
 type Settled = Pick<Config, "github" | "projectsDir">;
 
-export const realWorld = (config: Settled, exec: Exec = run): World => worldWith(config, exec, outputWith(exec));
+// サーバーのメモリに置く。bot は書き換えられず、再起動で消える。
+const lastSeen: Known = new Map();
 
-const worldWith = ({ github, projectsDir }: Settled, exec: Exec, output: (cmd: string[]) => Promise<string>): World => ({
+export const realWorld = (config: Settled, exec: Exec = run, known: Known = lastSeen): World => worldWith(config, exec, outputWith(exec), known);
+
+const worldWith = ({ github, projectsDir }: Settled, exec: Exec, output: (cmd: string[]) => Promise<string>, known: Known): World => ({
   github,
   projectsDir,
   home: homedir(),
@@ -82,15 +88,13 @@ const worldWith = ({ github, projectsDir }: Settled, exec: Exec, output: (cmd: s
   exists: existsSync,
   read: (path) => readFileSync(path, "utf8"),
   repo: async (repo) => {
-    countGh("hook の GraphQL");
-    const { out, err, code } = await exec(["gh", "repo", "view", repo, "--json", "nameWithOwner,visibility,isFork,defaultBranchRef"], TIMEOUT_MS);
-    if (code !== 0) {
-      if (/Could not resolve to a Repository/i.test(err)) return undefined;
-      throw await failed(exec, `gh repo view ${repo}`, err);
-    }
-    const facts = JSON.parse(out) as { nameWithOwner: string; visibility: Visibility; isFork: boolean; defaultBranchRef: { name: string } | null };
-    return { nameWithOwner: facts.nameWithOwner, visibility: facts.visibility, isFork: facts.isFork, defaultBranch: facts.defaultBranchRef?.name || "main" };
+    const { out, err, code } = await viewRepo(exec, repo);
+    if (code !== 0 && !isUnresolved(err)) throw await failed(exec, `gh repo view ${repo}`, err);
+    const facts = code === 0 ? viewedFacts(out) : undefined;
+    remember(known, repo, facts);
+    return facts;
   },
+  look: (repo) => lookRepo(exec, repo, known),
   pr: async (repo, number) => {
     const fields = "state,isDraft,author,isCrossRepository,baseRefName,headRefOid,statusCheckRollup,closingIssuesReferences";
     const pr = JSON.parse(await output(["gh", "pr", "view", String(number), "-R", repo, "--json", fields])) as {
@@ -119,6 +123,7 @@ const worldWith = ({ github, projectsDir }: Settled, exec: Exec, output: (cmd: s
     return code === 0 ? lines(out) : [];
   },
   outgoing: (dir, remote, branch) => outgoingOf((args) => output(["git", "-C", dir, ...args]), remote, [branch]),
+  git: (dir, args) => exec(["git", "-C", dir, ...args], TIMEOUT_MS),
   seed: async (dir) => {
     const git = (...args: string[]) => output(["git", "-C", dir, ...args]);
     const [root, branch, commits, status, remotes, files, text] = await Promise.all([

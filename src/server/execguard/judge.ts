@@ -9,6 +9,7 @@ import { writableRepo } from "../owners.ts";
 import type { Permits } from "../permits.ts";
 import { publicRepoViolation } from "../publicguard.ts";
 import { outgoingViolation } from "../pushes.ts";
+import { judging, Unreadable } from "../pushlook.ts";
 import { releaseKindOf } from "../releaseguard.ts";
 import type { Visibility, World } from "../world.ts";
 import { isLocal, repoOfDestination, type Facts, type GhFacts, type GitFacts, type Ref } from "./facts.ts";
@@ -53,6 +54,7 @@ const seen = (repo: string, rules: Rules): Promise<Visibility | undefined> => ru
 async function pushViolation({ destinations, outgoing }: GitFacts, call: Call, rules: Rules): Promise<Verdict | undefined> {
   const implementer = rules.implements(call.session.bot);
   const { world } = rules;
+  const judged = judging(world);
   for (const { url, refs } of destinations) {
     if (isLocal(url)) continue;
     if (rules.verifies(call.session.bot)) return deny("検証する bot は git push を実行できません");
@@ -60,13 +62,12 @@ async function pushViolation({ destinations, outgoing }: GitFacts, call: Call, r
     if (!implementer) {
       if (!repo) continue;
       if (rules.ownRepos.includes(repo.toLowerCase())) return deny(`push 先の ${repo} は、bot の定義とサーバーのコードがあるリポジトリです`);
-      const found = await seen(repo, rules);
-      if (found === undefined) return deny(`push 先の ${repo} の公開範囲を確かめられません`);
+      const found = (await judged.references.repo(repo))?.visibility;
       if (found === "PUBLIC" || found === "INTERNAL") return deny(`push 先の ${repo} は ${found} のリポジトリです`);
       continue;
     }
     if (!repo) return deny(`push 先の ${url} は ${world.github.owner} の GitHub のリポジトリではありません`);
-    const facts = await writableRepo(repo, world);
+    const facts = await writableRepo(repo, judged.target);
     if (typeof facts === "string") return deny(`push 先の ${facts}`);
     if (changed(refs).some((ref) => ref.dst === `refs/heads/${facts.defaultBranch}`)) return deny(`${facts.defaultBranch} は ${repo} の既定のブランチです。直接は push できません`);
     if (changed(refs).some((ref) => ref.flag === "+")) return deny("強制 push をしないでください");
@@ -76,7 +77,8 @@ async function pushViolation({ destinations, outgoing }: GitFacts, call: Call, r
     if (!outgoing) return { outgoing: true };
     const commits = outgoing[url];
     if (!commits) return deny(`${repo} は public です。送る内容を確かめるので、push 先は origin のような remote の名前で指定してください`);
-    const reason = await outgoingViolation(repo, commits, world);
+    const open = judged.assumed(repo) ? "公開範囲を調べられないので public とみなします" : "public です";
+    const reason = await outgoingViolation(repo, commits, judged.references, open);
     if (reason) return deny(reason);
   }
   return undefined;
@@ -148,7 +150,10 @@ export async function judge(facts: Facts, call: Call, rules: Rules): Promise<Ver
       call.created.splice(at, 1);
       return ALLOW;
     }
-    const verdict = await pushViolation(facts, call, rules);
+    const verdict = await pushViolation(facts, call, rules).catch((error: unknown) => {
+      if (error instanceof Unreadable) return deny(error.message);
+      throw error;
+    });
     if (verdict) return verdict;
     // 別名や remote の設定で消す形は、語に出ない。
     if (facts.destinations.some(({ url, refs }) => !isLocal(url) && refs.some((ref) => ref.flag === "-"))) kind ??= DELETE;
