@@ -13,6 +13,7 @@ export type BotSummary = {
   model?: string;
   memoryScope?: MemoryScope;
   maxTurns?: number;
+  maxTotalTurns?: number;
   loadable: boolean;
   skipReason?: string;
   loadedLastRun?: boolean;

@@ -523,6 +523,54 @@ describe("更新のために止めて、続きから動かす", () => {
     expect(ended?.durationMs).toBeGreaterThanOrEqual(30);
   });
 
+  test("番の途中で止めたマネージャーは残りで続け、次の知らせで起きた番は数え直す", async () => {
+    const before = world(async (turn) => {
+      if (turn.bot === "implementer") return work(turn);
+      if (turn.bot === "cos") return void (await turn.use("start_bot", DEV));
+      await turn.use("start_bot", { bot: "implementer", title: "実装", prompt: "実装" });
+      return work(turn);
+    });
+    const { id } = before.manager.create();
+    before.manager.send(id, "頼む");
+    await until(() => before.turns.length === 3 && !before.manager.get(id)!.replying);
+    before.pause();
+    await until(() => !before.manager.busy());
+    const continued = Promise.withResolvers<void>();
+    const after = world(async ({ bot }) => {
+      if (bot === "implementer") await continued.promise;
+      if (bot === "dev-manager") continued.resolve();
+    }, copyOf(before.root));
+    await after.manager.recover();
+    await after.manager.settled(id);
+    const full = before.turns.find((turn) => turn.bot === "dev-manager")!.maxTurns!;
+    expect(after.turns.filter((turn) => turn.bot === "dev-manager").map((turn) => turn.maxTurns)).toEqual([full - 1, full]);
+  });
+
+  test.each([
+    ["番の残りだけを引き継ぐ", () => ({ turnRest: 2 }), () => [2], "done"],
+    ["前の版が残した合計の残りは読まない", () => ({ turnRest: undefined, turnsLeft: 2 }), (full: number) => [full], "done"],
+    ["使った合計は引き継ぐ", (full: number) => ({ spent: full * 10 - 3, turnRest: undefined }), () => [3], "done"],
+    ["合計を使い切っていれば動かさずに止める", (full: number) => ({ spent: full * 10 }), () => [], "max_turns"],
+  ] as const)("更新で止めた bot は、%s", async (_name, patch, budgets, status) => {
+    const before = world(async (turn) => (turn.bot === "cos" ? void (await turn.use("start_bot", START)) : work(turn)));
+    const { id } = before.manager.create();
+    before.manager.send(id, "頼む");
+    await until(() => before.turns.length === 2 && !before.manager.get(id)!.replying);
+    before.pause();
+    await until(() => !before.manager.busy());
+    const full = before.turns[1]!.maxTurns!;
+    const root = copyOf(before.root);
+    const file = join(root, "conversations", `${id}.json`);
+    const saved = JSON.parse(readFileSync(file, "utf8"));
+    Object.assign(saved.bots[0].paused, patch(full));
+    writeFileSync(file, JSON.stringify(saved));
+    const after = world(async () => {}, root);
+    await after.manager.recover();
+    await after.manager.settled(id);
+    expect(after.turns.filter((turn) => turn.bot === "researcher").map((turn) => turn.maxTurns!)).toEqual([...budgets(full)]);
+    expect(after.manager.jobs().find((job) => job.botId === "researcher")!.status).toBe(status);
+  });
+
   test("止める前に何日動いていても、続きは時間で止まらない", async () => {
     const before = world(async (turn) => (turn.bot === "cos" ? void (await turn.use("start_bot", START)) : work(turn)));
     const { id } = before.manager.create();
