@@ -1,7 +1,7 @@
-import { REPLAY_ENDED, REPLAY_STARTED, type StreamEvent } from "../../shared/protocol.ts";
+import { DRAFTS, PING, REPLAY_ENDED, REPLAY_STARTED, type Draft, type StreamEvent } from "../../shared/protocol.ts";
 import { api, ApiError } from "../lib/api.ts";
 import { lastRun } from "./queries.ts";
-import { applyEvent, closeInterrupted, EMPTY_TIMELINE, withoutDrafts, type Timeline } from "./timeline.ts";
+import { applyEvent, closeInterrupted, EMPTY_TIMELINE, withDrafts, withoutDrafts, type Timeline } from "./timeline.ts";
 
 export type Connection = "connecting" | "open" | "lost";
 
@@ -32,6 +32,12 @@ const NO_ANSWER_MAX_MS = 64_000;
 // 過去の分の終わりを知らせない古いサーバーでは、届くのが途切れたら終わりとみなす。流れ続けるときは上限で切る。
 const OLD_SERVER_QUIET_MS = 500;
 const OLD_SERVER_MAX_MS = 3000;
+// 接続は、閉じずに何も流れなくなることがある。サーバーが知らせた間隔のこの倍数だけ何も届かなければ、切れたとみなす。
+const SILENT_BEATS = 2.5;
+// ブラウザは、黙った後のつなぎ直しを、一緒に黙った待機中の接続に乗せることがある。1回目は短く見切る。
+const AFTER_SILENCE_ANSWER_MS = 2000;
+// 画面や回線が戻ったときは、知らせを1回逃していればつなぎ直す。
+const STALE_BEATS = 1.5;
 
 export class ConversationStore {
   private raw: Timeline = EMPTY_TIMELINE;
@@ -60,6 +66,10 @@ export class ConversationStore {
   private quietDeadline = 0;
   private patience = NO_ANSWER_MS;
   private answerTimer?: ReturnType<typeof setTimeout>;
+  // いまの接続のサーバーが知らせた間隔。知らせないサーバーでは 0 のままで、黙っていても切れたとみなさない。
+  private beatMs = 0;
+  private heardAt = 0;
+  private silenceTimer?: ReturnType<typeof setTimeout>;
 
   constructor(readonly id: string) {
     this.snapshot = { id, timeline: EMPTY_TIMELINE, connection: "connecting", loaded: false, missing: false, waiting: false };
@@ -77,6 +87,9 @@ export class ConversationStore {
     const generation = ++this.generation;
     const source = new EventSource(api.eventsUrl(this.id, this.cursor));
     this.source = source;
+    clearTimeout(this.silenceTimer);
+    this.beatMs = 0;
+    this.watchReturn(true);
     this.waiting = true;
     this.awaitAnswer();
     this.flush();
@@ -90,8 +103,13 @@ export class ConversationStore {
     source.addEventListener(REPLAY_STARTED, current(() => this.expectReplayEnd()));
     source.addEventListener(REPLAY_ENDED, current(() => this.finishReplay()));
     source.addEventListener("reset", current(() => this.startOver()));
+    source.addEventListener(PING, current((message?: MessageEvent<string>) => this.beat(Number(message?.data))));
+    source.addEventListener(DRAFTS, current((message: MessageEvent<string>) => this.receiveDrafts(message)));
     source.onmessage = current((message: MessageEvent<string>) => this.receive(message));
     source.onerror = current(() => {
+      // ブラウザのつなぎ直しが返事の無いまま残ることがあるので、見張りは掛け直して続ける。
+      if (this.beatMs > 0) this.watchSilence();
+      this.beatMs = 0;
       this.noticeLoss();
       if (source.readyState === EventSource.CLOSED) this.recover(generation);
     });
@@ -102,6 +120,7 @@ export class ConversationStore {
     clearTimeout(this.lostTimer);
     this.lostTimer = undefined;
     this.patience = NO_ANSWER_MS;
+    if (this.waiting) this.awaitAnswer();
     this.announced = false;
     if (this.waiting) this.awaitQuiet(true);
     this.connection = "open";
@@ -128,7 +147,62 @@ export class ConversationStore {
     this.scheduleFlush();
   }
 
+  private beat(everyMs: number): void {
+    if (!(everyMs > 0)) return;
+    this.beatMs = everyMs;
+    this.hear();
+  }
+
+  private hear(): void {
+    this.heardAt = Date.now();
+    clearTimeout(this.silenceTimer);
+    // 過去の分を読んでいる間は、返事を待つ側のタイマーが見張る。
+    if (this.beatMs > 0 && !this.waiting) this.watchSilence();
+  }
+
+  private watchSilence(): void {
+    clearTimeout(this.silenceTimer);
+    this.silenceTimer = setTimeout(() => this.resume(), this.beatMs * SILENT_BEATS);
+  }
+
+  private resume(): void {
+    if (!this.source || this.source.readyState === EventSource.CLOSED) return;
+    clearTimeout(this.silenceTimer);
+    this.noticeLoss();
+    this.source.close();
+    this.source = undefined;
+    this.patience = AFTER_SILENCE_ANSWER_MS;
+    this.start();
+  }
+
+  // 画面の消灯やタブの裏回りの間はタイマーが止まるので、戻ったときに、最後に届いた時刻で確かめる。
+  private onVisible = (): void => {
+    if (document.visibilityState === "visible" && this.beatMs > 0 && Date.now() - this.heardAt > this.beatMs * STALE_BEATS) this.resume();
+  };
+
+  private onOnline = (): void => {
+    if (this.beatMs > 0 && Date.now() - this.heardAt > this.beatMs * STALE_BEATS) this.resume();
+  };
+
+  private watchReturn(on: boolean): void {
+    if (typeof document === "undefined") return;
+    if (on) {
+      document.addEventListener("visibilitychange", this.onVisible);
+      addEventListener("online", this.onOnline);
+    } else {
+      document.removeEventListener("visibilitychange", this.onVisible);
+      removeEventListener("online", this.onOnline);
+    }
+  }
+
+  private receiveDrafts({ data }: MessageEvent<string>): void {
+    this.hear();
+    this.raw = withDrafts(this.raw, JSON.parse(data) as Draft[]);
+    this.scheduleFlush();
+  }
+
   private receive({ data, lastEventId }: MessageEvent<string>): void {
+    this.hear();
     if (lastEventId !== "") this.cursor = lastEventId;
     if (this.waiting) {
       this.awaitAnswer();
@@ -218,6 +292,7 @@ export class ConversationStore {
     clearTimeout(this.quietTimer);
     this.complete = true;
     this.waiting = false;
+    this.hear();
     this.scheduleFlush();
   }
 
@@ -231,6 +306,9 @@ export class ConversationStore {
 
   stop(): void {
     this.generation++;
+    this.watchReturn(false);
+    clearTimeout(this.silenceTimer);
+    this.beatMs = 0;
     this.source?.close();
     this.source = undefined;
     clearTimeout(this.flushTimer);
