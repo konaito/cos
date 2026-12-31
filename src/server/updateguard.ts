@@ -16,6 +16,14 @@ const STATE_FILE = /^(status|state|server-\d+)\.json$/;
 const SERVER_FILES = "server-*.json";
 // cd と git は相対パスの起点を変えるので、入れない。
 const STATE_READERS = new Set(["cat", "head", "tail", "wc", "ls", "stat", "jq", "grep", "echo"]);
+// 状態と一緒に書けるのは、値を付けない短いフラグだけ。ファイルを取る文字と、下のフォルダをたどる文字も外す。
+const PLAIN_FLAG = /^(-|--|-[A-Za-z0-9]+)$/;
+const STATE_FLAG_BANS: Record<string, RegExp> = { grep: /[dfrR]/, jq: /[fL]/, ls: /R/ };
+// jq のフィルターは、この語でファイルを読み込める。
+const JQ_LOADS = /\b(import|include|modulemeta)\b/;
+// 更新役の名前を検索語に並べた読みに使えるコマンドと、フラグ。
+const SEARCHERS = new Set(["rg", "grep", "git", "cat", "head", "tail", "wc", "ls", "cd", "echo"]);
+const SEARCH_FLAG = /^(-|--|-[A-Za-eg-z0-9]+|--[A-Za-z][\w-]*(=.*)?)$/;
 
 const expand = (word: string) => word.replace(/^(~|\$HOME|\$\{HOME\})(?=$|\/)/, homedir());
 const within = (dir: string, target: string, cwd: string) => isInside(dir.toLowerCase(), target.toLowerCase(), cwd.toLowerCase());
@@ -75,11 +83,37 @@ function isStateFile(dir: string, target: string, cwd: string): boolean {
 
 const quote = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`;
 
+const textOf = (word: Word) => word.map((part) => ("text" in part ? part.text : "")).join("");
+// ~名前 と ~+ は、zsh が別の場所に開く。
+const opensElsewhere = (word: Word) => !word[0]!.quoted && textOf(word).startsWith("~");
+
+// 読むだけのコマンドのうち、置き場のファイルに届き得ないと言える検索。置き場より上は、たどると中まで読む。
+function searchesOnly(command: string, dir: string, cwd: string): boolean {
+  const parsed = parseWithVariables(command);
+  if ("unreadable" in parsed) return false;
+  const froms = [...new Set(walk(command, cwd).flatMap(({ dirs }) => dirs))];
+  const above = (path: string) =>
+    froms.some((from) => {
+      const parts = path.split("/");
+      const wild = parts.findIndex((part) => /[*?[]/.test(part));
+      const fixed = (wild === -1 ? parts : parts.slice(0, wild)).join("/");
+      const target = resolve(from, fixed || (path.startsWith("/") ? "/" : "."));
+      return target === "/" || within(target, dir, "/");
+    });
+  return parsed.clauses.every(({ words }) => {
+    if (words.some((word) => word.some((part) => !("text" in part)))) return false;
+    const [name = "", ...args] = words.map(textOf);
+    if (!SEARCHERS.has(name)) return false;
+    if (name === "echo") return true;
+    if (words.some(opensElsewhere) || above(".")) return false;
+    return args.every((arg) => (arg.startsWith("-") ? SEARCH_FLAG.test(arg) && !arg.split("=").slice(1).some(above) : !above(arg)));
+  });
+}
+
 function readsStateOnly(command: string, dir: string, cwd: string): boolean {
   if (writeViolation(command) !== undefined) return false;
   const parsed = parseWithVariables(command);
   if ("unreadable" in parsed) return false;
-  const textOf = (word: Word) => word.map((part) => ("text" in part ? part.text : "")).join("");
   const rest: string[] = [];
   for (const { words } of parsed.clauses) {
     const name = textOf(words[0]!);
@@ -88,8 +122,9 @@ function readsStateOnly(command: string, dir: string, cwd: string): boolean {
     for (const word of words) {
       if (word.some((part) => !("text" in part))) return false;
       const text = textOf(word);
-      // ~名前 と ~+ は、zsh が別の場所に開く。
-      if (!word[0]!.quoted && text.startsWith("~")) return false;
+      if (opensElsewhere(word)) return false;
+      if (name !== "echo" && text.startsWith("-") && (!PLAIN_FLAG.test(text) || STATE_FLAG_BANS[name]?.test(text))) return false;
+      if (name === "jq" && JQ_LOADS.test(text)) return false;
       const glob = word.some((part) => !part.quoted && "text" in part && /[*?[]/.test(part.text));
       if (glob && !(basename(text) === SERVER_FILES && isDir(dir, resolve(cwd, dirname(text))))) return false;
       const hidden = glob || isStateFile(dir, text, cwd) || (name === "ls" && isDir(dir, resolve(cwd, text)));
@@ -108,14 +143,19 @@ export function denyUpdateAccess(home: string): HookCallback {
     if (tool === "Bash") {
       const command = String(input.command ?? "");
       const reads = writeViolation(command) === undefined;
-      if (runsUpdater(command, cwd) && !reads) return "final";
-      if (!pointsInside(command, dir, cwd) || readsStateOnly(command, dir, cwd)) return undefined;
+      const runs = runsUpdater(command, cwd);
+      if (runs && !reads) return "final";
+      if (!pointsInside(command, dir, cwd)) return runs && !searchesOnly(command, dir, cwd) ? "final" : undefined;
+      if (readsStateOnly(command, dir, cwd)) return undefined;
       return reads ? "fixable" : "final";
     }
     const target = String(input.file_path ?? input.notebook_path ?? input.path ?? "");
     // Glob は名前を返すだけで、中身を出さない。
     if (target === "" || tool === "Glob" || !within(dir, target, cwd)) return undefined;
-    return (tool === "Read" || tool === "Grep") && isStateFile(dir, target, cwd) ? undefined : "final";
+    if (tool !== "Read" && tool !== "Grep") return "final";
+    // 道具が開くほうの項目で見る。
+    const opened = String((tool === "Read" ? input.file_path : input.path) ?? "");
+    return isStateFile(dir, opened, cwd) ? undefined : "final";
   };
   return async (input) => {
     if (input.hook_event_name !== "PreToolUse") return {};

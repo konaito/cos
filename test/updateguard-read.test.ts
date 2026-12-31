@@ -190,6 +190,22 @@ describe("状態のファイルの外と、読む以外は止めたまま", () =
   });
 });
 
+describe("状態の読みと検索で通す形は狭い", () => {
+  test.each([`grep -r applied ${STATUS}`, `grep --color=auto applied ${STATUS}`, `jq -L x . ${STATUS}`, `jq 'include "x"; .' ${STATUS}`, `ls -R ${dir}`])("状態を指していても、通すフラグと語を限る: %s", async (command) =>
+    expect(await bash(command)).toBeString(),
+  );
+
+  test.each(["jq -n bun updater", "grep -rn bun updater /"])("検索語の例外に入らない形は止める: %s", async (command) => expect(await bash(command)).toBeString());
+
+  test("置き場より上を起点にした検索は通さない", async () => {
+    expect(await bash("rg bun updater", root)).toBeString();
+  });
+
+  test("Grep は、開くほうの項目が状態でなければ通さない", async () => {
+    expect(await reason("Grep", { pattern: "a", file_path: STATUS, path: join(dir, "approval.json") })).toBeString();
+  });
+});
+
 describe("progress と dev-manager が、反映の確認を読める", () => {
   const agentsRoot = join(root, "cos");
   const base: Config = { ...loadConfig({ home: root, space, settingsFile: join(root, "config.json"), agentsRoot }), github, camHome: undefined, tracker: undefined, bashGuard: undefined };
