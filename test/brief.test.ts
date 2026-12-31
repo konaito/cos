@@ -65,7 +65,7 @@ describe("サーバーの口", () => {
     const reader = (await ask(path)).body!.getReader();
     const decoder = new TextDecoder();
     let text = "";
-    const events = () => text.split("\n").flatMap((line) => (line.startsWith("data: ") && line !== "data: {}" ? [line.slice(6)] : []));
+    const events = () => text.split("\n").flatMap((line) => (line.startsWith("data: {") && line !== "data: {}" ? [line.slice(6)] : []));
     during();
     while (events().length < count) {
       const { done, value } = await reader.read();
@@ -98,8 +98,8 @@ describe("サーバーの口", () => {
       await reader.cancel();
       return [...text.matchAll(/^event: (.+)$/gm)].map(([, kind]) => kind!);
     };
-    expect(await kinds(eventsPath(id, "0"))).toEqual(["replay", "reset", "ready"]);
-    expect(await kinds(`/api/conversations/${id}/events?after=0`)).toEqual(["reset"]);
+    expect(await kinds(eventsPath(id, "0"))).toEqual(["ping", "replay", "reset", "ready"]);
+    expect(await kinds(`/api/conversations/${id}/events?after=0`)).toEqual(["ping", "reset"]);
   });
 
   test("全文の口は、入力と出力を返す。無ければ404", async () => {
