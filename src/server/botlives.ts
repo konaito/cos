@@ -15,6 +15,9 @@ import type { Life, Member, Members, PausedBot } from "./members.ts";
 import type { Replies } from "./replies.ts";
 import type { Turns } from "./turns.ts";
 
+// 起動1回の往復の合計は、定義の maxTurns のこの倍数まで。知らせが届き続ける bot も、ここで止まる。
+const LIFE_TURNS_FACTOR = 10;
+
 // bot を1体ずつ動かす。それぞれ別のセッション（別のプロセス）で動き、受信箱に文が届くたびに続きから動く。
 export class BotLives {
   readonly #floor: Floor;
@@ -100,7 +103,8 @@ export class BotLives {
     const { signal } = life.abort;
     const { pause } = this.#floor.gate;
     const ending: Ending = { status: "done", detail: "", text: before?.text ?? "" };
-    let turnsLeft = before?.turnsLeft;
+    let spent = before?.spent ?? 0;
+    let turnRest = before?.turnRest;
     let paused = false;
     const cut = (status: RunStatus, detail: string) => Object.assign(ending, { status, detail });
     try {
@@ -108,7 +112,8 @@ export class BotLives {
       if (record.parentId === undefined && !pause.asked.aborted) await this.claims.releaseLeftovers();
       const begun = this.#floor.runs.begin({ id: record.id, bot: record.bot, resumed: before !== undefined }, life.policy);
       const rules = `${botContract(this.config, this.config.tracker ? life.claims.id : undefined)}\n\n${ownPlace(this.config.space, life.policy, record, begun, this.config.agentsDir)}`;
-      turnsLeft ??= life.policy.agents.find((agent) => agent.name === record.bot)?.maxTurns ?? this.config.maxTurns;
+      const perTurn = life.policy.agents.find((agent) => agent.name === record.bot)?.maxTurns ?? this.config.maxTurns;
+      const perLife = perTurn * LIFE_TURNS_FACTOR;
       for (;;) {
         signal.throwIfAborted();
         const waiting = this.members.children(record.id).some((child) => this.members.isRunning(child.record.id));
@@ -118,12 +123,17 @@ export class BotLives {
           await this.#awaitMail(life, pause);
           continue;
         }
-        if (turnsLeft <= 0) {
-          cut("max_turns", "ターン数の上限に達しました");
+        // 新しい文で起きた番は数え直す。更新で切れた番の続きだけなら、その番の残りを使う。
+        const wanted = member.inbox.every(({ text }) => text === RESUME_TEXT) ? (turnRest ?? perTurn) : perTurn;
+        const budget = Math.min(wanted, perLife - spent);
+        const exhausted = budget < wanted ? `ターン数の合計の上限（${perLife}）に達しました` : `ターン数の上限（1回の番で${perTurn}）に達しました`;
+        if (budget <= 0) {
+          cut("max_turns", exhausted);
           break;
         }
-        const result = await this.#oneTurn(member, life, rules, turnsLeft, pause);
-        turnsLeft -= result.rounds;
+        const result = await this.#oneTurn(member, life, rules, budget, pause);
+        spent += result.rounds;
+        turnRest = result.paused ? budget - result.rounds : undefined;
         record.made = [...new Set([...record.made, ...result.made])];
         // 途中で止めた番の文は、報告にも合否の判定にもならない。
         if (result.text !== "" && !result.paused) ending.text = result.text;
@@ -133,7 +143,7 @@ export class BotLives {
         this.members.save();
         if (result.paused) throw PAUSED;
         if (result.status !== "done") {
-          cut(result.status, result.detail ?? "");
+          cut(result.status, result.status === "max_turns" ? exhausted : (result.detail ?? ""));
           break;
         }
       }
@@ -142,7 +152,7 @@ export class BotLives {
       else if (!signal.aborted) cut("error", String(error));
       else cut("aborted", "停止されました");
     }
-    if (paused) this.#suspend(member, life, { ranMs: Math.max(0, this.journal.now() - life.startedAt), turnsLeft, text: ending.text });
+    if (paused) this.#suspend(member, life, { ranMs: Math.max(0, this.journal.now() - life.startedAt), spent, turnRest, text: ending.text });
     else await this.#retire(member, life, ending);
   }
 

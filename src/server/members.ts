@@ -3,8 +3,9 @@ import type { Policy } from "./access.ts";
 import type { Claims, HeldClaims } from "./claims.ts";
 import type { Letter } from "./mail.ts";
 
-// 更新のために止めた bot を、続きから動かすのに要る物。時間とターン数の上限は、止める前の分も数える。
-export type PausedBot = { ranMs: number; turnsLeft?: number; text: string; claims?: HeldClaims };
+// 更新のために止めた bot を、続きから動かすのに要る物。時間とターン数は、止める前の分も数える。
+// spent は起動してから使った往復の数、turnRest は途中で切れた番の残り。
+export type PausedBot = { ranMs: number; spent?: number; turnRest?: number; text: string; claims?: HeldClaims };
 
 export type BotRecord = {
   id: string;
