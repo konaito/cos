@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ConversationSessions, ConversationSummary, Estimate, ImageUpload, JobSummary, LogEvent, RunStatus, SendMessageResponse, StopScope } from "../shared/protocol.ts";
 import type { Config } from "./config.ts";
@@ -5,7 +6,7 @@ import { blockedReason } from "../shared/shellblocks.ts";
 import { ConversationStore, reasonOf, type ConversationRecord } from "./conversationstore.ts";
 import { shellBlocks } from "./codeblocks.ts";
 import { Crew } from "./crew.ts";
-import { estimateOf, jobsOf, newestFirst, samplesOf, titleOf } from "./display.ts";
+import { estimateOf, jobsOf, newestFirst, pastSleepsOf, samplesOf, titleOf, type Span } from "./display.ts";
 import type { EventLog, EventLogs } from "./events.ts";
 import { floorOf } from "./floor.ts";
 import { keepImage, keepUploads } from "./images.ts";
@@ -125,16 +126,30 @@ export class ConversationManager {
 
   // 全部の会話の記録から、この bot の所要時間の見込みを出す。読めない会話は、数えずに進む。
   estimate(botId: string, followUp: boolean): Estimate {
+    const sleeps = this.#pastSleeps();
     const durations = this.#store.ids().flatMap((id) => {
       try {
         const events = this.log(id).read().flatMap((event) => (event.kind.startsWith("job_") ? [{ ...event }] : []));
-        return samplesOf(events).flatMap((sample) => (sample.botId === botId && sample.followUp === followUp ? [sample.ms] : []));
+        return samplesOf(events, sleeps).flatMap((sample) => (sample.botId === botId && sample.followUp === followUp ? [sample.ms] : []));
       } catch (error) {
         console.error(`会話 ${id} の控えを読めない: ${String(error)}`);
         return [];
       }
     });
     return estimateOf(durations);
+  }
+
+  // job_slept を残す前の記録に混ざったスリープ。集計のたびに読むので、置いても消しても立て直さずに効く。
+  #pastSleeps(): Span[] {
+    const file = join(this.config.home, "past-sleeps.json");
+    try {
+      const sleeps = pastSleepsOf(JSON.parse(readFileSync(file, "utf8")));
+      if (sleeps) return sleeps;
+      console.error(`${file} の形が違うので使わない`);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") console.error(`${file} を読めないので使わない: ${String(error)}`);
+    }
+    return [];
   }
 
   jobs(): JobSummary[] {
