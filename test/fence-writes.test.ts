@@ -248,3 +248,11 @@ describe("本文の始まりに見える文字列の後ろ", () => {
   test.each(numbered(hidden))("API の書き込みを読み落とさない %d", async (_, head) => expect(await publicWrites(OTHER, `${head}\ngh api -X POST repos/alice/open/issues`)).toBeString());
   test("本文の後ろの行は読む", async () => expect(await publicWrites(OTHER, "cat <<'X' > note.md\nmemo\nX\ngh api -X POST repos/alice/open/issues")).toBeString());
 });
+
+describe("引用符の無い波括弧", () => {
+  test.each(numbered(["git -C ${d} push origin topic", "cd ${d} && git push origin topic", "git push ${url} topic"]))("push を止める %d", async (_, command) => expect(await pushReason(command)).toBeString());
+  const api = ["gh api repos/${repo}/issues -f title=x", "gh api repos/{owner}/{repo}/issues -f title=x", "gh api repos/alice/{closed,open}/issues -f title=x", "curl -d x https://api.github.com/repos/${repo}/issues"];
+  test.each(numbered(api))("API の書き込みを止める %d", async (_, command) => expect(await publicWrites(OTHER, command)).toBeString());
+  test("issue の宛先を読み落とさない", async () => expect(await authority(OTHER, "gh issue create ${flags} -R alice/closed -t x -b y")).toBeString());
+  test("まとまりの括弧は区切りのまま", async () => expect(await pushReason("{ git status; git push; }")).toBeUndefined());
+});

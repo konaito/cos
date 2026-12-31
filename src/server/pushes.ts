@@ -17,9 +17,33 @@ const PUSHES_WITHIN = new Set(["submodule", "rebase", "bisect", "filter-branch",
 // wrapped は、知らないコマンドの引数に書いた git、gh、curl。どこで動くかは決められない。
 type Command = { words: string[]; wrapped: boolean };
 
+// looseCommands は { と } で文を分ける。引用符の外の ${名前} や {owner} は語の一部なので、値の分からない変数に置き換える。
+const BRACED = /^(\$\{[^{}]*\}|\{[^\s{}]*\})/;
+
+function keepBraces(command: string): string {
+  let kept = "";
+  let quote = "";
+  for (let i = 0; i < command.length; i++) {
+    const char = command[i]!;
+    if (char === "\\" && quote !== "'") kept += char + (command[++i] ?? "");
+    else if (quote) {
+      if (char === quote) quote = "";
+      kept += char;
+    } else if (char === "'" || char === '"') {
+      quote = char;
+      kept += char;
+    } else {
+      const braced = BRACED.exec(command.slice(i))?.[0];
+      kept += braced === undefined ? char : "$_";
+      if (braced !== undefined) i += braced.length - 1;
+    }
+  }
+  return kept;
+}
+
 // looseCommands は先頭の語を名前と読むので、予約語や知らないコマンドの後ろも拾い直す。
 export function commandsOf(command: string): Command[] {
-  return looseCommands(command).flatMap((all) => {
+  return looseCommands(keepBraces(command)).flatMap((all) => {
     const start = all.findIndex((word) => !KEYWORDS.has(word));
     const words = start < 0 ? [] : all.slice(start);
     if (words.length === 0) return [];
