@@ -118,7 +118,7 @@ const worldWith = ({ github, projectsDir }: Settled, exec: Exec, output: (cmd: s
     const { out, code } = await exec(["git", "-C", dir, "remote", "get-url", "--push", "--all", remote], TIMEOUT_MS);
     return code === 0 ? lines(out) : [];
   },
-  outgoing: (dir, remote, branch) => outgoingOf((args) => output(["git", "-C", dir, ...args]), remote, [branch]),
+  outgoing: (dir, remote, branch) => outgoingOf((args) => output(["git", "--no-replace-objects", "-C", dir, ...args]), [`--remotes=${remote}`], [branch]),
   seed: async (dir) => {
     const git = (...args: string[]) => output(["git", "-C", dir, ...args]);
     const [root, branch, commits, status, remotes, files, text] = await Promise.all([

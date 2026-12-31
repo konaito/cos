@@ -7,7 +7,7 @@ import { PROTECTED } from "../devguard.ts";
 import { publicLeak } from "../leaks.ts";
 import { writableRepo } from "../owners.ts";
 import type { Permits } from "../permits.ts";
-import { publicRepoViolation } from "../publicguard.ts";
+import { publicRepoWords } from "../publicguard.ts";
 import { outgoingViolation } from "../pushes.ts";
 import { releaseKindOf } from "../releaseguard.ts";
 import type { Visibility, World } from "../world.ts";
@@ -154,7 +154,7 @@ export async function judge(facts: Facts, call: Call, rules: Rules): Promise<Ver
     if (facts.destinations.some(({ url, refs }) => !isLocal(url) && refs.some((ref) => ref.flag === "-"))) kind ??= DELETE;
   }
 
-  const published = facts.tool === "gh" && ["repo", "gist", "api"].includes(facts.words[0] ?? "") ? publicRepoViolation(argv.join(" ").replaceAll("\n", " ")) : undefined;
+  const published = facts.tool === "gh" && ["repo", "gist", "api"].includes(facts.words[0] ?? "") ? publicRepoWords(argv.join(" ").replaceAll("\n", " ")) : undefined;
   if (kind) {
     // 入口の CoS の公開は画面の許可で通す。bot の公開の作成は、許可を待たせずに断る。
     if (published && bot !== ENTRANCE_AGENT) return deny(published);

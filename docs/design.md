@@ -645,14 +645,14 @@ worktree（`<本体>.wt/`）は入りません。`add_bot`、`edit_bot`、`remov
 | --- | --- |
 | 差し込み | サーバーが立ち上がるときに`~/.cos/execguard/`を作る。botの環境では、そこの`git`と`gh`が先に見つかる。置き場は、包みと「3つの止め」がbotから書けないようにする |
 | 読むだけの呼び出し | `git`の組み込みの下位コマンドのうち送らないものと、`gh`の読むだけの呼び出しは、サーバーに聞かずに本物へ渡す。サーバーが止まっていても動く |
-| 事実を集める | `push`は、本物の`git push --dry-run`で宛先とrefを読む。`gh`は、展開が済んだ引数と、本文のファイルや標準入力を読む |
+| 事実を集める | `push`は、本物の`git push --dry-run`で宛先とrefを読む。`gh`は、展開が済んだ引数と、本文のファイルや標準入力を読む。publicへのpushでは、`git ls-remote`で宛先にある物を聞き、それを除いた残りを読む |
 | 呼んだbotを確かめる | 接続してきたプロセスをOSに確かめ、親をたどって、サーバーが立てた`claude`に当てる |
 | 判定 | 通すか、理由を返して終了コード1で終える |
 
 | 操作 | 判定 |
 | --- | --- |
 | マージ | 「検証前のマージ」と同じ。verifierの合格の控え、head、CIを確かめる |
-| `implement`のbotのpush | 持ち主のリポジトリだけ。既定のブランチ、守る名前のブランチ、強制の更新は止める。publicは、送るコミットの名義と中身を調べる |
+| `implement`のbotのpush | 持ち主のリポジトリだけ。既定のブランチ、守る名前のブランチ、強制の更新は止める。publicは、実際に送るコミットとタグの名義と中身、タグが指すファイル、送り先のrefの名前を調べる |
 | ほかのbotのpush | 本体のリポジトリと、public、internal、公開範囲を確かめられない先は止める。`verify`のbotは手元のほかへ送れない |
 | 削除、公開など | 「公開、削除、本番反映」の許可を使う。文を読むhookが許可で通した分は、10分以内なら確認役も1回だけ通す。文に現れなかった操作は、許可待ちに出してすぐ止める。押した後のやり直しが通る |
 | `implement`のbotの`gh`の書き込み | PRとissueの作成、編集、コメントは、持ち主のリポジトリだけ。publicなら漏れを調べる。リポジトリの作成は今の条件を確かめる |
@@ -709,7 +709,7 @@ CoSに掛かるhookは、次のものを止めません。
 
 ### 柵を掛けたbotに効くhook
 
-- `publicguard.ts`は、publicのリポジトリの作成と、publicへの変更を止めます（入口のCoSの、画面の許可が要る操作は除く）。publicへのpushは、`implement`のほかのbotでは止めます
+- `publicguard.ts`は、publicのリポジトリの作成と、publicへの変更を止めます（入口のCoSの、画面の許可が要る操作は除く）。publicへのpushは、`implement`のほかのbotでは止めます。全部の区切りが読むコマンドの一覧（`readonly.ts`）にある文は、pushやリポジトリの作成の語を含んでいても止めません
 - `guard.ts`は、このリポジトリ、設定ファイル、画面で選んだモデルの控え（`~/.cos/model-choice.json`）、会話の記録（`~/.cos/conversations/`と、正本の`~/.claude/projects/`）、`~/.cos/space`の`CLAUDE.md`と`.claude/`（記憶を除く）への書き込みを止めます。`~/.claude/projects/`のうち、Claude Codeが長い出力を置く`tool-results/`は除きます。`write`、`implement`、`verify`のbotは、Bashでは読むコマンドでも正本を指せません。読むときは`Read`を使います。`read`と`manage`のbotは、読むコマンドの一覧にある形なら、Bashでも読めます
 - `guard.ts`がBashの相対パスを解く起点は、呼び出しのcwdと、`cd`と`-C`の先の全部です。居場所が確実に決まる形だけは、そのフォルダを起点にします。`git`では、`git rev-parse --show-toplevel`で聞いた作業ツリーの根も起点に足し、根を聞けなければ全部の起点で調べます。cwdが守る場所の中のときも、全部の起点で調べます。区切りが`&&`だけ、`cd`は先頭に1回まで、行き先（`cd`と`git -C`）はsymlinkと`..`を含まない実在の絶対パス、`..`を含む語が無く、コマンドは`git`の`add` `commit` `status` `diff` `log`と、`cat` `head` `tail` `wc` `ls` `grep` `pwd` `echo`だけ、の形です。ほかの形は、今までどおり全部の起点で調べます
 - `confine.ts`は、入口のCoSと、`write`、`implement`、`verify`のbotのBashのうち、指示のファイルの名前（`CLAUDE.md`、`.claude`など）が文に出てくるものを、macOSの`sandbox-exec`で包みます。中身は「Bashの包み」にあります

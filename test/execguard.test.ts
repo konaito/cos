@@ -225,6 +225,59 @@ describe("gh の語の読み方", () => {
   });
 });
 
+describe("送る物の読み方", () => {
+  const dir = join(scratch, "objects");
+  const bare = join(dir, "remote.git");
+  const work = join(dir, "work");
+  mkdirSync(dir, { recursive: true });
+  const ssh = join(dir, "ssh");
+  writeFileSync(ssh, `#!/bin/sh\nfor last; do :; done\nexec sh -c "\${last%% *} '${bare}'"\n`);
+  chmodSync(ssh, 0o755);
+  const env = { PATH: "/usr/bin:/bin", HOME: dir, GIT_CONFIG_NOSYSTEM: "1", GIT_SSH_COMMAND: ssh, GIT_SSH_VARIANT: "simple", GIT_AUTHOR_NAME: "author", GIT_AUTHOR_EMAIL: NOREPLY, GIT_COMMITTER_NAME: "committer-word", GIT_COMMITTER_EMAIL: NOREPLY };
+  const git: Run = (args) => {
+    const { exitCode, stdout, stderr } = Bun.spawnSync(["/usr/bin/git", "-C", work, ...args], { env, stdout: "pipe", stderr: "pipe" });
+    return { code: exitCode ?? 1, out: stdout.toString().replace(/\n$/, ""), err: stderr.toString() };
+  };
+  const must = (...args: string[]) => {
+    const ran = git(args);
+    expect(ran.code).toBe(0);
+    return ran.out;
+  };
+  const url = "github.com:alice/open.git";
+  const sent = async (source: string, dst = `refs/tags/${source}`) => (await collectOutgoing(["push", "origin", source], [{ url, refs: [ref(dst, source)] }], git, outgoingOf))[url]!;
+  Bun.spawnSync(["/usr/bin/git", "init", "-q", "--bare", "-b", "main", bare], { env });
+  Bun.spawnSync(["/usr/bin/git", "init", "-q", "-b", "main", work], { env });
+  must("commit", "-q", "--allow-empty", "-m", "published-word");
+  must("remote", "add", "origin", `git@${url}`);
+  must("push", "-q", "origin", "main");
+  must("commit", "-q", "--allow-empty", "-m", "fresh-word");
+
+  test("コミットは書かれたまま読み、宛先にある分は除く", async () => {
+    const { text } = await sent("main", "refs/heads/dst-word");
+    for (const word of ["fresh-word", "committer-word", "dst-word"]) expect(text).toContain(word);
+    expect(text).not.toContain("published-word");
+  });
+
+  test("タグは、タグ自体の欄と、指す先の中身を読む", async () => {
+    must("-c", "user.name=tagger-word", "-c", `user.email=${NOREPLY}`, "tag", "-a", "annotated", "-m", "note-word");
+    expect((await sent("annotated")).text).toContain("note-word");
+    writeFileSync(join(work, "blob.txt"), "blob-word\n");
+    must("tag", "blob", must("hash-object", "-w", "blob.txt"));
+    expect((await sent("blob")).text).toContain("blob-word");
+    must("add", "blob.txt");
+    must("tag", "tree", must("write-tree"));
+    const tree = await sent("tree");
+    expect(tree.files).toEqual(["blob.txt"]);
+    expect(tree.text).toContain("blob-word");
+  });
+
+  test("手元の見え方の差し替えを使わずに読む", async () => {
+    const clean = must("commit-tree", "HEAD^{tree}", "-p", "HEAD~1", "-m", "other-word");
+    must("replace", "HEAD", clean);
+    expect((await sent("main", "refs/heads/main")).text).toContain("fresh-word");
+  });
+});
+
 describe("git の事実の集め方", () => {
   const dir = join(scratch, "repos");
   const bare = join(dir, "remote.git");

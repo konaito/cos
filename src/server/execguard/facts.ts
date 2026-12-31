@@ -90,14 +90,24 @@ export function gitFacts(args: string[], git: Run, externalExists: (name: string
   return destinations.every(({ url }) => isLocal(url)) ? "pass" : { tool: "git", words, destinations };
 }
 
+// 手元の追跡 ref は、読み出し元が push 先と違うと宛先の中身を表さないので、push 先に聞く。
+async function haveOf(read: (args: string[]) => Promise<string>, { name, url }: { name: string; url: string }): Promise<string[]> {
+  const advertised = lines(await read(["ls-remote", "--refs", url])).map((line) => line.split("\t")[0]!);
+  const known = advertised.length > 0 ? lines(await read(["rev-list", "--no-walk", "--ignore-missing", ...advertised])) : [];
+  // 宛先の先頭が手元に無いと履歴を全部読むので、読み出し元が同じなら追跡 ref も使う。
+  const same = (await read(["remote", "get-url", name])).trim() === url;
+  return same ? [...known, `--remotes=${name}`] : known;
+}
+
 // 名前の付いた remote の宛先なら、その remote にまだ無いコミットを返す。
 export async function collectOutgoing(
   args: string[],
   destinations: Destination[],
   git: Run,
-  outgoing: (git: (args: string[]) => Promise<string>, remote: string, branches: string[]) => Promise<Outgoing>,
+  outgoing: (git: (args: string[]) => Promise<string>, have: string[], sources: string[]) => Promise<Outgoing>,
 ): Promise<Record<string, Outgoing>> {
-  const globals = args.slice(0, globalsEnd(args));
+  // git replace で差し替えた見え方ではなく、実際に送る物を読む。
+  const globals = ["--no-replace-objects", ...args.slice(0, globalsEnd(args))];
   const read = async (more: string[]) => {
     const { code, out, err } = git([...globals, ...more]);
     if (code !== 0) throw new Error(err.trim().slice(0, 200));
@@ -106,12 +116,16 @@ export async function collectOutgoing(
   const remotes = lines(await read(["remote"]));
   const found: Record<string, Outgoing> = {};
   for (const { url, refs } of destinations) {
-    let name: string | undefined;
-    for (const remote of remotes) {
-      if (lines(await read(["remote", "get-url", "--push", "--all", remote])).some((other) => withoutUser(other) === withoutUser(url))) name ??= remote;
+    let target: { name: string; url: string } | undefined;
+    for (const name of remotes) {
+      const match = lines(await read(["remote", "get-url", "--push", "--all", name])).find((other) => withoutUser(other) === withoutUser(url));
+      if (match) target ??= { name, url: match };
     }
     const sources = refs.filter((ref) => ref.src !== "" && ref.flag !== "=").map((ref) => ref.src);
-    if (name && sources.length > 0) found[url] = await outgoing(read, name, sources);
+    if (target && sources.length > 0) {
+      const sent = await outgoing(read, await haveOf(read, target), sources);
+      found[url] = { ...sent, text: [...refs.map((ref) => ref.dst), sent.text].join("\n") };
+    }
   }
   return found;
 }
