@@ -1,9 +1,9 @@
 import { resolve } from "node:path";
-import { programOf, withoutTextHeredocs } from "./commands.ts";
+import { programOf } from "./commands.ts";
 import { readFlags, singleGh } from "./ghargs.ts";
 import { publicLeak } from "./leaks.ts";
 import { ownedRepo, writableRepo } from "./owners.ts";
-import { commandsOf, GITHUB_URL } from "./pushes.ts";
+import { commandsOf, GITHUB_URL, withoutNote } from "./pushes.ts";
 import type { World } from "./world.ts";
 
 const GH_POSTS = new Set(["pr create", "pr edit", "pr comment", "issue create", "issue edit", "issue comment"]);
@@ -123,7 +123,7 @@ async function localTargets(command: string, cwd: string, home: string, remotes:
 
 // 実装の役でない bot には、宛先が private だと確かめられないときだけ、実装の役と同じ条件を掛ける。
 export async function outsiderPostViolation(command: string, cwd: string, world: World, remotes: Remotes): Promise<string | undefined> {
-  const text = withoutTextHeredocs(command);
+  const text = withoutNote(command);
   for (const post of postsIn(text)) {
     const flagged = post.args.some((arg) => arg === "-R" || arg === "--repo" || REPO_FLAG.test(arg));
     const named = namedTargets(post.args);

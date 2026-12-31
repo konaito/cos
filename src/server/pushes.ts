@@ -29,6 +29,17 @@ export function commandsOf(command: string): Command[] {
   });
 }
 
+const FILE = String.raw`>{1,2}\s*[^\s'"<>|;&$` + "`" + String.raw`()]+`;
+const NOTE = new RegExp(String.raw`^\s*cat\s+(?:${FILE}\s+)?<<(-?)\s*(['"])(\w+)\2(?:\s+${FILE})?\s*$`);
+
+// ファイルに書くだけの here-document の本文を外す。引用符の中の << を開始と読まないように、1行目の cat だけを見る。
+export function withoutNote(command: string): string {
+  const [first = "", ...lines] = command.split("\n");
+  const [, dash, , end] = NOTE.exec(first) ?? [];
+  const close = end === undefined ? -1 : lines.findIndex((line) => (dash ? line.replace(/^\t+/, "") : line) === end);
+  return close < 0 ? command : [first, ...lines.slice(close + 1)].join("\n");
+}
+
 export function pushesOf(command: string, cwd: string, home: string): Push[] | string {
   const pushes: Push[] = [];
   let dir: string | undefined = cwd;

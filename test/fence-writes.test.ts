@@ -242,3 +242,9 @@ describe("リポジトリの作成の文字列", () => {
   ];
   test.each(numbered(runs))("実行できる形は止める %d", (_, command) => expect(publicRepoViolation(command)).toBeString());
 });
+
+describe("本文の始まりに見える文字列の後ろ", () => {
+  const hidden = ["echo \"<<'X'\"", "true # <<'X'", "echo \"\ncat <<'X'\n\""];
+  test.each(numbered(hidden))("API の書き込みを読み落とさない %d", async (_, head) => expect(await publicWrites(OTHER, `${head}\ngh api -X POST repos/alice/open/issues`)).toBeString());
+  test("本文の後ろの行は読む", async () => expect(await publicWrites(OTHER, "cat <<'X' > note.md\nmemo\nX\ngh api -X POST repos/alice/open/issues")).toBeString());
+});

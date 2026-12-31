@@ -2,12 +2,12 @@ import type { HookCallback } from "@anthropic-ai/claude-agent-sdk";
 import { homedir } from "node:os";
 import { ENTRANCE_AGENT } from "../shared/protocol.ts";
 import type { Policy } from "./access.ts";
-import { looseCommands, programOf, withoutTextHeredocs } from "./commands.ts";
+import { looseCommands, programOf } from "./commands.ts";
 import type { Github } from "./config.ts";
 import { commandOf, refuseFinal } from "./hooks.ts";
 import { operands } from "./ghargs.ts";
 import { candidateDirs } from "./paths.ts";
-import { commandsOf, GITHUB_URL, pushesOf } from "./pushes.ts";
+import { commandsOf, GITHUB_URL, pushesOf, withoutNote } from "./pushes.ts";
 import { writeViolation } from "./readonly.ts";
 import { releaseKind } from "./releaseguard.ts";
 import { run, type Visibility } from "./world.ts";
@@ -80,7 +80,7 @@ export async function publicPushViolation(
   const syncs = await syncViolation(command, visibility, ownRepos);
   if (syncs) return syncs;
   // 解析で決めた宛先の検査に足して、文字列での検査も残す。解析が push を読まない形を、ここで止める。
-  const read = pushesOf(withoutTextHeredocs(command), cwd, homedir());
+  const read = pushesOf(withoutNote(command), cwd, homedir());
   if (typeof read === "string") return read;
   const pushes = pushesIn(command);
   if (pushes.length === 0 && read.length === 0) return undefined;
@@ -139,7 +139,7 @@ async function targetViolation(dir: string, remote: string, visibility: Visibili
 
 // gh repo sync に宛先を書くと、そのリポジトリのブランチが書き換わる。
 async function syncViolation(command: string, visibility: VisibilityLookup, ownRepos: string[]): Promise<string | undefined> {
-  for (const { words: [path = "", ...args] } of commandsOf(withoutTextHeredocs(command))) {
+  for (const { words: [path = "", ...args] } of commandsOf(withoutNote(command))) {
     if (programOf(path) !== "gh") continue;
     const [group, verb, target] = operands(args.filter((arg, i) => !/^(-b|--branch|-s|--source)$/.test(args[i - 1] ?? "") && !/^(-b|--branch|-s|--source)$/.test(arg)));
     if (group !== "repo" || verb !== "sync" || target === undefined) continue;
@@ -236,7 +236,7 @@ function curlTargets(args: string[], command: string): ({ repo?: string } | stri
 
 // API での書き込みは中身を検査できないので、private だと確かめられたリポジトリにだけ通す。
 async function publicApiViolation(command: string, visibility: VisibilityLookup, ownRepos: string[]): Promise<string | undefined> {
-  const text = withoutTextHeredocs(command);
+  const text = withoutNote(command);
   for (const { words: [path = "", ...args] } of commandsOf(text)) {
     const name = programOf(path);
     const targets = name === "gh" ? ghApiTargets(args) : name === "curl" ? curlTargets(args, text) : [];
