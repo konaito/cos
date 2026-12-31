@@ -1,7 +1,7 @@
 import type { BotDetail, BotSummary, JobSummary, LimitInfo, ServerState, UpdateState } from "../shared/protocol.ts";
 import type { Policy } from "./access.ts";
 import { callerCheck, testClients, type CallerCheck } from "./commandcaller.ts";
-import { clashes, memoryDirOf, readMemory, type AgentFile } from "./agents.ts";
+import { clashes, lifeTurnsOf, memoryDirOf, readMemory, type AgentFile } from "./agents.ts";
 import { Attention } from "./attention.ts";
 import { currentPolicy } from "./claude.ts";
 import { loadConfig, type Config } from "./config.ts";
@@ -115,6 +115,7 @@ export class App {
       model: agent.model,
       memoryScope: agent.memory,
       maxTurns: agent.maxTurns,
+      maxTotalTurns: agent.maxTurns === undefined ? undefined : lifeTurnsOf(agent.maxTurns),
       loadable: agent.loadable,
       skipReason: agent.skipReason,
       loadedLastRun: this.loadedLastRun ? this.loadedLastRun.has(agent.name) : undefined,
