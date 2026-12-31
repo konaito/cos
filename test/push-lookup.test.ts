@@ -251,6 +251,10 @@ describe("実装の役でない bot の push", () => {
     expect(reason).toContain(phrase);
   });
 
+  test("両方失敗して記録が無くても止める", async () => {
+    expect(await scene(down()).otherPush()).toContain("public とみなして止めます");
+  });
+
   test("無い repo は、前と同じく通す", async () => {
     const s = scene({ graphql: () => UNRESOLVED });
     expect(await s.otherPush()).toBeUndefined();
