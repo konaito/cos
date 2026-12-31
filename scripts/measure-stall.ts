@@ -1,6 +1,6 @@
 // CPU の順番がなかなか回らないサーバーで、開いたことのある会話へ戻ったときに「続きの確認」が消えるまでの秒数を測る。
 //
-//   bun scripts/measure-stall.ts <測る checkout> [CPU の割合%=2] [切り替える回数=8]
+//   bun scripts/measure-stall.ts <測る checkout> [CPU の割合%=2] [切り替える回数=8] [会話ごとの worktree add の数=0]
 //
 // サーバーは作り物の控えを持つ一時ディレクトリに向けて別のポートで立てる。SIGSTOP と SIGCONT で割り当てを絞る。
 // 画面の側は、このリポジトリの ConversationStore と Latest をそのまま使い、同じ宛先への接続を6本に絞る。
@@ -11,7 +11,7 @@ import { api } from "../src/web/lib/api.ts";
 import { Latest } from "../src/web/lib/latest.ts";
 import { ConversationStore } from "../src/web/model/store.ts";
 
-const [checkout, share = "2", times = "8"] = process.argv.slice(2);
+const [checkout, share = "2", times = "8", adds = "0"] = process.argv.slice(2);
 if (!checkout) throw new Error("測る checkout を渡す");
 
 const CONVERSATIONS = 67;
@@ -33,6 +33,12 @@ function seed(): void {
     const add = (body: Record<string, unknown>) => lines.push(JSON.stringify({ ...body, seq: lines.length + 1, at }));
     add({ kind: "user", text: "頼む" });
     add({ kind: "run_started", profile: "fake", agents: [] });
+    // bot が作って、もう消した worktree。対応待ちの計算は、この場所を会話のコマンドから解く。
+    for (let k = 0; k < Number(adds); k++) {
+      const path = join(home, "projects", "demo.wt", `w${n}-${k}`);
+      add({ kind: "tool_call", id: `w${n}-${k}`, name: "Bash", input: { command: `git -C ${join(home, "projects", "demo")} worktree add -b b${n}-${k} ${path} origin/main` } });
+      add({ kind: "tool_result", id: `w${n}-${k}`, output: "ok", isError: false });
+    }
     for (let step = 0; lines.length < EVENTS; step++) {
       const jobId = `j${n}-${Math.floor(step / 40)}`;
       if (step % 40 === 0) add({ kind: "job_started", jobId, botId: "implementer", description: "直す", prompt: "直して", detached: true });
@@ -231,6 +237,7 @@ try {
   console.log(
     JSON.stringify({
       share: Number(share),
+      adds: Number(adds),
       times: seconds.length,
       median: Number(sorted[Math.floor(sorted.length / 2)]!.toFixed(1)),
       max: Number(sorted.at(-1)!.toFixed(1)),
