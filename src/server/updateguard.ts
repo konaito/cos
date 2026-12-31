@@ -2,7 +2,7 @@ import type { HookCallback } from "@anthropic-ai/claude-agent-sdk";
 import { homedir } from "node:os";
 import { basename, dirname, resolve } from "node:path";
 import { looseCommands, parseWithVariables, type Word } from "./commands.ts";
-import { refuseFixable } from "./hooks.ts";
+import { refuseFinal, refuseFixable } from "./hooks.ts";
 import { findPath, isInside, mentionsPath, realOrSelf } from "./paths.ts";
 import { writeViolation } from "./readonly.ts";
 import { updateDir } from "./updatefiles.ts";
@@ -12,7 +12,7 @@ const RUNNERS = new Set(["bun", "bunx", "node", "deno", "npm", "pnpm", "yarn"]);
 const UPDATER = /\/scripts\/update(\/|$)/i;
 const UPDATER_FILE = /\/scripts\/update\/[\w-]+\.ts$/i;
 // 置き場の直下の状態だけ。下のフォルダには、確かめ用の複製と依存が入る。
-const STATE_FILE = /^(status|state|control|approval|server-\d+)\.json$/;
+const STATE_FILE = /^(status|state|server-\d+)\.json$/;
 const SERVER_FILES = "server-*.json";
 // cd と git は相対パスの起点を変えるので、入れない。
 const STATE_READERS = new Set(["cat", "head", "tail", "wc", "ls", "stat", "jq", "grep", "echo"]);
@@ -75,8 +75,6 @@ function isStateFile(dir: string, target: string, cwd: string): boolean {
 
 const quote = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`;
 
-// 読むだけの文で、置き場を指すのが状態のファイル（ls は置き場そのものも）だけか。
-// 通してよい語を伏せた残りに、上の判定をもう一度掛ける。
 function readsStateOnly(command: string, dir: string, cwd: string): boolean {
   if (writeViolation(command) !== undefined) return false;
   const parsed = parseWithVariables(command);
@@ -104,23 +102,25 @@ function readsStateOnly(command: string, dir: string, cwd: string): boolean {
 
 export function denyUpdateAccess(home: string): HookCallback {
   const dir = updateDir(home);
-  const refuses = (tool: string, input: Record<string, unknown>, cwd: string) => {
+  const rule = `サーバーの更新の指示と状態（${dir}）の書き換えと、更新役のコマンド（scripts/update/、bun run updater）の実行は、持ち主と更新役だけができます。bot が読めるのは、直下の状態のファイル（status.json、state.json、server-<ポート>.json）だけです`;
+  // fixable は、読むだけの Bash で、形を替えれば状態を読めるもの。
+  const verdict = (tool: string, input: Record<string, unknown>, cwd: string): "final" | "fixable" | undefined => {
     if (tool === "Bash") {
       const command = String(input.command ?? "");
-      if (runsUpdater(command, cwd) && writeViolation(command) !== undefined) return true;
-      return pointsInside(command, dir, cwd) && !readsStateOnly(command, dir, cwd);
+      const reads = writeViolation(command) === undefined;
+      if (runsUpdater(command, cwd) && !reads) return "final";
+      if (!pointsInside(command, dir, cwd) || readsStateOnly(command, dir, cwd)) return undefined;
+      return reads ? "fixable" : "final";
     }
     const target = String(input.file_path ?? input.notebook_path ?? input.path ?? "");
-    if (target === "" || !within(dir, target, cwd)) return false;
     // Glob は名前を返すだけで、中身を出さない。
-    if (tool === "Glob") return false;
-    return !((tool === "Read" || tool === "Grep") && isStateFile(dir, target, cwd));
+    if (target === "" || tool === "Glob" || !within(dir, target, cwd)) return undefined;
+    return (tool === "Read" || tool === "Grep") && isStateFile(dir, target, cwd) ? undefined : "final";
   };
   return async (input) => {
     if (input.hook_event_name !== "PreToolUse") return {};
-    if (!refuses(input.tool_name, input.tool_input as Record<string, unknown>, input.cwd)) return {};
-    return refuseFixable(
-      `サーバーの更新の指示と状態（${dir}）の書き換えと、更新役のコマンド（scripts/update/、bun run updater）の実行は、持ち主と更新役だけができます。bot が読めるのは、直下の状態のファイル（status.json、state.json、control.json、approval.json、server-<ポート>.json）です。状態のファイルを読むだけのときは、Read か、絶対パスを渡した cat、jq に形を直します`,
-    );
+    const found = verdict(input.tool_name, input.tool_input as Record<string, unknown>, input.cwd);
+    if (found === undefined) return {};
+    return found === "final" ? refuseFinal(rule) : refuseFixable(`${rule}。状態のファイルを読むときは、Read か、絶対パスを渡した cat、jq に形を直すと通ります`);
   };
 }

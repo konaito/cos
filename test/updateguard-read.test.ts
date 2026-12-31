@@ -13,10 +13,11 @@ const root = mkdtempSync(join(tmpdir(), "cos-update-read-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 const space = join(root, "space");
 const dir = updateDir(root);
-const STATES = ["status.json", "state.json", "control.json", "approval.json", "server-4517.json"];
+const STATES = ["status.json", "state.json", "server-4517.json"];
+const ORDERS = ["control.json", "approval.json"];
 mkdirSync(space, { recursive: true });
 mkdirSync(join(dir, "stage"), { recursive: true });
-for (const name of [...STATES, "lock", "stage/a.json"]) writeFileSync(join(dir, name), "{}\n");
+for (const name of [...STATES, ...ORDERS, "lock", "stage/a.json"])writeFileSync(join(dir, name), "{}\n");
 symlinkSync(join(dir, "lock"), join(space, "to-lock"));
 
 const STATUS = join(dir, "status.json");
@@ -72,7 +73,7 @@ describe("更新の状態のファイルは読める", () => {
     `cat ${STATUS} ${SERVER}`,
     `cat '${STATUS}' | jq '.applied'`,
     `jq -r .version ${SERVER}`,
-    `jq . ${join(dir, "state.json")} ${join(dir, "control.json")} ${join(dir, "approval.json")}`,
+    `jq . ${join(dir, "state.json")}`,
     `head -20 ${STATUS} 2>/dev/null`,
     `cat ${dir}/server-*.json`,
     `ls ${dir}`,
@@ -160,7 +161,12 @@ describe("状態のファイルの外と、読む以外は止めたまま", () =
     expect(await reason("NotebookEdit", { notebook_path: STATUS })).toBeString();
   });
 
-  test.each([join(dir, "lock"), join(dir, "stage", "a.json"), join(space, "to-lock"), join(dir, "status.json.1.tmp")])("状態でないファイルは Read できない: %s", async (file_path) => {
+  test.each(ORDERS)("指示のファイルは読めない: %s", async (name) => {
+    expect(await reason("Read", { file_path: join(dir, name) })).toBeString();
+    expect(await bash(`cat ${join(dir, name)}`)).toBeString();
+  });
+
+  test.each([join(dir, "lock"), join(dir, "stage", "a.json"),join(space, "to-lock"), join(dir, "status.json.1.tmp")])("状態でないファイルは Read できない: %s", async (file_path) => {
     expect(await reason("Read", { file_path })).toBeString();
   });
 
@@ -173,6 +179,14 @@ describe("状態のファイルの外と、読む以外は止めたまま", () =
     expect(text).toContain("書き換え");
     expect(text).toContain("status.json");
     expect(text).not.toContain("読み書き");
+  });
+
+  test.each([`rm ${STATUS}`, `echo x > ${STATUS}`, "bun run updater approve abc"])("書き換えと実行は、直せる形として断らない: %s", async (command) => {
+    expect(await bash(command)).not.toContain("形を直");
+  });
+
+  test("読むだけの形が違うときは、直し方を書く", async () => {
+    expect(await bash(`cd ${dir} && cat status.json`)).toContain("形を直す");
   });
 });
 
@@ -193,7 +207,7 @@ describe("progress と dev-manager が、反映の確認を読める", () => {
         const output = (await run({ hook_event_name: "PreToolUse", cwd: space, agent_type: bot, tool_name, tool_input } as never, "t", signal)) as HookOutput;
         const decision = output.hookSpecificOutput;
         // 読みを包みに通せたかの確かめは、claude を起動しないこの試験では満たせない。
-        if (decision?.permissionDecision === "deny" && !decision.permissionDecisionReason?.includes("鍵")) return decision.permissionDecisionReason;
+        if (decision?.permissionDecision === "deny" && !decision.permissionDecisionReason?.includes("閉じる仕組みが有効だと確認できない")) return decision.permissionDecisionReason;
       }
     }
     return undefined;
