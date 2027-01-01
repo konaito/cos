@@ -52,7 +52,7 @@ describe("codex の起こし方", () => {
     expect(result).toMatchObject({ status: "done", text: "こんにちは", sessionId: "thread-1" });
     const home = join(providersDir(at.config.home), "codex");
     const starts = at.seen().filter((entry) => entry.args);
-    expect(starts.at(-1)).toMatchObject({ home, env: ["CODEX_HOME"] });
+    expect(starts.at(-1)).toMatchObject({ home, userHome: join(home, "user"), env: ["CODEX_HOME"] });
     const args: string[] = starts.at(-1).args;
     for (const word of ["shell_tool", "unified_exec", "multi_agent", "apps", "plugins", "memories", "view_image"]) expect(args[args.indexOf(word) - 1]).toBe("--disable");
     expect(args.find((arg) => arg.startsWith("hooks.PreToolUse"))).toContain('onFailure="block"');

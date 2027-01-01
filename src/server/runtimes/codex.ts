@@ -43,6 +43,9 @@ export type CodexOptions = {
 
 type Place = { binary: string; home: string; cwd: string };
 
+// HOME も置き場に向ける。利用者の ~/.agents/skills は、文の中の $名前 で指示に足される。codex はコマンドを動かさないので、bot の HOME は変わらない。
+const codexEnv = (home: string) => ({ CODEX_HOME: home, HOME: join(home, "user") });
+
 async function output(command: string[], env: Record<string, string>, cwd: string): Promise<string | undefined> {
   const child = Bun.spawn(command, { cwd, env, stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: COMMAND_TIMEOUT_MS, killSignal: "SIGKILL" });
   const [text, code] = await Promise.all([new Response(child.stdout).text(), child.exited]);
@@ -89,6 +92,7 @@ async function prepare(config: Config, { loginHome, path }: Required<CodexOption
   const home = providerHome(config, "codex");
   const cwd = join(home, "cwd");
   mkdirSync(cwd, { recursive: true });
+  mkdirSync(codexEnv(home).HOME, { recursive: true });
 
   const login = join(home, "auth.json");
   const source = join(loginHome(), "auth.json");
@@ -99,7 +103,7 @@ async function prepare(config: Config, { loginHome, path }: Required<CodexOption
   const catalog = join(home, "models.json");
   const age = Date.now() - (statSync(catalog, { throwIfNoEntry: false })?.mtimeMs ?? 0);
   if (age > CATALOG_MS) {
-    const listed = await output([binary, "debug", "models"], { ...providerEnv(process.env), CODEX_HOME: home }, cwd);
+    const listed = await output([binary, "debug", "models"], { ...providerEnv(process.env), ...codexEnv(home) }, cwd);
     if (listed === undefined) throw new Error("codex のモデルの一覧を取れません");
     replace(catalog, trimmed(listed));
   }
@@ -114,6 +118,10 @@ function argsOf({ home }: Place, state: string | undefined): string[] {
     'web_search="disabled"',
     "skills.include_instructions=false",
     "project_doc_max_bytes=0",
+    // codex の sandbox と作業場所の説明は、CoS の道具には当てはまらないので渡さない。
+    "include_permissions_instructions=false",
+    "include_environment_context=false",
+    "include_collaboration_mode_instructions=false",
     'cli_auth_credentials_store="file"',
     `model_catalog_json=${JSON.stringify(join(home, "models.json"))}`,
   ];
@@ -125,7 +133,7 @@ type Server = { rpc: Rpc; stderr: () => string; close: () => Promise<void> };
 function spawn(config: Config, place: Place, session: Session, state: string | undefined): Server {
   let stderr = "";
   const kill = new AbortController();
-  const child: SpawnedProcess = spawnProvider(config, { command: place.binary, args: argsOf(place, state), cwd: place.cwd, env: { CODEX_HOME: place.home }, signal: kill.signal }, session, (data) => (stderr = (stderr + data).slice(-STDERR_TAIL)));
+  const child: SpawnedProcess = spawnProvider(config, { command: place.binary, args: argsOf(place, state), cwd: place.cwd, env: codexEnv(place.home), signal: kill.signal }, session, (data) => (stderr = (stderr + data).slice(-STDERR_TAIL)));
   const rpc = connect(child);
   const { pid } = child as unknown as { pid?: number };
   return {
@@ -225,7 +233,7 @@ function refuseProjectRules(space: string): void {
 const deskName = (name: string) => `cos_${name.replace(/^mcp__cos__/, "")}`;
 
 const guidance = (space: string) =>
-  `# この実行の道具\n\n作業場所は ${space} です。使える道具は cos_ で始まるものだけです。指示の文にある Bash は cos_shell、Read は cos_read、Write は cos_write、Edit は cos_edit、start_bot などは cos_start_bot などを指します。Grep と Glob は cos_shell の rg と find を使います。Web の検索とスキルは使えません。`;
+  `# この実行の道具\n\n今日は ${new Date().toLocaleDateString("sv-SE")} です。作業場所は ${space} です。使える道具は cos_ で始まるものだけです。指示の文にある Bash は cos_shell、Read は cos_read、Write は cos_write、Edit は cos_edit、start_bot などは cos_start_bot などを指します。Grep と Glob は cos_shell の rg と find を使います。Web の検索とスキルは使えません。`;
 
 function inputOf(home: string, letters: Letter[]) {
   return letters.flatMap(({ text, images = [] }) => [

@@ -15,7 +15,7 @@ if (args[0] === "debug") {
   process.exit(0);
 }
 
-note({ args, env: Object.keys(process.env).filter((key) => /^(OPENAI_|CODEX_)/.test(key)), home: process.env.CODEX_HOME });
+note({ args, env: Object.keys(process.env).filter((key) => /^(OPENAI_|CODEX_)/.test(key)), home: process.env.CODEX_HOME, userHome: process.env.HOME });
 const out = (message: object): void => void process.stdout.write(`${JSON.stringify(message)}\n`);
 const trusted = args.some((arg) => arg.startsWith("hooks.state=") && arg.includes("sha256:fake"));
 const THREAD = "thread-1";
