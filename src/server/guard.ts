@@ -47,7 +47,7 @@ function isTranscript(path: string): boolean {
 }
 
 // 設定ファイル、会話の記録、Claude Code が作業場所から読む指示。書けると、bot が自分の権限や指示を変えられる。
-// 画面で選んだ CoS のモデルの控え。書くのはサーバーだけ。
+// 画面で選んだ CoS と bot のプロバイダーとモデルの控え。書くのはサーバーだけ。
 export const modelChoiceFile = (home: string) => join(home, "model-choice.json");
 
 // 設定画面で書き換える前の版。中身は設定ファイルの写しなので、同じように守る。

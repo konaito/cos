@@ -13,6 +13,7 @@ import type { Journal } from "./journal.ts";
 import type { FinishedJob } from "./ledger.ts";
 import { letter } from "./mail.ts";
 import type { Life, Member, Members, PausedBot } from "./members.ts";
+import type { Picked } from "./models.ts";
 import type { Replies } from "./replies.ts";
 import type { Turns } from "./turns.ts";
 
@@ -112,6 +113,7 @@ export class BotLives {
       const rules = `${botContract(this.config, this.config.tracker ? life.claims.id : undefined)}\n\n${ownPlace(this.config.space, life.policy, record, begun, this.config.agentsDir)}`;
       const perTurn = life.policy.agents.find((agent) => agent.name === record.bot)?.maxTurns ?? this.config.maxTurns;
       const perLife = lifeTurnsOf(perTurn);
+      const picked = await this.turns.pick(record.bot, life.policy);
       for (;;) {
         signal.throwIfAborted();
         const waiting = this.members.children(record.id).some((child) => this.members.isRunning(child.record.id));
@@ -129,7 +131,7 @@ export class BotLives {
           cut("max_turns", exhausted);
           break;
         }
-        const result = await this.#oneTurn(member, life, rules, budget, pause);
+        const result = await this.#oneTurn(member, life, { rules, picked }, budget, pause);
         spent += result.rounds;
         turnRest = result.paused ? budget - result.rounds : undefined;
         record.made = [...new Set([...record.made, ...result.made])];
@@ -181,7 +183,7 @@ export class BotLives {
     }
   }
 
-  async #oneTurn(member: Member, life: Life, rules: string, maxTurns: number, pause: Pause): Promise<TurnResult & { handed: number }> {
+  async #oneTurn(member: Member, life: Life, { rules, picked }: { rules: string; picked?: Picked }, maxTurns: number, pause: Pause): Promise<TurnResult & { handed: number }> {
     const { record } = member;
     const { signal } = life.abort;
     const jobId = record.id;
@@ -200,6 +202,7 @@ export class BotLives {
         claims,
         desk: mayLead(record.bot, policy) ? managerDesk(this.config, record.bot, policy, this.leadOf(jobId, () => policy)) : undefined,
         rules,
+        picked,
         maxTurns,
         letters,
         more: () => {

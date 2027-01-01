@@ -9,7 +9,7 @@ import { ConversationManager } from "./conversations.ts";
 import { jobStatsOf } from "./display.ts";
 import { EventLogs } from "./events.ts";
 import { floorOf } from "./floor.ts";
-import { ModelChoices } from "./models.ts";
+import { botDefaultsOf, ModelChoices, type BotDefaults } from "./models.ts";
 import { ConversationSearch } from "./search.ts";
 import { ThreadSuggester } from "./suggest.ts";
 import { askTitle } from "./titles.ts";
@@ -71,6 +71,13 @@ export class App {
     const events = log.read();
     this.read.set(id, { revision: log.revision, events });
     return events;
+  }
+
+  // 画面でプロバイダーとモデルを選べる bot。入口の CoS は、入力欄の下で選ぶ。
+  botDefaults(): BotDefaults[] {
+    return currentPolicy(this.config)
+      .agents.filter((agent) => agent.loadable && !agent.entrance)
+      .map((agent) => botDefaultsOf(this.config, agent.name, agent));
   }
 
   search(query: string, signal: AbortSignal): Promise<SearchResponse> {

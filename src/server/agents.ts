@@ -19,6 +19,7 @@ export type AgentFile = {
   tools?: string[];
   disallowedTools?: string[];
   model?: string;
+  effort?: string;
   memory?: MemoryScope;
   maxTurns?: number;
   skills: string[];
@@ -110,6 +111,7 @@ export function parseAgentFile(raw: string, file: string): AgentFile {
     tools: nameList(meta.tools),
     disallowedTools: nameList(meta.disallowedTools),
     model: typeof meta.model === "string" ? meta.model : undefined,
+    effort: meta.effort === undefined ? undefined : String(meta.effort),
     memory,
     maxTurns: typeof meta.maxTurns === "number" ? meta.maxTurns : undefined,
     skills: nameList(meta.skills) ?? [],
