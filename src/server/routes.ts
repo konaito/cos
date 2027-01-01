@@ -52,10 +52,11 @@ async function read(call: Call): Promise<Response> {
     if (`/api/${resource}` === SETTINGS_PATH) return readSettingsScreen(call);
     if (resource === "bots") return json(app.bots());
     if (resource === "attention") return json(app.attention.state());
-    if (resource === "models") return readModels(app);
+    if (resource === "models") return answerModels(() => app.models.settings());
     if (resource === "permits") return json(floorOf(app.config).permits.list());
     if (resource === "files") return readWorkImage(app, url.searchParams.get("path") ?? "");
   } else if (!action) {
+    if (resource === "models" && id === "bots") return answerModels(() => app.models.botSettings(app.botDefaults()));
     if (resource === "bots") {
       const bot = app.bot(decodeURIComponent(id));
       return bot ? json(bot) : json({ error: "bot がありません" }, 404);
@@ -65,12 +66,12 @@ async function read(call: Call): Promise<Response> {
   return notFound();
 }
 
-async function readModels(app: App): Promise<Response> {
+async function answerModels(work: () => Promise<unknown>): Promise<Response> {
   try {
-    return json(await app.models.settings());
+    return json(await work());
   } catch (error) {
-    console.error(`モデルの一覧を取れなかった: ${String(error)}`);
-    return json({ error: "モデルの一覧を取れなかった" }, 503);
+    console.error(`モデルの選択を読めなかった: ${String(error)}`);
+    return json({ error: "モデルの選択を読めなかった" }, 503);
   }
 }
 
@@ -189,7 +190,8 @@ async function write(call: Call): Promise<Response> {
   }
   if (resource === "search" && !id) return search(app, await bodyOf<SearchRequest>(request), request.signal);
   if (`/api/${resource}/${id}` === SUGGEST_PATH && !action) return suggest(app, await bodyOf<SuggestRequest>(request), request.signal);
-  if (resource === "models" && !id) return chooseModel(app, await bodyOf<ModelChoice>(request));
+  if (resource === "models" && !id) return chooseModel(call);
+  if (resource === "models" && id === "bots" && action && path.length === 3) return chooseModel(call, decodeURIComponent(action));
   return notFound();
 }
 
@@ -204,11 +206,19 @@ async function suggest(app: App, body: SuggestRequest | null | undefined, signal
   return json(await app.suggest(body.text, signal));
 }
 
-async function chooseModel(app: App, body: ModelChoice | null | undefined): Promise<Response> {
+// bot が自分のプロバイダーやモデルを切り替えないように、持ち主が画面で押す口と同じ確かめを通す。bot が無ければ CoS の分。
+async function chooseModel(call: Call, name?: string): Promise<Response> {
+  const refused = await refusedPress(call);
+  if (refused) return json({ error: refused }, 403);
+  const { app } = call;
+  const body = await bodyOf<ModelChoice>(call.request);
   if (!body || typeof body !== "object") return json({ error: "本文が無い" }, 400);
+  const bot = app.botDefaults().find((candidate) => candidate.name === name);
+  if (name !== undefined && !bot) return json({ error: "bot がありません" }, 404);
   try {
-    const settings = await app.models.choose(body);
-    return settings ? json(settings) : json({ error: "使えないモデルか effort" }, 400);
+    const result = await app.models.choose(body, bot);
+    if (result) return json({ error: result.refused }, 400);
+    return json(bot ? await app.models.botSettings(app.botDefaults()) : await app.models.settings());
   } catch (error) {
     console.error(`モデルを選べなかった: ${String(error)}`);
     return json({ error: `モデルを選べなかった（${String(error).slice(0, 200)}）` }, 503);

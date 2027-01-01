@@ -10,7 +10,7 @@ import { ConversationManager } from "../src/server/conversations.ts";
 import { EventLogs } from "../src/server/events.ts";
 import { isProtected, modelChoiceFile } from "../src/server/guard.ts";
 import { createFetch } from "../src/server/http.ts";
-import { ModelChoices } from "../src/server/models.ts";
+import { botDefaultsOf, ModelChoices } from "../src/server/models.ts";
 
 const all = ["low", "medium", "high", "xhigh", "max"] as const;
 const info = (value: string, resolvedModel: string, levels: ModelInfo["supportedEffortLevels"] = [...all]): ModelInfo => ({
@@ -29,7 +29,9 @@ function setup(overrides: Partial<Config> = {}) {
 }
 const choicesOf = (config: Config) => new ModelChoices(config, async () => CATALOG);
 const optionsOf = async (config: Config, bot: string) => {
-  const chosen = await choicesOf(config).resolve();
+  const policy = currentPolicy(config);
+  const picked = await choicesOf(config).resolve(bot === "cos" ? undefined : botDefaultsOf(config, bot, policy.agents.find((agent) => agent.name === bot)));
+  const chosen = picked && "refused" in picked ? undefined : picked;
   const { model, effort } = sessionOptions(config, "/bin/false", { bot, policy: currentPolicy(config), chosen });
   return { model, effort };
 };
@@ -45,7 +47,7 @@ test("一覧に無いモデルと、そのモデルに無い effort は受け付
   const config = setup();
   const choices = choicesOf(config);
   for (const wanted of [{ model: "claude-old-1" }, { model: "default" }, { model: "gpt" }, { model: 1 }, { effort: "huge" }, { model: "lite", effort: "low" }, { model: "mid", effort: "max" }]) {
-    expect(await choices.choose(wanted)).toBeUndefined();
+    expect(await choices.choose(wanted)).toEqual({ refused: "使えないモデルか effort" });
   }
   expect(existsSync(modelChoiceFile(config.home))).toBe(false);
 });
@@ -142,13 +144,13 @@ test("途中で変えた値は次の返事から使い、bot の知らせ、resu
 
 test("画面の API は選んだ値を返し、知らない値は 400 にする", async () => {
   const config = setup();
-  const app = new App(config);
+  const app = new App(config, async () => undefined);
   Object.assign(app, { models: choicesOf(config) });
   const fetch = createFetch(app, config.home);
   const call = (body?: unknown) =>
     fetch(
       new Request(`http://127.0.0.1:${config.port}/api/models`, {
-        headers: { host: `127.0.0.1:${config.port}`, origin: config.allowedOrigins[0]!, "content-type": "application/json" },
+        headers: { host: `127.0.0.1:${config.port}`, origin: config.allowedOrigins[0]!, "content-type": "application/json", "sec-fetch-site": "same-origin" },
         ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }),
       }),
     );

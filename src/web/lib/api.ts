@@ -11,6 +11,7 @@ import {
   type ConversationSummary,
   type ModelChoice,
   type ModelSettings,
+  type BotModelSettings,
   type RunCommandRequest,
   type RunCommandResponse,
   type Permit,
@@ -102,6 +103,8 @@ export const api = {
   permits: (signal?: AbortSignal) => get<Permit[]>("/api/permits", signal),
   decidePermit: (id: string, allow: boolean) => postJson<Permit[]>(`/api/permits/${id}`, { allow } satisfies PermitDecision),
   chooseModel: (choice: ModelChoice) => postJson<ModelSettings>("/api/models", choice),
+  botModels: (signal?: AbortSignal) => get<BotModelSettings>("/api/models/bots", signal),
+  chooseBotModel: (name: string, choice: ModelChoice) => postJson<BotModelSettings>(`/api/models/bots/${encodeURIComponent(name)}`, choice),
 
   createConversation: () => postJson<ConversationSummary>("/api/conversations", {}),
 

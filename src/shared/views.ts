@@ -90,9 +90,22 @@ export type UpdateState = {
   applied?: { version: string; at: string };
 };
 
+export type ModelOption = { value: string; label: string; efforts: Effort[] };
+// reason は、選べない理由。選べるものでは、一覧を取れないなどの注意。
+export type ProviderInfo = { id: string; label: string; available: boolean; reason?: string; models: ModelOption[] };
+// 選ばないときに使うもの。
+export type ModelFallback = { label: string; efforts: Effort[]; effort?: Effort };
+
 export type ModelSettings = {
-  models: { value: string; label: string; efforts: Effort[] }[];
-  // 選ばないときに使うもの。
-  fallback: { label: string; efforts: Effort[]; effort?: Effort };
+  providers: ProviderInfo[];
+  // 既定のプロバイダーのモデル。開いたままの前の版の画面が読む。
+  models: ModelOption[];
+  fallback: ModelFallback;
   choice: ModelChoice;
+};
+
+export type BotModelSettings = {
+  providers: ProviderInfo[];
+  // effortNote は、effort を画面で選べない理由。
+  bots: { name: string; fallback: ModelFallback; choice: ModelChoice; effortNote?: string }[];
 };

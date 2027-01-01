@@ -1,9 +1,12 @@
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { BotModelSettings } from "../../../../../src/shared/protocol.ts";
 import { SETTINGS_PATH, type SettingsView } from "../../../../../src/shared/settings.ts";
 import { probe } from "../lib/browser.ts";
 import { ROOT } from "../lib/page.ts";
 import type { Run } from "../lib/run.ts";
+import { sleep } from "../lib/process.ts";
+import { api } from "../lib/server.ts";
 
 const SECRET = "tok-marker-7f3a";
 const SAMPLE = `{
@@ -23,6 +26,47 @@ const MAX_BOTS = probe<{ file: string; pending: string; value: string }>(`(() =>
 })()`);
 const has = (selector: string) => probe<boolean>(`document.querySelector('${selector}') !== null`);
 
+const BOT = '[data-bot-model="note-writer"]';
+const BOT_ROW = probe<{ provider: string; disabled: string[]; model: string | null; blocked: boolean } | null>(`(() => {
+  const row = document.querySelector('${BOT}');
+  if (!row) return null;
+  const provider = row.querySelector('[data-testid="provider-select"]');
+  return { provider: provider.value, disabled: [...provider.options].filter((o) => o.disabled).map((o) => o.value), model: row.querySelector('[data-testid="model-select"]')?.value ?? null, blocked: row.querySelector('[data-part="provider-blocked"]') !== null };
+})()`);
+
+async function driveBotModels(run: Run): Promise<void> {
+  const { browser, state } = run;
+  const choice = async () => (await api<BotModelSettings>(state, "/api/models/bots")).bots.find((bot) => bot.name === "note-writer")!.choice;
+  const control = join(state.home, "model-choice.json");
+  const row = await browser.until("bot のモデルの行", BOT_ROW, (seen) => seen !== null);
+  run.same("bot は、既定の cam で何も選んでいない。codex、agy、grok は選べない", row, { provider: "cam", disabled: ["codex", "agy", "grok"], model: "", blocked: false });
+  run.same("選べない理由が3つ出る", browser.eval<string[]>(`[...document.querySelectorAll('[data-unavailable-provider]')].map((e) => e.dataset.unavailableProvider)`), ["codex", "agy", "grok"]);
+
+  browser.select(`${BOT} [data-testid="model-select"]`, "opus");
+  await browser.until("選んだモデル", BOT_ROW, (seen) => seen?.model === "opus");
+  await sleep(600);
+  run.same("選んだモデルがサーバーに残る", await choice(), { model: "opus" });
+  browser.open("/settings");
+  await browser.until("読み込み直しても同じ", BOT_ROW, (seen) => seen?.model === "opus");
+  browser.eval(`(document.querySelector('[data-part="bot-models"]').scrollIntoView(), true)`);
+  browser.screenshot("05-bot-models");
+
+  try {
+    writeFileSync(control, JSON.stringify({ bots: { "note-writer": { provider: "grok" } } }));
+    browser.open("/settings");
+    const blocked = await browser.until("選べないプロバイダーの控え", BOT_ROW, (seen) => seen?.blocked === true);
+    run.same("控えのプロバイダーを、cam に見せ替えない", [blocked!.provider, blocked!.model], ["grok", null]);
+    browser.eval(`(document.querySelector('${BOT}').scrollIntoView({ block: "center" }), true)`);
+    browser.screenshot("06-bot-provider-blocked");
+    browser.select(`${BOT} [data-testid="provider-select"]`, "cam");
+    await browser.until("cam に戻す", BOT_ROW, (seen) => seen?.blocked === false && seen.model === "");
+    await sleep(600);
+    run.same("cam に戻せる", await choice(), {});
+  } finally {
+    rmSync(control, { force: true });
+  }
+}
+
 export async function driveSettings(run: Run): Promise<void> {
   const { browser, state } = run;
   const file = join(state.home, "config.json");
@@ -40,7 +84,7 @@ export async function driveSettings(run: Run): Promise<void> {
 
     browser.navigate("/settings");
     await browser.until("設定の画面", PAGE, (shown) => shown);
-    run.same("入力欄は1つだけ", browser.eval<number>(`document.querySelectorAll('[data-page="settings"] :is(input, textarea, select)').length`), 1);
+    run.same("bot のモデルの欄の外にある入力欄は1つだけ", browser.eval<number>(`[...document.querySelectorAll('[data-page="settings"] :is(input, textarea, select)')].filter((field) => !field.closest('[data-part="bot-models"]')).length`), 1);
     run.check("知らせのコマンドの引数がページに無い", !browser.eval<boolean>(`document.documentElement.outerHTML.includes(${JSON.stringify(SECRET)})`));
     run.same(
       "前の版の狭める指定が残った bot は、追加の絞り込みなしと出る",
@@ -50,6 +94,8 @@ export async function driveSettings(run: Run): Promise<void> {
     browser.screenshot("01-view");
     browser.eval(`(document.querySelector('[data-setting="github.owner"]').scrollIntoView(), true)`);
     browser.screenshot("01b-rows");
+
+    await driveBotModels(run);
 
     browser.fill("#max-bots", "1");
     browser.click('[data-testid="save-settings"]');

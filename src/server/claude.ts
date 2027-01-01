@@ -9,6 +9,7 @@ import type { Claims } from "./claims.ts";
 import type { Config, Effort } from "./config.ts";
 import { CHECK, confinement, keyConfinement } from "./confine.ts";
 import { denyDevWorker } from "./devguard.ts";
+import { defaultModelOf } from "./models.ts";
 import { sessionEnv } from "./env.ts";
 import { execGuardEnv } from "./execguard/wire.ts";
 import { floorOf } from "./floor.ts";
@@ -40,7 +41,7 @@ type Who = {
   maxTurns?: number;
   // 入口の CoS の返事に、持ち主の文が届いているか。道具を使うたびに読む。
   byOwner?: () => boolean;
-  // 画面で選んだモデルと effort。入口の CoS にだけ使う。
+  // 画面で選んだモデルと effort。定義や環境変数の値より優先する。
   chosen?: { model?: string; effort?: Effort };
 };
 
@@ -77,9 +78,6 @@ export function sessionOptions(config: Config, launcher: string | undefined, who
   const { bot, id, policy, claims, desk, rules, maxTurns, chosen, byOwner } = who;
   const world = realWorld(config);
   const { approvals, permits } = floorOf(config);
-  const model = policy.agents.find((agent) => agent.name === bot)?.model;
-  const ownModel = model === "inherit" ? undefined : model;
-  const choice = bot === ENTRANCE_AGENT ? chosen : undefined;
   const { access, fenced, research } = policy.of(bot);
   const entrance = bot === ENTRANCE_AGENT;
   const agent = policy.agents.find((candidate) => candidate.name === bot);
@@ -166,8 +164,8 @@ export function sessionOptions(config: Config, launcher: string | undefined, who
     allowDangerouslySkipPermissions: true,
     maxTurns: maxTurns ?? config.maxTurns,
     includePartialMessages: true,
-    model: bot === ENTRANCE_AGENT ? (choice?.model ?? config.model) : (config.botModel ?? ownModel ?? config.model),
-    effort: choice ? choice.effort : config.effort,
+    model: chosen?.model ?? (entrance ? config.model : defaultModelOf(config, agent)),
+    effort: chosen ? chosen.effort : config.effort,
   };
 }
 

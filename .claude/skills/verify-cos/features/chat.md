@@ -41,6 +41,7 @@ Preconditions:
 - **流れる文。** `data-run-status="running"`の間、最後の`[data-role="assistant"]`の文の長さを、ページに入れたMutationObserverで記録する。長さが3回以上、増える向きにだけ変わる
 - **終わり。** `data-run-status="done"`になる。`[data-role="user"]`と`[data-role="assistant"]`が1つずつあり、`[data-testid="stop"]`は無い。保存された記録が`user_queued`、`user`、`run_started`、`text`、`run_finished`の5件で、`run_started`の`profile`が`fake`である
 - **止める。** 「ゆっくり書いて」を送る。`[data-testid="stop"]`が出て文が流れ始めたら押す。`data-run-status="aborted"`になり、`[data-part="run-notice"][data-status="aborted"]`が出て、止めるボタンが消える。`GET /api/conversations/<ID>`が`running: false`、`lastStatus: "aborted"`を返す
+- **プロバイダー。** `[data-testid="provider-select"]`は`cam`で、`codex`、`agy`、`grok`は押せない。一時の置き場の`model-choice.json`に`codex`を書いて送ると、`[data-part="provider-blocked"]`と失敗の理由が出て、CoSは起動しない。`cam`に戻せる
 - **モデルとeffort。** 新しい会話で`[data-testid="model-select"]`と`[data-testid="effort-select"]`が出て、どちらも空（既定）である。偽のclaudeの`haiku`を選ぶとeffortの選択が消える。`opus`と`high`を選ぶと`GET /api/models`の`choice`が同じになり、読み込み直しても残る。送ると、`fake-claude.log`のCoSの起動の引数に`--model=opus`と`--effort=high`がある。幅375pxのダークテーマで、ページが横にはみ出さない。最後に既定へ戻す
 - **下書き。** 新しい会話と過去の会話2本に別々の文を書いて行き来し、それぞれの文だけが残る。読み込み直しても残る。期限の切れた値を保存領域に置いて開くと、文は出ず、値も消える。新しい会話で送信を3秒遅らせて続きを書くと、続きは出来た会話へ移り、新しい会話には何も残らない。送った文は、戻っても出ない
 - **画像。** 作業の置き場にPNGとSVGを置き、そのパスを書いた過去の返事`c-seed-images`を開く。2枚が読み込まれ、置き場の外のパスは画像にならない。画像を押すと`dialog`が開き、もう1回押すと原寸になり、Escで閉じる。幅375pxのダークテーマではみ出さない

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { ConversationSummary, ModelSettings } from "../../../../../src/shared/protocol.ts";
 import { DRAFT_TTL_MS } from "../../../../../src/web/model/drafts.ts";
@@ -282,6 +282,8 @@ async function driveModelPicker(run: Run): Promise<void> {
   const first = await picker("モデルの選択が出る", () => true);
   run.same("別名のモデルが選べて、何も選んでいない", [first!.models, first!.model, first!.effort], [["", "opus", "sonnet", "haiku"], "", ""]);
 
+  run.same("既定は cam で、codex、agy、grok は選べない", [first!.provider, first!.unavailable], ["cam", ["codex", "agy", "grok"]]);
+
   browser.select('[data-testid="model-select"]', "haiku");
   await picker("effort の無いモデル", (value) => value.effort === null);
   run.check("effort に対応しないモデルでは、effort を出さない", true);
@@ -316,4 +318,25 @@ async function driveModelPicker(run: Run): Promise<void> {
   browser.select('[data-testid="effort-select"]', "");
   await sleep(600);
   run.same("既定に戻せる", await chosen(), {});
+
+  const control = join(state.home, "model-choice.json");
+  try {
+    writeFileSync(control, JSON.stringify({ provider: "codex" }));
+    browser.open("/");
+    await picker("選べないプロバイダーの控え", (value) => value.blocked && value.provider === "codex");
+    const launched = () => readFileSync(join(RUN_DIR, "fake-claude.log"), "utf8").split("\n").filter((line) => line.includes(" cos argv ") && line.includes("--agent")).length;
+    const before = launched();
+    await run.newConversation();
+    await run.send("こんにちは");
+    await run.createdId();
+    await run.status("error");
+    run.same("選べないプロバイダーでは、cam で代わりに動かさない", launched(), before);
+    browser.screenshot("05b-provider-blocked");
+    browser.select('[data-testid="provider-select"]', "cam");
+    await picker("cam に戻す", (value) => !value.blocked && value.model === "");
+    await sleep(600);
+    run.same("cam に戻せる", await chosen(), {});
+  } finally {
+    rmSync(control, { force: true });
+  }
 }
