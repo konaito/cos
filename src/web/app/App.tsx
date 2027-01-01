@@ -20,6 +20,7 @@ import { PermitNotice } from "./PermitNotice.tsx";
 import { Shortcuts } from "./Shortcuts.tsx";
 import { UpdateStatus } from "./UpdateStatus.tsx";
 import { useBotBar } from "./useBotBar.ts";
+import { useScreenUpdate } from "./useScreenUpdate.ts";
 
 const BOTS_IDLE_MS = 20_000;
 const BOTS_RUNNING_MS = 2000;
@@ -59,6 +60,7 @@ export function App() {
   // 会話の接続の切れは、ChatView が知らせる。一覧の読み込みの失敗と合わせて、1か所にだけ出す。
   const [conversationLost, setConversationLost] = useState(false);
   const connection = conversationLost ? "unreachable" : problem;
+  const screen = useScreenUpdate();
 
   const refreshConversations = conversations.refresh;
   const refreshState = state.refresh;
@@ -80,7 +82,7 @@ export function App() {
     <TooltipProvider>
       <SidebarProvider className="relative h-dvh" data-route={route.name}>
         <Shortcuts conversationId={conversationId} conversations={conversations.data} />
-        <AppSidebar route={route} conversations={conversations} bots={bots.data} attention={attention.data?.items} attentionRead={attention.data !== undefined && attention.reason === undefined} update={state.data?.update} connection={connection} />
+        <AppSidebar route={route} conversations={conversations} bots={bots.data} attention={attention.data?.items} attentionRead={attention.data !== undefined && attention.reason === undefined} update={state.data?.update} connection={connection} screen={screen} />
         <SidebarInset className="min-w-0 overflow-hidden">
           <header className="relative flex h-12 shrink-0 items-center gap-2 border-b px-4 max-sm:gap-1.5 max-sm:px-2">
             <SidebarTrigger aria-label="サイドバーの開閉" />
@@ -88,7 +90,7 @@ export function App() {
             <p className="min-w-0 text-sm max-sm:line-clamp-2 max-sm:text-xs max-sm:break-all sm:truncate" data-part="page-title">
               {title}
             </p>
-            <UpdateStatus update={state.data?.update} connection={connection} place="header" className="shrink-0" />
+            <UpdateStatus update={state.data?.update} connection={connection} screen={screen} place="header" className="shrink-0" />
             <div className="ms-auto flex shrink-0 items-center gap-2 max-sm:gap-1">
               <AckHere attention={attention} conversationId={conversationId} />
               <AttentionButton attention={attention} limit={state.data?.limit} />

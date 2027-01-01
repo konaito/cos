@@ -11,6 +11,7 @@ import { driveOpen } from "../features/open.ts";
 import { drivePipeline } from "../features/pipeline.ts";
 import { driveRecords } from "../features/records.ts";
 import { driveRunning } from "../features/running.ts";
+import { driveScreen } from "../features/screen.ts";
 import { driveScroll } from "../features/scroll.ts";
 import { driveSearch } from "../features/search.ts";
 import { driveSending } from "../features/sending.ts";
@@ -48,6 +49,7 @@ const DRIVERS: Record<string, (run: Run) => Promise<void>> = {
   launcher: driveLauncher,
   shortcuts: driveShortcuts,
   settings: driveSettings,
+  screen: driveScreen,
 };
 export const FEATURES = Object.keys(DRIVERS);
 const GROUPS: Record<string, string[]> = { scroll: ["scroll-wide", "scroll-narrow"] };

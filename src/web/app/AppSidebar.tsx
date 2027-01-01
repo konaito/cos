@@ -17,6 +17,7 @@ import { conversationIdOf, Link, navigate, paths, type Route } from "../lib/rout
 import { countRunning } from "../lib/running.ts";
 import type { Resource } from "../lib/useResource.ts";
 import { UpdateStatus } from "./UpdateStatus.tsx";
+import type { ScreenUpdate } from "./useScreenUpdate.ts";
 
 const QUIET_STATUS = new Set(["running", "idle", "done", "aborted"]);
 
@@ -50,6 +51,7 @@ export function AppSidebar({
   attentionRead = false,
   update,
   connection,
+  screen,
 }: {
   route: Route;
   conversations: Resource<ConversationSummary[]>;
@@ -58,6 +60,7 @@ export function AppSidebar({
   attentionRead?: boolean;
   update?: UpdateState;
   connection?: ConnectionProblem;
+  screen?: ScreenUpdate;
 }) {
   const openId = conversationIdOf(route);
   return (
@@ -67,7 +70,7 @@ export function AppSidebar({
           <Link href={paths.home} className="shrink-0 px-2.5 py-1.5 text-base font-semibold only:grow">
             CoS
           </Link>
-          <UpdateStatus update={update} connection={connection} place="sidebar" />
+          <UpdateStatus update={update} connection={connection} screen={screen} place="sidebar" />
         </div>
         <ThreadListNew data-testid="new-conversation" data-active={route.name === "home" ? "true" : undefined} onClick={startNewConversation} />
       </SidebarHeader>

@@ -6,6 +6,8 @@ import { cn } from "@/lib/utils";
 import type { UpdateState } from "../../shared/protocol.ts";
 import { Notice } from "../components/Notice.tsx";
 import type { ConnectionProblem } from "../lib/api.ts";
+import { ScreenNotice } from "./ScreenNotice.tsx";
+import type { ScreenUpdate } from "./useScreenUpdate.ts";
 
 // 反映した版を出しておく長さ。
 const APPLIED_SHOWN_MS = 24 * 3_600_000;
@@ -36,14 +38,13 @@ type Item = { key: string; tone: keyof typeof TONE; label: string; detail: React
 
 // 急ぐ順に並べる。見出しの横には先頭の1つの短い名前を出し、押すと全部の文が読める。
 // update を返さない古いサーバーでは、更新の分は何も出さない。
-function itemsOf(update: UpdateState | undefined, connection: ConnectionProblem | undefined): Item[] {
+function itemsOf(update: UpdateState | undefined, connection: ConnectionProblem | undefined, screen: ScreenUpdate | undefined): Item[] {
   const items: Item[] = [];
   if (connection) {
     const { label, text } = CONNECTION[connection];
     items.push({ key: connection, tone: "error", label, detail: <Notice tone="error" title={text} /> });
   }
-  if (!update) return items;
-  const { holding, phase, reason, command, applied } = update;
+  const { holding, phase, reason, command, applied } = update ?? { holding: false };
   if (phase === "needs_owner" || phase === "failed" || phase === "rolled_back" || phase === "skipped") {
     const { label, title } = PROBLEM[phase];
     items.push({
@@ -63,6 +64,7 @@ function itemsOf(update: UpdateState | undefined, connection: ConnectionProblem 
       ),
     });
   }
+  if (screen) items.push({ key: "screen", tone: "done", label: "画面の更新あり", detail: <ScreenNotice screen={screen} /> });
   const note = (key: string, tone: "quiet" | "done", label: string, text: string) => items.push({ key, tone, label, detail: <p>{text}</p> });
   if (holding) note("holding", "quiet", "依頼を保留中", "更新のため、新しい依頼の開始を保留しています。送った内容は消えず、更新の後に自動で始まります。");
   else if (phase === "waiting") note("waiting", "quiet", "更新待ち", "新しいバージョンがあります。実行中の処理の終了を待って更新します。10分を過ぎると、いったん止めて更新し、続きから再開します。");
@@ -74,8 +76,8 @@ function itemsOf(update: UpdateState | undefined, connection: ConnectionProblem 
 }
 
 // 押して開く中身。急ぐ順に、全部の文を並べる。
-export function UpdateDetail({ update, connection }: { update: UpdateState | undefined; connection?: ConnectionProblem }) {
-  return itemsOf(update, connection).map((item) => (
+export function UpdateDetail({ update, connection, screen }: { update: UpdateState | undefined; connection?: ConnectionProblem; screen?: ScreenUpdate }) {
+  return itemsOf(update, connection, screen).map((item) => (
     <div key={item.key} data-item={item.key}>
       {item.detail}
     </div>
@@ -87,17 +89,19 @@ export function UpdateDetail({ update, connection }: { update: UpdateState | und
 export function UpdateStatus({
   update,
   connection,
+  screen,
   place,
   className,
 }: {
   update: UpdateState | undefined;
   connection?: ConnectionProblem;
+  screen?: ScreenUpdate;
   place: "sidebar" | "header";
   className?: string;
 }) {
   const { isMobile, open, openMobile } = useSidebar();
   const sidebarShown = isMobile ? openMobile : open;
-  const items = itemsOf(update, connection);
+  const items = itemsOf(update, connection, screen);
   const top = items[0];
   if (!top || (place === "sidebar") !== sidebarShown) return null;
   const { icon: Icon, chip } = TONE[top.tone];
@@ -127,7 +131,7 @@ export function UpdateStatus({
               aria-label={top.label}
               className="bg-popover text-popover-foreground flex max-h-(--available-height) w-80 max-w-[calc(100vw-1rem)] flex-col gap-2 overflow-y-auto rounded-lg border p-3 text-sm break-words shadow-lg"
             >
-              <UpdateDetail update={update} connection={connection} />
+              <UpdateDetail update={update} connection={connection} screen={screen} />
             </Popover.Popup>
           </Popover.Positioner>
         </Popover.Portal>
