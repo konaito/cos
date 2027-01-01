@@ -473,7 +473,7 @@ botに渡す依頼に合うbotがいないと、CoSは聞き返さずに`bot-mak
 
 プロバイダー、モデル、effortは、画面で選べます（`src/server/models.ts`）。CoSの分は入力欄の左下、botごとの分は設定画面です。
 
-- プロバイダーの一覧は`src/server/providers.ts`の`PROVIDERS`だけにあります。画面の選択肢、サーバーの口の検証、実行の前の確かめは、この一覧から作ります。いまは`cam`（Claude Code）、`codex`、`agy`、`grok`で、実行できるのは`cam`だけです。残りは理由を返し、口でも断ります。`cam`のほかは、`src/server/runtimes/`のファイルに実行する部分が入ると選べるようになります（「camのほかのプロバイダー」）
+- プロバイダーの一覧は`src/server/providers.ts`の`PROVIDERS`だけにあります。画面の選択肢、サーバーの口の検証、実行の前の確かめは、この一覧から作ります。いまは`cam`（Claude Code）、`codex`、`agy`、`grok`で、実行できるのは`cam`と`codex`です。残りは理由を返し、口でも断ります。`cam`のほかは、`src/server/runtimes/`のファイルに実行する部分が入ると選べるようになります（「camのほかのプロバイダー」）
 - 控えに実行できないプロバイダーや知らない値があるときは、`cam`で代わりに動かしません。返事やbotを失敗で終わらせ、理由を残します。画面もその値のまま出します
 - 会話ごとではなく、全部の会話で1つです。`~/.cos/model-choice.json`に残り、サーバーを立て直しても、ページを読み込み直しても同じです。上の段がCoSの分、`bots.<名前>`がbotの分です。何も選ばなければ、このファイルは無く、環境変数の設定のまま動きます
 - CoSの分は、次に始まる返事から効きます。botの終わりの知らせで始まる返事と、resumeで続く返事も同じです。動いている返事と、その途中で渡した文は、始まりの値のままです
@@ -483,6 +483,7 @@ botに渡す依頼に合うbotがいないと、CoSは聞き返さずに`bot-mak
 - 選べる値は、サーバーが手元のClaude Codeに`supportedModels()`で聞きます。出すのは別名（`opus`、`sonnet`など）と、そのモデルの`supportedEffortLevels`です。聞くときに文は送らないので、利用枠は使いません。答えは1時間覚えます
 - effortの段階は型で固定せず、プロバイダーの一覧にある値だけを受けます。`cam`のほかは、定義の`model`と`effort`、`COS_MODEL`、`COS_BOT_MODEL`、`COS_EFFORT`を使いません。どれもClaude Codeの名前だからです
 - 一覧に無いモデルとeffortは、画面のAPIが断ります。控えに残ったモデルが一覧から消えたときと、一覧を聞けないときは、選んでいないのと同じに動きます。画面には、一覧を聞けない理由を出します
+- CoS本体にもbotにも選ばれていないプロバイダーには、一覧を聞きません。聞くとコマンドが起き、置き場とログインのリンクが出来るためです。選ぶまでは、画面のモデルは「プロバイダーの既定」だけです
 - effortに対応しないモデルを選ぶと、`COS_EFFORT`も渡しません
 - 2026-12-28（Claude Code 2.1.358）の一覧は、`opus`、`fable`、`sonnet`、`haiku`の4つで、どれも`low`、`medium`、`high`、`xhigh`、`max`を受け付けました。同じセッションを`haiku`から`sonnet`に替えてresumeし、2通目が`sonnet`で動くことを確かめました
 
@@ -512,7 +513,8 @@ botに渡す依頼に合うbotがいないと、CoSは聞き返さずに`bot-mak
 | ファイル | 中身 |
 | --- | --- |
 | `runtimes/types.ts` | プロバイダーが実装する形（`Runtime`） |
-| `runtimes/codex.ts`、`runtimes/agy.ts` | 各プロバイダーの実装。いまは空で、選べない |
+| `runtimes/codex.ts`、`runtimes/agy.ts` | 各プロバイダーの実装。`agy.ts`はいまは空で、選べない |
+| `runtimes/codex-rpc.ts`、`runtimes/codex-tools.ts` | `codex app-server`との通信と、codexに渡すシェルとファイルの道具 |
 | `runtimes/drive.ts` | 1番の進め方。中断、更新の後回し、ターン数、追加の指示、読まれなかった文を、`runTurn`と同じ扱いにする |
 | `runtimes/gate.ts` | 道具の呼び出しを柵に通す口 |
 | `runtimes/place.ts` | 置き場、環境、プロセスの起こし方 |
@@ -523,10 +525,11 @@ botに渡す依頼に合うbotがいないと、CoSは聞き返さずに`bot-mak
 
 **柵への口。** プロバイダーの道具の呼び出しは、読み替えの表でClaude Codeの道具の名前と入力にしてから、`sessionOptions`と同じPreToolUseのhookに通します。設定の`bashGuard`と、定義から渡すhookも通します。次は断ります。
 
+- 定義の`tools`に無い道具と、`disallowedTools`にある道具。`Bash(git *)`のような中身の指定は掛けられないので、`tools`では許さず、`disallowedTools`では道具ごと断ります。記憶のある定義は、記憶の置き場の中だけ`Read`、`Write`、`Edit`を足します。`cam`に差し替えた定義を渡すbotは、差し替えた定義で見ます
 - 表に無い道具、読み取れない呼び出し、hookが見ない項目がある呼び出し、相対パスのcwdと書き込み先
 - hookの失敗、時間切れ、壊れた出力、`ask`。Claude Codeが失敗したhookを通す場合も、ここでは断ります
 - hookが入力を差し替える操作で、プロバイダーが差し替えた入力を使えないとき
-- 定義に`hooks`があるのに、サーバーから渡す形にならないbot
+- 定義に`hooks`があるのに、サーバーから渡す形にならないbot。PreToolUseのほかのhookがある定義も同じです
 
 1回の呼び出しが複数の操作なら、全部が通らない限り断ります。
 
@@ -537,12 +540,22 @@ botに渡す依頼に合うbotがいないと、CoSは聞き返さずに`bot-mak
 - Bashの包みは、`shellEnv`を使ってプロバイダーがコマンドを動かすときだけ掛かります。包みが要る相手（入口のCoSと`fenced`のbot）を選べるようにするプロバイダーは、これを使います
 - 定義の記憶は、`MEMORY.md`の中身を指示に入れるだけです
 
-**置き場と環境。** 利用者の設定、MCP、記憶を読ませないために、各プロバイダーの設定の置き場は`~/.cos/providers/<id>/`に向けます。利用者のHOMEにある置き場は使いません。サブスクリプションのログインは次の形で使います。どちらも実装で確かめます。
+PreToolUseのhookの`matcher`は、Claude Codeと同じに当てます。英数字と`_`、`-`、空白、`,`、`|`だけなら名前の並びで、ほかは前後を固定しない正規表現です。
 
-- codexはこの置き場を`CODEX_HOME`にし、そこでのログインは持ち主が1回行います。利用者の`auth.json`は写しません
+**置き場と環境。** 利用者の設定、MCP、記憶を読ませないために、各プロバイダーの設定の置き場は`~/.cos/providers/<id>/`に向けます。利用者のHOMEにある設定の置き場は使いません。利用者の置き場から使うのは、次に書くcodexのログインのファイルだけです。サブスクリプションのログインは次の形で使います。
+
+- codexはこの置き場を`CODEX_HOME`にし、`app-server`の`HOME`もその下に向けます。利用者の`auth.json`へのリンクを置きます。中身は読まず、写しません。codexはログインを更新するとき、リンクの先を書き直します
 - agyはログインがKeychainにあるので`HOME`を変えず、設定の置き場を起動の引数で指します
 
 環境は`env.ts`で落とす変数に加えて、`OPENAI_`、`AZURE_OPENAI_`、`CODEX_`、`GEMINI_`、`GOOGLE_`、`XAI_`、`GROK_`、`AGY_`、`ANTIGRAVITY_`で始まる変数を引き継ぎません。従量課金の鍵と、利用者の置き場を指す指定が混ざらないためです。プロセスは`claude`と同じ控えを通して起こします。「実行の直前の確認役」がbotを特定でき、サーバーが落ちた分も次に止めるためです。
+
+**codex。** 1番ごとに`codex app-server`を起こし、番が終わったら止めます。確かめた版は0.180.0だけで、ほかの版は起こしません。
+
+- 組み込みのシェル、サブエージェント、`apps`、plugin、記憶を`--disable`で切ります。モデルの一覧は`codex debug models`の出力から道具を増やす項目を外して渡します。残る道具は、CoSが`dynamicTools`で渡すものと、利用者への質問の道具だけです
+- コマンドとファイルの読み書きは、柵を通してからCoSのサーバーが動かします。コマンドは`shellEnv`の包みに通し、`claude`と同じ控えに入れるので、「実行の直前の確認役」がbotを特定できます
+- PreToolUseのhookは、`cos_`で始まらない道具を全部断ります。`hooks/list`で`trusted`と確かめ、確かめられなければ番を始めません。知らないMCPがあるときと、承認とsandboxの指定が掛かっていないときも始めません
+- 作業場所の`.claude/settings.json`と`settings.local.json`に、hookか`deny`か`ask`があれば始めません
+- 調べものの役は選べません。Webの道具を渡していないためです
 
 **会話の継続。** ほかのプロバイダーのセッションのIDは、Claude Codeの`sessionId`と分けて持ちます。Claude Codeの記録の確かめ、ターミナルでの続き、記録からの作り直しには使いません。プロバイダーを切り替えると、切り替えた先は、それまでの会話の中身を知りません。`cam`に戻すと、前の`cam`の続きから動きます。
 
@@ -797,7 +810,7 @@ CoSに掛かるhookは、次のものを止めません。
 - `publicguard.ts`は、publicのリポジトリの作成と、publicへの変更を止めます（入口のCoSの、画面の許可が要る操作は除く）。publicへのpushは、`implement`のほかのbotでは止めます。全部の区切りが読むコマンドの一覧（`readonly.ts`）にある文は、pushやリポジトリの作成の語を含んでいても止めません
 - `guard.ts`は、このリポジトリ、設定ファイル、画面で選んだプロバイダーとモデルの控え（`~/.cos/model-choice.json`）、プロバイダーの置き場（`~/.cos/providers/`）、会話の記録（`~/.cos/conversations/`と、正本の`~/.claude/projects/`）、`~/.cos/space`の`CLAUDE.md`と`.claude/`（記憶を除く）への書き込みを止めます。`~/.claude/projects/`のうち、Claude Codeが長い出力を置く`tool-results/`は除きます。`write`、`implement`、`verify`のbotは、Bashでは読むコマンドでも正本を指せません。読むときは`Read`を使います。`read`と`manage`のbotは、読むコマンドの一覧にある形なら、Bashでも読めます
 - `guard.ts`がBashの相対パスを解く起点は、呼び出しのcwdと、`cd`と`-C`の先の全部です。居場所が確実に決まる形だけは、そのフォルダを起点にします。`git`では、`git rev-parse --show-toplevel`で聞いた作業ツリーの根も起点に足し、根を聞けなければ全部の起点で調べます。cwdが守る場所の中のときも、全部の起点で調べます。区切りが`&&`だけ、`cd`は先頭に1回まで、行き先（`cd`と`git -C`）はsymlinkと`..`を含まない実在の絶対パス、`..`を含む語が無く、コマンドは`git`の`add` `commit` `status` `diff` `log`と、`cat` `head` `tail` `wc` `ls` `grep` `pwd` `echo`だけ、の形です。ほかの形は、今までどおり全部の起点で調べます
-- `confine.ts`は、入口のCoSと、`write`、`implement`、`verify`のbotのBashのうち、指示のファイルの名前（`CLAUDE.md`、`.claude`など）が文に出てくるものを、macOSの`sandbox-exec`で包みます。中身は「Bashの包み」にあります
+- `confine.ts`は、入口のCoSと、`write`、`implement`、`verify`のbotのBashのうち、指示のファイルの名前（`CLAUDE.md`、`.claude`など）かプロバイダーの置き場の名前（`providers`）が文に出てくるものを、macOSの`sandbox-exec`で包みます。中身は「Bashの包み」にあります
 - `approvals.ts`は、合格の控えと署名の鍵の置き場を指すBash、Read、Write、Edit、NotebookEdit、Grep、Globを止めます。researcherと、柵を掛けた`read`の役と`manage`のbotでは、置き場より上のフォルダを起点にした`Grep`も止めます
 - `claude.ts`は、柵を掛けた`read`の役と`manage`のbotのBashを、包みが効いていると確かめられるまで止めます
 - `updateguard.ts`は、更新の指示と状態の置き場を指すファイルの道具とBash、更新役を動かすBash（`bun run updater`、`scripts/update/`のファイル）を止めます。`cd`で移った先からの相対パスも読みます。中身は「自動の更新と柵」にあります
@@ -867,7 +880,7 @@ CoSに掛かるhookは、次のものを止めません。
 
 botのcwdは指示の置き場（`~/.cos/space`）です。そのため、worktreeの`CLAUDE.md`を相対パスで触る文は、文字列だけでは指示の置き場の`CLAUDE.md`と区別できないことがあります。区別できない文は、止める代わりに、守る場所を開けないようにして動かします。
 
-- Bashは、Claude Codeの`CLAUDE_CODE_SHELL_PREFIX`で、`~/.cos/confine.sh`を通ります。台本は、返事やbotの始まりにサーバーが書き出します。指示のファイルの名前が無い文は、そのまま動きます
+- Bashは、Claude Codeの`CLAUDE_CODE_SHELL_PREFIX`で、`~/.cos/confine.sh`を通ります。台本は、返事やbotの始まりにサーバーが書き出します。指示のファイルの名前も`providers`も無い文は、そのまま動きます。`providers`を見るのは、パスを分けて書くと置き場の場所が文の検査に当たらないためです。置き場の場所を2つ以上の変数に分ける文は包まれません
 - 包みの中で読み書きを止める場所は、`~/.cos`と`~/.cos/space`の指示のファイルと`.claude/`（記憶を除く）、設定と設定の前の版と保存の下書き、モデルの控え、プロバイダーの置き場、会話の控えと正本（`tool-results/`を除く）、合格の控え、更新の指示、動いているverifierの控え、包みの台本、本体のcheckoutです。本体のcheckoutのうち、`.git/`、`artifacts/`、`node_modules/`は開けます。worktreeの`git`と、検証の証拠に要るためです。`.git/`の`index`、`HEAD`、`hooks/`への書き込みは止めます
 - 守る場所とその上のフォルダの改名も止めます。包みの中からは、`launchd`、`open`、AppleEventで外のプログラムを起動できません
 - hookが判定をゆずるのは、相対パスをcwdから解いたときだけ指示の置き場に当たる文です。絶対パス、`cd`と`-C`の先、行き先が確実に決まる形で当たる文は、今までどおりhookが理由をつけて止めます
@@ -962,7 +975,7 @@ graphqlは、読みも書きも止めます。`gh api`のどこかの語にgraph
 
 ### hookが見ないもの
 
-柵を掛けた`write`、`implement`、`verify`の役のbotでは、hookが見るのは、Bashに渡るコマンドの文字列と、pushするディレクトリのremoteです。botが書いたスクリプトの中身と、変数に入れた引数は見ません。「Bashの包み」が掛かるのも、文に指示のファイルの名前があるときだけです。この役のbotのBashは、ファイルへの書き込みを全部は止められません。設定ファイルを直接指すコマンドは止まりますが、スクリプトの中からの書き込みは止まりません。信頼できないbotを閉じ込める設定はありません。
+柵を掛けた`write`、`implement`、`verify`の役のbotでは、hookが見るのは、Bashに渡るコマンドの文字列と、pushするディレクトリのremoteです。botが書いたスクリプトの中身と、変数に入れた引数は見ません。「Bashの包み」が掛かるのも、文に指示のファイルの名前かプロバイダーの置き場の名前があるときだけです。この役のbotのBashは、ファイルへの書き込みを全部は止められません。設定ファイルを直接指すコマンドは止まりますが、スクリプトの中からの書き込みは止まりません。信頼できないbotを閉じ込める設定はありません。
 
 手で置いた追加の定義に`hooks`か`mcpServers`があると、柵を掛けたbotでも、Claude Codeがサーバーの柵の外で動かします。画面には出ず、動くことは止められません。人から受け取った定義は、置く前に読んでください。
 

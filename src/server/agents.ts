@@ -139,7 +139,7 @@ export function withTool(agent: AgentFile, tool: string): Redefined | undefined 
 
 export const bodyOf = (agent: AgentFile) => agent.raw.replace(FRONTMATTER, "").trim();
 
-export const declaresHooks = (agent: AgentFile) => (YAML.parse(FRONTMATTER.exec(agent.raw)?.[1] ?? "") as Record<string, unknown> | null)?.hooks !== undefined;
+export const hookEventsOf = (agent: AgentFile) => Object.keys((YAML.parse(FRONTMATTER.exec(agent.raw)?.[1] ?? "") as { hooks?: object } | null)?.hooks ?? {});
 
 function withoutLimits(agent: AgentFile): Redefined {
   const meta = YAML.parse(FRONTMATTER.exec(agent.raw)![1]!) as Record<string, unknown>;
