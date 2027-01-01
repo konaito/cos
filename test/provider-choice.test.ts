@@ -46,7 +46,7 @@ test.each([
 const levels = ["low", "high", "max"] as const;
 const info = (value: string): ModelInfo => ({ value, resolvedModel: `claude-${value}-x`, displayName: value, description: "", supportsEffort: true, supportedEffortLevels: [...levels] });
 const CATALOG = [info("opus"), info("sonnet"), info("haiku")];
-const NOT_RUNNABLE = ["codex", "agy", "grok"];
+const NOT_RUNNABLE = ["agy", "grok"];
 
 const definition = (name: string, extra = "") => `---\nname: ${name}\ndescription: ${name} の仕事をする。\n${extra}---\n\n## 役割\n\n試験用。\n`;
 
@@ -75,12 +75,13 @@ function api(at: Config, caller: () => Promise<string | undefined> = async () =>
   };
 }
 
-test("一覧は4つで、cam のほかは理由を付けて選べないと返す", async () => {
+test("一覧は4つで、実行する部分の無いものは理由を付けて選べないと返し、codex はコマンドが無いことを返す", async () => {
   const call = api(place());
   for (const path of ["/api/models", "/api/models/bots"]) {
     const { providers } = (await call(path)).body;
-    expect(providers.map(({ id, available }) => [id, available])).toEqual([["cam", true], ["codex", false], ["agy", false], ["grok", false]]);
-    for (const provider of providers.slice(1)) expect(provider.reason).toBeString();
+    expect(providers.map(({ id, available }) => [id, available])).toEqual([["cam", true], ["codex", true], ["agy", false], ["grok", false]]);
+    for (const provider of providers.slice(2)) expect(provider.reason).toBeString();
+    expect(providers[1]!.trouble?.kind).toBe("missing");
     expect(providers[0]!.models.map(({ value }) => value)).toEqual(["opus", "sonnet", "haiku"]);
   }
 });
