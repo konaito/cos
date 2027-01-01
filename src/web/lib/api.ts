@@ -29,6 +29,7 @@ import { SEARCH_PATH, type SearchRequest, type SearchResponse } from "../../shar
 import { SETTINGS_PATH, type SettingsChange, type SettingsView } from "../../shared/settings.ts";
 import { dataUrl, uploadOf } from "./attach.ts";
 import { byRecentUse } from "./bots.ts";
+import { Unanswered } from "./latest.ts";
 
 export class ApiError extends Error {
   constructor(
@@ -45,6 +46,7 @@ export type ConnectionProblem = "unreachable";
 const GATEWAY_STATUS = new Set([502, 504]);
 // 返事の来ない送信を待ち続けると、後の文が送れず、取り消しもできない。
 const SEND_TIMEOUT_MS = 120_000;
+const READ_TIMEOUT_MS = 5_000;
 
 export function connectionProblem(reason: unknown): ConnectionProblem | undefined {
   if (reason instanceof TypeError) return "unreachable";
@@ -61,6 +63,16 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   const response = await fetch(path, { signal, headers: { accept: "application/json" } });
   if (!response.ok) throw await toApiError(response);
   return (await response.json()) as T;
+}
+
+// 読み続ける一覧の取得。返らない取得を残すと、ブラウザの1ホストあたりの接続の枠を使い切る。
+async function getWithin<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const limit = AbortSignal.timeout(READ_TIMEOUT_MS);
+  try {
+    return await get<T>(path, signal ? AbortSignal.any([signal, limit]) : limit);
+  } catch (reason) {
+    throw limit.aborted ? new Unanswered() : reason;
+  }
 }
 
 async function post(path: string, body: unknown, signal?: AbortSignal): Promise<Response> {
@@ -90,17 +102,17 @@ async function postJson<T>(path: string, body: unknown, signal?: AbortSignal): P
 
 export const api = {
   state: (signal?: AbortSignal) => get<ServerState>("/api/state", signal),
-  bots: async (signal?: AbortSignal) => byRecentUse(await get<BotSummary[]>("/api/bots", signal)),
+  bots: async (signal?: AbortSignal) => byRecentUse(await getWithin<BotSummary[]>("/api/bots", signal)),
   bot: (name: string, signal?: AbortSignal) => get<BotDetail>(`/api/bots/${encodeURIComponent(name)}`, signal),
-  conversations: (signal?: AbortSignal) => get<ConversationSummary[]>("/api/conversations", signal),
+  conversations: (signal?: AbortSignal) => getWithin<ConversationSummary[]>("/api/conversations", signal),
   conversation: (id: string, signal?: AbortSignal) => get<ConversationSummary>(`/api/conversations/${id}`, signal),
 
   sessions: (id: string, signal?: AbortSignal) => get<ConversationSessions>(`/api/conversations/${id}/sessions`, signal),
 
   models: (signal?: AbortSignal) => get<ModelSettings>("/api/models", signal),
-  attention: (signal?: AbortSignal) => get<AttentionState>("/api/attention", signal),
+  attention: (signal?: AbortSignal) => getWithin<AttentionState>("/api/attention", signal),
   ack: (body: AckRequest) => postJson<AttentionState>("/api/attention/ack", body),
-  permits: (signal?: AbortSignal) => get<Permit[]>("/api/permits", signal),
+  permits: (signal?: AbortSignal) => getWithin<Permit[]>("/api/permits", signal),
   decidePermit: (id: string, allow: boolean) => postJson<Permit[]>(`/api/permits/${id}`, { allow } satisfies PermitDecision),
   chooseModel: (choice: ModelChoice) => postJson<ModelSettings>("/api/models", choice),
   botModels: (signal?: AbortSignal) => get<BotModelSettings>("/api/models/bots", signal),

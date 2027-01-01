@@ -26,7 +26,7 @@ export function PermitCard({ permit, onDecide }: { permit: Permit; onDecide: (al
 }
 
 export function PermitNotice() {
-  const permits = useResource(api.permits, PERMITS_MS, true);
+  const permits = useResource(api.permits, PERMITS_MS, { whileHidden: true, oneAtATime: true });
   const [problem, setProblem] = useState<string>();
   const decide = (id: string, allow: boolean) => {
     setProblem(undefined);
