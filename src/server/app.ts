@@ -13,6 +13,7 @@ import { botDefaultsOf, ModelChoices, type BotDefaults } from "./models.ts";
 import { ConversationSearch } from "./search.ts";
 import { ThreadSuggester } from "./suggest.ts";
 import { askTitle } from "./titles.ts";
+import { targetOf } from "./runtimes/target.ts";
 import type { SearchResponse } from "../shared/search.ts";
 import type { SuggestResponse } from "../shared/launcher.ts";
 import { readJson, statusFile } from "./updatefiles.ts";
@@ -75,9 +76,8 @@ export class App {
 
   // 画面でプロバイダーとモデルを選べる bot。入口の CoS は、入力欄の下で選ぶ。
   botDefaults(): BotDefaults[] {
-    return currentPolicy(this.config)
-      .agents.filter((agent) => agent.loadable && !agent.entrance)
-      .map((agent) => botDefaultsOf(this.config, agent.name, agent));
+    const policy = currentPolicy(this.config);
+    return policy.agents.filter((agent) => agent.loadable && !agent.entrance).map((agent) => botDefaultsOf(this.config, agent.name, agent, targetOf(policy, agent.name)));
   }
 
   search(query: string, signal: AbortSignal): Promise<SearchResponse> {

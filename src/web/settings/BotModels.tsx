@@ -27,7 +27,7 @@ export function BotModels() {
       {!data || loaded.error ? <PageState resource={loaded} what="bot のモデル" /> : null}
       {data && (
         <ul className="divide-y border-t">
-          {data.bots.map(({ name, fallback, choice, effortNote }) => (
+          {data.bots.map(({ name, fallback, choice, effortNote, refusals }) => (
             <li key={name} className="flex flex-col gap-1 py-2" data-bot-model={name}>
               <Link href={paths.bot(name)} className="text-sm font-medium underline-offset-4 hover:underline">
                 {name}
@@ -39,9 +39,15 @@ export function BotModels() {
                   fallback={fallback}
                   choice={choice}
                   effortNote={effortNote}
+                  refusals={refusals}
                   onChoose={(next) => void save({ ...data, bots: data.bots.map((bot) => (bot.name === name ? { ...bot, choice: next } : bot)) }, () => api.chooseBotModel(name, next))}
                 />
               </div>
+              {Object.entries(refusals ?? {}).map(([id, reason]) => (
+                <p key={id} data-refused-provider={id} className="text-muted-foreground text-xs">
+                  {data.providers.find((provider) => provider.id === id)?.label ?? id}は使えません。{reason}
+                </p>
+              ))}
             </li>
           ))}
         </ul>

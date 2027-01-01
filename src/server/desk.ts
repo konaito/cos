@@ -1,4 +1,4 @@
-import { createSdkMcpServer, tool, type McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
+import { createSdkMcpServer, tool, type McpSdkServerConfigWithInstance, type SdkMcpToolDefinition } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { BOT_MAKER, ENTRANCE_AGENT } from "../shared/protocol.ts";
 import type { Policy } from "./access.ts";
@@ -6,6 +6,7 @@ import type { AgentFile } from "./agents.ts";
 import { botMakerTools } from "./botmaker.ts";
 import type { Config } from "./config.ts";
 import { callableBots, delegationViolation } from "./delegation.ts";
+import type { DeskTool } from "./runtimes/types.ts";
 
 export type Reply = { ok: boolean; text: string };
 export type NewJob = { bot: string; title: string; prompt: string };
@@ -55,11 +56,36 @@ function leadTools(lead: Lead, catalog: string) {
   ];
 }
 
+// claude のほかのプロバイダーは、サーバーの中の MCP を受け取れないので、道具の定義も覚えておく。
+const offered = new WeakMap<McpSdkServerConfigWithInstance, SdkMcpToolDefinition<any>[]>();
+
+function serving(tools: SdkMcpToolDefinition<any>[]): McpSdkServerConfigWithInstance {
+  const desk = createSdkMcpServer({ name: "cos", alwaysLoad: true, tools });
+  offered.set(desk, tools);
+  return desk;
+}
+
+export function deskToolsOf(desk: McpSdkServerConfigWithInstance): DeskTool[] {
+  return (offered.get(desk) ?? []).map(({ name, description, inputSchema, handler }) => {
+    const shape = z.strictObject(inputSchema);
+    return {
+      name: `mcp__cos__${name}`,
+      description,
+      inputSchema: z.toJSONSchema(shape),
+      accepts: (input) => shape.safeParse(input).success,
+      call: async (input) => {
+        const result = await handler(shape.parse(input) as never, {});
+        return { text: result.content.map((block) => (block.type === "text" ? block.text : "")).join("\n"), isError: result.isError === true };
+      },
+    };
+  });
+}
+
 export function entranceDesk(policy: Policy, lead: Lead): McpSdkServerConfigWithInstance {
-  return createSdkMcpServer({ name: "cos", alwaysLoad: true, tools: leadTools(lead, catalogOf(ENTRANCE_AGENT, policy)) });
+  return serving(leadTools(lead, catalogOf(ENTRANCE_AGENT, policy)));
 }
 
 export function managerDesk(config: Config, bot: string, policy: Policy, lead: Lead): McpSdkServerConfigWithInstance {
   const tools = leadTools(lead, catalogOf(bot, policy));
-  return createSdkMcpServer({ name: "cos", alwaysLoad: true, tools: bot === BOT_MAKER ? [...tools, ...botMakerTools(config)] : tools });
+  return serving(bot === BOT_MAKER ? [...tools, ...botMakerTools(config)] : tools);
 }

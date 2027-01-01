@@ -50,6 +50,9 @@ function isTranscript(path: string): boolean {
 // 画面で選んだ CoS と bot のプロバイダーとモデルの控え。書くのはサーバーだけ。
 export const modelChoiceFile = (home: string) => join(home, "model-choice.json");
 
+// cam のほかのプロバイダーの設定とログインの置き場。書けると、bot が次の起動の hook や道具を変えられる。
+export const providersDir = (home: string) => join(home, "providers");
+
 // 設定画面で書き換える前の版。中身は設定ファイルの写しなので、同じように守る。
 export const settingsBackupDir = (home: string) => join(home, "config-backups");
 
@@ -59,7 +62,7 @@ export const settingsDraftPrefix = (settingsFile: string) => `${realOrSelf(resol
 export function isProtected(path: string, { agentsRoot, home, space, settingsFile }: Places): boolean {
   const inside = (root: string) => isInside(root, path, "/");
   if (realOrSelf(resolve(path)).toLowerCase().startsWith(settingsDraftPrefix(settingsFile).toLowerCase())) return true;
-  if (inside(agentsRoot) || inside(settingsFile) || inside(modelChoiceFile(home)) || inside(settingsBackupDir(home)) || inside(confineScript(home)) || inside(join(home, "conversations")) || isTranscript(path) || inside(runningDir(home)) || inside(join(home, ".claude"))) return true;
+  if (inside(agentsRoot) || inside(settingsFile) || inside(modelChoiceFile(home)) || inside(providersDir(home)) || inside(settingsBackupDir(home)) || inside(confineScript(home)) || inside(join(home, "conversations")) || isTranscript(path) || inside(runningDir(home)) || inside(join(home, ".claude"))) return true;
   if (INSTRUCTION_FILES.some((name) => inside(join(space, name)) || inside(join(home, name)))) return true;
   return inside(join(space, ".claude")) && !MEMORIES.some((name) => inside(join(space, ".claude", name)));
 }

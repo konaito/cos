@@ -90,11 +90,24 @@ export type UpdateState = {
   applied?: { version: string; at: string };
 };
 
-export type ModelOption = { value: string; label: string; efforts: Effort[] };
-// reason は、選べない理由。選べるものでは、一覧を取れないなどの注意。
-export type ProviderInfo = { id: string; label: string; available: boolean; reason?: string; models: ModelOption[] };
+export type ModelOption = { value: string; label: string; efforts: string[] };
+// プロバイダーを使えない理由。resetsAt は、利用上限が解ける時刻（秒）。
+export type ProviderTrouble = { kind: "missing" | "logged_out" | "usage_limit"; message: string; resetsAt?: number };
 // 選ばないときに使うもの。
-export type ModelFallback = { label: string; efforts: Effort[]; effort?: Effort };
+export type ModelFallback = { label: string; efforts: string[]; effort?: string };
+// reason は、選べない理由。選べるものでは、一覧を取れないなどの注意。
+// restricted は、実行する部分はあるが、この相手では使えないこと。fallback が無ければ、全体の fallback を使う。
+export type ProviderInfo = {
+  id: string;
+  label: string;
+  available: boolean;
+  reason?: string;
+  restricted?: true;
+  models: ModelOption[];
+  fallback?: ModelFallback;
+  note?: string;
+  trouble?: ProviderTrouble;
+};
 
 export type ModelSettings = {
   providers: ProviderInfo[];
@@ -107,5 +120,6 @@ export type ModelSettings = {
 export type BotModelSettings = {
   providers: ProviderInfo[];
   // effortNote は、effort を画面で選べない理由。
-  bots: { name: string; fallback: ModelFallback; choice: ModelChoice; effortNote?: string }[];
+  // refusals は、この bot では使えないプロバイダーと、その理由。
+  bots: { name: string; fallback: ModelFallback; choice: ModelChoice; effortNote?: string; refusals?: Record<string, string> }[];
 };

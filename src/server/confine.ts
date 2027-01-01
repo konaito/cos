@@ -4,7 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { approvalsDir } from "./approvals.ts";
 import { looseCommands, programOf } from "./commands.ts";
 import { guardDir } from "./execguard/install.ts";
-import { confineScript, INSTRUCTION_FILES, MEMORIES, modelChoiceFile, settingsBackupDir, settingsDraftPrefix, type Places } from "./guard.ts";
+import { confineScript, INSTRUCTION_FILES, MEMORIES, modelChoiceFile, providersDir, settingsBackupDir, settingsDraftPrefix, type Places } from "./guard.ts";
 import { realOrSelf } from "./paths.ts";
 import { projectsDir } from "./transcript.ts";
 import { updateDir } from "./updatefiles.ts";
@@ -63,7 +63,7 @@ export function confineProfile({ agentsRoot, home, space, settingsFile }: Places
   const real = (path: string) => realOrSelf(resolve(path));
   const [root, base, work, records] = [agentsRoot, home, space, projectsDir()].map(real) as [string, string, string, string];
   const closed = [
-    real(settingsFile), real(settingsBackupDir(home)), real(modelChoiceFile(home)), join(base, "confine.sh"), join(base, "conversations"), real(runningDir(home)), real(approvalsDir(home)), real(updateDir(home)), join(base, ".claude"),
+    real(settingsFile), real(settingsBackupDir(home)), real(modelChoiceFile(home)), real(providersDir(home)), join(base, "confine.sh"), join(base, "conversations"), real(runningDir(home)), real(approvalsDir(home)), real(updateDir(home)), join(base, ".claude"),
     ...[base, work].flatMap((dir) => INSTRUCTION_FILES.flatMap((name) => [join(dir, name), real(join(dir, name))])),
     ...[base, work].map((dir) => join(dir, ".git")),
   ].map((path) => under(path));

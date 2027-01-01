@@ -2,6 +2,7 @@ import { Approvals, approvalsDir } from "./approvals.ts";
 import { AwakeClock } from "./awake.ts";
 import { BotRuns } from "./botruns.ts";
 import type { ClaimBoard } from "./claims.ts";
+import type { ProviderTrouble } from "../shared/protocol.ts";
 import type { Config } from "./config.ts";
 import { Gate } from "./gate.ts";
 import type { Members } from "./members.ts";
@@ -19,6 +20,8 @@ export type Floor = {
   processes: ClaudeProcesses;
   // アカウントごとの、いま動いている数。
   load: Map<string, number>;
+  // cam のほかのプロバイダーが、直近の実行で使えなかった理由。
+  troubles: Map<string, ProviderTrouble>;
   // 更新のための後回し。
   gate: Gate;
   // 持ち主の1回の許可を待つ操作。
@@ -41,6 +44,7 @@ export function floorOf(config: Config): Floor {
     approvals: new Approvals(approvalsDir(config.home)),
     processes: new ClaudeProcesses(config.home),
     load: new Map(),
+    troubles: new Map(),
     gate: new Gate(config.home),
     permits: new Permits(),
     members: new Set(),

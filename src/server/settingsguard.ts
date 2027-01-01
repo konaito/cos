@@ -7,7 +7,7 @@ import type { Config } from "./config.ts";
 import { denyFinal, writeTarget } from "./hooks.ts";
 import { isKept, mentionsPath } from "./paths.ts";
 import { guardDir } from "./execguard/install.ts";
-import { confineScript, modelChoiceFile } from "./guard.ts";
+import { confineScript, modelChoiceFile, providersDir } from "./guard.ts";
 
 // 動いている CoS の権限の設定を、bot が書き換えないようにする。柵の無い bot にも掛ける。
 // 「使っている」のは、設定ファイルの権限の項目、利用者と作業場所の settings の hook と permissions、その hook が指すファイル、
@@ -65,6 +65,7 @@ export function keptPlaces(config: Config, userDir = process.env.CLAUDE_CONFIG_D
       join(config.space, ".claude", "agents"),
       confineScript(config.home),
       modelChoiceFile(config.home),
+      providersDir(config.home),
       guardDir(config.home),
       ...(config.bashGuard ? [config.bashGuard] : []),
       ...settings.flatMap((file) => hookFiles(readJson(file), config.space)),
