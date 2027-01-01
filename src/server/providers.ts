@@ -4,7 +4,7 @@ import { agy } from "./runtimes/agy.ts";
 import { codex } from "./runtimes/codex.ts";
 import type { Runtimes, Target } from "./runtimes/types.ts";
 
-export type Provider = { id: string; label: string };
+export type Provider = { id: string; label: string; blocked?: string };
 
 export const DEFAULT_PROVIDER = "cam";
 
@@ -13,7 +13,7 @@ const NOT_YET = "この版の CoS には、実行する部分がまだありま�
 export const PROVIDERS: readonly Provider[] = [
   { id: DEFAULT_PROVIDER, label: "cam（Claude Code）" },
   { id: "codex", label: "Codex" },
-  { id: "agy", label: "agy" },
+  { id: "agy", label: "agy", blocked: "許可をサーバーに聞かずに動く道具があり、CoS の止めと柵を通らずにコマンドを実行できるためです（docs/providers/agy.md の「先に確かめること」の1）" },
   { id: "grok", label: "grok" },
 ];
 
@@ -24,7 +24,7 @@ export const builtinRuntimes = (): Runtimes => ({ codex, agy });
 export function reasonAgainst(id: string, runtimes: Runtimes, target?: Target): string | undefined {
   if (id === DEFAULT_PROVIDER) return undefined;
   const runtime = runtimes[id];
-  if (!runtime) return NOT_YET;
+  if (!runtime) return PROVIDERS.find((provider) => provider.id === id)?.blocked ?? NOT_YET;
   return target === undefined ? undefined : runtime.refuses(target);
 }
 
