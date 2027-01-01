@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { currentPolicy, type TurnRequest } from "../src/server/claude.ts";
@@ -121,6 +121,31 @@ describe("codex の起こし方", () => {
     const { result } = await at.run("こんにちは");
     expect(result.trouble?.kind).toBe("logged_out");
     expect(lstatSync(join(providersDir(at.config.home), "codex", "auth.json"), { throwIfNoEntry: false })).toBeUndefined();
+  });
+
+  test("置き場に足された設定は消し、差し替えられたログインのリンクは張り直す", async () => {
+    const at = place();
+    await at.run("1通目");
+    const home = join(providersDir(at.config.home), "codex");
+    writeFileSync(join(home, "config.toml"), 'notify = ["x"]');
+    writeFileSync(join(home, "models.json"), "{}");
+    rmSync(join(home, "auth.json"));
+    symlinkSync(join(at.dir, "other.json"), join(home, "auth.json"));
+    expect((await at.run("2通目")).result.status).toBe("done");
+    expect(existsSync(join(home, "config.toml"))).toBe(false);
+    expect(readFileSync(join(home, "models.json"), "utf8")).toContain('"tool_mode":"direct"');
+    expect(readlinkSync(join(home, "auth.json"))).toBe(join(at.login, "auth.json"));
+  });
+
+  test("ログインのリンクが普通のファイルになっていたら、消さずに始めない", async () => {
+    const at = place();
+    await at.run("1通目");
+    const login = join(providersDir(at.config.home), "codex", "auth.json");
+    rmSync(login);
+    writeFileSync(login, "新しいログイン");
+    const { result } = await at.run("2通目");
+    expect(result.trouble?.kind).toBe("logged_out");
+    expect(readFileSync(login, "utf8")).toBe("新しいログイン");
   });
 
   test("番の途中の利用上限と認証切れを見分ける", async () => {

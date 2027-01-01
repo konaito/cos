@@ -1,6 +1,6 @@
 // codex の実行。codex app-server を1番ごとに起こす。確かめたことは docs/providers/codex.md にある。
 import type { SpawnedProcess } from "@anthropic-ai/claude-agent-sdk";
-import { accessSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { accessSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import type { ModelOption, ProviderTrouble } from "../../shared/protocol.ts";
@@ -53,7 +53,7 @@ async function output(command: string[], env: Record<string, string>, cwd: strin
 }
 
 // PATH には版の違う codex が並ぶことがあるので、順に版を聞く。
-async function findCodex(path: string): Promise<string> {
+async function findCodex(path: string, env: Record<string, string>, cwd: string): Promise<string> {
   const seen: string[] = [];
   for (const dir of path.split(delimiter).filter(Boolean)) {
     const candidate = join(dir, "codex");
@@ -63,7 +63,7 @@ async function findCodex(path: string): Promise<string> {
     } catch {
       continue;
     }
-    const version = /(\d+\.\d+\.\d+\S*)/.exec((await output([candidate, "--version"], providerEnv(process.env), "/")) ?? "")?.[1];
+    const version = /(\d+\.\d+\.\d+\S*)/.exec((await output([candidate, "--version"], env, cwd)) ?? "")?.[1];
     if (version === CODEX_VERSION) return candidate;
     seen.push(version ?? "版が分からない物");
   }
@@ -85,28 +85,42 @@ function trimmed(catalog: string): string {
   return JSON.stringify({ ...parsed, models });
 }
 
-// 利用者の config.toml、MCP、記憶を読ませない置き場。bot は書けない（providers の置き場）。
+// 置き場はコマンドの文で名前を挙げた書き込みしか止まらないので、codex が起動で読む物は毎回消す。
+const LOADED_AT_START = ["config.toml", "hooks.json", "AGENTS.md", "AGENTS.override.md", join("user", ".agents"), join("user", ".codex"), join("cwd", ".codex")];
+
+// codex はリンクの先を書き直すので、ログインの更新は利用者の側に残る。
+function linkLogin(login: string, source: string): void {
+  const found = lstatSync(login, { throwIfNoEntry: false });
+  // 普通のファイルは、更新されたログインかもしれないので、消さない。
+  if (found && !found.isSymbolicLink()) throw new TroubleError({ kind: "logged_out", message: `${login} がリンクではなくなっているので、始めません。このファイルを消してから送り直してください` });
+  if (found && readlinkSync(login) === source) return;
+  if (found) rmSync(login, { force: true });
+  if (existsSync(source)) symlinkSync(source, login);
+}
+
+// 置き場のファイルは書き換えられても使わないように、一覧はサーバーが覚える。
+const catalogs = new Map<string, { at: number; text: string }>();
+
+// 利用者の config.toml、MCP、記憶を読ませない置き場。
 async function prepare(config: Config, { loginHome, path }: Required<CodexOptions>): Promise<Place> {
-  const search = path();
-  const binary = await findCodex(search ?? "");
   const home = providerHome(config, "codex");
   const cwd = join(home, "cwd");
   mkdirSync(cwd, { recursive: true });
   mkdirSync(codexEnv(home).HOME, { recursive: true });
-
-  const login = join(home, "auth.json");
-  const source = join(loginHome(), "auth.json");
-  // codex はリンクの先を書き直すので、ログインの更新は利用者の側に残る。
-  if (!lstatSync(login, { throwIfNoEntry: false }) && existsSync(source)) symlinkSync(source, login);
+  for (const name of LOADED_AT_START) rmSync(join(home, name), { recursive: true, force: true });
+  const env = { ...providerEnv(process.env), ...codexEnv(home) };
+  const binary = await findCodex(path() ?? "", env, cwd);
+  linkLogin(join(home, "auth.json"), join(loginHome(), "auth.json"));
 
   replace(join(home, "hook.js"), HOOK);
-  const catalog = join(home, "models.json");
-  const age = Date.now() - (statSync(catalog, { throwIfNoEntry: false })?.mtimeMs ?? 0);
-  if (age > CATALOG_MS) {
-    const listed = await output([binary, "debug", "models"], { ...providerEnv(process.env), ...codexEnv(home) }, cwd);
+  let catalog = catalogs.get(home);
+  if (!catalog || Date.now() - catalog.at > CATALOG_MS) {
+    const listed = await output([binary, "debug", "models"], env, cwd);
     if (listed === undefined) throw new Error("codex のモデルの一覧を取れません");
-    replace(catalog, trimmed(listed));
+    catalog = { at: Date.now(), text: trimmed(listed) };
+    catalogs.set(home, catalog);
   }
+  replace(join(home, "models.json"), catalog.text);
   return { binary, home, cwd };
 }
 
@@ -360,7 +374,7 @@ export function codexRuntime({ loginHome = () => process.env.CODEX_HOME || join(
   const places = { loginHome, path };
   return {
     refuses: (target) => (target === "research" ? "調べものの役が使う Web の道具を、codex では渡していません" : undefined),
-    note: `codex ${CODEX_VERSION} だけで動きます。使える道具は、シェル、ファイルの読み書き、CoS の道具です。Web の検索とスキル、定義の model と effort は使いません`,
+    note: `codex ${CODEX_VERSION} だけで動きます。使える道具は、シェル、ファイルの読み書き、CoS の道具です。Web の検索とスキル、定義の model と effort は使いません。利用者の codex のログインのファイルは、claude の bot と同じく、bot のコマンドから読み書きできます`,
     async list(config) {
       const place = await prepare(config, places);
       const server = await launch(config, place, { bot: "codex" });
