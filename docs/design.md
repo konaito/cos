@@ -1043,7 +1043,7 @@ CLIは、次の形で動く必要があります。
 
 ### 対象のリポジトリの検証の台本
 
-`implementer`と`verifier`は、worktreeの`.claude/skills/verify-<app>/SKILL.md`を探して読み、変更に関係する台本だけを流します。`all`のような全部を流す指定は、`verifier`が1つのPRにつき1回まで使います。`implementer`は`all`を使わない決まりで、柵を掛けたときは`devguard.ts`が止めます。`verifier`の回数は、サーバーでは数えていません。`dev-manager`が、前の検証で全部を流したかを次の`verifier`に伝えます。台本が無いリポジトリでは、無いと報告に書きます。台本を作ることと直すことはしません。
+`implementer`と`verifier`は、worktreeの`.claude/skills/verify-<app>/SKILL.md`を探して読み、変更に関係する台本だけを流します。定義の「小さい変更」に当たるときは、アプリの画面の表示が変わらなければ台本を流しません。表示が変わるときは、当たる機能を台本で1回流すか、1回の実行で実物を見ます。`all`のような全部を流す指定は、`verifier`が1つのPRにつき1回まで使います。`implementer`は`all`を使わない決まりで、柵を掛けたときは`devguard.ts`が止めます。`verifier`の回数は、サーバーでは数えていません。`dev-manager`が、前の検証で全部を流したかを次の`verifier`に伝えます。台本が無いリポジトリでは、無いと報告に書きます。台本を作ることと直すことはしません。
 
 スキルとしては読み込ませず、定義の指示でファイルを読ませています。セッションのcwdは`~/.cos/space`で、対象のリポジトリとworktreeは1通の途中で決まるので、起動のときに渡す`settingSources`と`additionalDirectories`では指せないからです。
 
