@@ -4,6 +4,7 @@ import { byPriority, damagedItem, failedItem, prItem, reviewItem, unreadableItem
 import { readLog, startedJobs, type FromLog } from "./attention-log.ts";
 import { AttentionStore } from "./attention-store.ts";
 import { keepLatest, WorktreeScan, WorktreeTrail, type Sighting } from "./attention-trail.ts";
+import { work } from "./stalls.ts";
 
 export type AttentionSource = {
   conversations: () => { id: string; title: string; running: boolean; replying: boolean; lastStatus?: string; updatedAt?: string }[];
@@ -39,6 +40,10 @@ export class Attention {
 
   // 返すのは、いま分かっていること。git と gh の確かめは裏で進め、次の呼び出しに反映する。
   state(): AttentionState {
+    return work("attention", () => this.#compute());
+  }
+
+  #compute(): AttentionState {
     const { acks, tracked } = this.#store.saved;
     const running = { bots: 0, replies: 0, waiting: this.source.waiting() };
     const items: AttentionItem[] = [];
