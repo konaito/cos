@@ -224,7 +224,7 @@ describe("bot の始まりと終わりの失敗", () => {
         if (what === "担当の解除") request.claims!.botEnded = diskFull;
         return { text: "調べた" };
       }
-      if (request.bot === "dev-manager") return void (await call(toolsOf(request), "start_bot", { bot, title: "検証", prompt: "検証" }));
+      if (request.bot === "dev-manager") return void (textsOf(request).includes("調べる") && (await call(toolsOf(request), "start_bot", { bot, title: "検証", prompt: "検証" })));
       if (textsOf(request).includes("頼む")) await call(toolsOf(request), "start_bot", { bot: first, title: "調べる", prompt: "調べる" });
     });
     if (what === "後片付け（記憶と worktree）") floorOf(config).runs.end = async () => diskFull();
@@ -232,7 +232,9 @@ describe("bot の始まりと終わりの失敗", () => {
     const { id } = manager.create();
     manager.send(id, "頼む");
     await manager.settled(id);
-    const finished = of(manager.log(id).read(), "job_finished").find((job) => job.botId === bot);
+    const runs = of(manager.log(id).read(), "job_finished").filter((job) => job.botId === bot);
+    expect(runs).toHaveLength(1);
+    const [finished] = runs;
     expect(finished).toMatchObject({ status: "done" });
     expect(finished!.reply).toContain(words);
     expect(finished!.reply).toContain("disk full");

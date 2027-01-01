@@ -42,7 +42,7 @@ const policy = currentPolicy({ ...config, agentsDir: join(ROOT, ".claude", "agen
 
 function session(bot = "implementer", { started = true } = {}) {
   const options = sessionOptions(config, "/bin/false", { bot, id: "b-1", policy });
-  const env = { ...options.env, HOME: top, GIT_CONFIG_NOSYSTEM: "1" } as Record<string, string>;
+  const env = { ...options.env, HOME: top, ZDOTDIR: top, GIT_CONFIG_NOSYSTEM: "1" } as Record<string, string>;
   const shell = (command: string) => {
     const run = Bun.spawnSync(env.CLAUDE_CODE_SHELL_PREFIX ? [env.CLAUDE_CODE_SHELL_PREFIX, command] : ["/bin/zsh", "-c", command], { cwd: space, env, stdout: "pipe", stderr: "pipe" });
     return run.stdout.toString() + run.stderr.toString();
