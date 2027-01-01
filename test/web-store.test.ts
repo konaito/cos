@@ -268,6 +268,28 @@ describe("会話の流れ", () => {
   };
   const alive = () => FakeSource.all.filter((source) => source.readyState !== FakeSource.CLOSED);
 
+  function onPage(body: (page: EventTarget & { visibilityState: string }, network: EventTarget) => void | Promise<void>) {
+    return async () => {
+      const page = Object.assign(new EventTarget(), { visibilityState: "visible" });
+      const network = new EventTarget();
+      const kept = { document: globalThis.document, add: globalThis.addEventListener, remove: globalThis.removeEventListener };
+      Object.assign(globalThis, {
+        document: page,
+        addEventListener: network.addEventListener.bind(network),
+        removeEventListener: network.removeEventListener.bind(network),
+      });
+      try {
+        await body(page, network);
+      } finally {
+        Object.assign(globalThis, { document: kept.document, addEventListener: kept.add, removeEventListener: kept.remove });
+      }
+    };
+  }
+  const comeBack = (page: EventTarget, network: EventTarget) => {
+    page.dispatchEvent(new Event("visibilitychange"));
+    network.dispatchEvent(new Event("online"));
+  };
+
   test("知らせが2回届かなければ、今の接続を残したまま別の接続を足し、答えた方へ表示を変えずに移る", () => {
     const { store, source } = beating();
     const seen = new Set<string>();
@@ -307,24 +329,114 @@ describe("会話の流れ", () => {
     store.stop();
   });
 
-  test("どれも答えなければ、7.5秒で切れたとみなし、接続は3本までで入れ替える", () => {
+  test("どれも答えなければ、7.5秒で切れたとみなし、接続は2本までで入れ替える", () => {
     const { store, source } = beating();
     jest.advanceTimersByTime(7400);
     expect(store.getSnapshot().connection).toBe("open");
     expect(source.readyState).not.toBe(FakeSource.CLOSED);
-    expect(alive().length).toBeLessThanOrEqual(4);
+    expect(alive()).toHaveLength(2);
     jest.advanceTimersByTime(100);
     expect(source.readyState).toBe(FakeSource.CLOSED);
-    expect(alive()).toHaveLength(3);
     expect(draftOf(store)).toBe("");
     jest.advanceTimersByTime(5000);
     expect(store.getSnapshot().connection).toBe("lost");
+    expect(alive()).toHaveLength(2);
     const made = FakeSource.all.length;
     jest.advanceTimersByTime(600_000);
-    expect(FakeSource.all.length - made).toBeLessThan(20);
-    expect(alive()).toHaveLength(3);
+    expect(FakeSource.all.length - made).toBeLessThan(100);
+    expect(alive()).toHaveLength(2);
     store.stop();
     expect(alive()).toEqual([]);
+  });
+
+  const watchAlive = (ms: number) => {
+    let most = 0;
+    for (let waited = 0; waited < ms; waited += 100) {
+      jest.advanceTimersByTime(100);
+      most = Math.max(most, alive().length);
+    }
+    return most;
+  };
+
+  test(
+    "長く黙っても、新しい接続を3秒より空けず、戻った後は先に答えた接続へ移る",
+    onPage(() => {
+      const { store } = beating();
+      jest.advanceTimersByTime(40_000);
+      const made = FakeSource.all.length;
+      jest.advanceTimersByTime(3000);
+      expect(FakeSource.all.length).toBeGreaterThan(made);
+      const answered = alive().at(-1)!;
+      answer(answered);
+      jest.advanceTimersByTime(50);
+      expect(alive()).toEqual([answered]);
+      store.stop();
+    }),
+  );
+
+  test(
+    "返事の遅い経路のために、切れた後の接続の1本は8秒待つ",
+    onPage(() => {
+      const { store } = beating();
+      jest.advanceTimersByTime(11_000);
+      const [slow] = alive();
+      jest.advanceTimersByTime(5000);
+      expect(slow!.readyState).not.toBe(FakeSource.CLOSED);
+      answer(slow!);
+      jest.advanceTimersByTime(50);
+      expect(alive()).toEqual([slow!]);
+      store.stop();
+    }),
+  );
+
+  test.each([2, 3])(
+    "隠れたタブが%i個黙っても、接続はタブの数を超えない",
+    (tabs) =>
+      onPage((page) => {
+        page.visibilityState = "hidden";
+        const stores = Array.from({ length: tabs }, () => new ConversationStore("c-1"));
+        for (const store of stores) store.start();
+        for (const source of FakeSource.all) {
+          source.open();
+          source.tell("beat", 1000);
+          source.tell("replay");
+          source.tell("ready");
+        }
+        expect(watchAlive(70_000)).toBe(tabs);
+        const made = FakeSource.all.length;
+        jest.advanceTimersByTime(16_000);
+        expect(FakeSource.all.length).toBeGreaterThan(made);
+        for (const store of stores) store.stop();
+      })(),
+  );
+
+  test(
+    "隠れたタブは、返事の無い接続を8秒より長く握らず、見えたらすぐ足す",
+    onPage((page, network) => {
+      page.visibilityState = "hidden";
+      const { store } = beating();
+      jest.advanceTimersByTime(60_000);
+      for (let waited = 0; waited < 40_000 && alive().length === 0; waited += 100) jest.advanceTimersByTime(100);
+      const [held] = alive();
+      jest.advanceTimersByTime(8000);
+      expect(held!.readyState).toBe(FakeSource.CLOSED);
+      page.visibilityState = "visible";
+      const made = FakeSource.all.length;
+      comeBack(page, network);
+      expect(FakeSource.all).toHaveLength(made + 1);
+      store.stop();
+    }),
+  );
+
+  test("移った直後に何も届かなければ、切れたとみなして確かめ直す", () => {
+    const { store } = beating();
+    jest.advanceTimersByTime(2000);
+    const moved = FakeSource.all.at(-1)!;
+    moved.open();
+    jest.advanceTimersByTime(7500);
+    expect(moved.readyState).toBe(FakeSource.CLOSED);
+    expect(alive().length).toBeGreaterThan(0);
+    store.stop();
   });
 
   test("移った先に書きかけが無ければ、過去の分が届き終わった時に消す", () => {
@@ -335,28 +447,6 @@ describe("会話の流れ", () => {
     expect(draftOf(store)).toBe("");
     store.stop();
   });
-
-  function onPage(body: (page: EventTarget & { visibilityState: string }, network: EventTarget) => void | Promise<void>) {
-    return async () => {
-      const page = Object.assign(new EventTarget(), { visibilityState: "visible" });
-      const network = new EventTarget();
-      const kept = { document: globalThis.document, add: globalThis.addEventListener, remove: globalThis.removeEventListener };
-      Object.assign(globalThis, {
-        document: page,
-        addEventListener: network.addEventListener.bind(network),
-        removeEventListener: network.removeEventListener.bind(network),
-      });
-      try {
-        await body(page, network);
-      } finally {
-        Object.assign(globalThis, { document: kept.document, addEventListener: kept.add, removeEventListener: kept.remove });
-      }
-    };
-  }
-  const comeBack = (page: EventTarget, network: EventTarget) => {
-    page.dispatchEvent(new Event("visibilitychange"));
-    network.dispatchEvent(new Event("online"));
-  };
 
   test(
     "返事待ちが伸びている間に画面と回線が戻ったら、待たずに1本足し、続けて戻っても足さない",

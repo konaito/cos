@@ -38,11 +38,14 @@ const SILENT_BEATS = 2.5;
 const SILENT_MIN_MS = 7500;
 // この回数ぶんの知らせが届かなければ、今の接続を残したまま、別の接続で確かめる。
 const DOUBT_BEATS = 2;
-// ブラウザは、黙った後の要求を、一緒に黙った待機中の接続に乗せることがある。返事を待ち切らずに、次の接続を足す。
-const PROBE_STAGGER_MS = 300;
-// HTTP/1.1 で同じ宛先に張れるのは6本までなので、送信などの分を残す。
-const PROBES = 3;
-const PROBE_PATIENCE_MS = 1000;
+// HTTP/1.1 で同じ宛先に張れる6本は全部のタブで分け合うので、足す接続は見えているタブだけが持つ。
+// ブラウザは、黙った後の要求を、一緒に黙った待機中の接続に乗せることがある。最初の試みは返事を待ち切らずに捨てて張り直す。
+const PROBE_LIFETIMES_MS = [300, 1000, 2000, 3000];
+const PROBE_LONG_LIFETIME_MS = 15_000;
+const PROBE_QUICK_TRIES = 40;
+// 隠れたタブは、切れたとみなした後だけ、握る時間と同じだけ間を空けて1本ずつ試す。
+const HIDDEN_PROBE_MS = 2000;
+const HIDDEN_PROBE_MAX_MS = 8000;
 // 画面や回線が戻ったときは、知らせを1回逃していれば確かめる。続けて戻っても、この間隔より詰めて足さない。
 const STALE_BEATS = 1.5;
 const RETURN_GAP_MS = 1000;
@@ -80,10 +83,14 @@ export class ConversationStore {
   private silenceTimer?: ReturnType<typeof setTimeout>;
   private doubtTimer?: ReturnType<typeof setTimeout>;
   // いまの接続とは別に、返事を待っている接続。最初に返事をした物へ移る。
-  private probes: EventSource[] = [];
+  // quick は短く見切って張り直し、patient は返事の遅い経路のために長く待つ。
+  private quick?: EventSource;
+  private patient?: EventSource;
+  private patientAt = 0;
+  private patientMs = NO_ANSWER_MS;
   private probed = 0;
   private probeTimer?: ReturnType<typeof setTimeout>;
-  private attemptAt = 0;
+  private returnedAt = 0;
   // 移る前の接続で受けた書きかけが残っている。移った先が全文を送るまで消さず、画面をちらつかせない。
   private draftsStale = false;
 
@@ -115,7 +122,6 @@ export class ConversationStore {
 
   private connect(): EventSource {
     const source = new EventSource(api.eventsUrl(this.id, this.cursor));
-    this.attemptAt = Date.now();
     // 捨てた接続と、まだ移っていない接続の知らせは使わない。
     const current =
       <E>(handle: (event: E) => void) =>
@@ -123,7 +129,7 @@ export class ConversationStore {
         if (source === this.source) handle(event);
       };
     source.onopen = () => {
-      if (this.probes.includes(source)) this.adopt(source);
+      if (this.isProbe(source)) this.adopt(source);
       if (source === this.source) this.handleOpen();
     };
     source.addEventListener(REPLAY_STARTED, current(() => this.expectReplayEnd()));
@@ -147,8 +153,17 @@ export class ConversationStore {
     if (source.readyState === EventSource.CLOSED) this.recover(this.generation);
   }
 
+  private isProbe(source: EventSource): boolean {
+    return source === this.quick || source === this.patient;
+  }
+
+  private forgetProbe(source: EventSource): void {
+    if (source === this.quick) this.quick = undefined;
+    if (source === this.patient) this.patient = undefined;
+  }
+
   private adopt(source: EventSource): void {
-    this.probes = this.probes.filter((probe) => probe !== source);
+    this.forgetProbe(source);
     this.stopProbing();
     this.unwatchSilence();
     clearTimeout(this.reconnectTimer);
@@ -157,34 +172,68 @@ export class ConversationStore {
     this.source = source;
     this.beatMs = 0;
     this.draftsStale = true;
+    // 開いた直後に黙ると知らせの間隔が分からないままになるので、最初の知らせまでもここで見張る。
+    this.silenceTimer = setTimeout(() => this.drop(), SILENT_MIN_MS);
   }
 
   private probeRefused(source: EventSource): void {
-    if (!this.probes.includes(source)) return;
+    if (!this.isProbe(source)) return;
     source.close();
-    this.probes = this.probes.filter((probe) => probe !== source);
+    this.forgetProbe(source);
     if (!this.source) this.recover(this.generation);
   }
 
   private startProbing(): void {
     if (this.probeTimer !== undefined) return;
     this.probed = 0;
+    this.patientMs = NO_ANSWER_MS;
     this.probe();
   }
 
+  private get hidden(): boolean {
+    return typeof document !== "undefined" && document.visibilityState === "hidden";
+  }
+
   private probe(): void {
-    if (this.probes.length >= PROBES) this.probes.shift()!.close();
-    this.probes.push(this.connect());
-    const extra = ++this.probed - PROBES;
-    const wait = extra < 0 ? PROBE_STAGGER_MS : Math.min(PROBE_PATIENCE_MS * 2 ** extra, NO_ANSWER_MAX_MS);
+    const held = this.quick;
+    held?.close();
+    this.quick = undefined;
+    if (this.hidden) {
+      this.patient?.close();
+      this.patient = undefined;
+      if (this.source) {
+        this.probeTimer = undefined;
+        return;
+      }
+      if (!held) this.quick = this.connect();
+      const wait = Math.min(HIDDEN_PROBE_MS * 2 ** Math.floor(this.probed++ / 2), HIDDEN_PROBE_MAX_MS);
+      this.probeTimer = setTimeout(() => this.probe(), wait);
+      return;
+    }
+    if (!this.source && this.probed > 0) this.renewPatient();
+    this.quick = this.connect();
+    const wait = this.probed < PROBE_QUICK_TRIES ? PROBE_LIFETIMES_MS[Math.min(this.probed, PROBE_LIFETIMES_MS.length - 1)]! : PROBE_LONG_LIFETIME_MS;
+    this.probed++;
     this.probeTimer = setTimeout(() => this.probe(), wait);
+  }
+
+  private renewPatient(): void {
+    if (this.patient) {
+      if (Date.now() - this.patientAt < this.patientMs) return;
+      this.patient.close();
+      this.patientMs = Math.min(this.patientMs * 2, NO_ANSWER_MAX_MS);
+    }
+    this.patient = this.connect();
+    this.patientAt = Date.now();
   }
 
   private stopProbing(): void {
     clearTimeout(this.probeTimer);
     this.probeTimer = undefined;
-    for (const probe of this.probes) probe.close();
-    this.probes = [];
+    this.quick?.close();
+    this.patient?.close();
+    this.quick = undefined;
+    this.patient = undefined;
   }
 
   private handleOpen(): void {
@@ -235,7 +284,9 @@ export class ConversationStore {
 
   private watchSilence(): void {
     this.unwatchSilence();
-    this.doubtTimer = setTimeout(() => this.startProbing(), this.beatMs * DOUBT_BEATS);
+    this.doubtTimer = setTimeout(() => {
+      if (!this.hidden) this.startProbing();
+    }, this.beatMs * DOUBT_BEATS);
     this.silenceTimer = setTimeout(() => this.drop(), Math.max(SILENT_MIN_MS, this.beatMs * SILENT_BEATS));
   }
 
@@ -265,9 +316,9 @@ export class ConversationStore {
   private comeBack(): void {
     const fresh = this.beatMs === 0 || Date.now() - this.heardAt <= this.beatMs * STALE_BEATS;
     if (this.missing || (this.source?.readyState === 1 && fresh)) return;
-    if (Date.now() - this.attemptAt < RETURN_GAP_MS) return;
-    clearTimeout(this.probeTimer);
-    this.probeTimer = undefined;
+    if (Date.now() - this.returnedAt < RETURN_GAP_MS) return;
+    this.returnedAt = Date.now();
+    this.stopProbing();
     this.startProbing();
   }
 
