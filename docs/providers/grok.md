@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 入口のCoS | **いまは選べない** | 残る組み込みの道具を全部断れる根拠が足りない |
 | 道具を一覧で絞るbot（researcher、`fenced`で役が`read`、`manage`、役なし） | **いまは選べない** | 入口と同じく、一覧に無い道具を全部断る形（`toolViolation`） |
-| ほかのbot（柵を掛けないbot、`fenced`の`write`、`implement`、`verify`） | 条件つきで選べる | 3つの止めと4つの柵は、当たる呼び出しだけを断る形で掛けられる。下の「作る物」と「先に確かめること」が前提 |
+| ほかのbot（柵を掛けないbot、`fenced`の`write`、`implement`、`verify`） | 条件つきで選べる | 3つの止めと4つの柵は、hookで当たる呼び出しを断る形で掛けられる見込み。CoSの判定は移しておらず、「実行の直前の確認役」はいまの形では止まらない。下の「作る物」と「先に確かめること」が前提 |
 
 実際のモデルでは1回も動かしていません。手元のgrokが未ログインだったためです。
 
@@ -20,7 +20,7 @@
 | --- | --- |
 | 偽のモデルで一覧に出た25個の道具を、全部を断るhookで止める | 確認。25個ともhookを通り、止まった（`-p`） |
 | `cos.md`を渡して道具を4つに絞る | 確認。`run_terminal_command`、`read_file`、`search_tool`、`use_tool`になった |
-| `cos.md`を`grok-4.6`（responses）と`mock-model-b`に渡す | 確認。どちらも4つで、`web_search`と`x_search`は出なかった |
+| `cos.md`を、偽のサーバーへ向けた`grok-4.6`という名前のモデル（responses）と`mock-model-b`に渡す | 確認。どちらも4つで、`web_search`と`x_search`は出なかった |
 | 道具の一覧はモデル、接続の形、定義、設定で変わる | 確認。下の「道具の一覧」 |
 | 実際のモデルで出る道具の一覧 | 未確認。ログインが要る |
 | xAIの側で動く道具（`web_search`、`x_search`）をhookで断る | 未確認。関数の呼び出しではなく`{"type":"web_search"}`の形で送られる |
@@ -28,19 +28,20 @@
 
 断る形が全部そろう根拠が無いため、選べないとします。「先に確かめること」の1から3が通れば、見直せます。道具を一覧で絞るbotも同じです。
 
-ほかのbotを条件つきにするのは、残った道具を通してよいためです。ただし1から3の未確認は、柵の抜けとしてこれらのbotにも当たります。
+ほかのbotを条件つきにするのは、下の「道具の変換」の表でCoSの道具に当たるものを通してよいためです。表に無い道具は断ります。1から3の未確認は、柵の抜けとしてこれらのbotにも当たります。
 
 ### botで作る物
 
 1. 柵を掛けるhookを`failClosed`で付け、matcherを書かずに全部の道具に掛ける
-2. 背後で動く道具（`monitor`、`scheduler_*`、`workflow`、`spawn_subagent`）と、xAIの側で動く道具を外す。ACPでは定義の`tools`で絞る
+2. 「道具の変換」の表で「外す」とした道具を外す。ACPでは定義の`tools`で絞る。外し損ねても、hookが表に無い道具と合わせて断る
 3. 利用者の`~/.grok`と分けた`GROK_HOME`で動かし、botがそこを書き換えられないようにする
 4. `git`と`gh`の「実行の直前の確認役」を、PATHの差し込み以外の方法で掛け直す
 5. 番の始まりに、hookが読み込まれたことを確かめる
+6. 柵を掛けるbotには、利用者のClaude Codeなどの指示、hook、MCP、スキル、pluginを読ませない。いまのCoSの`settingSources: ["project"]`と`strictMcpConfig`に当たる指定で、中身は「利用者の設定を読ませない指定」
 
 ### 先に確かめること
 
-botの「条件つき」は、次の未確認を含みます。通らない項目があれば、botも選べないに下げます。最初に持ち主がログインします。1、2、4から7はログインの後でないと確かめられません。
+botの「条件つき」は、次の未確認を含みます。通らない項目があれば、botも選べないに下げます。最初に持ち主がログインします。1、2、4から7、23と、20のうち管理者が配るMCPは、ログインの後でないと確かめられません。
 
 1. 実際のモデルの道具の一覧と、ACPの番でその全部がhookを通ること
 2. 実際のモデルで`web_search`と`x_search`が外れること。xAIの側で動く形をhookで断れるか
@@ -51,7 +52,7 @@ botの「条件つき」は、次の未確認を含みます。通らない項�
 7. 利用上限の出力の見分け方。自分から当てにいかず、当たったときに記録する
 8. 「実行の直前の確認役」の掛け直し（hookの`updatedInput`でPATHを足す形が候補）
 9. 番の始まりに、hookの読み込みを確かめる方法
-10. 「Bashの包み」を`updatedInput`で掛けること。`monitor`の`command`も含む
+10. 「Bashの包み」を`updatedInput`で掛けること
 11. 定義が読まれて道具が絞られたことを、番の始まりに確かめる方法。無い名前と`[run_terminal_command, read_file]`の書き方は、絞られずに動く
 12. `session/load`か`resume`で続けられること
 13. `implement`の役に足りる独自のsandboxのprofile
@@ -59,6 +60,14 @@ botの「条件つき」は、次の未確認を含みます。通らない項�
 15. ACPでの`maxTurns`の渡し方
 16. 定義の`memory: project`と、botの記憶の扱い
 17. `/`で始まる文の扱い。文書では`/workflow`などがコマンドとして動き、一覧には`always-approve`もある。botの報告や持ち主の文がそう読まれないか、`--verbatim`が効くか
+18. ACPで、`write`と`search_replace`を`Write`と`Edit`に読み替え、権限の設定と鍵の書き換え止めが掛かること。hookに届く道具の名前も記録する
+19. ACPで、サブエージェントの起動を断れること。直接の`spawn_subagent`、`workflow`経由、`scheduler_create`経由の3つを見る
+20. ACPで、利用者のMCP、スキル、pluginが切れること。作業フォルダの`.mcp.json`と、管理者が配るMCPも含む
+21. ACPで、`workflow`、`scheduler_create`、`scheduler_delete`、`scheduler_list`、`image_gen`、`image_edit`、`image_to_video`、`reference_to_video`、`send_feedback`が一覧から外れ、呼ばれてもhookが断ること。`GROK_WORKFLOWS=0`（文書）で`workflow`が外れるかも見る
+22. `kill_command_or_subagent`で止められるのが、そのbotが起こした背後の処理だけであること
+23. ログインが切れたときの出力と終了コード。鍵での実行に切り替わらないこと
+24. `-p`だけで確かめた安全の仕組みを、ACPで確かめ直すこと。道具ごとの止め、subagentの中の呼び出し、545秒の許可待ちを含む
+25. ACPの`session/set_config_option`で、モデルとeffortが変わること
 
 ## 調べ方と、確かめた範囲
 
@@ -174,6 +183,8 @@ ACPの`session/update`は`agent_message_chunk`、`tool_call`、`tool_call_update
 - 全部を断るhookは、`[models] web_search`で増えた`web_search`と、`dev-manager.md`の一覧に出る`wait_commands_or_subagents`も止めた。responsesの`web_search`と`x_search`は名前だけの形で送られるので、確かめていない
 - `web_fetch`はどの形でも一覧に出ず、hookを通るかは未確認
 - `read_file`は画像とPDFも読みます（入力に`pages`がある。画像の表示は文書の記述）
+- 道具の定義の説明では、`scheduler_create`は実行のたびに背後でsubagentを起こし、`workflow`は多くのsubagentを動かします
+- 同じく説明では、`image_gen`などの4つは画像や動画を作る道具で、`image_edit`はxAIのImagine APIを使います。`send_feedback`はフィードバックの下書きを手元に保存し、送るかは利用者が決めます。どれも動かしていません
 
 ## MCPの道具
 
@@ -243,8 +254,8 @@ ACPでは、`$GROK_HOME/agents/`の定義を`_meta.agentProfile`の名前で指�
 | 4つの柵: ほかの人のリポジトリへのAPIの書き込み | hook | 同上 | 同上 |
 | 許可待ち | hookの中で待つ | 545秒待って止まるのを見た | `timeout`の指定が要る。既定は5秒 |
 | 実行の直前の確認役 | PATHの差し込み | 止まらない | grokのシェルの中ではPATHの並びが変わり、差し込んだフォルダが末尾になった（ログインシェルが原因と推定）。環境変数は届き、シェルの親は`grok`本体だった |
-| Bashの包み | hookの`updatedInput`でコマンドを書き換える | 書き換わるのは見た。`sandbox-exec`の包みは未確認 | `monitor`の`command`にも掛ける |
-| 柵を掛けないbotの利用者の設定とhook | `~/.claude`を自動で読む | 読むのを見た | 柵を掛けるbotでは読ませない指定が要る |
+| Bashの包み | hookの`updatedInput`でコマンドを書き換える | 書き換わるのは見た。`sandbox-exec`の包みは未確認 | `monitor`は外して断る |
+| 柵を掛けないbotの利用者の設定とhook | `~/.claude`を自動で読む | 読むのを見た | 柵を掛けるbotでは読ませない指定が要る（下の「利用者の設定を読ませない指定」） |
 | 組み込みの`Agent`を止める | `--disallowed-tools spawn_subagent`、`--no-subagents`、`--deny Agent` | 止まるのを見た | `workflow`と`scheduler_*`は別の道具 |
 
 ### 道具ごとに止められるか
@@ -343,6 +354,22 @@ ACPの承認だけでは柵になりません。読むだけと判定された�
 - `cam`のアカウントの置き場（`CLAUDE_CONFIG_DIR`）は見ないので、読まれるのは`~/.claude`の物です
 - `~/.claude.json`のMCPサーバーを読むのは文書のみ
 
+### 利用者の設定を読ませない指定
+
+柵を掛けるbotで使う候補です。上の実機の確認で見たのは、指示、hook、`permissions.deny`だけです。MCP、スキル、pluginが切れることは未確認です。
+
+| 読まれる物 | 止める指定 | 印 |
+| --- | --- | --- |
+| `~/.claude`の指示とhook | `GROK_CLAUDE_AGENTS_ENABLED`、`RULES`、`HOOKS`の各`_ENABLED=false` | 確認 |
+| `~/.claude.json`のMCP、`~/.claude`のスキルとコマンド | `GROK_CLAUDE_MCPS_ENABLED=false`、`GROK_CLAUDE_SKILLS_ENABLED=false` | 文書 |
+| `~/.cursor`のMCP、スキル、指示、hook | `GROK_CURSOR_*_ENABLED=false` | 文書 |
+| `~/.claude/plugins/`のplugin | 上の指定では止まらない。`[plugins] disabled`に名前を並べる | 文書 |
+| `~/.agents/`のスキル | `[skills] ignore`に足す | 文書 |
+| 作業フォルダの`.mcp.json` | 止める指定は未確認 | 未確認 |
+| ログイン後に管理者が配るMCP | `GROK_MANAGED_MCPS_ENABLED=false` | 文書 |
+
+pluginは名前を並べる形だと、後から入ったpluginが漏れます。botの`HOME`を空のフォルダに替える案もありますが、`git`や`gh`の設定も見えなくなるので、未確認です。
+
 ## 失敗時の終了コードと出力
 
 | 状況 | 終了コード | 出力 | 印 |
@@ -380,7 +407,7 @@ botの1体を`grok agent stdio`の1プロセスにします。`-p`は途中の�
 | `permissionMode: bypassPermissions` | `_meta.yoloMode: true` |
 | `disallowedTools: Agent, Task` | 定義の`tools`で絞る。`--disallowed-tools`はACPで効かなかった。`--deny`とhookでも断る |
 | `hooks` | `GROK_HOME/hooks/`の`http`か`command`のhook。`failClosed`、matcher無し |
-| `settingSources: ["project"]` | `GROK_CLAUDE_*_ENABLED=false`。`deny`は残る |
+| `settingSources: ["project"]`、`strictMcpConfig` | 「利用者の設定を読ませない指定」。`deny`は残る |
 | `env` | `XAI_API_KEY`を落とす。PATHは当てにしない |
 | `maxTurns` | 定義の`maxTurns`。ACPで渡す方法は未確認 |
 | `model`、`effort` | `session/set_config_option` |
@@ -403,9 +430,35 @@ botの1体を`grok agent stdio`の1プロセスにします。`-p`は途中の�
 ### 先に決めること
 
 - `GROK_HOME`を分けると、そこにはログインがありません。文書には`GROK_AUTH_PATH`で`auth.json`の場所を指す記述があります。この形で共有できるかは未確認です
-- 道具の名前と入力が違います。hookの判定に渡す前に、`run_terminal_command`、`monitor`を`Bash`に、`read_file`の`target_file`を`file_path`に、`use_tool`の入れ子を`mcp__cos__*`に読み替えます
+- 道具の名前と入力が違います。hookの判定に渡す前に、下の「道具の変換」のとおりに読み替えます
 - 「実行の直前の確認役」は、hookの`updatedInput`でPATHを足す形が候補です。未確認です
 - 版の固定か確認が要ります。`GROK_DISABLE_AUTOUPDATER=1`で自動の更新を止められます（文書）
+
+### 道具の変換
+
+左の名前と入力は、偽のモデルが受け取った道具の定義のものです。hookに届く名前は、`run_terminal_command`、`read_file`、`search_replace`、`list_dir`、`grep`、`monitor`、`wait_commands_or_subagents`とMCPの道具で確認しました。`write`、`spawn_subagent`などは未確認です。
+
+| grokの道具 | 扱い | CoSで判定する名前と入力 |
+| --- | --- | --- |
+| `run_terminal_command` | 読み替えて判定 | `Bash`。`command`は同じ |
+| `read_file` | 読み替えて判定 | `Read`。`target_file`を`file_path`に |
+| `list_dir` | 読み替えて判定 | `Glob`。`target_directory`を`path`に |
+| `grep` | 読み替えて判定 | `Grep`。`pattern`、`path`、`glob`は同じ |
+| `write` | 読み替えて判定 | `Write`。`file_path`、`content`は同じ |
+| `search_replace` | 読み替えて判定 | `Edit`。`file_path`、`old_string`、`new_string`、`replace_all`は同じ。`old_string`が空なら新規作成なので、`new_string`を`content`にした`Write`にする |
+| `spawn_subagent` | 外す。呼ばれたら読み替えて断る | `Agent`。`prompt`、`description`、`subagent_type`は同じ |
+| `use_tool` | 読み替えて判定 | `tool_name`の`<サーバー>__<道具>`を`mcp__<サーバー>__<道具>`に、`tool_input`を入力に |
+| `search_tool` | 読み替えて判定 | `ToolSearch` |
+| `todo_write` | 読み替えて判定 | `TodoWrite` |
+| `get_command_or_subagent_output`、`wait_commands_or_subagents` | 読み替えて判定 | `TaskOutput` |
+| `kill_command_or_subagent` | 読み替えて判定 | `TaskStop`。`task_id`は同じ |
+| `monitor`、`workflow`、`scheduler_create`、`scheduler_delete`、`scheduler_list` | 外して断る | 背後でコマンドやsubagentを動かすか、その予定を扱う |
+| `image_gen`、`image_edit`、`image_to_video`、`reference_to_video` | 外して断る | 生成のサービスへ文や画像を送るとみなす |
+| `send_feedback` | 外して断る | CoSに当たる道具が無い |
+| `enter_plan_mode`、`exit_plan_mode`、`ask_user_question` | 外して断る | botは持ち主に直接聞かない |
+| `web_search`、`x_search` | 外して断る | xAIの側で動く形をhookで断れるかは未確認 |
+
+表に無い名前の道具は断ります。文書には、経路によって`Execute`、`StrReplace`、`Delete`などの名前になると書いてあります。その経路で動かすなら、確かめてから表に足します。
 
 ## 再現の打ち方
 
