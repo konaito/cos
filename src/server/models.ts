@@ -86,12 +86,24 @@ const fallbackFrom = ({ models, defaultModel }: Listing): ModelFallback => {
 export class ModelChoices {
   #cache?: { at: number; models: Promise<ModelInfo[]> };
   readonly #listings = new Map<string, { at: number; listing: Promise<Listing> }>();
+  #saving: Promise<unknown> = Promise.resolve();
 
   constructor(
     private readonly config: Config,
     private readonly list: ListModels = () => askClaude(config),
     readonly runtimes: Runtimes = builtinRuntimes(),
   ) {}
+
+  // 持ち主の確かめ（lsof）の長さはまちまちなので、保存は受け取った順に1つずつする。
+  inOrder<T>(save: () => Promise<T>): Promise<T> {
+    const done = this.#saving.then(save);
+    this.#saving = done.catch(() => {});
+    return done;
+  }
+
+  saved(): Promise<unknown> {
+    return this.#saving;
+  }
 
   #listing(id: string): Promise<Listing> {
     const known = this.#listings.get(id);

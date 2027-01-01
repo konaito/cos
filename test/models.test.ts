@@ -161,3 +161,43 @@ test("画面の API は選んだ値を返し、知らない値は 400 にする"
   expect(((await (await call({})).json()) as { choice: unknown }).choice).toEqual({});
   expect(existsSync(modelChoiceFile(config.home))).toBe(false);
 });
+
+// 持ち主の確かめ（lsof）は、後から来た要求の方が先に終わることがある。
+function slowFirstCheck() {
+  const config = setup();
+  const first = Promise.withResolvers<undefined>();
+  let checks = 0;
+  const app = new App(config, async () => (checks++ === 0 ? first.promise : undefined));
+  Object.assign(app, { models: choicesOf(config) });
+  const fetch = createFetch(app, config.home);
+  const call = (body?: unknown) =>
+    fetch(
+      new Request(`http://127.0.0.1:${config.port}/api/models`, {
+        headers: { host: `127.0.0.1:${config.port}`, origin: config.allowedOrigins[0]!, "content-type": "application/json", "sec-fetch-site": "same-origin" },
+        ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }),
+      }),
+    );
+  const choiceIn = async (response: Promise<Response>) => ((await (await response).json()) as { choice: unknown }).choice;
+  return { call, choiceIn, release: () => first.resolve(undefined) };
+}
+
+test("続けて選んだ値は、持ち主の確かめが後の分から終わっても、選んだ順に残る", async () => {
+  const { call, choiceIn, release } = slowFirstCheck();
+  const older = call({ model: "mid" });
+  const newer = call({ model: "opus", effort: "high" });
+  await Bun.sleep(20);
+  release();
+  expect(await choiceIn(older)).toEqual({ model: "mid" });
+  expect(await choiceIn(newer)).toEqual({ model: "opus", effort: "high" });
+  expect(await choiceIn(call())).toEqual({ model: "opus", effort: "high" });
+});
+
+test("保存が終わる前に読み直しても、選んだ値が返る", async () => {
+  const { call, choiceIn, release } = slowFirstCheck();
+  const saving = call({ model: "opus", effort: "high" });
+  const reading = choiceIn(call());
+  await Bun.sleep(20);
+  release();
+  expect(await reading).toEqual({ model: "opus", effort: "high" });
+  await saving;
+});
