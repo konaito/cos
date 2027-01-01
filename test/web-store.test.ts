@@ -439,6 +439,14 @@ describe("会話の流れ", () => {
     store.stop();
   });
 
+  test("黙った接続が何本も残っていても、疑ってから0.9秒で4本目を張る", () => {
+    const { store } = beating();
+    jest.advanceTimersByTime(2900);
+    expect(FakeSource.all).toHaveLength(5);
+    expect(alive()).toHaveLength(2);
+    store.stop();
+  });
+
   test("移った先に書きかけが無ければ、過去の分が届き終わった時に消す", () => {
     const { store } = beating();
     jest.advanceTimersByTime(2000);
