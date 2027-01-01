@@ -3,7 +3,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rm
 import { dirname, join } from "node:path";
 import { copyDefaults } from "../../../../../src/server/agents.ts";
 import { seedHome } from "../seed.ts";
-import { CLAUDE_DIR, evidenceRoot, FIXTURES, GH_ANSWER, mainCheckout, PROFILE, REPO, RUN_DIR, saveState, SCRIPTS, type State, STATE_FILE } from "./place.ts";
+import { CLAUDE_DIR, evidenceRoot, FIXTURES, GH_ANSWER, mainCheckout, PROFILE, REPO, requireTempRunDir, RUN_DIR, RUN_DIR_SPEC, saveState, SCRIPTS, type State, STATE_FILE } from "./place.ts";
 import { alive, die, freePort, sh, stopProcess } from "./process.ts";
 import { startServer, stopServer, waitForServer } from "./server.ts";
 
@@ -43,6 +43,7 @@ function putFakeGh(): void {
 }
 
 export async function launch(): Promise<State> {
+  requireTempRunDir(RUN_DIR_SPEC);
   if (existsSync(STATE_FILE)) {
     const previous = JSON.parse(readFileSync(STATE_FILE, "utf8")) as State;
     if (alive(previous.pid)) die(`前の検証のサーバー（pid ${previous.pid}）がまだ動いている。先に cleanup を流す`);
@@ -94,6 +95,7 @@ export async function launch(): Promise<State> {
 }
 
 export async function cleanup(): Promise<void> {
+  requireTempRunDir(RUN_DIR_SPEC);
   if (!existsSync(STATE_FILE)) {
     console.log("cleanup: 片付けるものが無い");
     return;
@@ -104,9 +106,9 @@ export async function cleanup(): Promise<void> {
   for (const file of ["server.log", "fake-claude.log"]) {
     if (existsSync(join(state.runDir, file)) && existsSync(state.evidenceDir)) cpSync(join(state.runDir, file), join(state.evidenceDir, file));
   }
-  rmSync(state.runDir, { recursive: true, force: true });
+  rmSync(RUN_DIR, { recursive: true, force: true });
   const kept = existsSync(state.evidenceDir) ? readdirSync(state.evidenceDir).filter((file) => statSync(join(state.evidenceDir, file)).size > 0) : [];
-  console.log(`cleanup: サーバー（pid ${state.pid}）と ${state.runDir} を片付けた`);
+  console.log(`cleanup: サーバー（pid ${state.pid}）と ${RUN_DIR} を片付けた`);
   console.log(`  証拠は残っている: ${state.evidenceDir}（${kept.length}ファイル）`);
   if (kept.length === 0) die("証拠が残っていない");
 }
