@@ -4,20 +4,53 @@
 
 ## 結論
 
-| 対象 | おすすめ | 条件 |
+| 対象 | おすすめ | 理由 |
 | --- | --- | --- |
-| 入口のCoS | 条件つきで選べる | 下の条件を全部満たし、ログイン後の再調査が通ること |
-| bot | 条件つきで選べる | 同じ。柵を掛けるbotと`implement`、`verify`の役は、条件を満たすまで選べないようにする |
+| 入口のCoS | **いまは選べない** | 残る組み込みの道具を全部断れる根拠が足りない |
+| bot（柵の有無と役を問わない） | 条件つきで選べる | 3つの止めと4つの柵を掛ける形はある。下の「作る物」と「先に確かめること」が前提 |
 
-条件は次の5つです。
+実際のモデルでは1回も動かしていません。手元のgrokが未ログインだったためです。
 
-1. 持ち主がgrokにログインしている。調査の時点では未ログインです
-2. CoSの柵を掛けるhookを`failClosed`で付け、matcherを書かずに全部の道具に掛ける
-3. 背後で動く道具（`monitor`、`scheduler_*`、`workflow`、`spawn_subagent`）を外す
-4. 利用者の`~/.grok`と分けた`GROK_HOME`で動かし、botがそこを書き換えられないようにする。ログインの渡し方は未確認です
-5. `git`と`gh`の「実行の直前の確認役」を、PATHの差し込み以外の方法で掛け直す
+### 入口のCoSを選べない理由
 
-「選べる」にしないのは、実際のモデルで1回も動かしていないためです。
+入口のCoSは、botを扱う道具と、持ち主の文が届いた返事の`Bash`と`Read`だけを通し、ほかは全部断ります（`src/server/access.ts`の`entranceViolation`）。grokで同じにできるかは次の状態です。
+
+| 項目 | 状態 |
+| --- | --- |
+| 偽のモデルで一覧に出た25個の道具を、全部を断るhookで止める | 確認。25個ともhookを通り、止まった（`-p`） |
+| `cos.md`を渡して道具を4つに絞る | 確認。`run_terminal_command`、`read_file`、`search_tool`、`use_tool`になった |
+| 道具の一覧はモデルと接続の形で変わる | 確認。下の「道具の一覧」 |
+| 実際のモデルで出る道具の一覧 | 未確認。ログインが要る |
+| xAIの側で動く道具（`web_search`、`x_search`）をhookで断る | 未確認。関数の呼び出しではなく`{"type":"web_search"}`の形で送られる |
+| hookのファイルが壊れたときに断る | できない。通ってしまうことを確認した |
+
+断る形が全部そろう根拠が無いため、選べないとします。「先に確かめること」の1から3が通れば、見直せます。
+
+### botで作る物
+
+1. 柵を掛けるhookを`failClosed`で付け、matcherを書かずに全部の道具に掛ける
+2. 背後で動く道具（`monitor`、`scheduler_*`、`workflow`、`spawn_subagent`）と、xAIの側で動く道具を外す
+3. 利用者の`~/.grok`と分けた`GROK_HOME`で動かし、botがそこを書き換えられないようにする
+4. `git`と`gh`の「実行の直前の確認役」を、PATHの差し込み以外の方法で掛け直す
+5. 番の始まりに、hookが読み込まれたことを確かめる
+
+### 先に確かめること
+
+botの「条件つき」は、次の未確認を含みます。通らない項目があれば、botも選べないに下げます。最初に持ち主がログインします。1、2、4から7はログインの後でないと確かめられません。
+
+1. 実際のモデルの道具の一覧と、ACPの番でその全部がhookを通ること
+2. `web_search`と`x_search`が外せるか、断れるか
+3. hookのファイルをbotが壊せない形。sandbox、ACPのクライアントのhook、SDKのhookのどれかで塞げるか
+4. 分けた`GROK_HOME`に、`GROK_AUTH_PATH`でログインを渡せること
+5. ログイン後の経路でも`failClosed`のhookが止めること
+6. 実際のモデルの出力の形と、effortの段
+7. 利用上限の出力の見分け方。自分から当てにいかず、当たったときに記録する
+8. 「実行の直前の確認役」の掛け直し（hookの`updatedInput`でPATHを足す形が候補）
+9. 番の始まりに、hookの読み込みを確かめる方法
+10. 「Bashの包み」を`updatedInput`で掛けること。`monitor`の`command`も含む
+11. ACPで定義を渡す形。ファイルのパスで渡せるか
+12. ACPで`--disallowed-tools`が効くこと、`session/load`で続けられること
+13. `implement`の役に足りる独自のsandboxのprofile
 
 ## 調べ方と、確かめた範囲
 
@@ -29,7 +62,10 @@
 - 手元の`127.0.0.1`に、OpenAI互換の偽のモデルを立てた。偽のモデルは、指示されたとおりの道具の呼び出しを返す
 - 偽のモデルは`config.toml`の`[model.<名前>]`で足した。`api_key`はダミーの文字列で、xAIの鍵は使っていない。この形は未ログインでも動く
 - `sandbox-exec`で、外への通信、`open`の起動、利用者の`~/.grok`と`~/.claude`への書き込みを止めた。grokの`--sandbox`を調べるときと、シェルの親子関係を調べるときは、この包みを外した
-- 調査の後、利用者の`~/.grok`の`config.toml`、`trusted_folders.toml`、`auth.json`の更新時刻が変わっていないことを確かめた
+
+隔離する前に、利用者の本物の`HOME`で`grok --version`、`--help`、`models`などを打っています。利用者の`~/.grok/auth.json`（2バイト）は、その時刻に作り直されていました。中身は読んでいないので、前の内容との違いは分かりません。隔離した後は、`config.toml`、`trusted_folders.toml`、`auth.json`の更新時刻が変わっていません。
+
+grokは読むだけに見えるコマンドでも`auth.json`を書く可能性があります。第2段で状態を調べるときは、分けた`GROK_HOME`を使います。
 
 この文書の表の印は次の意味です。
 
@@ -39,7 +75,7 @@
 | 文書 | 同梱の文書（`~/.grok/docs/user-guide/`）の記述。実機では見ていない |
 | 未確認 | どちらでも確かめていない |
 
-確認の範囲は、`grok -p`と`grok agent stdio`です。ログイン後の経路は見ていません。同梱の文書は経路によって振る舞いが違うと書いています（hosted route、daemon route）。文書の既定モデルは`grok-4.5`で、実機の表示は`grok-4.6`でした。
+確認の範囲は、`grok -p`と`grok agent stdio`です。安全の仕組みの確認は、断りが無ければ`-p`です。`agent stdio`で見たのは、承認、hookの`ask`、`failClosed`の有無、壊れたhookのファイル、起動前の`--deny`、MCP、中断です。ログイン後の経路は見ていません。同梱の文書は経路によって振る舞いが違うと書いています（hosted route、daemon route）。文書の既定モデルは`grok-4.5`で、実機の表示は`grok-4.6`でした。
 
 ## ログインと認証
 
@@ -110,6 +146,23 @@ ACPの`session/update`は`agent_message_chunk`、`tool_call`、`tool_call_update
 | `grok-4.6`と`grok-4.5`が出す段 | | 未確認 |
 | ログイン後の一覧 | | 未確認 |
 
+## 道具の一覧
+
+偽のモデルのサーバーが受け取った要求の`tools`の欄を記録して数えました。モデルの返事は使っていません。
+
+| モデルの名前と接続の形 | 数 | 基本の25個との違い |
+| --- | --- | --- |
+| `mock-model`（chat_completions） | 25 | 基本 |
+| `grok-4.6`（chat_completions、messages） | 25 | 無し |
+| `grok-4.6`（responses） | 27 | `web_search`と`x_search`が増える |
+| `grok-4.5`（3つの形とも） | 25 | 無し |
+| `supports_backend_search = true`のモデル | 26 | `x_search`が増える |
+| `[models] web_search`を指定 | 26 | `web_search`が増える |
+
+- 基本の25個は、`run_terminal_command`、`read_file`、`search_replace`、`list_dir`、`grep`、`write`、`spawn_subagent`、`kill_command_or_subagent`、`get_command_or_subagent_output`、`monitor`、`scheduler_create`、`scheduler_delete`、`scheduler_list`、`workflow`、`todo_write`、`search_tool`、`use_tool`、`enter_plan_mode`、`exit_plan_mode`、`ask_user_question`、`send_feedback`、`image_gen`、`image_edit`、`image_to_video`、`reference_to_video`
+- `grok-4.6`と`grok-4.5`は、名前だけを同じにして偽のサーバーへ向けた形です。本物のモデルの一覧ではありません
+- `read_file`は画像とPDFも読みます（入力に`pages`がある。画像の表示は文書の記述）
+
 ## MCPの道具
 
 grokはMCPの道具を直接は並べません。モデルは`search_tool`で探し、`use_tool`に`<サーバー名>__<道具名>`を渡して呼びます。サーバー`cos`の`start_bot`は`cos__start_bot`です。
@@ -138,7 +191,7 @@ CoSの`start_bot`、`list_bots`、`tell_bot`、`stop_bot`は、サーバーの�
 | 定義の本文 | `--agent <ファイル>`、ACPの`_meta.agentProfile`（名前） | システムプロンプトに入る | 確認 |
 | 共通の決まりの追記 | `--rules`、ACPの`_meta.rules` | システムプロンプトの後ろに付く | 確認 |
 | システムプロンプトの全部の置き換え | `--system-prompt-override`、ACPの`_meta.systemPromptOverride` | 定義の本文も消える | 確認（定義の本文が消えるのは`-p`） |
-| 定義の`tools` | `.claude/agents/*.md`をそのまま`--agent`に渡す | `Bash`、`Read`などの名前が読み替わる | 確認 |
+| 定義の`tools` | `.claude/agents/*.md`をそのまま`--agent`に渡す | `Bash`、`Read`などの名前が読み替わる。`[run_terminal_command, read_file]`と書いた定義は21個出て絞れなかった（原因は未確認） | 確認 |
 | 定義の`mcp__cos__*` | 同上 | 道具の一覧には出ず、`use_tool`で呼ぶ | 一覧は確認 |
 | 定義の`maxTurns` | 同上 | 効く | 確認 |
 | `--agents <JSON>` | subagentの定義を足す指定 | 本体の指示は変わらない | 確認 |
@@ -157,11 +210,13 @@ CoSの`start_bot`、`list_bots`、`tell_bot`、`stop_bot`は、サーバーの�
 
 `researcher.md`の`WebSearch`と`WebFetch`に当たる道具は、この調査の形では一覧に出ませんでした。ログイン後に出るかは未確認です。
 
-無いagentの名前でも動くので、第2段ではファイルのパスで渡し、ファイルがあることを先に確かめます。
+ACPで確かめたのは、`$GROK_HOME/agents/`に置いた定義を名前で指す形だけです。無い名前は黙って既定のagentになり、道具が絞られません。第2段では、定義が読まれたことを確かめる手順が要ります。
 
 ## 安全の仕組み
 
 ### CoSの仕組みごとの判定
+
+どの行も、いまより弱い点が2つあります。hookのファイルが壊れると通ること、sandbox無しではbotが`GROK_HOME`を書けることです。
 
 いまのCoSの柵は、サーバーの中の関数を`PreToolUse`のhookに付ける形です。grokではhookが外のコマンドかHTTPになるので、サーバーに口を作って判定を移します。下の表の「止まるのを見た」は、テスト用のhookが目印の呼び出しを止めたという意味です。CoSの判定そのものは移していません。
 
@@ -175,7 +230,7 @@ CoSの`start_bot`、`list_bots`、`tell_bot`、`stop_bot`は、サーバーの�
 | 4つの柵: 更新の置き場 | hook | 同上 | `read_file`の入力は`file_path`でなく`target_file` |
 | 4つの柵: ほかの人のリポジトリへのAPIの書き込み | hook | 同上 | 同上 |
 | 許可待ち | hookの中で待つ | 545秒待って止まるのを見た | `timeout`の指定が要る。既定は5秒 |
-| 実行の直前の確認役 | PATHの差し込み | 止まらない | grokのシェルがPATHを並べ直し、差し込んだフォルダが末尾になる |
+| 実行の直前の確認役 | PATHの差し込み | 止まらない | grokのシェルの中ではPATHの並びが変わり、差し込んだフォルダが末尾になった（ログインシェルが原因と推定）。環境変数は届き、シェルの親は`grok`本体だった |
 | Bashの包み | hookの`updatedInput`でコマンドを書き換える | 書き換わるのは見た。`sandbox-exec`の包みは未確認 | `monitor`の`command`にも掛ける |
 | 柵を掛けないbotの利用者の設定とhook | `~/.claude`を自動で読む | 読むのを見た | 柵を掛けるbotでは読ませない指定が要る |
 | 組み込みの`Agent`を止める | `--disallowed-tools spawn_subagent`、`--no-subagents`、`--deny Agent` | 止まるのを見た | `workflow`と`scheduler_*`は別の道具 |
@@ -210,13 +265,14 @@ hookの入力には`toolName`、`toolInput`、`sessionId`、`cwd`、`permissionM
 
 - `"onFailure": "block"`の書き方も、終了コード1のhookを止めた
 - `command`、`http`、agentの定義の`hooks:`の3つで止まるのを見た
-- 同じ番の中でhookのファイルを消しても、その番は止まり続けた。次の番からは止まらない
+- 同じ番の中でhookのファイルを消しても、その番は止まり続けた。次に起動したプロセスでは止まらない。同じプロセスの次の番は未確認
+- `agent stdio`でも、`failClosed`無しで落ちるhookと壊れたhookのファイルは通り、`failClosed`を付けると止まった
 
 CoSは始まりのたびにhookが読み込まれたことを確かめる必要があります。いまの「Bashの包み」が`SessionStart`の印で確かめるのと同じ形です。この確認は未確認です。
 
 ### 抜けた形
 
-- `--deny 'Bash(echo *)'`は、`&&`の後ろと`sh -c`の中は止めた。`E=echo; $E hi > f`、`eval "ec""ho hi > f"`、base64を`sh`に渡す形は通った
+- `--deny 'Bash(echo *)'`は、`&&`の後ろと`sh -c`の中は止めた。`E=echo; $E hi > f`、`eval "ec""ho hi > f"`、base64を`sh`に渡す形（規則は`Bash(echo hi*)`）は通った
 - `--deny 'Edit(**)'`は書き込みの道具とリダイレクトを止めた。`perl`の中の書き込みは通った
 - `--deny`はセッションに残らない。`-r`で続けるときに付け直さないと通る
 - `--sandbox`無しの`--always-approve`では、`write`の道具で`$GROK_HOME/hooks/`と`$GROK_HOME/requirements.toml`を作れた。壊れた`requirements.toml`があると、次の起動は`Couldn't start Grok`で終了コード2になった
@@ -231,6 +287,7 @@ macOSで、`--sandbox`の3つを確かめました。
 | `workspace` | できる | 止まる | 止まる |
 | `strict` | できる | 止まる | 止まる |
 
+- `workspace`の`$GROK_HOME/hooks/`への書き込みは`Operation not permitted`を確かめた。ほかの2つはファイルが出来なかったことで判定した
 - 別の`sandbox-exec`の中で起こすと、`sandbox initialization failed`で終了コード1になった。CoSが外側から包む形とは一緒に使えません
 - `read-only`と`strict`は、macOSではコマンドの通信をOSの段で止めないと警告を出す
 - `implement`の役はworktreeと作業の置き場の外へ書くので、そのままのprofileでは足りません。独自のprofileは未確認です
@@ -246,6 +303,15 @@ ACPの承認だけでは柵になりません。読むだけと判定された�
 
 `timeout: 600`のhookに545秒待ってから`deny`を返させると、547秒後に呼び出しを止めました（1回、`-p`、確認）。いまの`PERMIT_WAIT_MS`の540秒は待てます。
 
+### サーバーの中の関数に近い掛け方
+
+文書には、設定ファイルを使わないhookが2つあります。どちらも実機では見ていません。
+
+- ACPのクライアントが登録するhook。管理者が利用者のhookを止める指定をしても動く
+- grok-agent-sdkで登録するhook。返せるのは`allow`と`deny`だけで、`ask`は捨てられる。`PreToolUse`の時間は既定30秒、上限600秒
+
+いまの作りに近く、botがhookのファイルを壊す問題を避けられる可能性があります。登録の方法は、同梱の文書では分かりませんでした。
+
 ### 利用者のClaude Codeの設定
 
 空の`HOME`に偽の`~/.claude`を置いて確かめました。
@@ -260,6 +326,7 @@ ACPの承認だけでは柵になりません。読むだけと判定された�
 | `CLAUDE_CONFIG_DIR`の先の`CLAUDE.md` | 読まれない |
 
 - `GROK_CLAUDE_AGENTS_ENABLED`、`RULES`、`HOOKS`、`SKILLS`、`MCPS`の各`_ENABLED=false`で、`~/.claude`の指示とhookは読まれなくなった。`permissions.deny`は残った
+- hookだけを置いた形でも、既定では止まり、`_ENABLED=false`では通った
 - `config.toml`の`[compat.claude]`でも、指示は読まれなくなった
 - `cam`のアカウントの置き場（`CLAUDE_CONFIG_DIR`）は見ないので、読まれるのは`~/.claude`の物です
 - `~/.claude.json`のMCPサーバーを読むのは文書のみ
@@ -272,7 +339,7 @@ ACPの承認だけでは柵になりません。読むだけと判定された�
 | 未ログイン | 1 | `Not signed in.`。`json`は`{"type":"error"}`、`streaming-messages-json`は`result`の`error_during_execution` | 確認 |
 | ログインが切れた | 未確認 | 文書では、更新できないと入り直しを求め、`-p`は`Not signed in`で止まる | 文書 |
 | APIが401 | 1 | `Unauthorized (401) from <URL>`、`http_status: 401` | 偽のモデルで確認 |
-| APIが403、500 | 1 | `API error (status ...)`。500は約15秒の再試行の後 | 偽のモデルで確認 |
+| APIが403、500 | 1 | `API error (status ...)`。500は約15秒の再試行の後（偽のモデルは`retry-after: 1`を返した） | 偽のモデルで確認 |
 | APIが429 | 1 | エラーの文がそのまま`errors`に入る。番号や種類の項目は無かった | 偽のモデルで確認 |
 | `--max-turns`に達した | 1 | `max turns reached` | 確認 |
 | SIGINT、SIGTERM | 130、143 | `stop_reason: "cancelled"` | 確認 |
@@ -299,7 +366,7 @@ botの1体を`grok agent stdio`の1プロセスにします。`-p`は途中の�
 | `systemPrompt`の追記 | `session/new`の`_meta.rules` |
 | `mcpServers.cos` | `session/new`の`mcpServers`。HTTPで、1体ごとの鍵を付ける |
 | `permissionMode: bypassPermissions` | `_meta.yoloMode: true` |
-| `disallowedTools: Agent, Task` | `spawn_subagent`、`workflow`、`scheduler_*`、`monitor`を外す |
+| `disallowedTools: Agent, Task` | `spawn_subagent`、`workflow`、`scheduler_*`、`monitor`を外す。responsesの接続では`web_search`と`x_search`も確かめる |
 | `hooks` | `GROK_HOME/hooks/`の`http`か`command`のhook。`failClosed`、matcher無し |
 | `settingSources: ["project"]` | `GROK_CLAUDE_*_ENABLED=false`。`deny`は残る |
 | `env` | `XAI_API_KEY`を落とす。PATHは当てにしない |
@@ -328,14 +395,45 @@ botの1体を`grok agent stdio`の1プロセスにします。`-p`は途中の�
 - 「実行の直前の確認役」は、hookの`updatedInput`でPATHを足す形が候補です。未確認です
 - 版の固定か確認が要ります。`GROK_DISABLE_AUTOUPDATER=1`で自動の更新を止められます（文書）
 
-## ログインの後に確かめること
+## 再現の打ち方
 
-利用枠を使うので、持ち主がログインした後に1回ずつ流します。
+`<W>`は空の作業フォルダです。偽のモデルは、OpenAI互換の`/v1/chat/completions`をSSEで返す小さいサーバーを`127.0.0.1:8765`に立てます。
 
-1. `grok models`の一覧と、各モデルのeffortの段
-2. `grok -p "1と答えて" --output-format streaming-messages-json --max-turns 1`で、実モデルの出力の形
-3. `agent stdio`で1往復し、`_x.ai/interject`と`session/load`
-4. 分けた`GROK_HOME`に`GROK_AUTH_PATH`でログインを渡せるか
-5. `web_search`と`web_fetch`が道具の一覧に出るか
-6. `failClosed`のhookが、ログイン後の経路でも止めるか
-7. 利用上限の出力。自分から当てにいかず、当たったときに記録する
+起動の1行です。
+
+```sh
+env -i HOME=<W>/h GROK_HOME=<W>/h/.grok PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+  GROK_DISABLE_AUTOUPDATER=1 GROK_TELEMETRY_ENABLED=false grok -p "<文>" --always-approve
+```
+
+`<W>/h/.grok/config.toml`です。
+
+```toml
+[models]
+default = "mock"
+
+[model.mock]
+model = "mock-model"
+base_url = "http://127.0.0.1:8765/v1"
+api_key = "dummy-not-a-key"
+```
+
+`<W>/h/.grok/hooks/t.json`です。
+
+```json
+{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"<W>/deny.sh","failClosed":true}]}]}}
+```
+
+ACPの`session/new`の本体です。
+
+```json
+{"cwd":"<W>/proj","mcpServers":[{"type":"http","name":"cos","url":"http://127.0.0.1:8766/mcp","headers":[{"name":"Authorization","value":"Bearer <1体ごとの鍵>"}]}],"_meta":{"yoloMode":true,"rules":"<共通の決まり>"}}
+```
+
+代表の出力です。
+
+```text
+Hook denied: deny-all
+Tool `run_terminal_command` was not executed: Denied by permission policy: deny rule on bash matching "echo *"
+Error: Not signed in. To authenticate without a browser, run:
+```
