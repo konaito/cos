@@ -1,7 +1,6 @@
 import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { looseCommands, parseSimpleCommands } from "./commands.ts";
-import { work } from "./stalls.ts";
 
 export function realOrSelf(path: string): string {
   let current = path;
@@ -142,7 +141,7 @@ const UP = /(^|\/)\.\.(\/|$)/;
 // git は、作業ツリーの根からもパスを解く。根は、設定や上のフォルダで決まるので、git に聞く。
 function worktreeRoot(dir: string): string | undefined {
   try {
-    const result = work("git-root", () => Bun.spawnSync(["git", "-C", dir, "rev-parse", "--show-toplevel"], { env: process.env, stdout: "pipe", stderr: "ignore", timeout: 5_000 }));
+    const result = Bun.spawnSync(["git", "-C", dir, "rev-parse", "--show-toplevel"], { env: process.env, stdout: "pipe", stderr: "ignore", timeout: 5_000 });
     const root = result.stdout.toString().replace(/\n$/, "");
     return result.exitCode === 0 && isAbsolute(root) ? root : undefined;
   } catch {

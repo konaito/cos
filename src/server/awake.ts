@@ -2,7 +2,7 @@ import { dlopen } from "bun:ffi";
 
 const TICK_MS = 5_000;
 // 2つの時計は別々に読むので、そのずれより十分に大きくする。届かない分は持ち越して、合計が届いたときに引く。
-const MIN_SLEEP_MS = 1_000;
+export const MIN_SLEEP_MS = 1_000;
 const MAX_READ_MS = 1;
 const READS = 5;
 // macOS の <time.h> の番号。MONOTONIC_RAW は寝ている間も進み、UPTIME_RAW は止まる（man clock_gettime）。

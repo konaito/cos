@@ -71,4 +71,4 @@ bun scripts/stalls.ts --days 7 --list
 | `medianSwapUsedMB`、`medianLoad1`、`medianMajorFaults` | 停止したときのスワップの使用量、1分の負荷、ディスクから読み戻したページの数 |
 | `kinds` | 停止の半分以上を占めた処理の種類 |
 
-`--list`の行の`work`は、前の刻みからの間に主スレッドで同期に進んだ区間を、種類ごとに数えた物です。名前は`http <メソッド> <資源>`、`report`（更新の状態の書き込み）、`attention`（対応待ちの計算）、`journal`（出来事の記録）、`conversation-load`（会話の控えの読み込み）、`ps`、`git-root`、`memory-merge`、`bot-git`です。非同期の処理は最初の`await`までしか数えないので、`work`が空でもサーバーの処理が原因のことがあります。
+`--list`の行の`work`は、前の刻みからの間に主スレッドで同期に進んだ区間を、種類ごとに数えた物です。名前は`http <メソッド> <資源>`、`report`（更新の状態の書き込み）、`attention`（対応待ちの計算）、`journal`（出来事の記録）、`conversation-load`（会話の控えの読み込み）、`ps`、`bot-git`です。種類が入れ子になる区間（`attention`の中の`conversation-load`など）は、両方に数えます。非同期の処理は最初の`await`までしか数えないので、`work`が空でもサーバーの処理が原因のことがあります。

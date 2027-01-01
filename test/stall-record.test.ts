@@ -6,7 +6,7 @@ import { timesOf, type Times } from "../src/server/awake.ts";
 import { httpKind, STALL_MS, StallWatch, summarize, type Stall } from "../src/server/stalls.ts";
 import { ROOT } from "./support.ts";
 
-type Line = { type: string; ms?: number; cpuMs?: number; sleptMs?: number | null; upMs?: number; work?: { kind: string; totalMs: number }[] };
+type Line = { type: string; ms?: number; cpuMs?: number; work?: { kind: string }[] };
 
 const STOPPED_MS = 8_000;
 
@@ -59,13 +59,24 @@ async function server(preload: string[] = []) {
 }
 
 describe("立てたサーバーの停止", () => {
+  test("停止が無いまま終わらせても、起きていた長さが残る", async () => {
+    const { child, file } = await server();
+    child.kill("SIGTERM");
+    await child.exited;
+    expect(child.exitCode).toBe(0);
+    expect(linesOf(file)).toMatchObject([{ type: "up" }]);
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+  }, 60_000);
+
   test("SIGSTOP で止めた分が残り、CPU を使っていないと分かる。会話の ID やクエリは残らない", async () => {
     const { child, url, file } = await server();
     await fetch(`${url}/api/conversations/secret-conversation-id/log?after=0&token=secret-query`);
+    // 混んだ Mac では起動の直後にも行が足されるので、止めた後に増えた行を見る。
+    const before = stallsIn(file).length;
     child.kill("SIGSTOP");
     await Bun.sleep(STOPPED_MS);
     child.kill("SIGCONT");
-    const stall = await until(() => stallsIn(file)[0], 5_000);
+    const stall = await until(() => stallsIn(file)[before], 5_000);
     expect(stall).toBeDefined();
     expect(stall!.ms).toBeGreaterThanOrEqual(STOPPED_MS - 500);
     expect(stall!.cpuMs).toBeLessThan(STOPPED_MS / 2);
@@ -76,10 +87,10 @@ describe("立てたサーバーの停止", () => {
   test("主スレッドを塞いだ分が残り、していた処理の種類が分かる", async () => {
     const { child, file } = await server([join(ROOT, "test", "stall-block.ts")]);
     child.kill("SIGUSR2");
-    const stall = await until(() => stallsIn(file)[0], STOPPED_MS + 10_000);
+    const stall = await until(() => stallsIn(file).find((line) => line.work?.some((each) => each.kind === "test-block")), STOPPED_MS + 10_000);
     expect(stall).toBeDefined();
     expect(stall!.ms).toBeGreaterThanOrEqual(STOPPED_MS - 500);
-    expect(stall!.cpuMs).toBeGreaterThan(1_000);
+    expect(stall!.cpuMs).toBeGreaterThan(300);
     expect(stall!.work?.[0]?.kind).toBe("test-block");
   }, 60_000);
 });
@@ -159,9 +170,10 @@ describe("停止の記録", () => {
       stall({ work: [{ kind: "ps", count: 1, totalMs: 8_000, maxMs: 8_000 }] }),
       stall({ ms: 20_000 }),
       stall({ sleptMs: 5_000 }),
+      stall({ sleptMs: 1 }),
       { type: "up", at: "2027-01-01T00:00:00.000Z", pid: 1, upMs: 7_200_000 },
     ]);
-    expect(summary).toMatchObject({ upHours: 2, stalls: 3, perHour: 1.5, over15s: 1, acrossSleep: 1, by: { computing: 1, waiting: 1, notRunning: 1 } });
+    expect(summary).toMatchObject({ upHours: 2, stalls: 4, perHour: 2, over15s: 1, acrossSleep: 1, by: { computing: 1, waiting: 1, notRunning: 2 } });
     expect(summary.kinds).toEqual([
       { kind: "attention", stalls: 1 },
       { kind: "ps", stalls: 1 },

@@ -1,11 +1,11 @@
 // サーバーが止まった長さと、そのときの負荷を残す。会話の中身、ID、パスは入れない。
 // 外のコマンドは呼ばず、毎秒の分はカーネルへの問い合わせだけにする。
 import { dlopen, ptr } from "bun:ffi";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, mkdirSync } from "node:fs";
 import { appendFile, mkdir, rename, stat } from "node:fs/promises";
 import { freemem, loadavg } from "node:os";
 import { dirname, join } from "node:path";
-import { systemClock, timesOf, type Times } from "./awake.ts";
+import { MIN_SLEEP_MS, systemClock, timesOf, type Times } from "./awake.ts";
 
 export const STALL_MS = 7_000;
 export const MAX_BYTES = 256 * 1024;
@@ -125,8 +125,17 @@ export class StallWatch {
     this.#timer.unref();
     // 立て直しのたびに、最後の分が分母から抜けないようにする。終了の途中は非同期で書けない。
     process.once("exit", () => {
-      if (this.#timer && this.#upMs > 0) appendFileSync(this.#file, this.#line(this.#takeUp()));
+      if (this.#timer && this.#upMs > 0) this.#writeNow(this.#takeUp());
     });
+  }
+
+  #writeNow(record: Up): void {
+    try {
+      mkdirSync(dirname(this.#file), { recursive: true, mode: 0o700 });
+      appendFileSync(this.#file, this.#line(record), { mode: 0o600 });
+    } catch (error) {
+      console.error(`停止の記録を書けなかった: ${String(error)}`);
+    }
   }
 
   stop(): void {
@@ -225,7 +234,8 @@ const median = (values: number[]) => values.sort((a, b) => a - b)[Math.floor(val
 
 export function summarize(records: (Stall | Up)[]): Summary {
   const all = records.filter((record) => record.type === "stall");
-  const stalls = all.filter((stall) => !stall.sleptMs);
+  // awake.ts と同じく、これより短い差は時計の読みのずれで、寝たと扱わない。
+  const stalls = all.filter((stall) => (stall.sleptMs ?? 0) < MIN_SLEEP_MS);
   const upHours = records.reduce((total, record) => total + (record.type === "up" ? record.upMs : 0), 0) / 3_600_000;
   const by = { computing: 0, waiting: 0, notRunning: 0 };
   const kinds = new Map<string, number>();
