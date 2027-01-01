@@ -84,6 +84,8 @@ export class ConversationStore {
   private probed = 0;
   private probeTimer?: ReturnType<typeof setTimeout>;
   private attemptAt = 0;
+  // 移る前の接続で受けた書きかけが残っている。移った先が全文を送るまで消さず、画面をちらつかせない。
+  private draftsStale = false;
 
   constructor(readonly id: string) {
     this.snapshot = { id, timeline: EMPTY_TIMELINE, connection: "connecting", loaded: false, missing: false, waiting: false };
@@ -102,6 +104,7 @@ export class ConversationStore {
     this.stopProbing();
     this.unwatchSilence();
     this.beatMs = 0;
+    this.draftsStale = false;
     this.watchReturn(true);
     this.source = this.connect();
     this.waiting = true;
@@ -153,8 +156,7 @@ export class ConversationStore {
     this.source?.close();
     this.source = source;
     this.beatMs = 0;
-    // 移る前の書きかけは、続きとつながらない。移った先が全文を送り直す。
-    this.raw = withoutDrafts(this.raw);
+    this.draftsStale = true;
   }
 
   private probeRefused(source: EventSource): void {
@@ -262,7 +264,7 @@ export class ConversationStore {
 
   private comeBack(): void {
     const fresh = this.beatMs === 0 || Date.now() - this.heardAt <= this.beatMs * STALE_BEATS;
-    if (this.missing || (this.source?.readyState === 1 && !this.waiting && fresh)) return;
+    if (this.missing || (this.source?.readyState === 1 && fresh)) return;
     if (Date.now() - this.attemptAt < RETURN_GAP_MS) return;
     clearTimeout(this.probeTimer);
     this.probeTimer = undefined;
@@ -282,6 +284,7 @@ export class ConversationStore {
 
   private receiveDrafts({ data }: MessageEvent<string>): void {
     this.hear();
+    this.draftsStale = false;
     this.raw = withDrafts(this.raw, JSON.parse(data) as Draft[]);
     this.scheduleFlush();
   }
@@ -379,6 +382,10 @@ export class ConversationStore {
   private finishReplay(): void {
     clearTimeout(this.answerTimer);
     clearTimeout(this.quietTimer);
+    if (this.draftsStale) {
+      this.draftsStale = false;
+      this.raw = withoutDrafts(this.raw);
+    }
     this.complete = true;
     this.waiting = false;
     this.hear();

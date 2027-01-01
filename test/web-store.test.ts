@@ -283,6 +283,7 @@ describe("会話の流れ", () => {
     answered.open();
     answered.tell("ping", 3000);
     answered.tell("beat", 1000);
+    jest.advanceTimersByTime(50);
     answered.tell("replay");
     answered.tell("drafts", [{ text: "前半中ほど" }]);
     answered.tell("ready");
@@ -324,6 +325,15 @@ describe("会話の流れ", () => {
     expect(alive()).toHaveLength(3);
     store.stop();
     expect(alive()).toEqual([]);
+  });
+
+  test("移った先に書きかけが無ければ、過去の分が届き終わった時に消す", () => {
+    const { store } = beating();
+    jest.advanceTimersByTime(2000);
+    answer(FakeSource.all.at(-1)!);
+    jest.advanceTimersByTime(50);
+    expect(draftOf(store)).toBe("");
+    store.stop();
   });
 
   function onPage(body: (page: EventTarget & { visibilityState: string }, network: EventTarget) => void | Promise<void>) {
@@ -394,6 +404,23 @@ describe("会話の流れ", () => {
       jest.advanceTimersByTime(4000);
       expect(store.getSnapshot().connection).toBe("open");
       expect(FakeSource.all).toHaveLength(2);
+      store.stop();
+    }),
+  );
+
+  test(
+    "過去の分が流れている最中の接続は、画面に戻っても足さない",
+    onPage((page, network) => {
+      const store = new ConversationStore("c-1");
+      store.start();
+      const source = FakeSource.all[0]!;
+      source.open();
+      source.tell("beat", 1000);
+      source.tell("replay");
+      jest.advanceTimersByTime(1100);
+      source.send(user);
+      comeBack(page, network);
+      expect(FakeSource.all).toEqual([source]);
       store.stop();
     }),
   );
