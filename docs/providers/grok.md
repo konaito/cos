@@ -63,7 +63,7 @@ botの「条件つき」は、次の未確認を含みます。通らない項�
 18. ACPで、`write`と`search_replace`を`Write`と`Edit`に読み替え、権限の設定と鍵の書き換え止めが掛かること。hookに届く道具の名前も記録する
 19. ACPで、サブエージェントの起動を断れること。直接の`spawn_subagent`、`workflow`経由、`scheduler_create`経由の3つを見る
 20. ACPで、利用者のMCP、スキル、pluginが切れること。作業フォルダの`.mcp.json`と、管理者が配るMCPも含む
-21. ACPで、`workflow`、`scheduler_create`、`scheduler_delete`、`scheduler_list`、`image_gen`、`image_edit`、`image_to_video`、`reference_to_video`、`send_feedback`が一覧から外れ、呼ばれてもhookが断ること。`GROK_WORKFLOWS=0`（文書）で`workflow`が外れるかも見る
+21. ACPで、`monitor`、`workflow`、`scheduler_create`、`scheduler_delete`、`scheduler_list`、`image_gen`、`image_edit`、`image_to_video`、`reference_to_video`、`send_feedback`が一覧から外れ、呼ばれてもhookが断ること。`GROK_WORKFLOWS=0`（文書）で`workflow`が外れるかも見る
 22. `kill_command_or_subagent`で止められるのが、そのbotが起こした背後の処理だけであること
 23. ログインが切れたときの出力と終了コード。鍵での実行に切り替わらないこと
 24. `-p`だけで確かめた安全の仕組みを、ACPで確かめ直すこと。道具ごとの止め、subagentの中の呼び出し、545秒の許可待ちを含む
@@ -256,7 +256,7 @@ ACPでは、`$GROK_HOME/agents/`の定義を`_meta.agentProfile`の名前で指�
 | 実行の直前の確認役 | PATHの差し込み | 止まらない | grokのシェルの中ではPATHの並びが変わり、差し込んだフォルダが末尾になった（ログインシェルが原因と推定）。環境変数は届き、シェルの親は`grok`本体だった |
 | Bashの包み | hookの`updatedInput`でコマンドを書き換える | 書き換わるのは見た。`sandbox-exec`の包みは未確認 | `monitor`は外して断る |
 | 柵を掛けないbotの利用者の設定とhook | `~/.claude`を自動で読む | 読むのを見た | 柵を掛けるbotでは読ませない指定が要る（下の「利用者の設定を読ませない指定」） |
-| 組み込みの`Agent`を止める | `--disallowed-tools spawn_subagent`、`--no-subagents`、`--deny Agent` | 止まるのを見た | `workflow`と`scheduler_*`は別の道具 |
+| 組み込みの`Agent`を止める | `--disallowed-tools spawn_subagent`、`--no-subagents`、`--deny Agent` | 止まるのを見た（`-p`） | ACPは項目19。`workflow`と`scheduler_*`は別の道具 |
 
 ### 道具ごとに止められるか
 
@@ -360,7 +360,7 @@ ACPの承認だけでは柵になりません。読むだけと判定された�
 
 | 読まれる物 | 止める指定 | 印 |
 | --- | --- | --- |
-| `~/.claude`の指示とhook | `GROK_CLAUDE_AGENTS_ENABLED`、`RULES`、`HOOKS`の各`_ENABLED=false` | 確認 |
+| `~/.claude`の指示とhook | `GROK_CLAUDE_AGENTS_ENABLED`、`RULES`、`HOOKS`の各`_ENABLED=false` | 確認（`SKILLS`、`MCPS`も合わせた5つを切った形） |
 | `~/.claude.json`のMCP、`~/.claude`のスキルとコマンド | `GROK_CLAUDE_MCPS_ENABLED=false`、`GROK_CLAUDE_SKILLS_ENABLED=false` | 文書 |
 | `~/.cursor`のMCP、スキル、指示、hook | `GROK_CURSOR_*_ENABLED=false` | 文書 |
 | `~/.claude/plugins/`のplugin | 上の指定では止まらない。`[plugins] disabled`に名前を並べる | 文書 |
@@ -405,7 +405,7 @@ botの1体を`grok agent stdio`の1プロセスにします。`-p`は途中の�
 | `systemPrompt`の追記 | `session/new`の`_meta.rules` |
 | `mcpServers.cos` | `session/new`の`mcpServers`。HTTPで、1体ごとの鍵を付ける |
 | `permissionMode: bypassPermissions` | `_meta.yoloMode: true` |
-| `disallowedTools: Agent, Task` | 定義の`tools`で絞る。`--disallowed-tools`はACPで効かなかった。`--deny`とhookでも断る |
+| `disallowedTools: Agent, Task` | 定義の`tools`で絞る。`--disallowed-tools`はACPで効かなかった。`--deny`とhookでも断る形にする。ACPで`Agent`を断れるかは未確認（項目19） |
 | `hooks` | `GROK_HOME/hooks/`の`http`か`command`のhook。`failClosed`、matcher無し |
 | `settingSources: ["project"]`、`strictMcpConfig` | 「利用者の設定を読ませない指定」。`deny`は残る |
 | `env` | `XAI_API_KEY`を落とす。PATHは当てにしない |
@@ -413,7 +413,7 @@ botの1体を`grok agent stdio`の1プロセスにします。`-p`は途中の�
 | `model`、`effort` | `session/set_config_option` |
 | `resume` | `session/load`か`resume`。未確認 |
 
-`grok agent`の前に付ける`--deny`はACPでも効きました。同じ場所の`--disallowed-tools monitor,workflow`は効かず、2つとも一覧に残りました。
+`grok agent`の前に付ける`--deny`は、ACPでも`Bash(echo *)`が効きました。同じ場所の`--disallowed-tools monitor,workflow`は効かず、2つとも一覧に残りました。
 
 ### イベントの変換
 
@@ -436,7 +436,7 @@ botの1体を`grok agent stdio`の1プロセスにします。`-p`は途中の�
 
 ### 道具の変換
 
-左の名前と入力は、偽のモデルが受け取った道具の定義のものです。hookに届く名前は、`run_terminal_command`、`read_file`、`search_replace`、`list_dir`、`grep`、`monitor`、`wait_commands_or_subagents`とMCPの道具で確認しました。`write`、`spawn_subagent`などは未確認です。
+左の名前と入力は、偽のモデルが受け取った道具の定義のものです。hookの入力の記録で名前を見たのは、`run_terminal_command`、`read_file`、`search_replace`、`list_dir`、`grep`、`monitor`、`wait_commands_or_subagents`とMCPの道具です。`write`、`spawn_subagent`などは未確認です。
 
 | grokの道具 | 扱い | CoSで判定する名前と入力 |
 | --- | --- | --- |
@@ -457,6 +457,8 @@ botの1体を`grok agent stdio`の1プロセスにします。`-p`は途中の�
 | `send_feedback` | 外して断る | CoSに当たる道具が無い |
 | `enter_plan_mode`、`exit_plan_mode`、`ask_user_question` | 外して断る | botは持ち主に直接聞かない |
 | `web_search`、`x_search` | 外して断る | xAIの側で動く形をhookで断れるかは未確認 |
+
+`TodoWrite`、`TaskOutput`、`TaskStop`は、いまのCoSの柵に名前を見る判定がありません。表の中で通す道具として、名前だけを合わせます。
 
 表に無い名前の道具は断ります。文書には、経路によって`Execute`、`StrReplace`、`Delete`などの名前になると書いてあります。その経路で動かすなら、確かめてから表に足します。
 
