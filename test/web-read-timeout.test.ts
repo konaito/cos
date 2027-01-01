@@ -52,11 +52,11 @@ const reads = [
 ] as const;
 
 describe.each(reads)("%s の取得", (path, load) => {
-  test("返らなければ5秒で打ち切り、次の回で取り直せる", async () => {
+  test("返らなければ10秒で打ち切り、次の回で取り直せる", async () => {
     const { values, failures, start, poll } = watch(load);
     start();
     await Bun.sleep(AFTER_TIMEOUT_MS);
-    expect(limits).toEqual([5_000]);
+    expect(limits).toEqual([10_000]);
     expect(asked[0]!.signal?.aborted).toBe(true);
     poll();
     expect(asked.map((request) => request.path)).toEqual([path, path]);

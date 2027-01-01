@@ -46,7 +46,7 @@ export type ConnectionProblem = "unreachable";
 const GATEWAY_STATUS = new Set([502, 504]);
 // 返事の来ない送信を待ち続けると、後の文が送れず、取り消しもできない。
 const SEND_TIMEOUT_MS = 120_000;
-const READ_TIMEOUT_MS = 5_000;
+const READ_TIMEOUT_MS = 10_000;
 
 export function connectionProblem(reason: unknown): ConnectionProblem | undefined {
   if (reason instanceof TypeError) return "unreachable";
