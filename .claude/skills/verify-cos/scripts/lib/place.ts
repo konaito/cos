@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { testClients } from "../../../../../src/server/commandcaller.ts";
 import { die, sh } from "./process.ts";
@@ -7,7 +7,8 @@ import { die, sh } from "./process.ts";
 export const SCRIPTS = dirname(import.meta.dir);
 export const REPO = resolve(SCRIPTS, "../../../..");
 export const FIXTURES = join(REPO, "test", "fixtures");
-export const RUN_DIR = process.env.COS_VERIFY_RUN ?? join("/tmp", "cos-verify", createHash("sha1").update(REPO).digest("hex").slice(0, 8));
+export const RUN_DIR_SPEC = process.env.COS_VERIFY_RUN || join("/tmp", "cos-verify", createHash("sha1").update(REPO).digest("hex").slice(0, 8));
+export const RUN_DIR = resolve(RUN_DIR_SPEC);
 export const STATE_FILE = join(RUN_DIR, "state.json");
 export const PROFILE = "fake";
 export const GH_ANSWER = join(RUN_DIR, "gh-answer");
@@ -20,9 +21,17 @@ function realTarget(path: string): string {
   return existsSync(at) ? realpathSync(at) : join(realTarget(dirname(at)), basename(at));
 }
 
+// /tmp と /var は macOS が / の直下に置くリンク。それより下のリンクは、rm と mkdir の行き先を判定した場所からずらす。
+function throughLink(at: string): boolean {
+  if (dirname(at) === at || dirname(dirname(at)) === dirname(at)) return false;
+  return lstatSync(at, { throwIfNoEntry: false })?.isSymbolicLink() === true || throughLink(dirname(at));
+}
+
+// resolve() は .. を文字の上で畳むが、OS はリンクを辿ってから解くので、.. の入った指定は受けない。
 export function runDirRefusal(runDir: string): string | undefined {
-  if (testClients(realTarget(runDir), "probe") !== undefined) return undefined;
-  return `検証の置き場 ${resolve(runDir)} が /tmp か $TMPDIR の下に無いので、起動しない。この外では、サーバーが検証用のブラウザからの操作を 403 で断る。COS_VERIFY_RUN を外すか、/tmp か $TMPDIR の下を指す`;
+  const at = resolve(runDir);
+  if (!runDir.split("/").includes("..") && !throughLink(at) && testClients(realTarget(at), "probe") !== undefined) return undefined;
+  return `検証の置き場 ${runDir} は使えないので、起動しない。/tmp か $TMPDIR の下で、.. もリンクも通らないパスだけを使える。外では、サーバーが検証用のブラウザからの操作を 403 で断る。COS_VERIFY_RUN を外すか、条件に合うパスを指す`;
 }
 
 export function requireTempRunDir(runDir: string): void {

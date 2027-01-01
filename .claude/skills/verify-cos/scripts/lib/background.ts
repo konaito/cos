@@ -2,7 +2,7 @@ import { closeSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFi
 import { join } from "node:path";
 import { mergeReports } from "./report.ts";
 import { build, stamp } from "./launch.ts";
-import { evidenceRoot, requireTempRunDir, RUN_DIR, SCRIPTS } from "./place.ts";
+import { evidenceRoot, requireTempRunDir, RUN_DIR, RUN_DIR_SPEC, SCRIPTS } from "./place.ts";
 import { alive, commandOf, die, sh, sleep, stopProcess } from "./process.ts";
 import { checkFeatures, longestFirst } from "./drive.ts";
 
@@ -31,6 +31,7 @@ const lanePid = (feature: string) => join(JOB_DIR, `${feature}.pid`);
 // Bash が切られると、その子孫のプロセスも止められる。間の1つが先に終わると、work は親の無いプロセスになって残る。
 export function start(names: string[]): void {
   const features = checkFeatures(names);
+  requireTempRunDir(RUN_DIR_SPEC);
   requireTempRunDir(JOB_DIR);
   const previous = readJob();
   if (previous && working(previous.pid, "cos-verify.ts work")) die(`前の run（${previous.features.join(" ")}）がまだ流れている。wait で終わりを待つか、cleanup で止める`);
@@ -142,6 +143,8 @@ export async function work(features: string[]): Promise<void> {
 
 // 途中で止めた run の、流す役、機能ごとの台本、サーバーの順に片付ける。
 export async function cleanupRun(): Promise<void> {
+  requireTempRunDir(RUN_DIR_SPEC);
+  requireTempRunDir(JOB_DIR);
   const job = readJob();
   if (!job) return;
   await stopProcess(job.pid, "cos-verify.ts work");
