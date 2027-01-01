@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
+import { testClients } from "../../../../../src/server/commandcaller.ts";
 import { die, sh } from "./process.ts";
 
 export const SCRIPTS = dirname(import.meta.dir);
@@ -12,6 +13,22 @@ export const PROFILE = "fake";
 export const GH_ANSWER = join(RUN_DIR, "gh-answer");
 // 偽の claude が会話の記録を置き、サーバーが読む場所。本物の ~/.claude は使わない。
 export const CLAUDE_DIR = join(RUN_DIR, "claude");
+
+// macOS の /tmp は /private/tmp を指すので、まだ無い置き場は、在る親から実際の場所を出す。
+function realTarget(path: string): string {
+  const at = resolve(path);
+  return existsSync(at) ? realpathSync(at) : join(realTarget(dirname(at)), basename(at));
+}
+
+export function runDirRefusal(runDir: string): string | undefined {
+  if (testClients(realTarget(runDir), "probe") !== undefined) return undefined;
+  return `検証の置き場 ${resolve(runDir)} が /tmp か $TMPDIR の下に無いので、起動しない。この外では、サーバーが検証用のブラウザからの操作を 403 で断る。COS_VERIFY_RUN を外すか、/tmp か $TMPDIR の下を指す`;
+}
+
+export function requireTempRunDir(runDir: string): void {
+  const refusal = runDirRefusal(runDir);
+  if (refusal !== undefined) die(refusal);
+}
 
 export type State = {
   pid: number;

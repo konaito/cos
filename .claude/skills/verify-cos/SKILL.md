@@ -214,7 +214,7 @@ bunx tsc --noEmit -p .claude/skills/verify-cos/scripts
 
 | 変数 | 既定 | 意味 |
 | --- | --- | --- |
-| `COS_VERIFY_RUN` | `/tmp/cos-verify/<ハッシュ>` | 一時ディレクトリ |
+| `COS_VERIFY_RUN` | `/tmp/cos-verify/<ハッシュ>` | 一時ディレクトリ。`/tmp`か`$TMPDIR`の下だけを指定できる。外を指すと、`run`と`launch`は理由を出して起動の前に止まる（サーバーが検証用のブラウザを通すのは、この中に置いた記録だけ） |
 | `COS_VERIFY_EVIDENCE` | 本体のcheckoutの`artifacts/verify` | 証拠の置き場 |
 | `COS_VERIFY_RECORDS` | 本体のcheckoutの`artifacts/ui-fixture-home` | 写す本物の記録 |
 | `COS_VERIFY_LANES` | `4` | 1回の`run`で同時に流す機能の数 |

@@ -3,7 +3,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rm
 import { dirname, join } from "node:path";
 import { copyDefaults } from "../../../../../src/server/agents.ts";
 import { seedHome } from "../seed.ts";
-import { CLAUDE_DIR, evidenceRoot, FIXTURES, GH_ANSWER, mainCheckout, PROFILE, REPO, RUN_DIR, saveState, SCRIPTS, type State, STATE_FILE } from "./place.ts";
+import { CLAUDE_DIR, evidenceRoot, FIXTURES, GH_ANSWER, mainCheckout, PROFILE, REPO, requireTempRunDir, RUN_DIR, saveState, SCRIPTS, type State, STATE_FILE } from "./place.ts";
 import { alive, die, freePort, sh, stopProcess } from "./process.ts";
 import { startServer, stopServer, waitForServer } from "./server.ts";
 
@@ -43,6 +43,7 @@ function putFakeGh(): void {
 }
 
 export async function launch(): Promise<State> {
+  requireTempRunDir(RUN_DIR);
   if (existsSync(STATE_FILE)) {
     const previous = JSON.parse(readFileSync(STATE_FILE, "utf8")) as State;
     if (alive(previous.pid)) die(`前の検証のサーバー（pid ${previous.pid}）がまだ動いている。先に cleanup を流す`);
