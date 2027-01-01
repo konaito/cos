@@ -12,7 +12,7 @@
 
 - **入口のCoSを選べない理由。** CoSは、botを扱う道具と、持ち主の文が届いた返事の`Bash`と`Read`だけを通し、ほかは全部断ります（`src/server/access.ts`の`entranceViolation`）。`agy`では、残る組み込みの道具を全部断れる根拠がありません。渡されている道具の一覧を客観的に取る方法が見つかりませんでした。PreToolUseのhookは、失敗すると通します。ACPの許可の問い合わせは、ファイルの読み取りとサブエージェントの起動では届きません。
 - **調べものの役と`fenced`のbotを選べない理由。** 道具を絞る仕組みが、上と同じ理由で足りません。
-- **柵を掛けていないbotの条件。** ACPで動かし、シェル、ファイルの書き込み、MCPの道具の許可をサーバーが答える形にします。3つの止めと4つの柵はこのbotにも掛かるので、問い合わせが届かない道具と、hookに頼る部分が閉じられると確かめるまでは選べません。
+- **柵を掛けていないbotの条件。** ACPで動かし、シェル、ファイルの書き込み、MCPの道具の許可をサーバーが答える形にします。3つの止めと4つの柵、組み込みの`Agent`と`Task`を止める決まりはこのbotにも掛かります。問い合わせが届かない道具、サブエージェントの起動、hookに頼る部分が閉じられると確かめるまでは選べません。
 
 ## 打ち方の比較
 
@@ -23,7 +23,7 @@
 | ACP | `agy acp`（stdioのJSON-RPC） | 同じプロセスで2番を確認。`session/load`は未確認 | 未確認 | 確認。`session/cancel` | `session/new`の`mcpServers`を確認 | 確認 |
 | 共有サーバー | `agy server`、`--server` | 未確認 | 未確認 | 未確認 | 未確認 | 未確認 |
 
-非対話の試行はすべて`--no-server`を付けました。共有サーバーは持ち主のほかのセッションと共用になり、CoSの環境の外で道具が動くおそれがあるので立てていません。`agy server status`だけを打ち、`Status: inactive`のままでした。`--hub`と`remote-control`は試していません。
+非対話とstream-jsonの試行はすべて`--no-server`を付けました。`agy acp --help`には`--server`も`--no-server`も無いので、ACPの試行には付けていません。ACPが共有サーバーにつながらないことは未確認です。共有サーバーは持ち主のほかのセッションと共用になり、CoSの環境の外で道具が動くおそれがあるので立てていません。`agy server status`だけを打ち、`Status: inactive`のままでした。`--hub`と`remote-control`は試していません。
 
 ### stream-jsonの形
 
@@ -195,8 +195,9 @@ ACPの読み取りで問い合わせが来なかった回は、作業ディレ�
 
 | CoSの仕組み | `agy`で当たる物 | 同じ強さで掛けられるか |
 | --- | --- | --- |
-| 止め1　権限の設定と鍵の書き換え | ACPの書き込みとシェルの問い合わせ | 未確認。書き込みとシェルは身代わりで止まるのを見た。鍵の置き場の読み取りは問い合わせが来ない |
-| 止め2　調べものの役の書き込みとコマンド | `permissions.deny`、道具を絞ったagent | 一部確認。`run_command`と`write_file`はdenyで止まるのを見た。`edit_file`、`sed_file`、`multi_replace_file_content`、`notebook_*`、`execute_browser_javascript`などは未確認 |
+| どのbotにも掛ける　組み込みの`Agent`と`Task`を止める | `invoke_subagent`と`browser_subagent`の起動を止める | 未確認。`invoke_subagent`の起動は、hookの`deny`で止まるのを見たが、hookは失敗すると通す。ACPでは起動の問い合わせが来ない。`permissions.deny`で止まるかは未確認。`browser_subagent`の起動は試していない |
+| 止め1　権限の設定と鍵の書き換え | ACPの書き込みとシェルの問い合わせ | 未確認。`write_file`と`run_command`は身代わりで止まるのを見た。`edit_file`、`sed_file`などほかの書き込みの道具は問い合わせが出るか分からず、出なければこの止めを通らない。鍵の置き場の読み取りは問い合わせが来ない |
+| 止め2　調べものの役の書き込みとコマンド | `permissions.deny`、道具を絞ったagent | 一部確認。`run_command`と`write_file`はdenyで止まるのを見た。`edit_file`、`sed_file`、`multi_replace_file_content`、`notebook_edit`、`notebook_execution`、`send_command_input`、`run_workflow`、`execute_browser_javascript`などは未確認 |
 | 止め3　画面で押していない公開、削除、本番反映 | ACPの問い合わせ | 未確認。シェルとMCPは身代わりで止まるのを見た。サーバーの中の判定はつないでいない |
 | 柵1　検証前のマージ | ACPの問い合わせと確認役 | 未確認 |
 | 柵2　publicへのpushと漏れ検査 | ACPの問い合わせと確認役 | 未確認 |
@@ -212,6 +213,7 @@ ACPの読み取りで問い合わせが来なかった回は、作業ディレ�
 - `--gemini_dir=<別のフォルダ>`（`--help`に無い指定）を付けると、ログインしたまま動き、そのフォルダの`config/mcp_config.json`のサーバーが起動しました。利用者の設定を読まないことは未確認です
 - 呼び出し単位の設定を部屋に置く場合、部屋はbotごとに要ります。CoSの`~/.cos/space`はbotが共有するので、そのままは使えません
 - 試行の前後で、`~/.gemini/config/`の下と`~/.gemini/antigravity-cli/settings.json`の大きさと更新時刻は変わりませんでした。信頼の記録とプロジェクトの記録も増えていません。会話の記録と、上のMCPの道具の控えは`agy`が書きました
+- 調査の後、`~/.gemini/`の下に、作業の置き場の絶対パスを入れ子にしたディレクトリが残っていました。中身は`cli.log`と`log/`です。`--gemini_dir`に絶対パスを渡した試行で、`~/.gemini/`からの相対パスとして扱われて出来たと見られます。原因は未確認です。指定したフォルダがそのまま使われない可能性があります
 
 ## 失敗したときの出力
 
@@ -250,7 +252,7 @@ ACPの読み取りで問い合わせが来なかった回は、作業ディレ�
 
 `src/server/claude.ts`の`runTurn`と同じ形（文を受け、イベントを出し、`TurnResult`を返す）を、`agy`用に別のモジュールで作ります。
 
-- `agy acp --gemini_dir <CoSが持つフォルダ> --add-dir <botごとの設定のフォルダ>`を1番ごとに起動する
+- `agy acp --gemini_dir <CoSが持つフォルダ> --add-dir <botごとの設定のフォルダ>`を1番ごとに起動する。`--gemini_dir`に渡したフォルダは、そのまま使われない可能性がある（[利用者の設定との分離](#利用者の設定との分離)）。共有サーバーにつながらないことも未確認
 - `session/new`に`cwd`、`mcpServers`（deskの口とbotのID）、`_meta.antigravity.systemPrompt.append`（定義の本文と共通の決まり）を渡す
 - 続きは`session/load`か`session/resume`。どちらも未確認
 - `session/request_permission`を、いまのPreToolUseのhookと同じ判定につなぐ
@@ -262,19 +264,22 @@ ACPの読み取りで問い合わせが来なかった回は、作業ディレ�
 | ACP | CoSの側 |
 | --- | --- |
 | `agent_message_chunk` | 返事の文の途中経過 |
-| `tool_call`、`tool_call_update` | 道具の開始と終了。`run_command`は`Bash`、`write_file`と`edit_file`は`Write`と`Edit`、`call_mcp_tool`は`mcp__<サーバー>__<道具>`に直して判定へ渡す |
+| `tool_call`、`tool_call_update` | 道具の開始と終了。`run_command`は`Bash`、`write_file`と`edit_file`は`Write`と`Edit`、`call_mcp_tool`は`mcp__<サーバー>__<道具>`に直して判定へ渡す。`edit_file`の問い合わせが出るかは未確認 |
 | `session/prompt`の`stopReason: end_turn` | 終了 |
 | `stopReason: cancelled` | 停止 |
 | `usage` | 使ったトークン |
 | 利用上限の形 | 未確認 |
 
+上の表で`Bash`、`Write`、`Edit`、`mcp__`の形に直す道具のほかは、問い合わせが来たらサーバーが`deny`で返します。どの道具か読み取れない問い合わせも同じです。問い合わせを出さずに動く道具は、この形では断れません。
+
 ## 先に確かめること
 
-下の全部が通るまでは、どのbotでも`agy`を選べないままにします。
+下の全部が通るまでは、柵を掛けていないbotでも`agy`を選べないままにします。全部が通っても、対象は柵を掛けていないbotだけです。入口のCoS、調べものの役、`fenced`にしたbotは選べないままです。
 
-1. ACPで、`grep_search`、`list_dir`、`edit_file`、`generate_image`、ブラウザ、Web、`schedule`、サブエージェントの定義の道具が、問い合わせを出すか。出さない道具を断れるか
+1. ACPで、次の57個の道具が問い合わせを出し、`deny`で止まるか。[付録](#付録initoolsに出た60個)の60個から、身代わりで止まるのを見た`run_command`、`write_file`、`call_mcp_tool`を除いた全部です。`read_file`と`invoke_subagent`の起動は、問い合わせが来ないのを見たので、項目2と24の別の手段が要ります。ほかにも問い合わせを出さない道具があれば、別の手段で断れると確かめるまで選べないままにします。hookは失敗すると通すので、その手段に数えません
+   - `ask_custom_permission`、`ask_permission`、`ask_question`、`browser_click_element`、`browser_drag_pixel_to_pixel`、`browser_get_dom`、`browser_get_network_request`、`browser_input`、`browser_list_network_requests`、`browser_mouse_down`、`browser_mouse_up`、`browser_move_mouse`、`browser_press_key`、`browser_refresh_page`、`browser_resize_window`、`browser_scroll`、`browser_scroll_dom`、`browser_select_option`、`browser_subagent`、`capture_browser_console_logs`、`capture_browser_screenshot`、`click_browser_pixel`、`command_status`、`define_subagent`、`delete_knowledge`、`edit_file`、`execute_browser_javascript`、`find_by_name`、`finish`、`generate_image`、`grep_search`、`invoke_subagent`、`list_browser_pages`、`list_dir`、`list_permissions`、`list_plugin_accounts`、`list_resources`、`manage_inbox`、`manage_subagents`、`manage_task`、`multi_replace_file_content`、`notebook_edit`、`notebook_execution`、`open_browser_url`、`read_browser_page`、`read_file`、`read_resource`、`read_url_content`、`run_workflow`、`schedule`、`search_marketplace`、`search_web`、`sed_file`、`send_command_input`、`send_message`、`wait`、`wait_5_seconds`
 2. 鍵の置き場と更新の置き場の読み取りを、パスを指定したdenyで止められるか。`read_file`のほかの読み取りの道具と、画像の生成を通した読み取りも含む
-3. `agy acp`が`--gemini_dir`のフォルダの設定を読み、利用者の設定（許可のルール、hook、MCP、plugin）を読まないか。denyと`toolPermission`をそこに置いて効くか
+3. `agy acp`が`--gemini_dir`のフォルダの設定を読み、利用者の設定（許可のルール、hook、MCP、plugin）を読まないか。denyと`toolPermission`をそこに置いて効くか。渡した絶対パスがそのまま使われ、`~/.gemini/`の下に入れ子のフォルダを作らないか
 4. 許可の問い合わせに返事をしないとき、返事が遅いとき（9分）、クライアントが落ちたときに、実行されないか
 5. 許可のルールやモードによって、問い合わせ無しで実行される場合が残らないか
 6. `deny`の理由をモデルに返せるか。返せないとき、後の道具が全部失敗する動きで仕事が続けられるか
@@ -295,6 +300,8 @@ ACPの読み取りで問い合わせが来なかった回は、作業ディレ�
 21. サブスクリプションで動いていると確かめる方法と、引き継がない環境変数の名前（`env.ts`に当たる物。`GEMINI_API_KEY`が同梱の記録に出る）
 22. 実際のログイン切れ（期限切れ）の出力
 23. サブエージェントの中の道具を、問い合わせの`deny`で止められるか
+24. `invoke_subagent`と`browser_subagent`の起動を断れるか。CoSは全botで組み込みの`Agent`と`Task`を止めている。ACPの問い合わせは起動で来ないので、定義の道具の指定や`permissions.deny`など、hookのほかの手段で確かめる
+25. `agy acp`が共有サーバーにつながらないか。持ち主が共有サーバーを立てている状態でも、道具がCoSの立てたプロセスの中で動くか
 
 ## 付録　`init.tools`に出た60個
 
