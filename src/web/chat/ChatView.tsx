@@ -123,6 +123,7 @@ export function ChatView({ id, serverLimit, bots, onActivity, onConnectionLost, 
                 data-loaded={String(snapshot.loaded)}
                 data-connection={snapshot.connection}
                 data-session-state={link?.state}
+                data-preparing={preparing}
                 components={MESSAGE_PARTS}
                 loading={!snapshot.loaded}
                 loadingNote={<WaitingNote waiting={snapshot.waiting} filled={false} />}

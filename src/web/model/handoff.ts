@@ -25,6 +25,10 @@ export const handoffs = {
     const earlier = waiting.get(place);
     waiting.set(place, { ...earlier, draft: joinDrafts(back, earlier?.draft ?? EMPTY_DRAFT), error });
   },
+  // 渡し先の画面がまだ受け取っていない文か画像がある。このページの中にしか無い。
+  pending(): boolean {
+    return [...waiting.values()].some(({ draft }) => draft.text !== "" || draft.images.length > 0);
+  },
   sentTo(place: string): readonly OutboxMessage[] {
     return waiting.get(place)?.sent ?? [];
   },
