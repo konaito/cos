@@ -111,7 +111,14 @@ export class ModelChoices {
     return troubles.get(id);
   }
 
+  // 誰も選んでいないプロバイダーには聞かない。聞くとコマンドが起き、置き場とログインのリンクが出来る。
+  #chosen(): Set<unknown> {
+    const { bots, provider } = this.#file();
+    return new Set([provider, ...Object.values(bots ?? {}).map((bot) => bot.provider)]);
+  }
+
   async #providers({ models, failure }: Listed, target?: Target): Promise<ProviderInfo[]> {
+    const chosen = this.#chosen();
     return Promise.all(
       PROVIDERS.map(async ({ id, label }): Promise<ProviderInfo> => {
         if (id === DEFAULT_PROVIDER) return { id, label, available: true, reason: failure, models: optionsOf(models) };
@@ -119,6 +126,7 @@ export class ModelChoices {
         const runtime = this.runtimes[id];
         if (reason !== undefined || !runtime) return { id, label, available: false, reason, ...(runtime ? { restricted: true as const } : {}), models: [] };
         const shown = { id, label, available: true, note: [runtime.note, USER_RULES].filter(Boolean).join("。") };
+        if (!chosen.has(id)) return { ...shown, models: [], fallback: { label: "プロバイダーの既定", efforts: [] } };
         try {
           const listing = await this.#listing(id);
           return { ...shown, models: listing.models, fallback: fallbackFrom(listing), trouble: this.#trouble(id) };

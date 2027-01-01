@@ -45,7 +45,7 @@ CoSをいまのClaude Codeのほかにcodexでも動かせるかを、codex CLI 
 
 ### 残る道具
 
-`--disable`だけでは、JavaScriptの枠（`exec`）と`collaboration`の道具が残りました。`codex debug models`の出力の次の項目を変えて`model_catalog_json`で渡すと、残る道具は`dynamicTools`と`message_user.request_user_input`だけになりました。12のモデルで同じでした。
+`--disable`だけでは、JavaScriptの枠（`exec`）と`collaboration`の道具が残りました。`codex debug models`の出力の次の項目を変えて`model_catalog_json`で渡すと、残る道具は`dynamicTools`と`message_user.request_user_input`だけになりました。12のモデルで同じでした。実装の指定でも、画面の一覧に出る9つのモデル（gpt-6.3-astra、6.2-astra、6.2-sol、6.1-terra、6.1-sol、6-astra、6-sol、6-luna、5.6-luna）で、残る道具は`cos_`の道具と`message_user.request_user_input`だけでした。
 
 | 項目 | 値 |
 | --- | --- |

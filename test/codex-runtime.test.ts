@@ -1,14 +1,20 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { currentPolicy, type TurnRequest } from "../src/server/claude.ts";
+import { CONFINED } from "../scripts/update/confine.ts";
 import { loadConfig, type Config } from "../src/server/config.ts";
+import { installConfine } from "../src/server/confine.ts";
 import { providersDir } from "../src/server/guard.ts";
+import { ModelChoices } from "../src/server/models.ts";
 import { CODEX_VERSION, codexRuntime } from "../src/server/runtimes/codex.ts";
 import { drive } from "../src/server/runtimes/drive.ts";
 import type { EventBody } from "../src/shared/protocol.ts";
 import { ROOT } from "./support.ts";
+
+// 1番ごとに偽の codex を数回起こすので、更新役の隔離で混んでいても既定の5秒で落ちないようにする。
+setDefaultTimeout(30_000);
 
 const roots: string[] = [];
 afterAll(() => {
@@ -24,6 +30,11 @@ function place(mode: object = {}) {
   for (const path of [agents, bin, login]) mkdirSync(path, { recursive: true });
   cpSync(join(ROOT, ".claude", "agents", "cos.md"), join(agents, "cos.md"));
   writeFileSync(join(agents, "plain.md"), "---\nname: plain\ndescription: 試験用の仕事をする。\n---\n\n## 役割\n\n試験用。\n");
+  for (const role of ["verifyr:verify", "readr:read", "manager:manage"]) {
+    const [name, access] = role.split(":");
+    writeFileSync(join(agents, `${name}.md`), `---\nname: ${name}\ndescription: 試験用の仕事をする。\ncos-access: ${access}\ntools: Bash, Read\n---\n\n## 役割\n\n試験用。\n`);
+  }
+  writeFileSync(join(dir, "config.json"), JSON.stringify({ bots: { verifyr: { access: "fenced" }, readr: { access: "fenced" }, manager: { access: "fenced" } } }));
   writeFileSync(join(login, "auth.json"), "{}");
   writeFileSync(join(bin, "codex"), `#!/bin/sh\nexec '${process.execPath}' --no-env-file '${join(ROOT, "test", "fake-codex.ts")}' '${dir}' "$@"\n`);
   chmodSync(join(bin, "codex"), 0o755);
@@ -174,4 +185,36 @@ describe("道具", () => {
     await Bun.sleep(2500);
     expect(existsSync(marker)).toBe(false);
   }, 15_000);
+});
+
+describe("選んでいないとき", () => {
+  test("画面を開いても、codex を起こさず、置き場も作らない。選ぶと一覧を取る", async () => {
+    const at = place();
+    const models = new ModelChoices(at.config, async () => [], { codex: at.runtime });
+    await models.settings();
+    await models.botSettings([]);
+    expect(at.seen()).toEqual([]);
+    expect(existsSync(join(providersDir(at.config.home), "codex"))).toBe(false);
+    expect(await models.choose({ provider: "codex" })).toBeUndefined();
+    expect((await models.settings()).providers.find(({ id }) => id === "codex")!.models.map(({ value }) => value)).toEqual(["m1"]);
+  });
+});
+
+// 更新役の隔離の中では、sandbox-exec をもう一度使えない。
+describe.skipIf(process.platform !== "darwin" || process.env[CONFINED] !== undefined)("柵を掛けた bot", () => {
+  test.each(["verifyr", "readr", "manager"])("読むコマンドは、包みを通って動く: %s", async (bot) => {
+    const at = place();
+    installConfine(at.config.home);
+    const { result } = await at.run("run echo fenced-ok", { bot });
+    expect(result.text).toBe("ok: fenced-ok");
+  });
+
+  test("守る場所への書き込みは、包みが止める", async () => {
+    const at = place();
+    installConfine(at.config.home);
+    const target = join(at.config.agentsRoot, ".claude-probe");
+    const { result } = await at.run(`run p=.claude-probe; echo x > '${at.config.agentsRoot}/'$p`, { bot: "verifyr" });
+    expect(result.text).toStartWith("ng:");
+    expect(existsSync(target)).toBe(false);
+  });
 });
