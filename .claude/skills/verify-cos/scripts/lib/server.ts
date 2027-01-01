@@ -57,6 +57,8 @@ function serverEnvironment(state: ServerPlace): Record<string, string> {
     COS_PORT: String(state.port),
     COS_PROFILE: PROFILE,
     COS_BASH_GUARD: "",
+    // 実物の codex は起こさない。手で確かめるときだけ、探す PATH を渡す。
+    COS_CODEX_PATH: process.env.COS_VERIFY_CODEX_PATH ?? "",
     // 画面の操作は自動操作の Chrome なので、検証のサーバーにだけ通させる。
     COS_COMMAND_TEST_CLIENT: "/Applications/:" + join(homedir(), ".agent-browser") + "/",
     COS_MAX_BOTS: "16",

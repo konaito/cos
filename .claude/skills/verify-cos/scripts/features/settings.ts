@@ -39,8 +39,8 @@ async function driveBotModels(run: Run): Promise<void> {
   const choice = async () => (await api<BotModelSettings>(state, "/api/models/bots")).bots.find((bot) => bot.name === "note-writer")!.choice;
   const control = join(state.home, "model-choice.json");
   const row = await browser.until("bot のモデルの行", BOT_ROW, (seen) => seen !== null);
-  run.same("bot は、既定の cam で何も選んでいない。codex、agy、grok は選べない", row, { provider: "cam", disabled: ["codex", "agy", "grok"], model: "", blocked: false });
-  run.same("選べない理由が3つ出る", browser.eval<string[]>(`[...document.querySelectorAll('[data-unavailable-provider]')].map((e) => e.dataset.unavailableProvider)`), ["codex", "agy", "grok"]);
+  run.same("bot は、既定の cam で何も選んでいない。agy、grok は選べない", row, { provider: "cam", disabled: ["agy", "grok"], model: "", blocked: false });
+  run.same("選べない理由が2つ出る", browser.eval<string[]>(`[...document.querySelectorAll('[data-unavailable-provider]')].map((e) => e.dataset.unavailableProvider)`), ["agy", "grok"]);
 
   browser.select(`${BOT} [data-testid="model-select"]`, "opus");
   await browser.until("選んだモデル", BOT_ROW, (seen) => seen?.model === "opus");

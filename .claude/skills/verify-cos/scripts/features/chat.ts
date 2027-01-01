@@ -282,7 +282,7 @@ async function driveModelPicker(run: Run): Promise<void> {
   const first = await picker("モデルの選択が出る", () => true);
   run.same("別名のモデルが選べて、何も選んでいない", [first!.models, first!.model, first!.effort], [["", "opus", "sonnet", "haiku"], "", ""]);
 
-  run.same("既定は cam で、codex、agy、grok は選べない", [first!.provider, first!.unavailable], ["cam", ["codex", "agy", "grok"]]);
+  run.same("既定は cam で、agy、grok は選べない", [first!.provider, first!.unavailable], ["cam", ["agy", "grok"]]);
 
   browser.select('[data-testid="model-select"]', "haiku");
   await picker("effort の無いモデル", (value) => value.effort === null);
@@ -321,9 +321,9 @@ async function driveModelPicker(run: Run): Promise<void> {
 
   const control = join(state.home, "model-choice.json");
   try {
-    writeFileSync(control, JSON.stringify({ provider: "codex" }));
+    writeFileSync(control, JSON.stringify({ provider: "grok" }));
     browser.open("/");
-    await picker("選べないプロバイダーの控え", (value) => value.blocked && value.provider === "codex");
+    await picker("選べないプロバイダーの控え", (value) => value.blocked && value.provider === "grok");
     const launched = () => readFileSync(join(RUN_DIR, "fake-claude.log"), "utf8").split("\n").filter((line) => line.includes(" cos argv ") && line.includes("--agent")).length;
     const before = launched();
     await run.newConversation();

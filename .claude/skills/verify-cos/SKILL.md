@@ -210,7 +210,7 @@ bun .claude/skills/verify-cos/scripts/cos-verify.ts cleanup
 bunx tsc --noEmit -p .claude/skills/verify-cos/scripts
 ```
 
-変えられる環境変数は次の6つ。
+変えられる環境変数は次の7つ。
 
 | 変数 | 既定 | 意味 |
 | --- | --- | --- |
@@ -220,6 +220,7 @@ bunx tsc --noEmit -p .claude/skills/verify-cos/scripts
 | `COS_VERIFY_LANES` | `4` | 1回の`run`で同時に流す機能の数 |
 | `COS_VERIFY_WEB` | 無し | `open`で配る画面のビルド。直す前の`dist/web`を渡すと、前の画面で同じ判定を流せる |
 | `FAKE_CLAUDE_SPEED` | `1` | 偽のclaudeが流す速さの倍率 |
+| `COS_VERIFY_CODEX_PATH` | 空 | 検証のサーバーがcodexを探すPATH。空なら実物を起こさない。渡すと利用枠を使うので、手で確かめるときだけにする |
 
 ## 気をつけること
 
