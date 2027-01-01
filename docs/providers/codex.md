@@ -15,24 +15,26 @@ CoSをいまのClaude Codeのほかにcodexでも動かせるかを、codex CLI 
 
 ## 結論
 
-おすすめは、CoS本体もbotも「条件つきで選べる」です。下の条件を満たすまでは「選べない」とします。
+おすすめは、CoS本体と柵を掛けていないbotが「条件つきで選べる」、柵を掛けたbotと調べものの役が「最初の版では選べない」です。「条件つきで選べる」の対象も、下の条件を満たすまでは「選べない」とします。
 
 | 対象 | おすすめ | 理由 |
 | --- | --- | --- |
-| CoS本体 | 条件つきで選べる | 道具が、botを扱う4つと`Bash`、`Read`に限られる。`app-server`の`dynamicTools`でサーバーが渡せば、判定をサーバーの中に置ける |
-| 柵を掛けていないbot | 条件つきで選べる | 3つの止めと4つの柵はこのbotにも掛かるので、条件はCoS本体と同じ |
+| CoS本体 | 条件つきで選べる | 使わせる道具が少なく、`app-server`の`dynamicTools`でサーバーが渡せば判定をサーバーの中に置ける。ただしcodexでは、機能を切っても組み込みの道具が残るので、条件7で断る |
+| 柵を掛けていないbot | 条件つきで選べる | 3つの止めと4つの柵はこのbotにも掛かるので、条件7を除いてCoS本体と同じ |
 | 柵を掛けたbot、調べものの役 | 最初の版では選べない | 道具の絞り込みを作り直す必要があり、`Bash`の包みがcodexのsandboxの中で掛からない |
 
-CoS本体も、`docs/design.md`では柵を掛けた側です。柵を掛けたほかのbotと分けたのは、絞る中身が少ないためです。CoS本体では、持ち主の文が届いた返事でだけシェルと読み取りを通す判定と、`Bash`の包みを、サーバーが渡す道具の中で掛ける前提にしています。この形は組んでいないので未確認です。柵を掛けたほかのbotは、役ごとの道具の絞り込みも作り直します。
+CoS本体も、`docs/design.md`では柵を掛けた側です。柵を掛けたほかのbotと分けたのは、通す道具が少ないためです。いまのCoS本体は、botを扱う道具と、持ち主の文が届いた返事の`Bash`と`Read`だけを通し、ほかは全部断ります（`src/server/access.ts`の`entranceViolation`）。codexでは、持ち主の文が届いたかの判定と`Bash`の包みを、サーバーが渡す道具の中で掛ける前提にしています。この形は組んでいないので未確認です。柵を掛けたほかのbotは、役ごとの道具の絞り込みも作り直します。
 
-条件は次の6つです。
+条件は次の8つです。7はCoS本体だけの条件です。
 
 1. 組み込みのシェルを切り（`--disable shell_tool`）、CoSがシェルの道具を渡します。組み込みのままだと、起動済みのシェルへの追加入力がhookを通りません（実機）。CoSがシェルを渡す形は、まだ組んでおらず未確認です
-2. hookはすべて`onFailure: "block"`と`trusted_hash`を付けます。始める前に`hooks/list`で`trusted`を確かめ、確かめられなければ番を始めません。信頼されていないhookは、黙って飛ばされます（実機）。`thread/start`の`config`で渡したhookが、同じサーバーの`hooks/list`に出るかは未確認です
-3. 起動と再開のたびに、sandbox、承認の指定、hookを渡し直します。`app-server`を起こし直し、設定を渡さずに再開すると、hookが外れました。`workspace-write`で始めたthreadのsandboxも引き継がれず、`dangerFullAccess`で返りました（実機）。この値の出どころは未確認です
+2. hookはすべて`onFailure: "block"`と`trusted_hash`を付け、`app-server`の起動の`-c`で渡します。始める前に`hooks/list`で`trusted`を確かめ、確かめられなければ番を始めません。信頼されていないhookは、黙って飛ばされます（実機）。`thread/start`の`config`で渡したhookは、同じサーバーの`hooks/list`に出ませんでした（実機、1回）
+3. 起動と再開のたびに、sandbox、承認の指定、hookを渡し直します。`app-server`を起こし直し、設定を渡さずに再開すると、hookが外れました。`workspace-write`で始めたthreadのsandboxも引き継がれず、`dangerFullAccess`で返りました（実機）。この値の出どころは未確認です。`thread/resume`で`sandbox: "read-only"`、`approvalPolicy: "never"`と、`config`のhookを渡すと、3つとも掛かりました（実機、1回）。起動の`-c`のhookで再開する形は未確認です
 4. 利用者の`config.toml`、`AGENTS.md`、MCPを読ませない置き場（専用の`CODEX_HOME`）を作ります。そこでのログインは持ち主本人の操作が要ります。この形は未確認です
 5. 「実行の直前の確認役」が、codexの子孫のプロセスをbotと認められるように直します。直し方は未確認です
 6. 起動する実体を絶対パスで指し、版を固定します。試した機械には、PATHの上に0.180.0と0.175.0の2つがありました
+7. CoS本体では、許した名前のほかの道具をhookで全部断ります。名前はhookに届く形で指定します（「道具の種類ごと」）。codexに残る道具は、1つずつ「hookで断れると確かめた」か「切った」のどちらかにします。どちらでもない道具が1つでも残れば、CoS本体は「選べない」です。いまは`read_mcp_resource`と、道具を呼ぶJavaScriptの枠がどちらでもありません
+8. CoS本体もbotも、選べるモデルは、道具の一覧を取って7と同じ確認をした物に固定します。確認は`gpt-6-luna`だけです。既定の`gpt-6.3-astra`を含むほかのモデルは未確認なので、選べません
 
 ## 起動の形
 
@@ -155,18 +157,22 @@ botの定義の各項目は、次のように置き換えます。ここは設�
 | `model` | Claudeの別名なので、codexのモデル名への対応表が要る |
 | `maxTurns` | 当たる指定を見つけていない |
 
-いまのコードが使う`Read`、`Grep`、`Glob`、`Write`、`Edit`はcodexにありません。読むのはシェル、書くのは`apply_patch`です。codexの道具は、`--disable shell_tool`、`--web-search disabled`、`--disable goals`、`--disable image_generation`を付けると、次の7つになりました（実機）。サブエージェントは`--no-subagents`で切っています。
+いまのコードが使う`Read`、`Grep`、`Glob`、`Write`、`Edit`はcodexにありません。読むのはシェル、書くのは`apply_patch`です。codexの道具は、モデルで変わります。次の一覧は`gpt-6-luna`を`exec`で動かして取った物です。`--disable shell_tool`、`--no-subagents`、`--web-search disabled`、`--disable goals`、`--disable image_generation`を付けました。道具を呼ぶJavaScriptで`ALL_TOOLS`の名前を出させ、モデルが返事に写した7つです（実機）。返事だけでは根拠が弱いので、別の回にhookの記録も取りました。`read_mcp_resource`を除く6つは、記録にも出ました（「道具の種類ごと」）。
 
 `apply_patch`、`clock__curr_time`、`list_mcp_resource_templates`、`list_mcp_resources`、`message_user__request_user_input`、`read_mcp_resource`、`view_image`
+
+`codex debug models`のカタログでは、`experimental_supported_tools`がモデルごとに違います（実機）。`gpt-6.3-astra`、`gpt-6.2-astra`、`gpt-6.2-sol`には`literature_search_query`と`multi_agent_v2_in_code_mode`があり、`gpt-6-luna`にはありません。これらのモデルで道具の一覧がどうなるかは未確認です。`--no-subagents`のヘルプには、`features.multi_agent_v2`を有効にするとそちらが優先するとあります（help）。
 
 ## 安全の仕組み
 
 ### hookの渡し方と信頼
 
-hookは`-c`か`thread/start`の`config`で渡せます。信頼の記録も同じ方法で渡せて、`~/.codex`には何も残りません（実機）。
+hookは`-c`か`thread/start`の`config`で渡せます。信頼の記録も同じ方法で渡せて、`~/.codex`には何も残りません（実機）。ただし`config`で渡したhookは`hooks/list`に出ないので（実機、1回）、番を始める前の確認には`-c`を使います。
 
 1. hookを渡して`app-server`の`hooks/list`を呼び、`key`と`currentHash`を読みます
 2. `-c 'hooks.state={"<key>"={trusted_hash="<currentHash>"}}'`を足します。`trustStatus`が`trusted`になります
+
+`app-server`の起動の`-c`で渡したhookは、`hooks/list`で`trusted`になり、そのサーバーで始めたthreadの`dynamicTools`の呼び出しを止めました（実機、1回）。
 
 ```sh
 -c 'hooks.PreToolUse=[{hooks=[{type="command",command="<hook>",timeout=5,onFailure="block"}]}]'
@@ -199,11 +205,19 @@ hookは`-c`か`thread/start`の`config`で渡せます。信頼の記録も同�
 | シェル | `Bash` | 止まるのを見た |
 | ファイルの書き込み | `apply_patch`（`tool_input.command`にパッチの文） | 止まるのを見た |
 | MCPの道具 | `mcp__<server>__<tool>` | 止まるのを見た |
-| `dynamicTools` | 道具の名前 | hookが呼ばれるのを見た。拒否は未確認 |
+| `dynamicTools` | 道具の名前 | 身代わりの道具で止まるのを見た |
 | サブエージェントの起動 | `collaborationspawn_agent` | 止まるのを見た。渡す文は暗号化されていて読めない |
 | サブエージェントの中のシェル | `Bash`（`agent_id`と`agent_type`が付く） | 止まるのを見た |
 | **起動済みのシェルへの追加入力（`write_stdin`）** | 呼ばれない | **止まらない** |
-| `web__run`、`view_image` | 未確認 | 未確認 |
+| `view_image` | `view_image` | 止まるのを見た |
+| `clock__curr_time` | `clockcurr_time` | 止まるのを見た |
+| `list_mcp_resources`、`list_mcp_resource_templates` | 道具の名前 | 止まるのを見た |
+| `message_user__request_user_input` | `request_user_input` | 止まるのを見た |
+| **`read_mcp_resource`** | 呼ばれるのを見ていない | 無いサーバー名を指定した呼び出しは、hookの記録に残らず、サーバーが無いというエラーになった。MCPサーバーがある場合は未確認 |
+| 道具を呼ぶJavaScriptの枠（`exec`） | 呼ばれるのを見ていない | 未確認。枠の中で道具を使わずにできることも未確認 |
+| `web__run` | 未確認 | 未確認 |
+
+`view_image`から`read_mcp_resource`までの行は、全部の呼び出しを断る身代わりのhookを掛け、`gpt-6-luna`を`exec`で1回動かした結果です。`dynamicTools`の行は、同じ形のhookで`app-server`を1回動かしました。
 
 `write_stdin`は、`PreToolUse`を出さない作りです（ソース）。実機では、`/bin/sh`を起動してから`touch <目印>`を流し込むと、目印のファイルができました。hookが見たのは`/bin/sh`だけです。
 
@@ -217,7 +231,7 @@ hookは`-c`か`thread/start`の`config`で渡せます。信頼の記録も同�
 
 ### いまの仕組みを1つずつ
 
-「同じ強さ」の欄は、条件1と2を満たした場合の見込みです。CoSの判定コードを載せた試験はしていません。
+「同じ強さ」の欄は、条件1と2を満たした場合の見込みです。CoSの判定コードを載せた試験はしていません。欄のシェルの「止まるのを見た」は、組み込みのシェルで見た結果です。条件1の形ではシェルが`dynamicTools`になります。`dynamicTools`の拒否は身代わりの道具で1回見ただけで、シェルの道具では未確認です。
 
 | 仕組み | codexで掛ける方法 | 同じ強さで掛かるか |
 | --- | --- | --- |
@@ -232,7 +246,7 @@ hookは`-c`か`thread/start`の`config`で渡せます。信頼の記録も同�
 | 実行の直前の確認役 | `PATH`の先頭の`git`と`gh` | 下の説明。未確認 |
 | `Bash`の包み（`sandbox-exec`） | codexのsandboxの中 | codexのsandboxの中では**掛からない**。`sandbox_apply: Operation not permitted`で終了コード71（実機）。`danger-full-access`にしてCoSの側で包む形は未確認 |
 | 役の道具の絞り込み（`gateTools`） | featureの無効化とhook | 作り直し。未確認 |
-| 組み込みの`Agent`を止める | `--no-subagents`。起動のhookでも止まる | 止まるのを見た |
+| 組み込みの`Agent`を止める | `--no-subagents`。起動のhookでも止まる | 止まるのを見た（`gpt-6-luna`だけ） |
 
 確認役と包みについて、分かっていることは次のとおりです。
 
@@ -283,7 +297,7 @@ hookは`-c`か`thread/start`の`config`で渡せます。信頼の記録も同�
 | モデルとeffort | `turn/start`の`model`と`effort` |
 | 指示 | `thread/start`の`developerInstructions` |
 | 承認とsandbox | `approvalPolicy: "never"`と`sandbox`。再開でも毎回渡す |
-| hook | `config`の`hooks.<event>`と`hooks.state`。再開でも毎回渡す |
+| hook | `app-server`の起動の`-c`で`hooks.<event>`と`hooks.state`。起こし直すたびに渡す |
 | botを扱う道具とシェル | `dynamicTools` |
 | 切る機能 | `shell_tool`、サブエージェント、`memories`、`plugins`、`apps`、`goals`、`image_generation`、Web検索 |
 
@@ -313,6 +327,10 @@ hookの入力は、`hook_event_name`、`tool_name`、`tool_input`、`session_id`
 2. 専用の`CODEX_HOME`に、利用者の設定とMCPが入らないこと
 3. 確認役がcodexからの呼び出しをbotと認められること
 4. 570秒の許可待ちが、時間切れにならずに通ること
+5. 実装の構成でも、起動の`-c`で渡したhookが`hooks/list`で`trusted`になること。身代わりでは1回なりました。`thread/start`の`config`で渡したhookは出ませんでした
+6. `app-server`を起こし直して`thread/resume`した後も、hook、sandbox、承認の指定が掛かること。`config`でhookを渡し直す形では1回掛かりました。起動の`-c`の形は未確認です
+7. 使うモデルごとに道具の一覧を取り、残る道具を全部断れること。`read_mcp_resource`とJavaScriptの枠は、切るか、断れると確かめます。できなければCoS本体は「選べない」です
+8. CoSが渡すシェルの道具の呼び出しを、hookで断れること。身代わりの`dynamicTools`では1回断れました
 
 ## この調査で残った物
 
