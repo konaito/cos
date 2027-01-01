@@ -7,7 +7,8 @@
 | 対象 | おすすめ | 理由 |
 | --- | --- | --- |
 | 入口のCoS | **いまは選べない** | 残る組み込みの道具を全部断れる根拠が足りない |
-| bot（柵の有無と役を問わない） | 条件つきで選べる | 3つの止めと4つの柵を掛ける形はある。下の「作る物」と「先に確かめること」が前提 |
+| 道具を一覧で絞るbot（researcher、`fenced`で役が`read`、`manage`、役なし） | **いまは選べない** | 入口と同じく、一覧に無い道具を全部断る形（`toolViolation`） |
+| ほかのbot（柵を掛けないbot、`fenced`の`write`、`implement`、`verify`） | 条件つきで選べる | 3つの止めと4つの柵は、当たる呼び出しだけを断る形で掛けられる。下の「作る物」と「先に確かめること」が前提 |
 
 実際のモデルでは1回も動かしていません。手元のgrokが未ログインだったためです。
 
@@ -19,17 +20,20 @@
 | --- | --- |
 | 偽のモデルで一覧に出た25個の道具を、全部を断るhookで止める | 確認。25個ともhookを通り、止まった（`-p`） |
 | `cos.md`を渡して道具を4つに絞る | 確認。`run_terminal_command`、`read_file`、`search_tool`、`use_tool`になった |
-| 道具の一覧はモデルと接続の形で変わる | 確認。下の「道具の一覧」 |
+| `cos.md`を`grok-4.6`（responses）と`mock-model-b`に渡す | 確認。どちらも4つで、`web_search`と`x_search`は出なかった |
+| 道具の一覧はモデル、接続の形、定義、設定で変わる | 確認。下の「道具の一覧」 |
 | 実際のモデルで出る道具の一覧 | 未確認。ログインが要る |
 | xAIの側で動く道具（`web_search`、`x_search`）をhookで断る | 未確認。関数の呼び出しではなく`{"type":"web_search"}`の形で送られる |
 | hookのファイルが壊れたときに断る | できない。通ってしまうことを確認した |
 
-断る形が全部そろう根拠が無いため、選べないとします。「先に確かめること」の1から3が通れば、見直せます。
+断る形が全部そろう根拠が無いため、選べないとします。「先に確かめること」の1から3が通れば、見直せます。道具を一覧で絞るbotも同じです。
+
+ほかのbotを条件つきにするのは、残った道具を通してよいためです。ただし1から3の未確認は、柵の抜けとしてこれらのbotにも当たります。
 
 ### botで作る物
 
 1. 柵を掛けるhookを`failClosed`で付け、matcherを書かずに全部の道具に掛ける
-2. 背後で動く道具（`monitor`、`scheduler_*`、`workflow`、`spawn_subagent`）と、xAIの側で動く道具を外す
+2. 背後で動く道具（`monitor`、`scheduler_*`、`workflow`、`spawn_subagent`）と、xAIの側で動く道具を外す。ACPでは定義の`tools`で絞る
 3. 利用者の`~/.grok`と分けた`GROK_HOME`で動かし、botがそこを書き換えられないようにする
 4. `git`と`gh`の「実行の直前の確認役」を、PATHの差し込み以外の方法で掛け直す
 5. 番の始まりに、hookが読み込まれたことを確かめる
@@ -39,7 +43,7 @@
 botの「条件つき」は、次の未確認を含みます。通らない項目があれば、botも選べないに下げます。最初に持ち主がログインします。1、2、4から7はログインの後でないと確かめられません。
 
 1. 実際のモデルの道具の一覧と、ACPの番でその全部がhookを通ること
-2. `web_search`と`x_search`が外せるか、断れるか
+2. 実際のモデルで`web_search`と`x_search`が外れること。xAIの側で動く形をhookで断れるか
 3. hookのファイルをbotが壊せない形。sandbox、ACPのクライアントのhook、SDKのhookのどれかで塞げるか
 4. 分けた`GROK_HOME`に、`GROK_AUTH_PATH`でログインを渡せること
 5. ログイン後の経路でも`failClosed`のhookが止めること
@@ -48,13 +52,17 @@ botの「条件つき」は、次の未確認を含みます。通らない項�
 8. 「実行の直前の確認役」の掛け直し（hookの`updatedInput`でPATHを足す形が候補）
 9. 番の始まりに、hookの読み込みを確かめる方法
 10. 「Bashの包み」を`updatedInput`で掛けること。`monitor`の`command`も含む
-11. ACPで定義を渡す形。ファイルのパスで渡せるか
-12. ACPで`--disallowed-tools`が効くこと、`session/load`で続けられること
+11. 定義が読まれて道具が絞られたことを、番の始まりに確かめる方法。無い名前と`[run_terminal_command, read_file]`の書き方は、絞られずに動く
+12. `session/load`か`resume`で続けられること
 13. `implement`の役に足りる独自のsandboxのprofile
+14. grokの`--sandbox`の中で、CoSの`sandbox-exec`の包みが動くか。動かなければ、作る物の3と項目10は両立しない
+15. ACPでの`maxTurns`の渡し方
+16. 定義の`memory: project`と、botの記憶の扱い
+17. `/`で始まる文の扱い。文書では`/workflow`などがコマンドとして動き、一覧には`always-approve`もある。botの報告や持ち主の文がそう読まれないか、`--verbatim`が効くか
 
 ## 調べ方と、確かめた範囲
 
-手元のgrokは未ログインでした。実際のモデルは呼ばず、利用枠も使っていません。
+最初に打った`grok models`が未ログインと表示しました。それより前の状態は分かりません。実際のモデルは呼ばず、利用枠も使っていません。
 
 代わりに次の形で、実物のバイナリに道具を呼ばせました。
 
@@ -63,7 +71,7 @@ botの「条件つき」は、次の未確認を含みます。通らない項�
 - 偽のモデルは`config.toml`の`[model.<名前>]`で足した。`api_key`はダミーの文字列で、xAIの鍵は使っていない。この形は未ログインでも動く
 - `sandbox-exec`で、外への通信、`open`の起動、利用者の`~/.grok`と`~/.claude`への書き込みを止めた。grokの`--sandbox`を調べるときと、シェルの親子関係を調べるときは、この包みを外した
 
-隔離する前に、利用者の本物の`HOME`で`grok --version`、`--help`、`models`などを打っています。利用者の`~/.grok/auth.json`（2バイト）は、その時刻に作り直されていました。中身は読んでいないので、前の内容との違いは分かりません。隔離した後は、`config.toml`、`trusted_folders.toml`、`auth.json`の更新時刻が変わっていません。
+隔離する前に、利用者の本物の`HOME`で`grok --version`、`--help`、`models`などを打っています。利用者の`~/.grok/auth.json`（2バイト）は、その時刻に作り直されていました。最初の一覧にあった`models_cache.json`は、後で見ると無くなっていました。中身は読んでいないので、前の内容との違いも、どのコマンドが原因かも分かりません。隔離した後は、`config.toml`、`trusted_folders.toml`、`auth.json`の更新時刻が変わっていません。
 
 grokは読むだけに見えるコマンドでも`auth.json`を書く可能性があります。第2段で状態を調べるときは、分けた`GROK_HOME`を使います。
 
@@ -148,7 +156,7 @@ ACPの`session/update`は`agent_message_chunk`、`tool_call`、`tool_call_update
 
 ## 道具の一覧
 
-偽のモデルのサーバーが受け取った要求の`tools`の欄を記録して数えました。モデルの返事は使っていません。
+偽のモデルのサーバーが受け取った要求の`tools`の欄を記録して数えました。モデルの返事は使っていません。`GROK_HOME`は空で、利用者のskillやpluginは無い状態です。
 
 | モデルの名前と接続の形 | 数 | 基本の25個との違い |
 | --- | --- | --- |
@@ -161,6 +169,10 @@ ACPの`session/update`は`agent_message_chunk`、`tool_call`、`tool_call_update
 
 - 基本の25個は、`run_terminal_command`、`read_file`、`search_replace`、`list_dir`、`grep`、`write`、`spawn_subagent`、`kill_command_or_subagent`、`get_command_or_subagent_output`、`monitor`、`scheduler_create`、`scheduler_delete`、`scheduler_list`、`workflow`、`todo_write`、`search_tool`、`use_tool`、`enter_plan_mode`、`exit_plan_mode`、`ask_user_question`、`send_feedback`、`image_gen`、`image_edit`、`image_to_video`、`reference_to_video`
 - `grok-4.6`と`grok-4.5`は、名前だけを同じにして偽のサーバーへ向けた形です。本物のモデルの一覧ではありません
+- 定義でも一覧が変わります。下の「指示文、定義、記憶、使える道具」にあります
+- `--disable-web-search`は`web_search`だけを外し、`x_search`が残った。`--disallowed-tools web_search,x_search`は両方を外した（`grok-4.6`、responses、`-p`）
+- 全部を断るhookは、`[models] web_search`で増えた`web_search`と、`dev-manager.md`の一覧に出る`wait_commands_or_subagents`も止めた。responsesの`web_search`と`x_search`は名前だけの形で送られるので、確かめていない
+- `web_fetch`はどの形でも一覧に出ず、hookを通るかは未確認
 - `read_file`は画像とPDFも読みます（入力に`pages`がある。画像の表示は文書の記述）
 
 ## MCPの道具
@@ -210,7 +222,7 @@ CoSの`start_bot`、`list_bots`、`tell_bot`、`stop_bot`は、サーバーの�
 
 `researcher.md`の`WebSearch`と`WebFetch`に当たる道具は、この調査の形では一覧に出ませんでした。ログイン後に出るかは未確認です。
 
-ACPで確かめたのは、`$GROK_HOME/agents/`に置いた定義を名前で指す形だけです。無い名前は黙って既定のagentになり、道具が絞られません。第2段では、定義が読まれたことを確かめる手順が要ります。
+ACPでは、`$GROK_HOME/agents/`の定義を`_meta.agentProfile`の名前で指す形と、`grok agent --agent-profile <ファイルのパス> stdio`の形を確かめました。後者に`cos.md`を渡すと、本文が入り、道具は4つになりました。無い名前は、`-p`では黙って既定のagentになりました。第2段はパスで渡します。
 
 ## 安全の仕組み
 
@@ -242,7 +254,7 @@ ACPで確かめたのは、`$GROK_HOME/agents/`に置いた定義を名前で指
 | 対象 | `PreToolUse`のhook | `--deny` | 道具を外す |
 | --- | --- | --- | --- |
 | シェル（`run_terminal_command`） | 止まる | `Bash`全体は止まる。`Bash(echo *)`は抜け道がある | `--disallowed-tools`、`--tools`で止まる |
-| `monitor`（シェルを動かす） | matcher無しは止まる。matcher `Bash`は**止まらない** | `Bash(echo *)`で止まった | `--disallowed-tools monitor`で一覧から消える |
+| `monitor`（シェルを動かす） | matcher無しは止まる。matcher `Bash`は**止まらない** | `Bash(echo *)`で止まった | `-p`の`--disallowed-tools monitor`で一覧から消える。ACPでは消えない |
 | 書き込み（`write`） | matcher `Write\|Edit`で止まる | `Edit(**)`、`Write(<パス>/**)`で止まる | `--disallowed-tools write,search_replace`で一覧から消える |
 | MCPの道具 | matcher `mcp__cos__.*`で止まる | `MCPTool(cos__*)`、`mcp__cos__start_bot`で止まる | `--disallowed-tools use_tool`で止まる |
 | subagentの中のシェル | 止まる。入力に`subagentType`が付く | 止まる | `--tools`の絞りはsubagentにも効いた |
@@ -362,11 +374,11 @@ botの1体を`grok agent stdio`の1プロセスにします。`-p`は途中の�
 
 | いまの指定（`sessionOptions`） | grokで渡す物 |
 | --- | --- |
-| `agent` | `agentProfile`か起動の`--agent-profile`。ファイルのパスで渡す形は未確認 |
+| `agent` | `grok agent --agent-profile <定義のパス> stdio` |
 | `systemPrompt`の追記 | `session/new`の`_meta.rules` |
 | `mcpServers.cos` | `session/new`の`mcpServers`。HTTPで、1体ごとの鍵を付ける |
 | `permissionMode: bypassPermissions` | `_meta.yoloMode: true` |
-| `disallowedTools: Agent, Task` | `spawn_subagent`、`workflow`、`scheduler_*`、`monitor`を外す。responsesの接続では`web_search`と`x_search`も確かめる |
+| `disallowedTools: Agent, Task` | 定義の`tools`で絞る。`--disallowed-tools`はACPで効かなかった。`--deny`とhookでも断る |
 | `hooks` | `GROK_HOME/hooks/`の`http`か`command`のhook。`failClosed`、matcher無し |
 | `settingSources: ["project"]` | `GROK_CLAUDE_*_ENABLED=false`。`deny`は残る |
 | `env` | `XAI_API_KEY`を落とす。PATHは当てにしない |
@@ -374,7 +386,7 @@ botの1体を`grok agent stdio`の1プロセスにします。`-p`は途中の�
 | `model`、`effort` | `session/set_config_option` |
 | `resume` | `session/load`か`resume`。未確認 |
 
-`grok agent`の前に付ける`--deny`はACPでも効きました。`--disallowed-tools`がACPで効くかは未確認です。
+`grok agent`の前に付ける`--deny`はACPでも効きました。同じ場所の`--disallowed-tools monitor,workflow`は効かず、2つとも一覧に残りました。
 
 ### イベントの変換
 
@@ -403,7 +415,7 @@ botの1体を`grok agent stdio`の1プロセスにします。`-p`は途中の�
 
 ```sh
 env -i HOME=<W>/h GROK_HOME=<W>/h/.grok PATH=/usr/bin:/bin:/usr/sbin:/sbin \
-  GROK_DISABLE_AUTOUPDATER=1 GROK_TELEMETRY_ENABLED=false grok -p "<文>" --always-approve
+  GROK_DISABLE_AUTOUPDATER=1 GROK_TELEMETRY_ENABLED=false <grokの絶対パス> -p "<文>" --always-approve
 ```
 
 `<W>/h/.grok/config.toml`です。
@@ -422,6 +434,15 @@ api_key = "dummy-not-a-key"
 
 ```json
 {"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"<W>/deny.sh","failClosed":true}]}]}}
+```
+
+偽のモデルは、利用者の文に`CALL <道具> <JSON>`があればその呼び出しを返し、道具の結果が届いたら短い文を返します。
+
+`<W>/deny.sh`です。
+
+```sh
+#!/bin/sh
+echo '{"decision":"deny","reason":"deny-all"}'
 ```
 
 ACPの`session/new`の本体です。
