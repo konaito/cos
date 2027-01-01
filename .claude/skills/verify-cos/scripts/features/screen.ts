@@ -48,6 +48,9 @@ async function kept(run: Run): Promise<void> {
   await run.openHome();
   const id = await run.startConversation("画面の更新の確かめ");
   await run.status("done");
+  browser.eval(LOOK("hidden"));
+  await sleep(1500);
+  run.check("新しい版が無ければ、隠れていても知らせを出さない", !browser.eval(CHIP));
 
   await publish(run, "visible");
   await stays(run, "見ている間は、自動では読み直さない");
@@ -71,6 +74,11 @@ async function kept(run: Run): Promise<void> {
   run.clearInput();
 
   await publish(run, "visible");
+  browser.eval(PASTE);
+  await browser.until("画像が添わる", IMAGES, (count) => count === 1);
+  browser.eval(LOOK("hidden"));
+  await stays(run, "画像だけを添えていても、隠れていて読み直さない");
+  browser.click('[data-testid="remove-image"]');
   browser.eval(STALL_SEND);
   await run.sendWithEnter("届いていない文");
   await sleep(500);
