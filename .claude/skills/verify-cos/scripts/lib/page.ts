@@ -51,8 +51,8 @@ export type Counts = {
   banners: Array<{ resetsAt: string; expired: string; source: string }>;
 };
 
-export const PICKER = probe<Picker>(`(() => { const picker = document.querySelector('[data-part="model-picker"]'); if (!picker) return null; const model = picker.querySelector('[data-testid="model-select"]'); const effort = picker.querySelector('[data-testid="effort-select"]'); return { model: model.value, models: [...model.options].map((o) => o.value), effort: effort?.value ?? null, efforts: effort ? [...effort.options].map((o) => o.value) : [] }; })()`);
-export type Picker = { model: string; models: string[]; effort: string | null; efforts: string[] } | null;
+export const PICKER = probe<Picker>(`(() => { const picker = document.querySelector('[data-part="model-picker"]'); if (!picker) return null; const model = picker.querySelector('[data-testid="model-select"]'); const effort = picker.querySelector('[data-testid="effort-select"]'); const provider = picker.querySelector('[data-testid="provider-select"]'); return { provider: provider.value, unavailable: [...provider.options].filter((o) => o.disabled).map((o) => o.value), blocked: picker.querySelector('[data-part="provider-blocked"]') !== null, model: model?.value ?? null, models: model ? [...model.options].map((o) => o.value) : [], effort: effort?.value ?? null, efforts: effort ? [...effort.options].map((o) => o.value) : [] }; })()`);
+export type Picker = { provider: string; unavailable: string[]; blocked: boolean; model: string | null; models: string[]; effort: string | null; efforts: string[] } | null;
 
 export const DRAFT = probe<string>(`document.querySelector('[data-testid="composer-input"]').value`);
 

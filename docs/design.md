@@ -471,13 +471,17 @@ botに渡す依頼に合うbotがいないと、CoSは聞き返さずに`bot-mak
 
 モデルは`sonnet`に固定しています（`src/server/config.ts`）。定義に`model`が無いbotも同じモデルで動きます。`COS_MODEL`で全体を、`COS_BOT_MODEL`でbotだけを替えられます。固定する前は、選ばれたアカウントの既定でSonnetとOpusが替わっていました。
 
-CoSのモデルとeffortは、画面の入力欄の下でも選べます（`src/server/models.ts`）。
+プロバイダー、モデル、effortは、画面で選べます（`src/server/models.ts`）。CoSの分は入力欄の左下、botごとの分は設定画面です。
 
-- 効くのはCoSだけです。botは、定義と`COS_BOT_MODEL`、`COS_MODEL`、`COS_EFFORT`のとおりに動きます
-- 会話ごとではなく、全部の会話で1つです。`~/.cos/model-choice.json`に残り、サーバーを立て直しても、ページを読み込み直しても同じです。何も選ばなければ、このファイルは無く、環境変数の設定のまま動きます
-- 次に始まる返事から効きます。botの終わりの知らせで始まる返事と、resumeで続く返事も同じです。動いている返事と、その途中で渡した文は、始まりの値のままです
+- プロバイダーの一覧は`src/server/providers.ts`の`PROVIDERS`だけにあります。画面の選択肢、サーバーの口の検証、実行の前の確かめは、この一覧から作ります。いまは`cam`（Claude Code）、`codex`、`agy`、`grok`で、実行できるのは`cam`だけです。残りは理由を返し、口でも断ります
+- 控えに実行できないプロバイダーや知らない値があるときは、`cam`で代わりに動かしません。返事やbotを失敗で終わらせ、理由を残します。画面もその値のまま出します
+- 会話ごとではなく、全部の会話で1つです。`~/.cos/model-choice.json`に残り、サーバーを立て直しても、ページを読み込み直しても同じです。上の段がCoSの分、`bots.<名前>`がbotの分です。何も選ばなければ、このファイルは無く、環境変数の設定のまま動きます
+- CoSの分は、次に始まる返事から効きます。botの終わりの知らせで始まる返事と、resumeで続く返事も同じです。動いている返事と、その途中で渡した文は、始まりの値のままです
+- botの分は、botを始めるときに1回読み、そのbotが終わるまで同じ値を使います。終わったbotを続きから動かすときと、更新やサーバーの立て直しの後は、読み直します
+- botの分は、`COS_BOT_MODEL`と定義の`model`より優先します。定義に`model: sonnet`があっても、起動の`--model`が使われます（2.1.358で1回確かめた）。定義に`effort`があるbotは、画面でeffortを選べません
+- 会話の題、AI検索、送り先の候補は、選択を使わず、`cam`の決まったモデルで動きます
 - 選べる値は、サーバーが手元のClaude Codeに`supportedModels()`で聞きます。出すのは別名（`opus`、`sonnet`など）と、そのモデルの`supportedEffortLevels`です。聞くときに文は送らないので、利用枠は使いません。答えは1時間覚えます
-- 一覧に無い値は、画面のAPIが断ります。控えに残った値が一覧から消えたときと、一覧を聞けないときは、選んでいないのと同じに動きます
+- 一覧に無いモデルとeffortは、画面のAPIが断ります。控えに残ったモデルが一覧から消えたときと、一覧を聞けないときは、選んでいないのと同じに動きます。画面には、一覧を聞けない理由を出します
 - effortに対応しないモデルを選ぶと、`COS_EFFORT`も渡しません
 - 2026-12-28（Claude Code 2.1.358）の一覧は、`opus`、`fable`、`sonnet`、`haiku`の4つで、どれも`low`、`medium`、`high`、`xhigh`、`max`を受け付けました。同じセッションを`haiku`から`sonnet`に替えてresumeし、2通目が`sonnet`で動くことを確かめました
 
@@ -746,7 +750,7 @@ CoSに掛かるhookは、次のものを止めません。
 ### 柵を掛けたbotに効くhook
 
 - `publicguard.ts`は、publicのリポジトリの作成と、publicへの変更を止めます（入口のCoSの、画面の許可が要る操作は除く）。publicへのpushは、`implement`のほかのbotでは止めます。全部の区切りが読むコマンドの一覧（`readonly.ts`）にある文は、pushやリポジトリの作成の語を含んでいても止めません
-- `guard.ts`は、このリポジトリ、設定ファイル、画面で選んだモデルの控え（`~/.cos/model-choice.json`）、会話の記録（`~/.cos/conversations/`と、正本の`~/.claude/projects/`）、`~/.cos/space`の`CLAUDE.md`と`.claude/`（記憶を除く）への書き込みを止めます。`~/.claude/projects/`のうち、Claude Codeが長い出力を置く`tool-results/`は除きます。`write`、`implement`、`verify`のbotは、Bashでは読むコマンドでも正本を指せません。読むときは`Read`を使います。`read`と`manage`のbotは、読むコマンドの一覧にある形なら、Bashでも読めます
+- `guard.ts`は、このリポジトリ、設定ファイル、画面で選んだプロバイダーとモデルの控え（`~/.cos/model-choice.json`）、会話の記録（`~/.cos/conversations/`と、正本の`~/.claude/projects/`）、`~/.cos/space`の`CLAUDE.md`と`.claude/`（記憶を除く）への書き込みを止めます。`~/.claude/projects/`のうち、Claude Codeが長い出力を置く`tool-results/`は除きます。`write`、`implement`、`verify`のbotは、Bashでは読むコマンドでも正本を指せません。読むときは`Read`を使います。`read`と`manage`のbotは、読むコマンドの一覧にある形なら、Bashでも読めます
 - `guard.ts`がBashの相対パスを解く起点は、呼び出しのcwdと、`cd`と`-C`の先の全部です。居場所が確実に決まる形だけは、そのフォルダを起点にします。`git`では、`git rev-parse --show-toplevel`で聞いた作業ツリーの根も起点に足し、根を聞けなければ全部の起点で調べます。cwdが守る場所の中のときも、全部の起点で調べます。区切りが`&&`だけ、`cd`は先頭に1回まで、行き先（`cd`と`git -C`）はsymlinkと`..`を含まない実在の絶対パス、`..`を含む語が無く、コマンドは`git`の`add` `commit` `status` `diff` `log`と、`cat` `head` `tail` `wc` `ls` `grep` `pwd` `echo`だけ、の形です。ほかの形は、今までどおり全部の起点で調べます
 - `confine.ts`は、入口のCoSと、`write`、`implement`、`verify`のbotのBashのうち、指示のファイルの名前（`CLAUDE.md`、`.claude`など）が文に出てくるものを、macOSの`sandbox-exec`で包みます。中身は「Bashの包み」にあります
 - `approvals.ts`は、合格の控えと署名の鍵の置き場を指すBash、Read、Write、Edit、NotebookEdit、Grep、Globを止めます。researcherと、柵を掛けた`read`の役と`manage`のbotでは、置き場より上のフォルダを起点にした`Grep`も止めます
@@ -809,6 +813,8 @@ CoSに掛かるhookは、次のものを止めません。
 保存の口が受けるのは、`settingsscreen.ts`の`EDITABLE_KEYS`にあるキーだけです。いまは`maxBots`だけです。ほかのキーが1つでも混ざった要求は、まとめて断ります。権限を広げる項目（`bots`、`bashGuard`、`github`、`tracker`）と、動かすプログラムや権限の効く場所を決める項目（`service`、`cam`、`projectsDir`）は、画面では見るだけです。
 
 書き換える前の版は`~/.cos/config-backups/`に残します。中身は設定ファイルの写しなので、`guard.ts`と「Bashの包み」は設定ファイルと同じように閉じます。保存の下書き（設定ファイルの実体の隣の`<名前>.tmp-…`）も、この頭を持つ名前を同じ2つで閉じます。
+
+`/api/models`と`/api/models/bots/<名前>`の`POST`も、同じ`refusedPress`を通します。botがcurlで自分のプロバイダーやモデルを切り替えないためです。控えのファイルへの書き込みは、どのbotにも掛かる止め（`settingsguard.ts`の`keptPlaces`）が止めます。通る相手を人だけだと示せない点は、下の権限の項目と同じです。
 
 権限の項目を画面から変えられないのは、この口を通る相手を人だけだと示せないためです。上の「コマンドを動かす口」にあるとおり、`scripts`でブラウザ操作のCLIを持つbotは、持ち主のふだんのChromeで遠隔操作が有効だと画面のボタンを押せます。制限の無いbotは、手の込んだ細工ができます。同じ経路で`maxBots`の保存もできます。制限の無いbotは、`config.json`の`maxBots`を直接書き換えることもできます。
 

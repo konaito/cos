@@ -7,7 +7,7 @@ import type { Config } from "./config.ts";
 import { floorOf } from "./floor.ts";
 import type { RunListeners } from "./journal.ts";
 import { blockedBy, linkOf } from "./links.ts";
-import { ModelChoices } from "./models.ts";
+import { botDefaultsOf, ModelChoices, type Picked } from "./models.ts";
 import { chooseProfile } from "./profile.ts";
 import { foreignAgents, prepareSpace } from "./space.ts";
 
@@ -39,11 +39,18 @@ export class Turns {
     if (blocked) throw new Error(blocked);
   }
 
+  // bot の分の画面の選択。始まりに1回読んで、その bot が終わるまで同じ値を使う。
+  pick(bot: string, policy: Policy): Promise<Picked | undefined> {
+    return this.#models.resolve(botDefaultsOf(this.config, bot, policy.agents.find((agent) => agent.name === bot)));
+  }
+
   // 1体ごとに、いま空いているアカウントを選んで1回動かす。
-  async run(request: Omit<TurnRequest, "launcher">, onProfile?: (profile: string) => void): Promise<TurnResult> {
+  async run({ picked, ...request }: Omit<TurnRequest, "launcher" | "chosen"> & { picked?: Picked }, onProfile?: (profile: string) => void): Promise<TurnResult> {
     const { load } = floorOf(this.config);
-    // 返事を始めるたびに読む。動いている返事は、始まりの値のまま終わる。
-    const chosen = request.bot === ENTRANCE_AGENT ? await this.#models.resolve() : undefined;
+    // CoS の分は返事を始めるたびに読む。動いている返事は、始まりの値のまま終わる。
+    const chosen = request.bot === ENTRANCE_AGENT ? await this.#models.resolve() : picked;
+    // 選べないプロバイダーの控えがあれば、ほかのプロバイダーで代わりに動かさない。
+    if (chosen && "refused" in chosen) return { status: "error", detail: chosen.refused, text: "", durationMs: 0, rounds: 0, made: [], unread: request.letters };
     const choice = await chooseProfile(this.config, load);
     if (!choice.ok) {
       this.listeners.onLimit?.(choice.limit, "all");

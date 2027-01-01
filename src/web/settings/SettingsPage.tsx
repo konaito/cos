@@ -8,6 +8,7 @@ import { api } from "../lib/api.ts";
 import { reasonText } from "../lib/format.ts";
 import { Link, paths } from "../lib/router.tsx";
 import { useResource } from "../lib/useResource.ts";
+import { BotModels } from "./BotModels.tsx";
 
 const APPLIES: Record<Applies, string> = {
   next: "次に使うときから反映されます",
@@ -174,6 +175,7 @@ export function SettingsPage() {
         <>
           {settings.error && <PageState resource={settings} what="設定" />}
           <MaxBots view={view} onSaved={settings.refresh} />
+          <BotModels />
           <section className="flex flex-col gap-2">
             <h2 className="text-base font-semibold">bot の権限（見るだけ）</h2>
             <p className="text-muted-foreground text-xs">{APPLIES.next}。</p>
