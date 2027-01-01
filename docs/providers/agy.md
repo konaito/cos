@@ -23,7 +23,7 @@
 | ACP | `agy acp`（stdioのJSON-RPC） | 同じプロセスで2番を確認。`session/load`は未確認 | 未確認 | 確認。`session/cancel` | `session/new`の`mcpServers`を確認 | 確認 |
 | 共有サーバー | `agy server`、`--server` | 未確認 | 未確認 | 未確認 | 未確認 | 未確認 |
 
-非対話の試行はすべて`--no-server`を付けました。共有サーバーは`agy server status`だけを打ち、`Status: inactive`のままでした。`--hub`と`remote-control`は試していません。
+非対話の試行はすべて`--no-server`を付けました。共有サーバーは持ち主のほかのセッションと共用になり、CoSの環境の外で道具が動くおそれがあるので立てていません。`agy server status`だけを打ち、`Status: inactive`のままでした。`--hub`と`remote-control`は試していません。
 
 ### stream-jsonの形
 
@@ -61,10 +61,12 @@
 - `session/new`の`_meta.antigravity.systemPrompt.append`に書いた指示は、返事に反映されました
 - `session/new`の`mcpServers`（stdio、`env`つき）が起動し、道具を呼べました
 - 許可は`session/request_permission`で届き、選択肢は`allow`と`deny`の2つでした
-- 1件を`deny`で返すと、その番の後の道具は問い合わせ無しで`failed`になりました。2回とも同じです
+- `deny`で返すと、その番はそこで打ち切りに近い動きになりました。1件目を拒んだ2回は、後の道具が問い合わせ無しで`failed`になりました。シェルを許し、次のMCPを拒んだ1回は、3件目の道具を呼ばず、返事の文も無いまま`end_turn`になりました
 - `deny`に理由の文を添えて返せるかは未確認です。CoSの「形を直す」の文をモデルに返すには、別の道が要る可能性があります
 - コマンドの実行中に`session/cancel`を送ると`stopReason: cancelled`になり、子のコマンドは残らず、同じ`sessionId`で次の文を送れました
-- `session/new`の応答に`models`と`configOptions`（モデルと考える深さ）がありました。切り替えは未確認です
+- `session/new`の応答の`modes`は`default`、`accept-edits`、`auto`、`plan`の4つです。説明では、`default`は利用者の権限の設定に従って編集とコマンドの前に聞き、`accept-edits`は作業ディレクトリの中の編集を聞かずに通し、`auto`は編集と安全なコマンドを通します。試したのは`default`だけです
+- `configOptions`は`model`（`gemini-helium`、`gemini-4-hydrogen`）、`thought_level`（`low`、`medium`、`high`、`xhigh`）、`mode`（上の4つ）の3つです。始まりの値は`gemini-helium`、`high`、`default`でした
+- `session/set_config_option`に`{"sessionId","configId":"model","value":"gemini-4-hydrogen"}`、続けて`"configId":"thought_level"`の`low`を送ると応答の値が替わり、hookの`modelName`は`gemini-4-hydrogen-low`になりました。番の途中や会話の途中の切り替えは未確認です
 - `agy acp`には`--settings`がありません。渡すと使い方を出して終了コード1で終わります
 
 ## モデルとeffort
@@ -157,10 +159,12 @@ CoS本体が要る形の道具（stdioのMCPサーバー）は、利用者の設
 | --- | --- | --- | --- | --- | --- |
 | hookの`deny`（`--dangerously-skip-permissions`あり） | 止まるのを見た | 止まるのを見た | 未確認 | 止まるのを見た | 起動も止まるのを見た。中の道具でもhookが呼ばれる |
 | hookが失敗、時間切れ、壊れた出力 | **止まらない** | **止まらない** | 未確認 | 未確認 | 未確認 |
-| `--settings`の`permissions.deny` | 止まるのを見た。サブエージェントの中も | 止まるのを見た | 未確認 | 止まるのを見た | 起動は止まらない（起動のdenyは書いていない） |
-| ACPの許可の問い合わせで`deny` | 止まるのを見た | 止まるのを見た | **問い合わせが来ない** | 止まるのを見た（壊れたhookと併用の回は、先の拒否で自動的に失敗） | 中のシェルは問い合わせが来た。**起動は来ない** |
+| `--settings`の`permissions.deny` | 止まるのを見た。サブエージェントの中も | 止まるのを見た | 未確認 | 止まるのを見た | 起動のdenyは未確認（下の指定では起動した） |
+| ACPの許可の問い合わせで`deny` | 止まるのを見た | 止まるのを見た | **問い合わせが来ない** | 止まるのを見た | 中のシェルは問い合わせが来た（`allow`で返した。`deny`は未確認）。**起動は来ない** |
 
-`--settings`で渡したのは`{"permissions":{"deny":["command(*)","write_file(*)","mcp(*)"]}}`です。パスを絞ったdenyは未確認です。
+`--settings`で渡したのは`{"permissions":{"deny":["command(*)","write_file(*)","mcp(*)"]}}`です。このdenyは`--dangerously-skip-permissions`より先に効きました。パスを絞ったdenyは未確認です。
+
+ACPの読み取りで問い合わせが来なかった回は、作業ディレクトリの外のファイルを読みました。利用者の設定が`allowNonWorkspaceAccess: true`の状態です。hookを終了コード1にした回も、シェルの問い合わせは届き、`deny`で止まりました。この併用の確認は1件だけです。
 
 ### hookが失敗したとき
 
@@ -192,14 +196,14 @@ CoS本体が要る形の道具（stdioのMCPサーバー）は、利用者の設
 | CoSの仕組み | `agy`で当たる物 | 同じ強さで掛けられるか |
 | --- | --- | --- |
 | 止め1　権限の設定と鍵の書き換え | ACPの書き込みとシェルの問い合わせ | 未確認。書き込みとシェルは身代わりで止まるのを見た。鍵の置き場の読み取りは問い合わせが来ない |
-| 止め2　調べものの役の書き込みとコマンド | 道具を絞ったagentとhook | 掛けられる根拠が無い |
+| 止め2　調べものの役の書き込みとコマンド | `permissions.deny`、道具を絞ったagent | 一部確認。`run_command`と`write_file`はdenyで止まるのを見た。`edit_file`、`sed_file`、`multi_replace_file_content`、`notebook_*`、`execute_browser_javascript`などは未確認 |
 | 止め3　画面で押していない公開、削除、本番反映 | ACPの問い合わせ | 未確認。シェルとMCPは身代わりで止まるのを見た。サーバーの中の判定はつないでいない |
 | 柵1　検証前のマージ | ACPの問い合わせと確認役 | 未確認 |
 | 柵2　publicへのpushと漏れ検査 | ACPの問い合わせと確認役 | 未確認 |
 | 柵3　更新の置き場 | ACPの問い合わせ。読み取りは別の仕組みが要る | 読み取りは**止まらない**（ACPだけの場合） |
 | 柵4　ほかの人のリポジトリへのAPIの書き込み | ACPの問い合わせ | 未確認 |
 | 許可待ち（最大9分） | ACPの問い合わせへの返事を遅らせる | 未確認。45秒のhookは待てた |
-| 実行の直前の確認役 | `git`と`gh`の差し替え | 一部確認。コマンドは環境変数を引き継ぎ、`agy`の子孫だった。実際の判定は未確認 |
+| 実行の直前の確認役 | `git`と`gh`の差し替え | 一部確認。コマンドはzshの設定を読み、`agy`の子孫になった。実際の判定は未確認 |
 | Bashの包み | `CLAUDE_CODE_SHELL_PREFIX`に当たる指定は見つからない | 未確認。`overwrite`はhookが失敗すると掛からない。`agy`のプロセスごと`sandbox-exec`で包む案は未確認 |
 
 ## 利用者の設定との分離
@@ -213,7 +217,7 @@ CoS本体が要る形の道具（stdioのMCPサーバー）は、利用者の設
 
 | 場合 | 終了コード | 出力の要点 |
 | --- | --- | --- |
-| コマンドが無い | 試していない | 起動する側の`ENOENT`で分かる想定 |
+| コマンドが無い | シェルからは127 | Bunの`spawn`と`spawnSync`は`ENOENT`の例外を投げる |
 | 認証が無い | 1 | stderrに`Error: authentication required. Run 'agy login' or 'agy' to log in, then retry.`。jsonは`status: ERROR`、`error: authentication failed or timed out` |
 | モデル、effort、agent、会話IDが違う | 1 | jsonの`status: ERROR`と`error` |
 | フラグが違う | 2 | `flags provided but not defined`と使い方 |
@@ -275,7 +279,7 @@ CoS本体が要る形の道具（stdioのMCPサーバー）は、利用者の設
 5. 許可のルールやモードによって、問い合わせ無しで実行される場合が残らないか
 6. `deny`の理由をモデルに返せるか。返せないとき、後の道具が全部失敗する動きで仕事が続けられるか
 7. `session/load`で、別のプロセスから会話を続けられるか。定義の本文と追記が保たれるか
-8. ACPで`--add-dir`と部屋のhookが読まれ、`PreInvocation`の差し込みで番の途中に追加の指示を渡せるか
+8. ACPで`--add-dir`のフォルダの設定が読まれ、`PreInvocation`の差し込みで番の途中に追加の指示を渡せるか（作業ディレクトリのhookがACPで呼ばれることは確認した）
 9. hookに頼る部分（`hooks.json`と定義のあるフォルダ）を、botが書き換えられないようにできるか
 10. 実行の直前の確認役が、呼んだbotを`agy`の子孫として特定し、`git`と`gh`を判定できるか
 11. Bashの包みに当たる形（プロセスごと`sandbox-exec`で包むなど）で`agy`が動くか
@@ -283,3 +287,30 @@ CoS本体が要る形の道具（stdioのMCPサーバー）は、利用者の設
 13. deskの道具をstdioかHTTPで渡し、botごとに見える範囲を分けられるか。同じサーバー名の控えがぶつからないか
 14. 利用上限のときの終了コードと出力
 15. `agy`は自分で更新する。版が変わったときに、この確かめを流し直す仕組み
+16. 会話の途中でモデルとeffortを替えられるか。`session/set_config_option`の切り替えは、新しい会話でだけ確かめた
+17. effortの`none`と`max`の扱い。ACPの`thought_level`には無い
+18. botの記憶の渡し方と、写しに書かせて終わりにまとめる仕組みが成り立つか
+19. `maxTurns`に当たる上限を、サーバーの側で掛けられるか
+20. `agy`をSIGKILLで止めたときや落ちたときに、子のコマンドとMCPサーバーが残らないか
+21. サブスクリプションで動いていると確かめる方法と、引き継がない環境変数の名前（`env.ts`に当たる物。`GEMINI_API_KEY`が同梱の記録に出る）
+22. 実際のログイン切れ（期限切れ）の出力
+23. サブエージェントの中の道具を、問い合わせの`deny`で止められるか
+
+## 付録　`init.tools`に出た60個
+
+道具を絞っても同じ一覧が出るので、モデルに渡された道具の一覧ではありません。「残る道具」を調べるときの候補です。
+
+```
+ask_custom_permission, ask_permission, ask_question, browser_click_element, browser_drag_pixel_to_pixel,
+browser_get_dom, browser_get_network_request, browser_input, browser_list_network_requests, browser_mouse_down,
+browser_mouse_up, browser_move_mouse, browser_press_key, browser_refresh_page, browser_resize_window,
+browser_scroll, browser_scroll_dom, browser_select_option, browser_subagent, call_mcp_tool,
+capture_browser_console_logs, capture_browser_screenshot, click_browser_pixel, command_status, define_subagent,
+delete_knowledge, edit_file, execute_browser_javascript, find_by_name, finish,
+generate_image, grep_search, invoke_subagent, list_browser_pages, list_dir,
+list_permissions, list_plugin_accounts, list_resources, manage_inbox, manage_subagents,
+manage_task, multi_replace_file_content, notebook_edit, notebook_execution, open_browser_url,
+read_browser_page, read_file, read_resource, read_url_content, run_command,
+run_workflow, schedule, search_marketplace, search_web, sed_file,
+send_command_input, send_message, wait, wait_5_seconds, write_file
+```
