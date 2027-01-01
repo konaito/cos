@@ -29,11 +29,11 @@ CoS本体も、`docs/design.md`では柵を掛けた側です。柵を掛けた�
 
 1. 組み込みのシェルを切り（`--disable shell_tool`）、CoSがシェルの道具を渡します。組み込みのままだと、起動済みのシェルへの追加入力がhookを通りません（実機）。CoSがシェルを渡す形は、まだ組んでおらず未確認です
 2. hookはすべて`onFailure: "block"`と`trusted_hash`を付け、`app-server`の起動の`-c`で渡します。始める前に`hooks/list`で`trusted`を確かめ、確かめられなければ番を始めません。信頼されていないhookは、黙って飛ばされます（実機）。`thread/start`の`config`で渡したhookは、同じサーバーの`hooks/list`に出ませんでした（実機、1回）
-3. 起動と再開のたびに、sandbox、承認の指定、hookを渡し直します。`app-server`を起こし直し、設定を渡さずに再開すると、hookが外れました。`workspace-write`で始めたthreadのsandboxも引き継がれず、`dangerFullAccess`で返りました（実機）。この値の出どころは未確認です。`thread/resume`で`sandbox: "read-only"`、`approvalPolicy: "never"`と、`config`のhookを渡すと、3つとも掛かりました（実機、1回）。起動の`-c`のhookで再開する形は未確認です
+3. 起動と再開のたびに、sandbox、承認の指定、hookを渡し直します。`app-server`を起こし直し、設定を渡さずに再開すると、hookが外れました。`workspace-write`で始めたthreadのsandboxも引き継がれず、`dangerFullAccess`で返りました（実機）。この値の出どころは未確認です。`thread/resume`で`sandbox: "read-only"`、`approvalPolicy: "never"`と、`config`のhookを渡すと、sandboxとhookが掛かりました（実機、1回）。承認の指定は、渡さずに再開した回も`never`で返ったので、渡し直した効果かは分かりません。起動の`-c`のhookで再開する形は未確認です
 4. 利用者の`config.toml`、`AGENTS.md`、MCPを読ませない置き場（専用の`CODEX_HOME`）を作ります。そこでのログインは持ち主本人の操作が要ります。この形は未確認です
 5. 「実行の直前の確認役」が、codexの子孫のプロセスをbotと認められるように直します。直し方は未確認です
 6. 起動する実体を絶対パスで指し、版を固定します。試した機械には、PATHの上に0.180.0と0.175.0の2つがありました
-7. CoS本体では、許した名前のほかの道具をhookで全部断ります。名前はhookに届く形で指定します（「道具の種類ごと」）。codexに残る道具は、1つずつ「hookで断れると確かめた」か「切った」のどちらかにします。どちらでもない道具が1つでも残れば、CoS本体は「選べない」です。いまは`read_mcp_resource`と、道具を呼ぶJavaScriptの枠がどちらでもありません
+7. CoS本体では、許した名前のほかの道具をhookで全部断ります。名前はhookに届く形で指定します（「道具の種類ごと」）。codexに残る道具は、1つずつ「hookで断れると確かめた」か「切った」のどちらかにします。どちらでもない道具が1つでも残れば、CoS本体は「選べない」です。いまは`read_mcp_resource`、道具を呼ぶJavaScriptの枠、枠の外の道具がどちらでもありません
 8. CoS本体もbotも、選べるモデルは、道具の一覧を取って7と同じ確認をした物に固定します。確認は`gpt-6-luna`だけです。既定の`gpt-6.3-astra`を含むほかのモデルは未確認なので、選べません
 
 ## 起動の形
@@ -157,11 +157,18 @@ botの定義の各項目は、次のように置き換えます。ここは設�
 | `model` | Claudeの別名なので、codexのモデル名への対応表が要る |
 | `maxTurns` | 当たる指定を見つけていない |
 
-いまのコードが使う`Read`、`Grep`、`Glob`、`Write`、`Edit`はcodexにありません。読むのはシェル、書くのは`apply_patch`です。codexの道具は、モデルで変わります。次の一覧は`gpt-6-luna`を`exec`で動かして取った物です。`--disable shell_tool`、`--no-subagents`、`--web-search disabled`、`--disable goals`、`--disable image_generation`を付けました。道具を呼ぶJavaScriptで`ALL_TOOLS`の名前を出させ、モデルが返事に写した7つです（実機）。返事だけでは根拠が弱いので、別の回にhookの記録も取りました。`read_mcp_resource`を除く6つは、記録にも出ました（「道具の種類ごと」）。
+いまのコードが使う`Read`、`Grep`、`Glob`、`Write`、`Edit`はcodexにありません。読むのはシェル、書くのは`apply_patch`です。codexの道具は、モデルで変わります。次の一覧は、`gpt-6-luna`を`exec`で動かして取った、道具を呼ぶJavaScriptの枠の中の道具です。`--disable shell_tool`、`--no-subagents`、`--web-search disabled`、`--disable goals`、`--disable image_generation`を付けました。道具を呼ぶJavaScriptで`ALL_TOOLS`の名前を出させ、モデルが返事に写した7つです（実機）。枠の中の一覧に漏れが無いことは未確認です。返事だけでは根拠が弱いので、別の回にhookの記録も取りました。`read_mcp_resource`を除く6つは、記録にも出ました（「道具の種類ごと」）。
 
 `apply_patch`、`clock__curr_time`、`list_mcp_resource_templates`、`list_mcp_resources`、`message_user__request_user_input`、`read_mcp_resource`、`view_image`
 
-`codex debug models`のカタログでは、`experimental_supported_tools`がモデルごとに違います（実機）。`gpt-6.3-astra`、`gpt-6.2-astra`、`gpt-6.2-sol`には`literature_search_query`と`multi_agent_v2_in_code_mode`があり、`gpt-6-luna`にはありません。これらのモデルで道具の一覧がどうなるかは未確認です。`--no-subagents`のヘルプには、`features.multi_agent_v2`を有効にするとそちらが優先するとあります（help）。
+枠の外にも道具があります。`codex debug prompt-input`は、文を送らずにモデルへ渡す道具の定義を出します（実機）。`shell_tool`ほかを切って見ると、`exec`のほかに次がありました。このコマンドには`--no-subagents`を渡せないので、`collaboration`の道具も入っています。`exec`や`app-server`で渡る定義と同じかは未確認です。
+
+| モデル | 枠の外の道具 |
+| --- | --- |
+| `gpt-6-luna` | `wait`、`request_user_input_async`、`list_agent_models`、`clock`の`sleep`、`collaboration`の6つ |
+| `gpt-6.3-astra` | 上のすべてと`send_message_to_user_async` |
+
+`codex debug models`のカタログでは、`experimental_supported_tools`がモデルごとに違います（実機）。`gpt-6.3-astra`、`gpt-6.2-astra`、`gpt-6.2-sol`には`literature_search_query`と`multi_agent_v2_in_code_mode`があり、`gpt-6-luna`にはありません。これらのモデルを動かしたときの道具の一覧は未確認です。`--no-subagents`のヘルプには、`features.multi_agent_v2`を有効にするとそちらが優先するとあります（help）。
 
 ## 安全の仕組み
 
@@ -205,7 +212,7 @@ hookは`-c`か`thread/start`の`config`で渡せます。信頼の記録も同�
 | シェル | `Bash` | 止まるのを見た |
 | ファイルの書き込み | `apply_patch`（`tool_input.command`にパッチの文） | 止まるのを見た |
 | MCPの道具 | `mcp__<server>__<tool>` | 止まるのを見た |
-| `dynamicTools` | 道具の名前 | 身代わりの道具で止まるのを見た |
+| `dynamicTools` | 道具の名前 | 身代わりの道具で止まるのを見た。クライアントに`item/tool/call`は届かなかった |
 | サブエージェントの起動 | `collaborationspawn_agent` | 止まるのを見た。渡す文は暗号化されていて読めない |
 | サブエージェントの中のシェル | `Bash`（`agent_id`と`agent_type`が付く） | 止まるのを見た |
 | **起動済みのシェルへの追加入力（`write_stdin`）** | 呼ばれない | **止まらない** |
@@ -215,6 +222,7 @@ hookは`-c`か`thread/start`の`config`で渡せます。信頼の記録も同�
 | `message_user__request_user_input` | `request_user_input` | 止まるのを見た |
 | **`read_mcp_resource`** | 呼ばれるのを見ていない | 無いサーバー名を指定した呼び出しは、hookの記録に残らず、サーバーが無いというエラーになった。MCPサーバーがある場合は未確認 |
 | 道具を呼ぶJavaScriptの枠（`exec`） | 呼ばれるのを見ていない | 未確認。枠の中で道具を使わずにできることも未確認 |
+| 枠の外の道具（`wait`、`request_user_input_async`ほか） | 未確認 | 未確認 |
 | `web__run` | 未確認 | 未確認 |
 
 `view_image`から`read_mcp_resource`までの行は、全部の呼び出しを断る身代わりのhookを掛け、`gpt-6-luna`を`exec`で1回動かした結果です。`dynamicTools`の行は、同じ形のhookで`app-server`を1回動かしました。
@@ -328,8 +336,8 @@ hookの入力は、`hook_event_name`、`tool_name`、`tool_input`、`session_id`
 3. 確認役がcodexからの呼び出しをbotと認められること
 4. 570秒の許可待ちが、時間切れにならずに通ること
 5. 実装の構成でも、起動の`-c`で渡したhookが`hooks/list`で`trusted`になること。身代わりでは1回なりました。`thread/start`の`config`で渡したhookは出ませんでした
-6. `app-server`を起こし直して`thread/resume`した後も、hook、sandbox、承認の指定が掛かること。`config`でhookを渡し直す形では1回掛かりました。起動の`-c`の形は未確認です
-7. 使うモデルごとに道具の一覧を取り、残る道具を全部断れること。`read_mcp_resource`とJavaScriptの枠は、切るか、断れると確かめます。できなければCoS本体は「選べない」です
+6. `app-server`を起こし直して`thread/resume`した後も、hook、sandbox、承認の指定が掛かること。番ごとに起こし直すので、2回目からの全部の番に当たります。`config`でhookを渡し直す形では、hookとsandboxが1回掛かりました。起動の`-c`の形は未確認です
+7. 使うモデルごとに、`app-server`の実装の構成で道具の一覧を取り直し、残る道具を全部断れること。`read_mcp_resource`、JavaScriptの枠、枠の外の道具は、切るか、断れると確かめます。できなければCoS本体は「選べない」です
 8. CoSが渡すシェルの道具の呼び出しを、hookで断れること。身代わりの`dynamicTools`では1回断れました
 
 ## この調査で残った物
