@@ -137,11 +137,15 @@ export function withTool(agent: AgentFile, tool: string): Redefined | undefined 
   return { definition: { ...definition, tools: [...tools, tool], ...(disallowedTools && { disallowedTools }) }, hooks };
 }
 
+export const bodyOf = (agent: AgentFile) => agent.raw.replace(FRONTMATTER, "").trim();
+
+export const declaresHooks = (agent: AgentFile) => (YAML.parse(FRONTMATTER.exec(agent.raw)?.[1] ?? "") as Record<string, unknown> | null)?.hooks !== undefined;
+
 function withoutLimits(agent: AgentFile): Redefined {
   const meta = YAML.parse(FRONTMATTER.exec(agent.raw)![1]!) as Record<string, unknown>;
   const definition: AgentDefinition = {
     description: agent.description,
-    prompt: agent.raw.replace(FRONTMATTER, "").trim(),
+    prompt: bodyOf(agent),
     ...(agent.memory && { memory: agent.memory }),
     ...(agent.skills.length > 0 && { skills: agent.skills }),
     ...(Array.isArray(meta.mcpServers) && { mcpServers: meta.mcpServers as AgentDefinition["mcpServers"] }),

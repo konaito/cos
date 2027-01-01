@@ -1,13 +1,14 @@
 import { query, type ModelInfo } from "@anthropic-ai/claude-agent-sdk";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import type { BotModelSettings, Effort, ModelChoice, ModelFallback, ModelOption, ModelSettings, ProviderInfo } from "../shared/protocol.ts";
+import type { BotModelSettings, Effort, ModelChoice, ModelFallback, ModelOption, ModelSettings, ProviderInfo, ProviderTrouble } from "../shared/protocol.ts";
 import type { AgentFile } from "./agents.ts";
 import type { Config } from "./config.ts";
 import { sessionEnv } from "./env.ts";
 import { floorOf } from "./floor.ts";
 import { modelChoiceFile } from "./guard.ts";
 import { chooseProfile } from "./profile.ts";
-import { DEFAULT_PROVIDER, PROVIDERS, refusalOf } from "./providers.ts";
+import { builtinRuntimes, DEFAULT_PROVIDER, PROVIDERS, reasonAgainst, refusalOf } from "./providers.ts";
+import { TroubleError, type Listing, type Runtimes, type Target } from "./runtimes/types.ts";
 
 // 一覧は Claude Code を新しくすると変わるので、ときどき聞き直す。
 const CACHE_MS = 60 * 60_000;
@@ -54,34 +55,82 @@ type StoredFile = Stored & { bots?: Record<string, Stored> };
 type Listed = { models: ModelInfo[]; failure?: string };
 
 // 画面で選んでいない bot が動くモデルと、定義が決めている effort。
-export type BotDefaults = { name: string; model?: string; effort?: string };
+export type BotDefaults = { name: string; model?: string; effort?: string; target: Target };
 // 画面の選択を、1回の実行に使う形にした物。refused は、動かせない理由。
-export type Picked = { model?: string; effort?: Effort } | { refused: string };
+export type Picked = { provider?: string; model?: string; effort?: string } | { refused: string };
 
 export const defaultModelOf = (config: Config, agent: Pick<AgentFile, "model"> | undefined): string | undefined =>
   config.botModel ?? (agent?.model === "inherit" ? undefined : agent?.model) ?? config.model;
 
-export const botDefaultsOf = (config: Config, name: string, agent: AgentFile | undefined): BotDefaults => ({ name, model: defaultModelOf(config, agent), effort: agent?.effort });
+// 相手が分からなければ、道具を絞る相手として扱う。
+export const botDefaultsOf = (config: Config, name: string, agent: AgentFile | undefined, target: Target = "fenced"): BotDefaults => ({ name, model: defaultModelOf(config, agent), effort: agent?.effort, target });
 
 const EFFORT_BY_DEFINITION = "定義に effort があるので、そちらを使います";
 const optionsOf = (models: ModelInfo[]): ModelOption[] => offered(models).map((model) => ({ value: model.value, label: model.displayName, efforts: effortsOf(model) }));
-const providersOf = ({ models, failure }: Listed): ProviderInfo[] =>
-  PROVIDERS.map(({ id, label, unavailable }) => ({
-    id,
-    label,
-    available: unavailable === undefined,
-    reason: unavailable ?? (id === DEFAULT_PROVIDER ? failure : undefined),
-    models: id === DEFAULT_PROVIDER ? optionsOf(models) : [],
-  }));
+const USER_RULES = "利用者の Claude Code の hook と deny は、このプロバイダーでは効きません";
+
+// 定義の model と effort は Claude Code の名前なので、ほかのプロバイダーには使わない。
+const pickFrom = ({ models, defaultModel }: Listing, stored: Stored): { model?: string; effort?: string } => {
+  const model = models.find(({ value }) => value === stored.model);
+  const efforts = (model ?? models.find(({ value }) => value === defaultModel))?.efforts ?? [];
+  const effort = efforts.find((level) => level === stored.effort);
+  return { ...(model ? { model: model.value } : {}), ...(effort ? { effort } : {}) };
+};
+
+const fallbackFrom = ({ models, defaultModel }: Listing): ModelFallback => {
+  const found = models.find(({ value }) => value === defaultModel);
+  return { label: found?.label ?? "プロバイダーの既定", efforts: found?.efforts ?? [] };
+};
 
 // 画面で選んだ、CoS と bot のプロバイダー、モデル、effort。会話をまたいで共通で、サーバーを立て直しても残る。
 export class ModelChoices {
   #cache?: { at: number; models: Promise<ModelInfo[]> };
+  readonly #listings = new Map<string, { at: number; listing: Promise<Listing> }>();
 
   constructor(
     private readonly config: Config,
     private readonly list: ListModels = () => askClaude(config),
+    readonly runtimes: Runtimes = builtinRuntimes(),
   ) {}
+
+  #listing(id: string): Promise<Listing> {
+    const known = this.#listings.get(id);
+    if (known && Date.now() - known.at < CACHE_MS) return known.listing;
+    const entry = { at: Date.now(), listing: Promise.resolve().then(() => this.runtimes[id]!.list(this.config)) };
+    this.#listings.set(id, entry);
+    entry.listing.catch(() => {
+      if (this.#listings.get(id) === entry) this.#listings.delete(id);
+    });
+    return entry.listing;
+  }
+
+  #trouble(id: string): ProviderTrouble | undefined {
+    const { troubles } = floorOf(this.config);
+    const known = troubles.get(id);
+    if (known?.resetsAt !== undefined && known.resetsAt * 1000 <= Date.now()) troubles.delete(id);
+    return troubles.get(id);
+  }
+
+  async #providers({ models, failure }: Listed, target?: Target): Promise<ProviderInfo[]> {
+    return Promise.all(
+      PROVIDERS.map(async ({ id, label }): Promise<ProviderInfo> => {
+        if (id === DEFAULT_PROVIDER) return { id, label, available: true, reason: failure, models: optionsOf(models) };
+        const reason = reasonAgainst(id, this.runtimes, target);
+        const runtime = this.runtimes[id];
+        if (reason !== undefined || !runtime) return { id, label, available: false, reason, ...(runtime ? { restricted: true as const } : {}), models: [] };
+        const shown = { id, label, available: true, note: [runtime.note, USER_RULES].filter(Boolean).join("。") };
+        try {
+          const listing = await this.#listing(id);
+          return { ...shown, models: listing.models, fallback: fallbackFrom(listing), trouble: this.#trouble(id) };
+        } catch (error) {
+          console.error(`${label} のモデルの一覧を取れなかった: ${String(error)}`);
+          const fallback = { label: "プロバイダーの既定", efforts: [] };
+          if (error instanceof TroubleError) return { ...shown, models: [], fallback, trouble: error.trouble };
+          return { ...shown, models: [], fallback, trouble: this.#trouble(id), reason: `モデルの一覧を取れません（${String(error).slice(0, 200)}）` };
+        }
+      }),
+    );
+  }
 
   #models(): Promise<ModelInfo[]> {
     if (this.#cache && Date.now() - this.#cache.at < CACHE_MS) return this.#cache.models;
@@ -138,9 +187,12 @@ export class ModelChoices {
   }
 
   // 選べないプロバイダーの控えは、そのまま見せる。既定に見せると、動かない理由が分からない。
-  #choice(models: ModelInfo[], stored: Stored, bot?: BotDefaults): ModelChoice {
-    if (refusalOf(stored.provider) !== undefined) return { provider: String(stored.provider) };
-    return this.#accepted(models, stored, bot);
+  async #choice(models: ModelInfo[], stored: Stored, bot?: BotDefaults): Promise<ModelChoice> {
+    if (refusalOf(stored.provider, this.runtimes, bot?.target ?? "entrance") !== undefined) return { provider: String(stored.provider) };
+    if (stored.provider === undefined || stored.provider === DEFAULT_PROVIDER) return this.#accepted(models, stored, bot);
+    const provider = String(stored.provider);
+    const listing = await this.#listing(provider).catch(() => undefined);
+    return { provider, ...(listing ? pickFrom(listing, stored) : {}) };
   }
 
   #fallback(models: ModelInfo[], bot?: BotDefaults): ModelFallback {
@@ -154,33 +206,53 @@ export class ModelChoices {
   async settings(): Promise<ModelSettings> {
     const listed = await this.#listed();
     return {
-      providers: providersOf(listed),
+      providers: await this.#providers(listed, "entrance"),
       models: optionsOf(listed.models),
       fallback: this.#fallback(listed.models),
-      choice: this.#choice(listed.models, this.#stored(undefined)),
+      choice: await this.#choice(listed.models, this.#stored(undefined)),
     };
   }
 
   async botSettings(bots: BotDefaults[]): Promise<BotModelSettings> {
     const listed = await this.#listed();
     return {
-      providers: providersOf(listed),
-      bots: bots.map((bot) => ({
-        name: bot.name,
-        fallback: this.#fallback(listed.models, bot),
-        choice: this.#choice(listed.models, this.#stored(bot.name), bot),
-        ...(bot.effort === undefined ? {} : { effortNote: EFFORT_BY_DEFINITION }),
-      })),
+      providers: await this.#providers(listed),
+      bots: await Promise.all(
+        bots.map(async (bot) => {
+          const refusals = Object.entries(this.runtimes).flatMap(([id, runtime]) => {
+            const reason = runtime?.refuses(bot.target);
+            return reason === undefined ? [] : [[id, reason] as const];
+          });
+          return {
+            name: bot.name,
+            fallback: this.#fallback(listed.models, bot),
+            choice: await this.#choice(listed.models, this.#stored(bot.name), bot),
+            ...(bot.effort === undefined ? {} : { effortNote: EFFORT_BY_DEFINITION }),
+            ...(refusals.length > 0 ? { refusals: Object.fromEntries(refusals) } : {}),
+          };
+        }),
+      ),
     };
   }
 
   // 受け付けない値が1つでもあれば、何も変えずに理由を返す。bot が無ければ CoS の分。
   async choose(wanted: { provider?: unknown; model?: unknown; effort?: unknown }, bot?: BotDefaults): Promise<{ refused: string } | undefined> {
-    const refused = refusalOf(wanted.provider);
+    const refused = refusalOf(wanted.provider, this.runtimes, bot?.target ?? "entrance");
     if (refused !== undefined) return { refused };
-    const accepted = wanted.model === undefined && wanted.effort === undefined ? {} : this.#accepted(await this.#models(), wanted, bot);
+    const provider = wanted.provider === undefined || wanted.provider === DEFAULT_PROVIDER ? undefined : String(wanted.provider);
+    let accepted: { model?: string; effort?: string } = {};
+    if (wanted.model !== undefined || wanted.effort !== undefined) {
+      if (provider === undefined) accepted = this.#accepted(await this.#models(), wanted, bot);
+      else {
+        try {
+          accepted = pickFrom(await this.#listing(provider), wanted);
+        } catch (error) {
+          return { refused: `モデルの一覧を取れません（${String(error).slice(0, 200)}）` };
+        }
+      }
+    }
     if ((wanted.model !== undefined && accepted.model === undefined) || (wanted.effort !== undefined && accepted.effort === undefined)) return { refused: "使えないモデルか effort" };
-    this.#save(bot?.name, accepted);
+    this.#save(bot?.name, { ...(provider === undefined ? {} : { provider }), ...accepted });
     return undefined;
   }
 
@@ -204,8 +276,15 @@ export class ModelChoices {
   // CoS か bot を動かすときの値。undefined なら、画面の選択が無いときと同じに動かす。
   async resolve(bot?: BotDefaults): Promise<Picked | undefined> {
     const stored = this.#stored(bot?.name);
-    const refused = refusalOf(stored.provider);
+    const refused = refusalOf(stored.provider, this.runtimes, bot?.target ?? "entrance");
     if (refused !== undefined) return { refused: `${refused}。${bot ? "設定画面" : "入力欄の左下"}で ${DEFAULT_PROVIDER} を選び直してください` };
+    if (stored.provider !== undefined && stored.provider !== DEFAULT_PROVIDER) {
+      const provider = String(stored.provider);
+      if (stored.model === undefined && stored.effort === undefined) return { provider };
+      // 一覧を取れない理由は、実行が画面に出す。
+      const listing = await this.#listing(provider).catch(() => undefined);
+      return { provider, ...(listing ? pickFrom(listing, stored) : {}) };
+    }
     if (stored.model === undefined && stored.effort === undefined) return undefined;
     let models: ModelInfo[];
     try {

@@ -19,6 +19,13 @@ export function ModelPicker() {
         choice={data.choice}
         onChoose={(choice) => void save({ ...data, choice }, () => api.chooseModel(choice))}
       />
+      {data.providers
+        .filter(({ restricted }) => restricted)
+        .map(({ id, label, reason }) => (
+          <span key={id} data-restricted-provider={id} className="text-muted-foreground min-w-0 text-xs break-words">
+            {label}は使えません。{reason}
+          </span>
+        ))}
       {failure && (
         <span role="alert" className="text-destructive min-w-0 text-xs font-medium break-words">
           変えられませんでした。{failure}

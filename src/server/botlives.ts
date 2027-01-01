@@ -216,6 +216,7 @@ export class BotLives {
           this.members.save();
         },
         resume: record.sessionId,
+        threads: record.threads,
         signal,
         pause,
         onEvent: (event) => {
@@ -223,8 +224,9 @@ export class BotLives {
           else if (event.kind === "tool_call") member.doing = `${event.name} ${oneLine(JSON.stringify(event.input), 160)}`;
           if (event.kind === "text" || event.kind === "text_delta" || event.kind === "tool_call" || event.kind === "tool_result") this.journal.emit({ ...event, jobId });
         },
-        onSession: ({ sessionId }) => {
-          record.sessionId = sessionId;
+        onSession: ({ sessionId, provider }) => {
+          if (provider === undefined) record.sessionId = sessionId;
+          else record.threads = { ...record.threads, [provider]: sessionId };
           member.handed = member.handed.filter((sent) => !letters.includes(sent));
           this.members.save();
         },

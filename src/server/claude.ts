@@ -1,5 +1,5 @@
 import { query, type HookCallback, type McpSdkServerConfigWithInstance, type Options } from "@anthropic-ai/claude-agent-sdk";
-import { ENTRANCE_AGENT, type EventBody } from "../shared/protocol.ts";
+import { ENTRANCE_AGENT, type EventBody, type ProviderTrouble } from "../shared/protocol.ts";
 import { gateTools, Policy } from "./access.ts";
 import { readAgents, unrestricted, withTool } from "./agents.ts";
 import { denyApprovalsAccess } from "./approvals.ts";
@@ -28,7 +28,7 @@ import { guardTracker, serveClaims } from "./trackerguard.ts";
 import { denyUpdateAccess } from "./updateguard.ts";
 import { realWorld } from "./world.ts";
 
-type Who = {
+export type Who = {
   // 定義の name。
   bot: string;
   // bot 1体ごとの ID。入口の CoS には無い。
@@ -41,8 +41,8 @@ type Who = {
   maxTurns?: number;
   // 入口の CoS の返事に、持ち主の文が届いているか。道具を使うたびに読む。
   byOwner?: () => boolean;
-  // 画面で選んだモデルと effort。定義や環境変数の値より優先する。
-  chosen?: { model?: string; effort?: Effort };
+  // 画面で選んだモデルと effort。定義や環境変数の値より優先する。provider があるのは cam のほかで、claude には渡さない。
+  chosen?: { provider?: string; model?: string; effort?: string };
 };
 
 export type TurnRequest = Who & {
@@ -57,11 +57,12 @@ export type TurnRequest = Who & {
   // サーバーの更新のために、続きから動かせる形で止める合図。
   pause?: Pause;
   onEvent: (event: EventBody) => void;
-  onSession?: (info: { sessionId: string; model?: string; agents: string[] }) => void;
+  // provider があれば、sessionId は Claude Code の物ではない。
+  onSession?: (info: { sessionId: string; model?: string; agents: string[]; provider?: string }) => void;
 };
 
 // unread は、渡したが Claude Code が読む前に終わった文。
-export type TurnResult = Outcome & { sessionId?: string; durationMs: number; rounds: number; made: string[]; unread: Letter[]; paused?: true };
+export type TurnResult = Outcome & { sessionId?: string; durationMs: number; rounds: number; made: string[]; unread: Letter[]; paused?: true; provider?: string; trouble?: ProviderTrouble };
 
 const STDERR_TAIL = 2000;
 // 止めてから、Claude Code の流れが閉じるのを待つ長さ。
@@ -165,7 +166,7 @@ export function sessionOptions(config: Config, launcher: string | undefined, who
     maxTurns: maxTurns ?? config.maxTurns,
     includePartialMessages: true,
     model: chosen?.model ?? (entrance ? config.model : defaultModelOf(config, agent)),
-    effort: chosen ? chosen.effort : config.effort,
+    effort: chosen ? (chosen.effort as Effort | undefined) : config.effort,
   };
 }
 

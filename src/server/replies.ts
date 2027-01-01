@@ -18,7 +18,7 @@ type Cause = "user" | "notices" | "carried";
 // 返事1回ぶんの材料。owned は、途中で足した持ち主の文。
 // byOwner は、持ち主の文がこの返事に届いたか。CoS の手元の道具と bot-maker は、これが立つまで使えない。
 type Draft = { cause: Cause; letters: Letter[]; byOwner: boolean; owned: Set<string> };
-type Result = Pick<TurnResult, "sessionId" | "status" | "detail" | "limit" | "turns" | "usage" | "unread" | "paused">;
+type Result = Pick<TurnResult, "sessionId" | "status" | "detail" | "limit" | "turns" | "usage" | "unread" | "paused" | "provider">;
 
 const restored = (said: Said[]) => said.map(({ text, images }) => letter(text, images));
 
@@ -186,20 +186,21 @@ export class Replies {
     let result: Result;
     try {
       const policy = this.turns.prepare();
-      const { sessionId: resume, catalog: told } = this.ports.load();
+      const { sessionId: resume, threads, catalog: told } = this.ports.load();
       await this.turns.needRecord(resume);
       const catalog = catalogOf(ENTRANCE_AGENT, policy);
       // 続きの会話では、start_bot の説明が会話を始めたときのまま残る（2026-12-28、2.1.358）。
       const update = resume !== undefined && told !== catalog ? letter(`${NOTICE_HEAD}立てられる bot が変わった。前の一覧は使わない。この会話で前に自分で答えた仕事でも、道具なしの短い仕事でなく、いまの一覧に説明が当たる bot があれば、その bot に渡す。いまの一覧:\n${catalog}`) : undefined;
       let profile = "";
       result = await this.turns.run(
-        { ...this.#request(draft, policy, () => profile), letters: update ? [update, ...draft.letters] : draft.letters, resume, signal: abort.signal, pause },
+        { ...this.#request(draft, policy, () => profile), letters: update ? [update, ...draft.letters] : draft.letters, resume, threads, signal: abort.signal, pause },
         (chosen) => {
           profile = chosen;
         },
       );
       const reached = update === undefined ? result.sessionId !== undefined : !result.unread.includes(update);
-      if (reached) this.ports.save({ catalog });
+      // 一覧の知らせは Claude Code の続きの会話の物なので、ほかのプロバイダーに渡っても、伝えたことにしない。
+      if (reached && result.provider === undefined) this.ports.save({ catalog });
       result = { ...result, unread: result.unread.filter((unread) => unread !== update) };
     } catch (error) {
       result = { status: "error", detail: String(error), unread: draft.letters };
@@ -274,10 +275,12 @@ export class Replies {
         draft.byOwner ||= read.some(({ owner }) => owner);
       },
       onEvent: (event) => this.journal.emit(event),
-      onSession: ({ sessionId, model, agents }) => {
-        this.ports.save({ sessionId });
-        this.ports.onLoaded?.(agents);
-        this.journal.append({ kind: "run_started", profile: profile(), model, sessionId, agents });
+      onSession: ({ sessionId, model, agents, provider }) => {
+        if (provider === undefined) {
+          this.ports.save({ sessionId });
+          this.ports.onLoaded?.(agents);
+        } else this.ports.save({ threads: { ...this.ports.load().threads, [provider]: sessionId } });
+        this.journal.append({ kind: "run_started", profile: profile(), model, ...(provider === undefined ? { sessionId } : {}), agents });
         this.#opening = [];
         this.save();
       },

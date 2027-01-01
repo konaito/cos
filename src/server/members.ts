@@ -13,6 +13,8 @@ export type BotRecord = {
   title: string;
   parentId?: string;
   sessionId?: string;
+  // cam のほかのプロバイダーのセッション。
+  threads?: Record<string, string>;
   startedAt: string;
   status: RunStatus | "running";
   // 途中で止まったときに渡す、作った物。

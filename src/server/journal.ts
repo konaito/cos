@@ -15,7 +15,8 @@ import { work } from "./stalls.ts";
 // 読まれずに残った文は、会話の記録（run_finished の carried）にある。
 // paused は、更新のために途中で止めた返事があることと、その返事に持ち主の文が届いていたか。
 type Pending = { opening: Letter[]; noticesWanted: boolean; held: boolean; noStarts: boolean; startsLeft?: number; paused?: { byOwner: boolean } };
-export type CrewState = { sessionId?: string; lastStatus?: RunStatus; bots?: BotRecord[]; claims?: string[]; catalog?: string; kept?: Kept; pending?: Pending };
+// sessionId は Claude Code の物。ほかのプロバイダーの物は threads に分けて持ち、記録の確かめと取り込みに混ぜない。
+export type CrewState = { sessionId?: string; threads?: Record<string, string>; lastStatus?: RunStatus; bots?: BotRecord[]; claims?: string[]; catalog?: string; kept?: Kept; pending?: Pending };
 
 export type RunListeners = {
   onLimit?: (limit: LimitInfo, profile: string) => void;
