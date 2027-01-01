@@ -52,11 +52,11 @@ async function read(call: Call): Promise<Response> {
     if (`/api/${resource}` === SETTINGS_PATH) return readSettingsScreen(call);
     if (resource === "bots") return json(app.bots());
     if (resource === "attention") return json(app.attention.state());
-    if (resource === "models") return answerModels(() => app.models.settings());
+    if (resource === "models") return answerModels(() => app.models.saved().then(() => app.models.settings()));
     if (resource === "permits") return json(floorOf(app.config).permits.list());
     if (resource === "files") return readWorkImage(app, url.searchParams.get("path") ?? "");
   } else if (!action) {
-    if (resource === "models" && id === "bots") return answerModels(() => app.models.botSettings(app.botDefaults()));
+    if (resource === "models" && id === "bots") return answerModels(() => app.models.saved().then(() => app.models.botSettings(app.botDefaults())));
     if (resource === "bots") {
       const bot = app.bot(decodeURIComponent(id));
       return bot ? json(bot) : json({ error: "bot がありません" }, 404);
@@ -207,11 +207,15 @@ async function suggest(app: App, body: SuggestRequest | null | undefined, signal
 }
 
 // bot が自分のプロバイダーやモデルを切り替えないように、持ち主が画面で押す口と同じ確かめを通す。bot が無ければ CoS の分。
-async function chooseModel(call: Call, name?: string): Promise<Response> {
-  const refused = await refusedPress(call);
+function chooseModel(call: Call, name?: string): Promise<Response> {
+  const checked: Promise<Checked> = refusedPress(call).then(async (refused) => ({ refused, body: refused ? undefined : await bodyOf<ModelChoice>(call.request) }));
+  return call.app.models.inOrder(checked, { refused: "持ち主の操作かを確かめ終わりませんでした。もう一度選んでください" }, (result) => saveModel(call.app, result, name));
+}
+
+type Checked = { refused?: string; body?: ModelChoice | null };
+
+async function saveModel(app: App, { refused, body }: Checked, name?: string): Promise<Response> {
   if (refused) return json({ error: refused }, 403);
-  const { app } = call;
-  const body = await bodyOf<ModelChoice>(call.request);
   if (!body || typeof body !== "object") return json({ error: "本文が無い" }, 400);
   const bot = app.botDefaults().find((candidate) => candidate.name === name);
   if (name !== undefined && !bot) return json({ error: "bot がありません" }, 404);
