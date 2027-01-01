@@ -135,7 +135,8 @@ export type * from "./views.ts";
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 
 // 画面で選んだプロバイダー、モデル、effort。無い項目は、サーバーの設定のまま。
-export type ModelChoice = { provider?: string; model?: string; effort?: Effort };
+// effort の段階はプロバイダーごとに違うので、型では決めない。
+export type ModelChoice = { provider?: string; model?: string; effort?: string };
 
 // messageId は画面が作る。同じ ID を2回送っても、1通として扱う。
 export type SendMessageRequest = { text: string; messageId?: string; images?: ImageUpload[] };

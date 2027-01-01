@@ -8,6 +8,9 @@ import { floorOf } from "./floor.ts";
 import type { RunListeners } from "./journal.ts";
 import { blockedBy, linkOf } from "./links.ts";
 import { botDefaultsOf, ModelChoices, type Picked } from "./models.ts";
+import { PROVIDERS, refusalOf } from "./providers.ts";
+import { drive } from "./runtimes/drive.ts";
+import { targetOf } from "./runtimes/target.ts";
 import { chooseProfile } from "./profile.ts";
 import { foreignAgents, prepareSpace } from "./space.ts";
 
@@ -41,16 +44,17 @@ export class Turns {
 
   // bot の分の画面の選択。始まりに1回読んで、その bot が終わるまで同じ値を使う。
   pick(bot: string, policy: Policy): Promise<Picked | undefined> {
-    return this.#models.resolve(botDefaultsOf(this.config, bot, policy.agents.find((agent) => agent.name === bot)));
+    return this.#models.resolve(botDefaultsOf(this.config, bot, policy.agents.find((agent) => agent.name === bot), targetOf(policy, bot)));
   }
 
   // 1体ごとに、いま空いているアカウントを選んで1回動かす。
-  async run({ picked, ...request }: Omit<TurnRequest, "launcher" | "chosen"> & { picked?: Picked }, onProfile?: (profile: string) => void): Promise<TurnResult> {
+  async run({ picked, threads, ...request }: Omit<TurnRequest, "launcher" | "chosen"> & { picked?: Picked; threads?: Record<string, string> }, onProfile?: (profile: string) => void): Promise<TurnResult> {
     const { load } = floorOf(this.config);
     // CoS の分は返事を始めるたびに読む。動いている返事は、始まりの値のまま終わる。
     const chosen = request.bot === ENTRANCE_AGENT ? await this.#models.resolve() : picked;
     // 選べないプロバイダーの控えがあれば、ほかのプロバイダーで代わりに動かさない。
     if (chosen && "refused" in chosen) return { status: "error", detail: chosen.refused, text: "", durationMs: 0, rounds: 0, made: [], unread: request.letters };
+    if (chosen?.provider !== undefined) return this.#elsewhere(chosen.provider, { ...request, chosen }, threads, onProfile);
     const choice = await chooseProfile(this.config, load);
     if (!choice.ok) {
       this.listeners.onLimit?.(choice.limit, "all");
@@ -65,5 +69,25 @@ export class Turns {
     } finally {
       load.set(choice.profile, load.get(choice.profile)! - 1);
     }
+  }
+
+  // cam のほかのプロバイダー。アカウント選びと、画面全体の利用上限の表示は cam の物なので、通さない。
+  async #elsewhere(provider: string, request: TurnRequest, threads: Record<string, string> | undefined, onProfile?: (profile: string) => void): Promise<TurnResult> {
+    const nothing = { text: "", durationMs: 0, rounds: 0, made: [], unread: request.letters, provider };
+    const refused = refusalOf(provider, this.#models.runtimes, targetOf(request.policy, request.bot));
+    const runtime = this.#models.runtimes[provider];
+    if (refused !== undefined || !runtime) return { status: "error", detail: refused, ...nothing };
+    const { troubles } = floorOf(this.config);
+    const known = troubles.get(provider);
+    // 利用上限は、解除の時刻まで呼び直さない。
+    if (known?.kind === "usage_limit" && (known.resetsAt ?? 0) * 1000 > Date.now()) {
+      return { status: "usage_limit", detail: known.message, limit: { message: known.message, resetsAt: known.resetsAt }, ...nothing };
+    }
+    onProfile?.(provider);
+    const label = PROVIDERS.find(({ id }) => id === provider)!.label;
+    const result = await drive(this.config, label, runtime, request, threads?.[provider]);
+    if (result.trouble) troubles.set(provider, result.trouble);
+    else if (result.status === "done") troubles.delete(provider);
+    return { ...result, provider };
   }
 }

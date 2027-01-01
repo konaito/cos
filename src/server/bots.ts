@@ -36,7 +36,7 @@ export class Bots {
     for (const [jobId, { botId }] of [...openJobs].filter(([jobId]) => !this.members.isRunning(jobId))) {
       changed = true;
       const member = this.members.get(jobId);
-      if (member && member.record.sessionId === undefined && !member.record.stopped && member.inbox.length > 0) {
+      if (member && member.record.sessionId === undefined && member.record.threads === undefined && !member.record.stopped && member.inbox.length > 0) {
         this.members.unstarted.add(jobId);
         continue;
       }
@@ -130,7 +130,7 @@ export class Bots {
   #tell(member: Member, text: string): Reply {
     if (text.trim() === "") return { ok: false, text: "送信しませんでした。メッセージが空です" };
     const { record } = member;
-    if (!member.life && record.sessionId === undefined && member.inbox.length === 0) return { ok: false, text: `${record.id} は動き出す前に停止したので、続きがありません。start_bot で起動し直してください` };
+    if (!member.life && record.sessionId === undefined && record.threads === undefined && member.inbox.length === 0) return { ok: false, text: `${record.id} は動き出す前に停止したので、続きがありません。start_bot で起動し直してください` };
     const waiting = this.members.unstarted.has(record.id);
     const blocked = record.parentId === undefined ? this.front.ownerOnly(record.bot) : undefined;
     if (blocked) return blocked;
