@@ -210,10 +210,10 @@ ACPの読み取りで問い合わせが来なかった回は、作業ディレ�
 ## 利用者の設定との分離
 
 - 部屋に空の`.git`を置くと、部屋の`.agents/`と`AGENTS.md`が読まれます。利用者の`~/.gemini/config/`も毎回読まれます。調べた環境には、利用者のhook、MCPサーバー、pluginがありませんでした
-- `--gemini_dir=<別のフォルダ>`（`--help`に無い指定）を付けると、ログインしたまま動き、そのフォルダの`config/mcp_config.json`のサーバーが起動しました。利用者の設定を読まないことは未確認です
+- `--gemini_dir=<別のフォルダ>`（`--help`に無い指定）を付けると、ログインしたまま動き、そのフォルダの`config/mcp_config.json`のサーバーが起動しました。利用者の設定を読まないことは未確認です。渡したフォルダがすべての書き込みに使われるとは限りません（下の項目）
 - 呼び出し単位の設定を部屋に置く場合、部屋はbotごとに要ります。CoSの`~/.cos/space`はbotが共有するので、そのままは使えません
-- 試行の前後で、`~/.gemini/config/`の下と`~/.gemini/antigravity-cli/settings.json`の大きさと更新時刻は変わりませんでした。信頼の記録とプロジェクトの記録も増えていません。会話の記録と、上のMCPの道具の控えは`agy`が書きました
-- 調査の後、`~/.gemini/`の下に、作業の置き場の絶対パスを入れ子にしたディレクトリが残っていました。中身は`cli.log`と`log/`です。`--gemini_dir`に絶対パスを渡した試行で、`~/.gemini/`からの相対パスとして扱われて出来たと見られます。原因は未確認です。指定したフォルダがそのまま使われない可能性があります
+- 試行の前後で、`~/.gemini/config/`の下と`~/.gemini/antigravity-cli/settings.json`の大きさと更新時刻は変わりませんでした。信頼の記録とプロジェクトの記録も増えていません
+- `agy`は、会話の記録と上のMCPの道具の控えを書きました。調査の後には、`~/.gemini/`の下に、作業の置き場の絶対パスを入れ子にしたディレクトリも残っていました。中身は`cli.log`と`log/`です。渡した絶対パスが`~/.gemini/`からの相対パスとして扱われたと見られますが、どの指定の試行で出来たかは未確認です
 
 ## 失敗したときの出力
 
@@ -276,7 +276,7 @@ ACPの読み取りで問い合わせが来なかった回は、作業ディレ�
 
 下の全部が通るまでは、柵を掛けていないbotでも`agy`を選べないままにします。全部が通っても、対象は柵を掛けていないbotだけです。入口のCoS、調べものの役、`fenced`にしたbotは選べないままです。
 
-1. ACPで、次の57個の道具が問い合わせを出し、`deny`で止まるか。[付録](#付録initoolsに出た60個)の60個から、身代わりで止まるのを見た`run_command`、`write_file`、`call_mcp_tool`を除いた全部です。`read_file`と`invoke_subagent`の起動は、問い合わせが来ないのを見たので、項目2と24の別の手段が要ります。ほかにも問い合わせを出さない道具があれば、別の手段で断れると確かめるまで選べないままにします。hookは失敗すると通すので、その手段に数えません
+1. ACPで、次の57個の道具が問い合わせを出し、`deny`で止まるか。付録の60個から、身代わりで止まるのを見た`run_command`、`write_file`、`call_mcp_tool`を除いた全部です。`read_file`と`invoke_subagent`の起動は、問い合わせが来ないのを見たので、項目2と24の別の手段が要ります。ほかにも問い合わせを出さない道具があれば、別の手段で断れると確かめるまで選べないままにします。hookは失敗すると通すので、その手段に数えません
    - `ask_custom_permission`、`ask_permission`、`ask_question`、`browser_click_element`、`browser_drag_pixel_to_pixel`、`browser_get_dom`、`browser_get_network_request`、`browser_input`、`browser_list_network_requests`、`browser_mouse_down`、`browser_mouse_up`、`browser_move_mouse`、`browser_press_key`、`browser_refresh_page`、`browser_resize_window`、`browser_scroll`、`browser_scroll_dom`、`browser_select_option`、`browser_subagent`、`capture_browser_console_logs`、`capture_browser_screenshot`、`click_browser_pixel`、`command_status`、`define_subagent`、`delete_knowledge`、`edit_file`、`execute_browser_javascript`、`find_by_name`、`finish`、`generate_image`、`grep_search`、`invoke_subagent`、`list_browser_pages`、`list_dir`、`list_permissions`、`list_plugin_accounts`、`list_resources`、`manage_inbox`、`manage_subagents`、`manage_task`、`multi_replace_file_content`、`notebook_edit`、`notebook_execution`、`open_browser_url`、`read_browser_page`、`read_file`、`read_resource`、`read_url_content`、`run_workflow`、`schedule`、`search_marketplace`、`search_web`、`sed_file`、`send_command_input`、`send_message`、`wait`、`wait_5_seconds`
 2. 鍵の置き場と更新の置き場の読み取りを、パスを指定したdenyで止められるか。`read_file`のほかの読み取りの道具と、画像の生成を通した読み取りも含む
 3. `agy acp`が`--gemini_dir`のフォルダの設定を読み、利用者の設定（許可のルール、hook、MCP、plugin）を読まないか。denyと`toolPermission`をそこに置いて効くか。渡した絶対パスがそのまま使われ、`~/.gemini/`の下に入れ子のフォルダを作らないか
