@@ -3,6 +3,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Session } from "./execguard/judge.ts";
+import { work } from "./stalls.ts";
 
 type Note = { startedAt: string; owner: number; ownerStartedAt: string };
 
@@ -10,7 +11,7 @@ const GRACE_MS = 3000;
 
 // PID は使い回されるので、始まった時刻と組にして同じプロセスかを見分ける。
 function startOf(pid: number): string | undefined {
-  const text = Bun.spawnSync(["ps", "-o", "lstart=", "-p", String(pid)], { env: { ...process.env, LC_ALL: "C" }, stdout: "pipe", stderr: "ignore" }).stdout.toString().trim();
+  const text = work("ps", () => Bun.spawnSync(["ps", "-o", "lstart=", "-p", String(pid)], { env: { ...process.env, LC_ALL: "C" }, stdout: "pipe", stderr: "ignore" })).stdout.toString().trim();
   return text === "" ? undefined : text;
 }
 

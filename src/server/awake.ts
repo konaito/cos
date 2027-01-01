@@ -28,15 +28,31 @@ export function sleptReader(clock: Clock): SleptReader {
   };
 }
 
-function systemReader(): SleptReader | null {
+// upMs は寝ている間は進まない時計。sleptMs は寝た時間の積み上げで、2回の読みの差を使う。
+export type Times = () => { upMs: number; sleptMs: number | undefined } | undefined;
+
+export function timesOf(clock: Clock): Times {
+  const slept = sleptReader(clock);
+  return () => {
+    const upMs = clock(CLOCK_UPTIME_RAW);
+    return upMs ? { upMs, sleptMs: slept() } : undefined;
+  };
+}
+
+export function systemClock(): Clock | null {
   if (process.platform !== "darwin") return null;
   try {
     const { symbols } = dlopen("/usr/lib/libSystem.B.dylib", { clock_gettime_nsec_np: { args: ["i32"], returns: "u64" } });
     const clock: Clock = (id) => Number(symbols.clock_gettime_nsec_np(id)) / 1e6;
-    return clock(CLOCK_MONOTONIC_RAW) && clock(CLOCK_UPTIME_RAW) ? sleptReader(clock) : null;
+    return clock(CLOCK_MONOTONIC_RAW) && clock(CLOCK_UPTIME_RAW) ? clock : null;
   } catch {
     return null;
   }
+}
+
+function systemReader(): SleptReader | null {
+  const clock = systemClock();
+  return clock ? sleptReader(clock) : null;
 }
 
 // パソコンがスリープしていた時間を進めない時計。

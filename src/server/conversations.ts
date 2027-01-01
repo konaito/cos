@@ -16,6 +16,7 @@ import { blockedBy, linkOf } from "./links.ts";
 import type { BotRecord } from "./members.ts";
 import { newsFrom, rebuild } from "./records.ts";
 import { materialOf, MAX_TITLE_TRIES } from "./titles.ts";
+import { work } from "./stalls.ts";
 
 const NEW_TITLE = "新しい会話";
 const MESSAGE_ID = /^[\w-]{1,64}$/;
@@ -87,7 +88,7 @@ export class ConversationManager {
   readonly #keepImage = (mediaType: string, data: string) => keepImage(this.config.home, mediaType, data);
 
   log(id: string): EventLog {
-    return this.#store.log(id);
+    return work("conversation-load", () => this.#store.log(id));
   }
 
   #warming?: Promise<void>;

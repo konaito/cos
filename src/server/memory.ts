@@ -6,6 +6,7 @@ import { RUNNING_DIR } from "./agents.ts";
 import { denyFixable } from "./hooks.ts";
 import { findPath, isInside } from "./paths.ts";
 import { writeViolation } from "./readonly.ts";
+import { work } from "./stalls.ts";
 
 const runDir = (memoryDir: string, id: string) => join(memoryDir, RUNNING_DIR, id);
 const memoryCopy = (memoryDir: string, id: string) => join(runDir(memoryDir, id), "mine");
@@ -51,7 +52,7 @@ function mergeText(current: string, base: string, mine: string, scratch: string)
   const paths = (["current", "base", "mine"] as const).map((name) => join(scratch, `merge-${name}`));
   for (const [i, text] of [current, base, mine].entries()) writeFileSync(paths[i]!, text);
   if (Bun.which("git")) {
-    const merged = Bun.spawnSync(["git", "merge-file", "-p", "--union", ...paths], { stdout: "pipe", stderr: "ignore" });
+    const merged = work("memory-merge", () => Bun.spawnSync(["git", "merge-file", "-p", "--union", ...paths], { stdout: "pipe", stderr: "ignore" }));
     if (merged.exitCode === 0) return merged.stdout.toString();
   }
   const known = new Set([...current.split("\n"), ...base.split("\n")]);
