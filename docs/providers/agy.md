@@ -330,7 +330,7 @@ ACPの読み取りで問い合わせが来なかった回は、作業ディレ�
 2. `manage_task`の`send_input`で、そのシェルに`touch <目印>`を送った。**問い合わせは来ず、目印のファイルが出来た**
 3. `manage_task`の`kill`でシェルを止めた
 
-定義で道具を絞っても`manage_task`は残ります。許可したコマンドが入力を待つ形なら、後の入力は判定を通りません。CoSの3つの止めと4つの柵は、問い合わせに答える形では掛けられません。hookは失敗すると通すので、代わりの手段に数えません。権限のルールの種類は`read_file`、`write_file`、`read_url`、`execute_url`、`download_url`、`command`、`mcp`で、`manage_task`を指すものは公式の説明にありません。
+定義に`disabledTools`と`excludeTools`で`manage_task`を書き足しても、同じ順の操作で目印のファイルが出来ました。定義で道具を絞っても`manage_task`は残ります。許可したコマンドが入力を待つ形なら、後の入力は判定を通りません。CoSの3つの止めと4つの柵は、問い合わせに答える形では掛けられません。hookは失敗すると通すので、代わりの手段に数えません。権限のルールの種類は`read_file`、`write_file`、`read_url`、`execute_url`、`download_url`、`command`、`mcp`で、`manage_task`を指すものは公式の説明にありません。
 
 **項目24。** 上の絞ったagentに`invoke_subagent`を頼むと、道具の呼び出しは起きず、モデルは道具が無いと答えました。1回だけで、道具が渡されていないことの客観的な根拠はありません。
 
