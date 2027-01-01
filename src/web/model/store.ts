@@ -1,4 +1,4 @@
-import { DRAFTS, PING, REPLAY_ENDED, REPLAY_STARTED, type Draft, type StreamEvent } from "../../shared/protocol.ts";
+import { BEAT, DRAFTS, PING, REPLAY_ENDED, REPLAY_STARTED, type Draft, type StreamEvent } from "../../shared/protocol.ts";
 import { api, ApiError } from "../lib/api.ts";
 import { lastRun } from "./queries.ts";
 import { applyEvent, closeInterrupted, EMPTY_TIMELINE, withDrafts, withoutDrafts, type Timeline } from "./timeline.ts";
@@ -34,10 +34,18 @@ const OLD_SERVER_QUIET_MS = 500;
 const OLD_SERVER_MAX_MS = 3000;
 // 接続は、閉じずに何も流れなくなることがある。サーバーが知らせた間隔のこの倍数だけ何も届かなければ、切れたとみなす。
 const SILENT_BEATS = 2.5;
-// ブラウザは、黙った後のつなぎ直しを、一緒に黙った待機中の接続に乗せることがある。1回目は短く見切る。
-const AFTER_SILENCE_ANSWER_MS = 2000;
-// 画面や回線が戻ったときは、知らせを1回逃していればつなぎ直す。
+// 切れたと画面に出すのは、知らせの間隔が短くても、これより早くしない。サーバーの短い停止で表示を変えないため。
+const SILENT_MIN_MS = 7500;
+// この回数ぶんの知らせが届かなければ、今の接続を残したまま、別の接続で確かめる。
+const DOUBT_BEATS = 2;
+// ブラウザは、黙った後の要求を、一緒に黙った待機中の接続に乗せることがある。返事を待ち切らずに、次の接続を足す。
+const PROBE_STAGGER_MS = 300;
+// HTTP/1.1 で同じ宛先に張れるのは6本までなので、送信などの分を残す。
+const PROBES = 3;
+const PROBE_PATIENCE_MS = 1000;
+// 画面や回線が戻ったときは、知らせを1回逃していれば確かめる。続けて戻っても、この間隔より詰めて足さない。
 const STALE_BEATS = 1.5;
+const RETURN_GAP_MS = 1000;
 
 export class ConversationStore {
   private raw: Timeline = EMPTY_TIMELINE;
@@ -70,6 +78,12 @@ export class ConversationStore {
   private beatMs = 0;
   private heardAt = 0;
   private silenceTimer?: ReturnType<typeof setTimeout>;
+  private doubtTimer?: ReturnType<typeof setTimeout>;
+  // いまの接続とは別に、返事を待っている接続。最初に返事をした物へ移る。
+  private probes: EventSource[] = [];
+  private probed = 0;
+  private probeTimer?: ReturnType<typeof setTimeout>;
+  private attemptAt = 0;
 
   constructor(readonly id: string) {
     this.snapshot = { id, timeline: EMPTY_TIMELINE, connection: "connecting", loaded: false, missing: false, waiting: false };
@@ -84,36 +98,91 @@ export class ConversationStore {
 
   start(): void {
     if (this.source) return;
-    const generation = ++this.generation;
-    const source = new EventSource(api.eventsUrl(this.id, this.cursor));
-    this.source = source;
-    clearTimeout(this.silenceTimer);
+    this.generation++;
+    this.stopProbing();
+    this.unwatchSilence();
     this.beatMs = 0;
     this.watchReturn(true);
+    this.source = this.connect();
     this.waiting = true;
     this.awaitAnswer();
     this.flush();
-    // 捨てた接続から遅れて届く知らせは使わない。
+    if (!this.opened) this.probeEmpty(this.generation);
+  }
+
+  private connect(): EventSource {
+    const source = new EventSource(api.eventsUrl(this.id, this.cursor));
+    this.attemptAt = Date.now();
+    // 捨てた接続と、まだ移っていない接続の知らせは使わない。
     const current =
       <E>(handle: (event: E) => void) =>
       (event: E) => {
-        if (generation === this.generation) handle(event);
+        if (source === this.source) handle(event);
       };
-    source.onopen = current(() => this.handleOpen());
+    source.onopen = () => {
+      if (this.probes.includes(source)) this.adopt(source);
+      if (source === this.source) this.handleOpen();
+    };
     source.addEventListener(REPLAY_STARTED, current(() => this.expectReplayEnd()));
     source.addEventListener(REPLAY_ENDED, current(() => this.finishReplay()));
     source.addEventListener("reset", current(() => this.startOver()));
-    source.addEventListener(PING, current((message?: MessageEvent<string>) => this.beat(Number(message?.data))));
+    for (const kind of [PING, BEAT]) source.addEventListener(kind, current((message?: MessageEvent<string>) => this.beat(Number(message?.data))));
     source.addEventListener(DRAFTS, current((message: MessageEvent<string>) => this.receiveDrafts(message)));
     source.onmessage = current((message: MessageEvent<string>) => this.receive(message));
-    source.onerror = current(() => {
-      // ブラウザのつなぎ直しが返事の無いまま残ることがあるので、見張りは掛け直して続ける。
-      if (this.beatMs > 0) this.watchSilence();
-      this.beatMs = 0;
-      this.noticeLoss();
-      if (source.readyState === EventSource.CLOSED) this.recover(generation);
-    });
-    if (!this.opened) this.probeEmpty(generation);
+    source.onerror = () => {
+      if (source === this.source) this.handleError(source);
+      else if (source.readyState === EventSource.CLOSED) this.probeRefused(source);
+    };
+    return source;
+  }
+
+  private handleError(source: EventSource): void {
+    // ブラウザのつなぎ直しが返事の無いまま残ることがあるので、見張りは掛け直して続ける。
+    if (this.beatMs > 0) this.watchSilence();
+    this.beatMs = 0;
+    this.noticeLoss();
+    if (source.readyState === EventSource.CLOSED) this.recover(this.generation);
+  }
+
+  private adopt(source: EventSource): void {
+    this.probes = this.probes.filter((probe) => probe !== source);
+    this.stopProbing();
+    this.unwatchSilence();
+    clearTimeout(this.reconnectTimer);
+    this.generation++;
+    this.source?.close();
+    this.source = source;
+    this.beatMs = 0;
+    // 移る前の書きかけは、続きとつながらない。移った先が全文を送り直す。
+    this.raw = withoutDrafts(this.raw);
+  }
+
+  private probeRefused(source: EventSource): void {
+    if (!this.probes.includes(source)) return;
+    source.close();
+    this.probes = this.probes.filter((probe) => probe !== source);
+    if (!this.source) this.recover(this.generation);
+  }
+
+  private startProbing(): void {
+    if (this.probeTimer !== undefined) return;
+    this.probed = 0;
+    this.probe();
+  }
+
+  private probe(): void {
+    if (this.probes.length >= PROBES) this.probes.shift()!.close();
+    this.probes.push(this.connect());
+    const extra = ++this.probed - PROBES;
+    const wait = extra < 0 ? PROBE_STAGGER_MS : Math.min(PROBE_PATIENCE_MS * 2 ** extra, NO_ANSWER_MAX_MS);
+    this.probeTimer = setTimeout(() => this.probe(), wait);
+  }
+
+  private stopProbing(): void {
+    clearTimeout(this.probeTimer);
+    this.probeTimer = undefined;
+    for (const probe of this.probes) probe.close();
+    this.probes = [];
   }
 
   private handleOpen(): void {
@@ -149,40 +218,56 @@ export class ConversationStore {
 
   private beat(everyMs: number): void {
     if (!(everyMs > 0)) return;
-    this.beatMs = everyMs;
+    // 新しいサーバーは、古い画面向けの長い間隔の知らせと、短い間隔の知らせの両方を送る。
+    this.beatMs = this.beatMs > 0 ? Math.min(this.beatMs, everyMs) : everyMs;
     this.hear();
   }
 
   private hear(): void {
     this.heardAt = Date.now();
-    clearTimeout(this.silenceTimer);
+    this.stopProbing();
+    this.unwatchSilence();
     // 過去の分を読んでいる間は、返事を待つ側のタイマーが見張る。
     if (this.beatMs > 0 && !this.waiting) this.watchSilence();
   }
 
   private watchSilence(): void {
-    clearTimeout(this.silenceTimer);
-    this.silenceTimer = setTimeout(() => this.resume(), this.beatMs * SILENT_BEATS);
+    this.unwatchSilence();
+    this.doubtTimer = setTimeout(() => this.startProbing(), this.beatMs * DOUBT_BEATS);
+    this.silenceTimer = setTimeout(() => this.drop(), Math.max(SILENT_MIN_MS, this.beatMs * SILENT_BEATS));
   }
 
-  private resume(): void {
-    if (!this.source || this.source.readyState === EventSource.CLOSED) return;
+  private unwatchSilence(): void {
+    clearTimeout(this.doubtTimer);
     clearTimeout(this.silenceTimer);
+  }
+
+  private drop(): void {
+    if (!this.source || this.source.readyState === EventSource.CLOSED) return;
+    this.unwatchSilence();
     this.noticeLoss();
+    this.generation++;
     this.source.close();
     this.source = undefined;
-    this.patience = AFTER_SILENCE_ANSWER_MS;
-    this.start();
+    this.beatMs = 0;
+    this.startProbing();
   }
 
-  // 画面の消灯やタブの裏回りの間はタイマーが止まるので、戻ったときに、最後に届いた時刻で確かめる。
+  // 画面の消灯やタブの裏回りの間はタイマーが止まり、つなぎ直しの待ちは長く伸びるので、戻ったときに確かめる。
   private onVisible = (): void => {
-    if (document.visibilityState === "visible" && this.beatMs > 0 && Date.now() - this.heardAt > this.beatMs * STALE_BEATS) this.resume();
+    if (document.visibilityState === "visible") this.comeBack();
   };
 
-  private onOnline = (): void => {
-    if (this.beatMs > 0 && Date.now() - this.heardAt > this.beatMs * STALE_BEATS) this.resume();
-  };
+  private onOnline = (): void => this.comeBack();
+
+  private comeBack(): void {
+    const fresh = this.beatMs === 0 || Date.now() - this.heardAt <= this.beatMs * STALE_BEATS;
+    if (this.missing || (this.source?.readyState === 1 && !this.waiting && fresh)) return;
+    if (Date.now() - this.attemptAt < RETURN_GAP_MS) return;
+    clearTimeout(this.probeTimer);
+    this.probeTimer = undefined;
+    this.startProbing();
+  }
 
   private watchReturn(on: boolean): void {
     if (typeof document === "undefined") return;
@@ -236,6 +321,8 @@ export class ConversationStore {
   private isMissing(generation: number, error: unknown): boolean {
     if (generation !== this.generation || !(error instanceof ApiError) || error.status !== 404) return false;
     this.missing = true;
+    this.stopProbing();
+    this.unwatchSilence();
     this.source?.close();
     this.source = undefined;
     this.flush();
@@ -260,6 +347,8 @@ export class ConversationStore {
   }
 
   private recover(generation: number): void {
+    this.stopProbing();
+    this.unwatchSilence();
     this.source = undefined;
     const later = () => {
       if (generation === this.generation) this.reconnectTimer = setTimeout(() => this.start(), RECONNECT_MS);
@@ -307,7 +396,8 @@ export class ConversationStore {
   stop(): void {
     this.generation++;
     this.watchReturn(false);
-    clearTimeout(this.silenceTimer);
+    this.stopProbing();
+    this.unwatchSilence();
     this.beatMs = 0;
     this.source?.close();
     this.source = undefined;

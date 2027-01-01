@@ -17,7 +17,7 @@ class FakeSource {
   addEventListener(kind: string, listener: (message: { data: string }) => void): void {
     this.listeners.set(kind, listener);
   }
-  tell(kind: "replay" | "reset" | "ready" | "ping" | "drafts", data: unknown = {}): void {
+  tell(kind: "replay" | "reset" | "ready" | "ping" | "beat" | "drafts", data: unknown = {}): void {
     this.listeners.get(kind)?.({ data: JSON.stringify(data) });
   }
   close(): void {
@@ -250,26 +250,165 @@ describe("会話の流れ", () => {
     }
     expect(FakeSource.all).toHaveLength(1);
     jest.advanceTimersByTime(8000);
-    expect(FakeSource.all.map(after)).toEqual(["0", "2"]);
+    expect(new Set(FakeSource.all.slice(1).map(after))).toEqual(new Set(["2"]));
     expect(source.readyState).toBe(FakeSource.CLOSED);
-    answer(FakeSource.all[1]!);
+    answer(FakeSource.all.at(-1)!);
     jest.advanceTimersByTime(50);
     expect(store.getSnapshot()).toMatchObject({ connection: "open", waiting: false });
     store.stop();
   });
 
-  test("黙った後のつなぎ直しに2秒で返事が無ければ、すぐ別の接続でやり直す", () => {
-    const { store, source } = opened();
-    source.tell("ping", 3000);
-    jest.advanceTimersByTime(7500);
-    expect(FakeSource.all).toHaveLength(2);
-    jest.advanceTimersByTime(2000);
+  const beating = () => {
+    const started = opened();
+    started.source.tell("ping", 3000);
+    started.source.tell("beat", 1000);
+    started.source.send({ kind: "text_delta", delta: "前半", seq: null });
+    jest.advanceTimersByTime(50);
+    return started;
+  };
+  const alive = () => FakeSource.all.filter((source) => source.readyState !== FakeSource.CLOSED);
+
+  test("知らせが2回届かなければ、今の接続を残したまま別の接続を足し、答えた方へ表示を変えずに移る", () => {
+    const { store, source } = beating();
+    const seen = new Set<string>();
+    store.subscribe(() => seen.add(`${store.getSnapshot().connection}:${draftOf(store)}`));
+    jest.advanceTimersByTime(1900);
+    expect(FakeSource.all).toHaveLength(1);
+    jest.advanceTimersByTime(100);
+    expect(FakeSource.all.map(after)).toEqual(["0", "2"]);
+    jest.advanceTimersByTime(300);
     expect(FakeSource.all).toHaveLength(3);
-    FakeSource.all[2]!.open();
-    jest.advanceTimersByTime(7000);
-    expect(FakeSource.all).toHaveLength(3);
+    expect(source.readyState).not.toBe(FakeSource.CLOSED);
+    const answered = FakeSource.all[2]!;
+    answered.open();
+    answered.tell("ping", 3000);
+    answered.tell("beat", 1000);
+    answered.tell("replay");
+    answered.tell("drafts", [{ text: "前半中ほど" }]);
+    answered.tell("ready");
+    jest.advanceTimersByTime(50);
+    expect(alive()).toEqual([answered]);
+    expect([...seen].filter((state) => state !== "open:前半" && state !== "open:前半中ほど")).toEqual([]);
+    expect(draftOf(store)).toBe("前半中ほど");
+    store.stop();
+    expect(alive()).toEqual([]);
+  });
+
+  test("確かめている間に今の接続から届いたら、足した接続を閉じて、そのまま使う", () => {
+    const { store, source } = beating();
+    jest.advanceTimersByTime(3000);
+    expect(FakeSource.all.length).toBeGreaterThan(1);
+    source.tell("beat", 1000);
+    jest.advanceTimersByTime(50);
+    expect(alive()).toEqual([source]);
+    expect(store.getSnapshot().connection).toBe("open");
+    expect(draftOf(store)).toBe("前半");
     store.stop();
   });
+
+  test("どれも答えなければ、7.5秒で切れたとみなし、接続は3本までで入れ替える", () => {
+    const { store, source } = beating();
+    jest.advanceTimersByTime(7400);
+    expect(store.getSnapshot().connection).toBe("open");
+    expect(source.readyState).not.toBe(FakeSource.CLOSED);
+    expect(alive().length).toBeLessThanOrEqual(4);
+    jest.advanceTimersByTime(100);
+    expect(source.readyState).toBe(FakeSource.CLOSED);
+    expect(alive()).toHaveLength(3);
+    expect(draftOf(store)).toBe("");
+    jest.advanceTimersByTime(5000);
+    expect(store.getSnapshot().connection).toBe("lost");
+    const made = FakeSource.all.length;
+    jest.advanceTimersByTime(600_000);
+    expect(FakeSource.all.length - made).toBeLessThan(20);
+    expect(alive()).toHaveLength(3);
+    store.stop();
+    expect(alive()).toEqual([]);
+  });
+
+  function onPage(body: (page: EventTarget & { visibilityState: string }, network: EventTarget) => void | Promise<void>) {
+    return async () => {
+      const page = Object.assign(new EventTarget(), { visibilityState: "visible" });
+      const network = new EventTarget();
+      const kept = { document: globalThis.document, add: globalThis.addEventListener, remove: globalThis.removeEventListener };
+      Object.assign(globalThis, {
+        document: page,
+        addEventListener: network.addEventListener.bind(network),
+        removeEventListener: network.removeEventListener.bind(network),
+      });
+      try {
+        await body(page, network);
+      } finally {
+        Object.assign(globalThis, { document: kept.document, addEventListener: kept.add, removeEventListener: kept.remove });
+      }
+    };
+  }
+  const comeBack = (page: EventTarget, network: EventTarget) => {
+    page.dispatchEvent(new Event("visibilitychange"));
+    network.dispatchEvent(new Event("online"));
+  };
+
+  test(
+    "返事待ちが伸びている間に画面と回線が戻ったら、待たずに1本足し、続けて戻っても足さない",
+    onPage((page, network) => {
+      const store = new ConversationStore("c-1");
+      store.start();
+      jest.advanceTimersByTime(8000 + 2000);
+      expect(FakeSource.all).toHaveLength(2);
+      comeBack(page, network);
+      comeBack(page, network);
+      expect(FakeSource.all).toHaveLength(3);
+      answer(FakeSource.all[2]!);
+      jest.advanceTimersByTime(50);
+      expect(alive()).toEqual([FakeSource.all[2]!]);
+      expect(store.getSnapshot()).toMatchObject({ connection: "open", loaded: true, waiting: false });
+      store.stop();
+    }),
+  );
+
+  test(
+    "ブラウザ任せのつなぎ直しの間に回線が戻ったら、待たずに足す",
+    onPage((page, network) => {
+      const { store, source } = beating();
+      source.readyState = 0;
+      source.onerror?.();
+      jest.advanceTimersByTime(1100);
+      expect(FakeSource.all).toHaveLength(1);
+      comeBack(page, network);
+      expect(FakeSource.all.map(after)).toEqual(["0", "2"]);
+      store.stop();
+    }),
+  );
+
+  test(
+    "閉じた接続の確認を待つ間に回線が戻ったら、待たずにつなぐ",
+    onPage((page, network) => {
+      const { store, source } = beating();
+      jest.advanceTimersByTime(1100);
+      source.readyState = FakeSource.CLOSED;
+      source.onerror?.();
+      expect(FakeSource.all).toHaveLength(1);
+      comeBack(page, network);
+      expect(FakeSource.all.map(after)).toEqual(["0", "2"]);
+      answer(FakeSource.all[1]!);
+      jest.advanceTimersByTime(4000);
+      expect(store.getSnapshot().connection).toBe("open");
+      expect(FakeSource.all).toHaveLength(2);
+      store.stop();
+    }),
+  );
+
+  test(
+    "生きている接続は、画面に戻っても回線が戻っても、足しも切りもしない",
+    onPage((page, network) => {
+      const { store, source } = beating();
+      jest.advanceTimersByTime(1000);
+      comeBack(page, network);
+      expect(FakeSource.all).toEqual([source]);
+      expect(source.readyState).toBe(1);
+      store.stop();
+    }),
+  );
 
   test("閉じた接続に掛けた見張りは、つなぎ直した接続を閉じない", async () => {
     Object.assign(globalThis, { fetch: () => Promise.resolve(Response.json({ id: "c-1", replying: true })) });

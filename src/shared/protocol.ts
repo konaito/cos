@@ -42,6 +42,9 @@ export const REPLAY_ENDED = "ready";
 // 接続が生きている知らせの SSE の種類。data は、次を送るまでの間隔（ミリ秒）。
 // SSE のコメント行は EventSource から見えないので、種類を付けて送る。古い画面は、知らない種類を読まない。
 export const PING = "ping";
+// 短い間隔の知らせ。data は PING と同じ。画面は別の接続で確かめるので、速く疑ってもよい。
+// PING の間隔は縮めない。開いたままの古い画面は、PING の間隔の2.5倍でつなぎ直して表示を変える。
+export const BEAT = "beat";
 // 返事の途中までの本文の SSE の種類。記録に残らないので、つないだ時にサーバーが持っている全文を送る。data は Draft の配列。
 export const DRAFTS = "drafts";
 export type Draft = { jobId?: string; text: string };

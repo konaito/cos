@@ -98,8 +98,8 @@ describe("サーバーの口", () => {
       await reader.cancel();
       return [...text.matchAll(/^event: (.+)$/gm)].map(([, kind]) => kind!);
     };
-    expect(await kinds(eventsPath(id, "0"))).toEqual(["ping", "replay", "reset", "ready"]);
-    expect(await kinds(`/api/conversations/${id}/events?after=0`)).toEqual(["ping", "reset"]);
+    expect(await kinds(eventsPath(id, "0"))).toEqual(["ping", "beat", "replay", "reset", "ready"]);
+    expect(await kinds(`/api/conversations/${id}/events?after=0`)).toEqual(["ping", "beat", "reset"]);
   });
 
   test("全文の口は、入力と出力を返す。無ければ404", async () => {
