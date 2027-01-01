@@ -8,6 +8,7 @@ import { CHECK } from "../confine.ts";
 import type { Config } from "../config.ts";
 import type { Session } from "../execguard/judge.ts";
 import { unguarded } from "../execguard/install.ts";
+import { providersDir } from "../guard.ts";
 import { imageBlock } from "../images.ts";
 import type { Letter } from "../mail.ts";
 import { connect, type Rpc } from "./codex-rpc.ts";
@@ -86,13 +87,13 @@ function trimmed(catalog: string): string {
 }
 
 // 置き場はコマンドの文で名前を挙げた書き込みしか止まらないので、codex が起動で読む物は毎回消す。
-const LOADED_AT_START = ["config.toml", "hooks.json", "AGENTS.md", "AGENTS.override.md", join("user", ".agents"), join("user", ".codex"), join("cwd", ".codex")];
+const LOADED_AT_START = ["config.toml", "hooks.json", "AGENTS.md", "AGENTS.override.md", join("user", ".agents"), join("user", ".codex"), join("cwd", ".codex"), "skills"];
 
 // codex はリンクの先を書き直すので、ログインの更新は利用者の側に残る。
 function linkLogin(login: string, source: string): void {
   const found = lstatSync(login, { throwIfNoEntry: false });
   // 普通のファイルは、更新されたログインかもしれないので、消さない。
-  if (found && !found.isSymbolicLink()) throw new TroubleError({ kind: "logged_out", message: `${login} がリンクではなくなっているので、始めません。このファイルを消してから送り直してください` });
+  if (found && !found.isSymbolicLink()) throw new TroubleError({ kind: "logged_out", message: `${login} がリンクではなくなっているので、始めません。codex が更新したログインが入っているかもしれないので、消さずに中身を確かめてください` });
   if (found && readlinkSync(login) === source) return;
   if (found) rmSync(login, { force: true });
   if (existsSync(source)) symlinkSync(source, login);
@@ -105,6 +106,10 @@ const catalogs = new Map<string, { at: number; text: string }>();
 async function prepare(config: Config, { loginHome, path }: Required<CodexOptions>): Promise<Place> {
   const home = providerHome(config, "codex");
   const cwd = join(home, "cwd");
+  // 差し替えられたリンクをたどると、下の削除が利用者の物に届く。
+  for (const dir of [providersDir(config.home), home, cwd, codexEnv(home).HOME]) {
+    if (lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink()) rmSync(dir, { force: true });
+  }
   mkdirSync(cwd, { recursive: true });
   mkdirSync(codexEnv(home).HOME, { recursive: true });
   for (const name of LOADED_AT_START) rmSync(join(home, name), { recursive: true, force: true });
@@ -374,7 +379,7 @@ export function codexRuntime({ loginHome = () => process.env.CODEX_HOME || join(
   const places = { loginHome, path };
   return {
     refuses: (target) => (target === "research" ? "調べものの役が使う Web の道具を、codex では渡していません" : undefined),
-    note: `codex ${CODEX_VERSION} だけで動きます。使える道具は、シェル、ファイルの読み書き、CoS の道具です。Web の検索とスキル、定義の model と effort は使いません。利用者の codex のログインのファイルは、claude の bot と同じく、bot のコマンドから読み書きできます`,
+    note: `codex ${CODEX_VERSION} だけで動きます。使える道具は、シェル、ファイルの読み書き、CoS の道具です。Web の検索とスキル、定義の model と effort は使いません。利用者の codex のログインのファイルは、claude の bot と同じく、bot のコマンドから読めます。役によっては書き換えもできます`,
     async list(config) {
       const place = await prepare(config, places);
       const server = await launch(config, place, { bot: "codex" });

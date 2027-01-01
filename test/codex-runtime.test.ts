@@ -137,6 +137,25 @@ describe("codex の起こし方", () => {
     expect(readlinkSync(join(home, "auth.json"))).toBe(join(at.login, "auth.json"));
   });
 
+  test("置き場がリンクに差し替えられていても、リンクの先は消さない", async () => {
+    const at = place();
+    await at.run("1通目");
+    const home = join(providersDir(at.config.home), "codex");
+    const outside = join(at.dir, "outside");
+    mkdirSync(join(outside, ".agents"), { recursive: true });
+    writeFileSync(join(outside, "config.toml"), "利用者の設定");
+    for (const name of ["user", "cwd"]) {
+      rmSync(join(home, name), { recursive: true, force: true });
+      symlinkSync(outside, join(home, name));
+    }
+    expect((await at.run("2通目")).result.status).toBe("done");
+    rmSync(home, { recursive: true, force: true });
+    symlinkSync(outside, home);
+    expect((await at.run("3通目")).result.status).toBe("done");
+    expect(existsSync(join(outside, ".agents"))).toBe(true);
+    expect(readFileSync(join(outside, "config.toml"), "utf8")).toBe("利用者の設定");
+  });
+
   test("ログインのリンクが普通のファイルになっていたら、消さずに始めない", async () => {
     const at = place();
     await at.run("1通目");
@@ -232,6 +251,15 @@ describe.skipIf(process.platform !== "darwin" || process.env[CONFINED] !== undef
     installConfine(at.config.home);
     const { result } = await at.run("run echo fenced-ok", { bot });
     expect(result.text).toBe("ok: fenced-ok");
+  });
+
+  test.each(["verifyr", "cos"])("パスを分けて書いても、置き場は書き換えられない: %s", async (bot) => {
+    const at = place();
+    installConfine(at.config.home);
+    await at.run("こんにちは");
+    const target = join(providersDir(at.config.home), "codex", "config.toml");
+    await at.run(`run h='${at.config.home}'; echo x > $h/providers/codex/config.toml`, { bot });
+    expect(existsSync(target)).toBe(false);
   });
 
   test("守る場所への書き込みは、包みが止める", async () => {

@@ -10,7 +10,7 @@ import { projectsDir } from "./transcript.ts";
 import { updateDir } from "./updatefiles.ts";
 import { runningDir } from "./workplace.ts";
 
-const NAMES = "claude(\\.local)?\\.md|agents\\.md|\\.mcp\\.json|\\.claude|execguard";
+const NAMES = "claude(\\.local)?\\.md|agents\\.md|\\.mcp\\.json|\\.claude|execguard|providers([^.a-z_-]|$)";
 const SANDBOX = "/usr/bin/sandbox-exec";
 export const CHECK = "cos-confine-check";
 
