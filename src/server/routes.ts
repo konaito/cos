@@ -208,12 +208,13 @@ async function suggest(app: App, body: SuggestRequest | null | undefined, signal
 
 // bot が自分のプロバイダーやモデルを切り替えないように、持ち主が画面で押す口と同じ確かめを通す。bot が無ければ CoS の分。
 function chooseModel(call: Call, name?: string): Promise<Response> {
-  const checked = refusedPress(call).then(async (refused) => ({ refused, body: refused ? undefined : await bodyOf<ModelChoice>(call.request) }));
-  checked.catch(() => {});
-  return call.app.models.inOrder(async () => saveModel(call.app, await checked, name));
+  const checked: Promise<Checked> = refusedPress(call).then(async (refused) => ({ refused, body: refused ? undefined : await bodyOf<ModelChoice>(call.request) }));
+  return call.app.models.inOrder(checked, { refused: "持ち主の操作かを確かめ終わりませんでした。もう一度選んでください" }, (result) => saveModel(call.app, result, name));
 }
 
-async function saveModel(app: App, { refused, body }: { refused?: string; body?: ModelChoice | null }, name?: string): Promise<Response> {
+type Checked = { refused?: string; body?: ModelChoice | null };
+
+async function saveModel(app: App, { refused, body }: Checked, name?: string): Promise<Response> {
   if (refused) return json({ error: refused }, 403);
   if (!body || typeof body !== "object") return json({ error: "本文が無い" }, 400);
   const bot = app.botDefaults().find((candidate) => candidate.name === name);

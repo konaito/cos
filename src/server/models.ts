@@ -87,6 +87,7 @@ export class ModelChoices {
   #cache?: { at: number; models: Promise<ModelInfo[]> };
   readonly #listings = new Map<string, { at: number; listing: Promise<Listing> }>();
   #saving: Promise<unknown> = Promise.resolve();
+  checkTimeoutMs = 20_000;
 
   constructor(
     private readonly config: Config,
@@ -95,8 +96,14 @@ export class ModelChoices {
   ) {}
 
   // 持ち主の確かめ（lsof）の長さはまちまちなので、保存は受け取った順に1つずつする。
-  inOrder<T>(save: () => Promise<T>): Promise<T> {
-    const done = this.#saving.then(save);
+  // 返らない確かめが、後の保存と読み込みを止め続けないように、待つ時間に上限を置く。
+  inOrder<C, T>(checked: Promise<C>, expired: C, save: (checked: C) => Promise<T>): Promise<T> {
+    const bounded = new Promise<C>((resolve, reject) => {
+      const timer = setTimeout(() => resolve(expired), this.checkTimeoutMs);
+      checked.finally(() => clearTimeout(timer)).then(resolve, reject);
+    });
+    bounded.catch(() => {});
+    const done = this.#saving.then(async () => save(await bounded));
     this.#saving = done.catch(() => {});
     return done;
   }
