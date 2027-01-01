@@ -9,6 +9,7 @@ import type { Letter } from "./mail.ts";
 import type { BotRecord } from "./members.ts";
 import type { ModelChoices } from "./models.ts";
 import type { MakeTitle } from "./titles.ts";
+import { work } from "./stalls.ts";
 
 // サーバーを立て直しても要る、CoS の側の覚え。opening は、返事に渡したが Claude Code がまだ始まっていない文。
 // 読まれずに残った文は、会話の記録（run_finished の carried）にある。
@@ -64,11 +65,13 @@ export class Journal {
   }
 
   append(event: PersistedBody, at?: string): void {
-    // 寝た分の記録を、起きた後の出来事より前に書く。
-    this.clock.tick();
-    this.ledger.apply(event);
-    this.ports.log.append(event, at);
-    if (CHANGES_KEPT.has(event.kind)) this.ports.save({ kept: keptOf(this.ports.log.read()) });
+    work("journal", () => {
+      // 寝た分の記録を、起きた後の出来事より前に書く。
+      this.clock.tick();
+      this.ledger.apply(event);
+      this.ports.log.append(event, at);
+      if (CHANGES_KEPT.has(event.kind)) this.ports.save({ kept: keptOf(this.ports.log.read()) });
+    });
   }
 
   emit(event: EventBody): void {

@@ -9,6 +9,7 @@ import { currentPolicy } from "./claude.ts";
 import { reportGh } from "./ghlimit.ts";
 import { runCommand } from "./probe.ts";
 import { surviveFaults } from "./processes.ts";
+import { httpKind, StallWatch, stallsFile, work } from "./stalls.ts";
 
 const app = new App();
 // 起動した時の版。後で checkout が進んでも変わらない。
@@ -24,17 +25,19 @@ const stopped = await processes.stopLeftovers().catch((error) => {
 if (stopped > 0) console.log(`前のサーバーが残した claude を${stopped}つ止めた`);
 
 // 待ち受けは 127.0.0.1 だけにする。
+const answer = createFetch(app, webRoot);
 const server = Bun.serve({
   hostname: "127.0.0.1",
   port: app.config.port,
   idleTimeout: 0,
-  fetch: createFetch(app, webRoot),
+  fetch: (request, server) => work(httpKind(request.method, request.url), () => answer(request, server)),
 });
+new StallWatch({ file: stallsFile(app.config.home, app.config.port), version: app.version }).start();
 
 // 更新役とのやり取り。会話を開き直す前に1回読み、後回しの間に立った場合は何も始めない。
 const report = () => {
   try {
-    gate.report(app.config.port, app.version, () => app.conversations.busy());
+    work("report", () => gate.report(app.config.port, app.version, () => app.conversations.busy()));
   } catch (error) {
     console.error(`更新の状態を書けなかった: ${String(error)}`);
   }

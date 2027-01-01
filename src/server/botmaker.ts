@@ -7,6 +7,7 @@ import { LOCAL_DIR, parseAgentFile, readAgents } from "./agents.ts";
 import type { Config } from "./config.ts";
 import { floorOf } from "./floor.ts";
 import { readSettings } from "./settings.ts";
+import { work } from "./stalls.ts";
 
 const MAX_PER_RUN = 3;
 const NAME = /^[a-z][a-z0-9-]{1,40}$/;
@@ -100,7 +101,7 @@ function target(agentsDir: string, name: string): { dir: string; file: string; p
 
 function localGit(dir: string) {
   const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
-  return (...args: string[]) => Bun.spawnSync(["git", `--git-dir=${join(dir, ".git")}`, `--work-tree=${dir}`, "-c", "user.name=cos", "-c", "user.email=cos@localhost", "-c", "core.hooksPath=/dev/null", "-c", "core.autocrlf=false", ...args], { cwd: dir, env, stdout: "pipe", stderr: "pipe" });
+  return (...args: string[]) => work("bot-git", () => Bun.spawnSync(["git", `--git-dir=${join(dir, ".git")}`, `--work-tree=${dir}`, "-c", "user.name=cos", "-c", "user.email=cos@localhost", "-c", "core.hooksPath=/dev/null", "-c", "core.autocrlf=false", ...args], { cwd: dir, env, stdout: "pipe", stderr: "pipe" }));
 }
 
 // その名前の定義を変えた版。新しい順。

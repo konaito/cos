@@ -32,6 +32,8 @@ Claude Codeのセッションの外側（サーバー、ディスク、控え、
 | 担当が残る | `crewclaims.ts`の`releaseLeftovers` | 会話を開くときに外し直す | 対応済み（テストあり: claims） |
 | verifierの合格の控え | `approvals.ts`の`SealedHeads` | 再起動をまたいで残る。壊れていれば、どの合格も使わない | 対応済み（テストあり: approvals） |
 | ポートが使われている、起動時の設定が読めない | `index.ts`、`settings.ts`の`readSettings` | 理由を出して起動しない。常駐では`scripts/service/supervise.ts`が再起動し、やめるときに`service.notify`で知らせる | 対応済み（テストなし、前からの扱い。`supervise.ts`はservice.test） |
+| 主スレッドやプロセスが7秒以上止まる | `stalls.ts`の`StallWatch` | 長さ、負荷、スワップ、していた処理の種類を残す。スリープは数えない。読み方は`service.md`の「停止の記録」 | 対応済み（テストあり: stall-record） |
+| 止まったまま落ちる、強制終了される | `stalls.ts`は次の刻みで書く | その停止は残らない | 未対応（止まっている最中に書くには別のプロセスが要る） |
 | 同じ置き場でサーバーを2つ、別のポートで立てる | `index.ts` | 互いの会話を止まったと読むことがある | 未対応（置き場の鍵が要る。使い方に無い） |
 
 ## 拾われない例外とPromiseの拒否
