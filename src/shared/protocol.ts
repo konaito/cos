@@ -28,10 +28,18 @@ export const MAX_IMAGE_BYTES = 3_750_000;
 export const MAX_IMAGE_EDGE = 2000;
 // data は、見出し（data:…;base64,）の無い base64。
 export type ImageUpload = { mediaType: string; data: string };
+export type FileUpload = { name: string; data: string };
+// stored は置いたファイルの名前（<中身の SHA-256>.<拡張子>）、name は添えた人の付けた名前。
+export type SentFile = { stored: string; name: string };
+// 1通に添えた物。
+export type Attached = { images?: string[]; files?: SentFile[] };
+export const attachedOf = ({ images, files }: Attached): Attached => ({ ...(images?.length ? { images } : {}), ...(files?.length ? { files } : {}) });
+export const filePath = (stored: string) => `/api/uploads/${stored}`;
 // 会話のログの images は、置いた画像の名前（<中身の SHA-256>.<拡張子>）。中身はここから読む。
 export const imagePath = (name: string) => `/api/images/${name}`;
 // 画像つきの文は、文だけの送信と口を分ける。画像を知らない古いサーバーはこの口を持たないので 404 を返し、文だけを受け取ることがない。
-export const messagesPath = (conversationId: string, images: number) => `/api/conversations/${conversationId}/messages${images > 0 ? "/images" : ""}`;
+// ファイルつきの文も同じ理由で口を分ける。画像の口しか持たないサーバーは、files を読み捨てる。
+export const messagesPath = (conversationId: string, images: number, files = 0) => `/api/conversations/${conversationId}/messages${files > 0 ? "/files" : images > 0 ? "/images" : ""}`;
 
 // brief を知らない古いサーバーは、全文を流す。
 // slept を知らない古い画面は、知らない種類の出来事を受けると壊れるので、頼んだ画面にだけ job_slept を流す。
@@ -48,17 +56,17 @@ export type Draft = { jobId?: string; text: string };
 export const toolPath = (conversationId: string, toolId: string) => `/api/conversations/${conversationId}/tools/${encodeURIComponent(toolId)}`;
 
 // CoS に渡す1通の中身。
-export type Said = { text: string; images?: string[] };
+export type Said = { text: string } & Attached;
 
 // bot を立てた時点の、過去の実行から出した所要時間。count は元にした件数で、少ないときは中央値と p90 を付けない。
 export type Estimate = { count: number; medianMs?: number; p90Ms?: number };
 
 export type EventBody =
   // 送った文は、まず待ちに入る（user_queued）。CoS に渡ると user、渡る前に取り消すと user_canceled が続く。
-  | { kind: "user_queued"; messageId: string; text: string; images?: string[] }
+  | ({ kind: "user_queued"; messageId: string; text: string } & Attached)
   | { kind: "user_canceled"; messageId: string }
   // during は、CoS の返事の途中で渡したことを示す。
-  | { kind: "user"; text: string; images?: string[]; messageId?: string; during?: true }
+  | ({ kind: "user"; text: string; messageId?: string; during?: true } & Attached)
   // 終わった bot の結果を CoS に渡した。持ち主の文が無くても、ここから CoS の返事が始まる。
   // commandIds は、持ち主が再生ボタンで動かして終わったコマンド。
   | { kind: "notices"; jobIds: string[]; commandIds?: string[]; during?: true }
@@ -139,7 +147,7 @@ export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 export type ModelChoice = { provider?: string; model?: string; effort?: string };
 
 // messageId は画面が作る。同じ ID を2回送っても、1通として扱う。
-export type SendMessageRequest = { text: string; messageId?: string; images?: ImageUpload[] };
+export type SendMessageRequest = { text: string; messageId?: string; images?: ImageUpload[]; files?: FileUpload[] };
 export type SendMessageResponse = { accepted: true; messageId: string } | { accepted: false; reason: string };
 export type CancelMessageResponse = { canceled: boolean };
 // reply は CoS のいまの返事だけ、all は会話の bot も全部止める。

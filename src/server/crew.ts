@@ -1,4 +1,4 @@
-import type { StopScope } from "../shared/protocol.ts";
+import type { Attached, StopScope } from "../shared/protocol.ts";
 import { BotLives } from "./botlives.ts";
 import { Bots } from "./bots.ts";
 import { currentPolicy } from "./claude.ts";
@@ -111,8 +111,8 @@ export class Crew {
     return this.#claims.releaseLeftovers();
   }
 
-  send(text: string, messageId: string, images?: string[]): void {
-    this.#replies.send(text, messageId, images);
+  send(text: string, messageId: string, attached?: Attached): void {
+    this.#replies.send(text, messageId, attached);
   }
 
   cancel(messageId: string): boolean {

@@ -1,15 +1,18 @@
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import { attachedOf, type Attached, type SentFile } from "../shared/protocol.ts";
 import { imageBlock } from "./images.ts";
+import { fileNote } from "./uploads.ts";
 
 // 受信箱の1件。持ち主の文、bot への依頼、bot が終わった知らせのどれか。
 // owner は、持ち主が送った文。
-export type Letter = { id: string; text: string; images?: string[]; owner?: true };
-export const letter = (text: string, images?: string[]): Letter => ({ id: crypto.randomUUID(), text, ...(images?.length ? { images } : {}) });
+export type Letter = { id: string; text: string; owner?: true } & Attached;
+export const letter = (text: string, images?: string[], files?: SentFile[]): Letter => ({ id: crypto.randomUUID(), text, ...attachedOf({ images, files }) });
 
-// 画像は文の前に置く。画像だけの1通には、文の block を足さない（空の文は API が断る）。
+// 画像と添えたファイルの案内は文の前に置く。画像だけの1通には、文の block を足さない（空の文は API が断る）。
 export function contentOf(home: string, letters: Letter[]) {
-  return letters.flatMap(({ text, images = [] }) => [
+  return letters.flatMap(({ text, images = [], files = [] }) => [
     ...images.map((name) => imageBlock(home, name) ?? { type: "text" as const, text: `（添えた画像 ${name} が手元に無く、渡せなかった）` }),
+    ...(files.length === 0 ? [] : [{ type: "text" as const, text: fileNote(home, files) }]),
     ...(text === "" ? [] : [{ type: "text" as const, text }]),
   ]);
 }

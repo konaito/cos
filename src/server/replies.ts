@@ -1,4 +1,4 @@
-import { BOT_MAKER, ENTRANCE_AGENT, type Said } from "../shared/protocol.ts";
+import { attachedOf, BOT_MAKER, ENTRANCE_AGENT, type Attached, type Said } from "../shared/protocol.ts";
 import type { Policy } from "./access.ts";
 import type { TurnRequest, TurnResult } from "./claude.ts";
 import type { Config } from "./config.ts";
@@ -20,7 +20,7 @@ type Cause = "user" | "notices" | "carried";
 type Draft = { cause: Cause; letters: Letter[]; byOwner: boolean; owned: Set<string> };
 type Result = Pick<TurnResult, "sessionId" | "status" | "detail" | "limit" | "turns" | "usage" | "unread" | "paused" | "provider">;
 
-const restored = (said: Said[]) => said.map(({ text, images }) => letter(text, images));
+const restored = (said: Said[]) => said.map(({ text, images, files }) => letter(text, images, files));
 
 export class Replies {
   #current?: { abort: AbortController; done: Promise<void> };
@@ -54,9 +54,9 @@ export class Replies {
     return this.#current?.done;
   }
 
-  send(text: string, messageId: string, images?: string[]): void {
+  send(text: string, messageId: string, attached: Attached = {}): void {
     if (this.journal.ledger.seen.has(messageId)) return;
-    this.journal.append({ kind: "user_queued", messageId, text, ...(images?.length ? { images } : {}) });
+    this.journal.append({ kind: "user_queued", messageId, text, ...attachedOf(attached) });
     this.#held = false;
     this.save();
     this.pump();
@@ -249,9 +249,9 @@ export class Replies {
   #takeUser(during: boolean): Letter | undefined {
     const [entry] = this.journal.ledger.waiting;
     if (!entry) return undefined;
-    const [messageId, { text, images }] = entry;
-    this.journal.append({ kind: "user", text, messageId, ...(images ? { images } : {}), ...(during ? { during } : {}) });
-    return { ...letter(text, images), owner: true };
+    const [messageId, { text, ...attached }] = entry;
+    this.journal.append({ kind: "user", text, messageId, ...attachedOf(attached), ...(during ? { during } : {}) });
+    return { ...letter(text, attached.images, attached.files), owner: true };
   }
 
   #takeNotices(during: boolean): Letter[] {
@@ -294,7 +294,7 @@ export class Replies {
     this.#paused = { byOwner };
     this.#noticesWanted = true;
     this.#opening = [];
-    this.journal.append({ kind: "run_finished", status, paused: true, detail, turns, usage, durationMs, carried: this.#carried.map(({ text, images }) => ({ text, ...(images ? { images } : {}) })) });
+    this.journal.append({ kind: "run_finished", status, paused: true, detail, turns, usage, durationMs, carried: this.#carried.map(({ text, ...rest }) => ({ text, ...attachedOf(rest) })) });
     this.save();
   }
 
@@ -311,7 +311,7 @@ export class Replies {
     // 失敗をくり返さないよう、知らせで始まった返事が失敗したら、持ち主が次に送るまで始めない。
     if (status === "usage_limit" || (cause !== "user" && status !== "done" && status !== "aborted" && ledger.waiting.size === 0)) this.#held = true;
     const pending = this.#carried.length > 0 || ledger.waiting.size > 0 || ledger.unreported.size > 0 || ledger.unreportedCommands.size > 0;
-    const carried = this.#carried.map(({ text, images }) => ({ text, ...(images ? { images } : {}) }));
+    const carried = this.#carried.map(({ text, ...rest }) => ({ text, ...attachedOf(rest) }));
     this.journal.append({
       kind: "run_finished",
       status,

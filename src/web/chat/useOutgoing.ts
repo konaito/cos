@@ -11,7 +11,7 @@ import { handoffs, NEW_CONVERSATION } from "../model/handoff.ts";
 import { Outbox, retrying, type OutboxMessage } from "../model/outbox.ts";
 import { messageState } from "../model/queries.ts";
 import { placeMessages, queueItemOf } from "../model/sending.ts";
-import type { Item, Timeline } from "../model/timeline.ts";
+import type { FileRef, Item, Timeline } from "../model/timeline.ts";
 import type { QueueActions } from "./QueuedMessages.tsx";
 import type { ChatScreen } from "./useChatScreen.ts";
 
@@ -31,6 +31,10 @@ function textOf(message: NewMessage): string {
 
 function imagesOf(message: NewMessage): string[] {
   return (message.attachments ?? []).flatMap((attachment) => attachment.content.flatMap((part) => (part.type === "image" ? [part.image] : [])));
+}
+
+function filesOf(message: NewMessage): FileRef[] {
+  return (message.attachments ?? []).flatMap(({ name, content }) => content.flatMap((part) => (part.type === "file" ? [{ name, src: part.data }] : [])));
 }
 
 // messages は、会話に出す発言。すぐ渡る文は、記録が届く前から末尾に入る。
@@ -53,9 +57,9 @@ export function useOutgoing(id: string | undefined, timeline: Timeline, onActivi
     () =>
       new Outbox({
         createId: () => crypto.randomUUID(),
-        send: async ({ messageId, text, images }) => {
+        send: async ({ messageId, text, images, files }) => {
           conversationId.current ??= (await api.createConversation()).id;
-          await api.send(conversationId.current, messageId, text, images);
+          await api.send(conversationId.current, messageId, text, images, files);
         },
         isRetryable: isUnreachable,
         isRecorded: (messageId) => messageState(latest.current.timeline, messageId) !== undefined,
@@ -74,9 +78,9 @@ export function useOutgoing(id: string | undefined, timeline: Timeline, onActivi
           drafts.write(NEW_CONVERSATION, "");
           navigate(paths.conversation(created));
         },
-        onFailed: (text, reason, images) => {
+        onFailed: (text, reason, images, files) => {
           failure.current = withReason("送信できませんでした", reasonText(reason));
-          giveBack({ text, images: restored(images) }, failure.current);
+          giveBack({ text, images: restored(images), files }, failure.current);
         },
       }),
   );
@@ -85,10 +89,11 @@ export function useOutgoing(id: string | undefined, timeline: Timeline, onActivi
     (message: NewMessage) => {
       const text = textOf(message);
       const images = imagesOf(message);
-      if (text === "" && images.length === 0) return;
+      const files = filesOf(message);
+      if (text === "" && images.length === 0 && files.length === 0) return;
       showProblem(undefined);
       failure.current = undefined;
-      outbox.enqueue(text, images);
+      outbox.enqueue(text, images, files);
     },
     [outbox, showProblem],
   );
@@ -111,8 +116,12 @@ export function useOutgoing(id: string | undefined, timeline: Timeline, onActivi
           messageState(latest.current.timeline, messageId) === "canceled";
         if (!canceled) keep("この文は、もうCoSに渡っています");
         else if (restore) {
-          const images = await Promise.all((found.images ?? []).map((src) => api.image(src))).catch(() => undefined);
-          giveBack({ text: found.text, images: restored(images ?? []) }, images ? undefined : "画像は読み直せなかったので、文だけを戻しました");
+          const loaded = await Promise.all([
+            Promise.all((found.images ?? []).map((src) => api.data(src))),
+            Promise.all((found.files ?? []).map(async ({ name, src }) => ({ name, src: await api.data(src) }))),
+          ]).catch(() => undefined);
+          const [images, files] = loaded ?? [[], []];
+          giveBack({ text: found.text, images: restored(images), files }, loaded ? undefined : "添えた画像とファイルは読み直せなかったので、文だけを戻しました");
         }
       } catch (reason) {
         keep(withReason("取り消せませんでした", reasonText(reason)));

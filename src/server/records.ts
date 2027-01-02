@@ -31,7 +31,7 @@ export async function rebuild(space: string, { sessionId, bots = [], kept }: Lin
     if (bot.sessionId !== undefined) seen[bot.sessionId] = { until: replay.until };
     lists.push(replay.events);
   }
-  lists.push((kept?.waiting ?? []).map(({ messageId, text, images, at }) => ({ at, body: { kind: "user_queued", messageId, text, images } })));
+  lists.push((kept?.waiting ?? []).map(({ at, ...waiting }) => ({ at, body: { kind: "user_queued", ...waiting } })));
   return { events: mergeByTime(lists), seen };
 }
 

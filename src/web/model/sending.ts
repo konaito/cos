@@ -28,6 +28,7 @@ export function placeMessages(timeline: Timeline, sent: readonly OutboxMessage[]
       text: next.text,
       messageId: next.messageId,
       ...(next.images ? { images: next.images } : {}),
+      ...(next.files ? { files: next.files } : {}),
       sending: true,
     },
     rows: [...queued.map((message) => ({ ...message, sending: false })), ...unrecorded.map((message) => ({ ...message, sending: true }))],
@@ -36,7 +37,8 @@ export function placeMessages(timeline: Timeline, sent: readonly OutboxMessage[]
 
 type QueueItem = { id: string; prompt: string; parts: { type: "text"; text: string }[] };
 
-export function queueItemOf({ messageId, text, images }: QueuedMessage): QueueItem {
-  const shown = images ? `${text}（画像${images.length}枚）` : text;
+export function queueItemOf({ messageId, text, images, files }: QueuedMessage): QueueItem {
+  const attached = [...(images ? [`画像${images.length}枚`] : []), ...(files ?? []).map(({ name }) => name)];
+  const shown = attached.length > 0 ? `${text}（${attached.join("、")}）` : text;
   return { id: messageId, prompt: shown, parts: [{ type: "text", text: shown }] };
 }

@@ -54,7 +54,7 @@ Claude Codeのセッションの外側（サーバー、ディスク、控え、
 | 画面の控え（`.jsonl`）に書けない | `events.ts`の`append` | 投げずに覚えておき、次の書き込みで全部を書き直す。返事の後に知らせる | 対応済み（テストあり: server-log） |
 | 会話のJSONに、返事やbotの途中で書けない | `conversationstore.ts`の`save` | 投げずに覚えておき、次の書き込みで書く。知らせる。書けた後にまた失敗したら、もう一度知らせる | 対応済み（テストあり: server-conversations） |
 | 上の2つが書けないまま、サーバーが止まる | 同上 | その間の分は欠けることがある | 未対応（書ける場所が無い。知らせの文で伝える） |
-| 文を受けるときに書けない（画像を含む） | `conversations.ts`の`send` | 受けずに理由を返す。文は入力欄に戻る。同じIDの受け付け済みの文は、受け付けたと返す | 対応済み（テストあり: server-conversations） |
+| 文を受けるときに書けない（画像とファイルを含む） | `conversations.ts`の`send` | 受けずに理由を返す。文は入力欄に戻る。同じIDの受け付け済みの文は、受け付けたと返す | 対応済み（テストあり: server-conversations） |
 | モデルの選択を書けない | `routes.ts`の`chooseModel` | 理由を返す | 対応済み（テストなし、理由の文だけの変更） |
 | 担当の控えを書けない | `claims.ts`の`persist`は`conversationstore.ts`の`save`に行く | メモリに持って続ける。落ちると外し直せない担当が残りうる | 未対応（上と同じ。知らせは出る） |
 | 記憶のまとめ、稼働の控え、合格の控えを書けない | `botruns.ts`の`#settle`、`approvals.ts`の`update` | 残して次に試す。合格は捨てる側にする | 対応済み（テストあり: botruns、approvals） |

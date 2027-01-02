@@ -62,7 +62,7 @@ test("押して読み直すときに挙げるのは、失われる物だけ", ()
 
 test("渡し先が受け取っていない文と画像は、このページの中にしか無い", () => {
   expect(handoffs.pending()).toBe(false);
-  handoffs.giveBack("c-screen-update", { text: "戻る文", images: [] });
+  handoffs.giveBack("c-screen-update", { text: "戻る文", images: [], files: [] });
   expect(handoffs.pending()).toBe(true);
   handoffs.take("c-screen-update");
   expect(handoffs.pending()).toBe(false);

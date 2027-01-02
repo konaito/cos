@@ -1,5 +1,6 @@
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import type { PersistedBody, RunStatus } from "../shared/protocol.ts";
+import { attachedOf, type Attached, type PersistedBody, type RunStatus, type SentFile } from "../shared/protocol.ts";
+import { filesOfNote } from "./uploads.ts";
 import type { KeptRun } from "./kept.ts";
 import { opens, type TimedEvent } from "./events.ts";
 import { NOTICE_HEAD, noticedJobs } from "./notice.ts";
@@ -16,7 +17,7 @@ export const QUIET_MS = 10 * 60_000;
 
 type Block = { type: string; [key: string]: unknown };
 type Step = { at: string; entry: Entry; parent?: string };
-type Heard = { kind: "ask" | "notice"; text: string; images?: string[] } | { kind: "interrupted" } | { kind: "none" };
+type Heard = ({ kind: "ask" | "notice"; text: string } & Attached) | { kind: "interrupted" } | { kind: "none" };
 
 const QUIET_TYPES = new Set([
   "attachment", "system", "progress", "summary", "mode", "permission-mode", "queue-operation", "agent-setting", "agent-name", "agent-color",
@@ -59,10 +60,16 @@ function saidIn(text: string): Heard {
 // 記録の中の画像を置いて、画面の控えに書く名前を返す。置けない形なら undefined。
 export type KeepImage = (mediaType: string, data: string) => string | undefined;
 
-// 置けた画像は文から外す。置けない画像は [image] のまま残し、黙って消さない。
+// 置けた画像と、添えたファイルの案内は文から外す。置けない画像は [image] のまま残し、黙って消さない。
 function spoken(content: unknown, keep: KeepImage | undefined): Heard {
   const images: string[] = [];
-  const rest = !keep || !Array.isArray(content) ? content : (content as Block[]).filter((block) => {
+  const files: SentFile[] = [];
+  const unnoted = !Array.isArray(content) ? content : (content as Block[]).filter((block) => {
+    const found = block.type === "text" ? filesOfNote(String(block.text)) : undefined;
+    files.push(...(found ?? []));
+    return found === undefined;
+  });
+  const rest = !keep || !Array.isArray(unnoted) ? unnoted : (unnoted as Block[]).filter((block) => {
     const source = block.type === "image" ? (block.source as { type?: string; media_type?: string; data?: string } | undefined) : undefined;
     const name = source?.type === "base64" ? keep(String(source.media_type), String(source.data)) : undefined;
     if (name !== undefined) images.push(name);
@@ -70,9 +77,10 @@ function spoken(content: unknown, keep: KeepImage | undefined): Heard {
   });
   const text = textOf(rest);
   const words = saidIn(text);
-  if (images.length === 0) return words;
-  if (words.kind === "ask") return { ...words, images };
-  return text.trim() === "" ? { kind: "ask", text: "", images } : words;
+  const attached = attachedOf({ images, files });
+  if (images.length === 0 && files.length === 0) return words;
+  if (words.kind === "ask") return { ...words, ...attached };
+  return text.trim() === "" ? { kind: "ask", text: "", ...attached } : words;
 }
 
 // 返事の途中で足された文は、user の行ではなく attachment に残る。
@@ -239,7 +247,7 @@ class Replayer {
     const current = this.#run;
     const during = current !== undefined && (current.kept ? at <= current.kept.endedAt : entry.type === "attachment" && !current.ended);
     const run = during ? current : this.#begin(step);
-    const asked = words.kind === "ask" ? { kind: "user" as const, text: words.text, ...(words.images ? { images: words.images } : {}) } : undefined;
+    const asked = words.kind === "ask" ? { kind: "user" as const, text: words.text, ...attachedOf(words) } : undefined;
     // 終わった bot の知らせは持ち主の文の前に渡るが、画面では持ち主の文から始まる。
     if (during && asked && run.kept && run.events.every(({ body }) => body.kind === "notices" && !body.during)) {
       run.events = [{ at: run.startedAt, body: asked }, ...run.events.map(({ at, body }): TimedEvent => ({ at, body: { ...body, during } as PersistedBody }))];
@@ -267,7 +275,7 @@ class Replayer {
 // 記録に行が無い返事。待たせた印と残った文は落とさない。
 function withoutLines(kept: KeptRun): TimedEvent[] {
   if (kept.notice) return [{ at: kept.endedAt, body: finishedBody(kept) }];
-  const opening: PersistedBody = kept.ask === undefined ? { kind: "notices", jobIds: [] } : { kind: "user", text: kept.ask, images: kept.askImages };
+  const opening: PersistedBody = kept.ask === undefined ? { kind: "notices", jobIds: [] } : { kind: "user", text: kept.ask, ...attachedOf({ images: kept.askImages, files: kept.askFiles }) };
   return [{ at: kept.startedAt, body: opening }, { at: kept.endedAt, body: finishedBody(kept) }];
 }
 

@@ -7,6 +7,7 @@ import type { App } from "./app.ts";
 import { toolDetail } from "./brief.ts";
 import { floorOf } from "./floor.ts";
 import { imageFile } from "./images.ts";
+import { uploadedFile } from "./uploads.ts";
 import { saveSettings, settingsView, SettingsRefused } from "./settingsscreen.ts";
 import { sse } from "./sse.ts";
 import { workImage } from "./workimage.ts";
@@ -62,6 +63,7 @@ async function read(call: Call): Promise<Response> {
       return bot ? json(bot) : json({ error: "bot がありません" }, 404);
     }
     if (resource === "images") return readImage(app, id);
+    if (resource === "uploads") return readUpload(app, id);
   }
   return notFound();
 }
@@ -79,6 +81,12 @@ function readImage(app: App, name: string): Response {
   const image = imageFile(app.config.home, name);
   if (!image) return json({ error: "画像が無い" }, 404);
   return new Response(Bun.file(image.path), { headers: { "content-type": image.type, "x-content-type-options": "nosniff", "cache-control": "private, max-age=31536000, immutable" } });
+}
+
+function readUpload(app: App, stored: string): Response {
+  const found = uploadedFile(app.config.home, stored);
+  if (!found) return json({ error: "ファイルが無い" }, 404);
+  return new Response(Bun.file(found.path), { headers: { "content-type": found.type, "content-disposition": "attachment", "x-content-type-options": "nosniff", "cross-origin-resource-policy": "same-origin", "cache-control": "no-store" } });
 }
 
 function readWorkImage(app: App, path: string): Response {
@@ -257,7 +265,7 @@ async function writeConversation(call: Call): Promise<Response> {
   if (action === "jobs" && target && targetAction === "stop") {
     return json({ stopped: conversations.stopBot(id, target) } satisfies StopResponse);
   }
-  if (action === "messages" && (!target || (target === "images" && !targetAction))) {
+  if (action === "messages" && (!target || ((target === "images" || target === "files") && !targetAction))) {
     return receive(app, id, await bodyOf<SendMessageRequest>(request));
   }
   if (action === "stop") {
@@ -275,6 +283,10 @@ async function receive(app: App, id: string, body: SendMessageRequest | null | u
   if (!Array.isArray(images) || !images.every((image) => typeof image?.mediaType === "string" && typeof image?.data === "string")) {
     return json({ error: "images の形が違う" }, 400);
   }
-  const response: SendMessageResponse = await app.conversations.receive(id, body.text, body.messageId, images);
+  const files: unknown = body.files ?? [];
+  if (!Array.isArray(files) || !files.every((file) => typeof file?.name === "string" && typeof file?.data === "string")) {
+    return json({ error: "files の形が違う" }, 400);
+  }
+  const response: SendMessageResponse = await app.conversations.receive(id, body.text, body.messageId, images, files);
   return json(response, response.accepted ? 202 : 409);
 }

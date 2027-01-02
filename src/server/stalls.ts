@@ -63,7 +63,7 @@ function takeWork(): Work[] {
 }
 
 // 宛先の文字列は残さず、決まった語だけにする。
-const RESOURCES = new Set(["attention", "bots", "conversations", "files", "images", "launcher", "models", "permits", "search", "settings", "state"]);
+const RESOURCES = new Set(["attention", "bots", "conversations", "files", "images", "launcher", "models", "permits", "search", "settings", "state", "uploads"]);
 const ACTIONS = new Set(["commands", "events", "jobs", "log", "messages", "sessions", "stop", "tools"]);
 
 export function httpKind(method: string, url: string): string {

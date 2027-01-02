@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { probe } from "../lib/browser.ts";
 import { INPUT } from "../lib/page.ts";
+import { CLAUDE_DIR } from "../lib/place.ts";
 import { Run } from "../lib/run.ts";
 import { readLog } from "../lib/server.ts";
 import { spawnSlowRoute } from "../slow-route.ts";
@@ -146,6 +149,67 @@ async function sendTextOnly(sender: Sender): Promise<void> {
   run.check("画面が横にはみ出さない", browser.eval<number>("document.documentElement.scrollWidth - innerWidth") <= 0);
 }
 
+const TALK_NAME = "[LINE] テスト太郎とのトーク.txt";
+const TALK_LINE = "09:00\tテスト太郎\t合言葉は青いきりん\n";
+
+type Source = { name: string; text: string; type?: string };
+type Attaching = { chips: string[]; draft: string; error: string; sent: string[][]; images: number };
+const ATTACHING = probe<Attaching>(`(() => ({
+  chips: [...document.querySelectorAll('[data-part="composer-file"] [data-part="file-name"]')].map((e) => e.textContent),
+  draft: document.querySelector('[data-testid="composer-input"]')?.value ?? "",
+  error: document.querySelector('[data-part="send-error"]')?.textContent ?? "",
+  sent: [...document.querySelectorAll('[data-role="user"]')].map((e) => [...e.querySelectorAll('[data-part="user-files"] [data-part="file-name"]')].map((f) => f.textContent)),
+  images: document.querySelectorAll('[data-part="composer-images"] img').length,
+}))()`);
+const GIVE = (how: "paste" | "drop", files: Source[]) => `(() => { const data = new DataTransfer(); for (const { name, text, type } of ${JSON.stringify(files)}) data.items.add(new File([text], name, { type: type ?? "" })); const input = document.querySelector('[data-testid="composer-input"]'); input.dispatchEvent(${how === "paste" ? `new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true })` : `new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true })`}); return true; })()`;
+
+// テキストのファイルを、貼り付けとドロップで添えて送る。新しい会話と、その続き。
+async function sendFiles(sender: Sender): Promise<void> {
+  const { run, browser, route } = sender;
+  const until = (what: string, accept: (value: Attaching) => boolean) => browser.until(what, ATTACHING, accept, 30_000);
+  await route.reset();
+  await run.newConversation();
+  browser.fill(INPUT, "このトークを読んで");
+  browser.eval<boolean>(GIVE("paste", [{ name: TALK_NAME, text: TALK_LINE.repeat(3_000), type: "text/plain" }]));
+  const pasted = await until("貼ったファイルの名前が出る", (value) => value.chips.length === 1);
+  run.same("貼り付けたファイルは、送る前に名前が出て、文は残る", { chips: pasted.chips, draft: pasted.draft }, { chips: [TALK_NAME], draft: "このトークを読んで" });
+
+  browser.eval<boolean>(GIVE("drop", [{ name: "資料.zip", text: "PK" }]));
+  const refused = await until("添えられない理由が出る", (value) => value.error.includes("資料.zip"));
+  run.check("何なら添えられるかが出る", refused.error.includes("添えられるのは") && refused.error.includes(".txt") && refused.error.includes("PDF"), refused.error);
+  run.same("文と添えたファイルは残る", { chips: refused.chips, draft: refused.draft }, { chips: [TALK_NAME], draft: "このトークを読んで" });
+  browser.screenshot("07-refused");
+
+  browser.click('[data-testid="remove-file"]');
+  await until("外せる", (value) => value.chips.length === 0);
+  browser.eval<boolean>(GIVE("drop", [{ name: TALK_NAME, text: TALK_LINE.repeat(3_000) }]));
+  await until("落としたファイルの名前が出る", (value) => value.chips.length === 1);
+  browser.screenshot("08-attached");
+  sender.submit();
+  const id = await run.createdId();
+  await run.status("done");
+  const first = await until("送った発言にファイル名が出る", (value) => value.sent.length === 1 && value.chips.length === 0);
+  run.same("新しい会話の発言に、ファイル名が出る", first.sent, [[TALK_NAME]]);
+  browser.screenshot("09-sent");
+
+  browser.eval<boolean>(GIVE("paste", [{ name: "表.csv", text: "名前,数\nりんご,3\n" }, { name: "メモ.md", text: "# 見出し\n" }]));
+  await until("2件の名前が出る", (value) => value.chips.length === 2);
+  sender.submit();
+  const second = await until("続きの発言にも出る", (value) => value.sent.length === 2);
+  run.same("続きの会話では、ファイルだけでも送れる", second.sent[1], ["表.csv", "メモ.md"]);
+  await run.status("done");
+  browser.screenshot("10-continued");
+
+  const files = readLog(run.state, id).flatMap((event) => (event.kind === "user" ? (event.files ?? []) : []));
+  run.same("記録には名前が残る", files.map((file) => file.name), [TALK_NAME, "表.csv", "メモ.md"]);
+  const stored = files.map((file) => join(run.state.home, "conversations", "files", file.stored));
+  run.check("中身は手元に置かれる", readFileSync(stored[0]!, "utf8") === TALK_LINE.repeat(3_000), stored[0]!);
+  const heard = [...new Bun.Glob("projects/**/*.jsonl").scanSync({ cwd: CLAUDE_DIR, absolute: true })].map((path) => readFileSync(path, "utf8")).join("");
+  run.check("claude に渡る文に、置いた場所が入る", stored.every((path) => heard.includes(path)), `${stored.length}件`);
+  run.check("claude に渡る文に、中身は入らない", !heard.includes("青いきりん"), "本文に埋めていない");
+  run.check("画面が横にはみ出さない", browser.eval<number>("document.documentElement.scrollWidth - innerWidth") <= 0);
+}
+
 export async function driveSending(direct: Run): Promise<void> {
   const route = await spawnSlowRoute({ target: direct.state.url, web: process.env.COS_VERIFY_WEB, kbps: 100_000, delayMs: 0 });
   const run = new Run({ ...direct.state, url: route.url }, "sending", direct.checks);
@@ -156,6 +220,7 @@ export async function driveSending(direct: Run): Promise<void> {
     await sendDuringReply(sender);
     await failAndResend(sender);
     await sendTextOnly(sender);
+    await sendFiles(sender);
     run.offline();
   } finally {
     await route.stop();

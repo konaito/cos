@@ -10,6 +10,7 @@ import type { Session } from "../execguard/judge.ts";
 import { unguarded } from "../execguard/install.ts";
 import { providersDir } from "../guard.ts";
 import { imageBlock } from "../images.ts";
+import { fileNote } from "../uploads.ts";
 import type { Letter } from "../mail.ts";
 import { connect, type Rpc } from "./codex-rpc.ts";
 import { CODEX_TOOLS, LOCAL_TOOLS, runLocal, shellOf, type Done } from "./codex-tools.ts";
@@ -254,12 +255,16 @@ const deskName = (name: string) => `cos_${name.replace(/^mcp__cos__/, "")}`;
 const guidance = (space: string) =>
   `# この実行の道具\n\n今日は ${new Date().toLocaleDateString("sv-SE")} です。作業場所は ${space} です。使える道具は cos_ で始まるものだけです。指示の文にある Bash は cos_shell、Read は cos_read、Write は cos_write、Edit は cos_edit、start_bot などは cos_start_bot などを指します。Grep と Glob は cos_shell の rg と find を使います。Web の検索とスキルは使えません。`;
 
-function inputOf(home: string, letters: Letter[]) {
-  return letters.flatMap(({ text, images = [] }) => [
+// cos_read は文字として読むので、PDF の中身は取り出せない。
+const NO_PDF = "（この実行では PDF の中身を読めない。読めないことを持ち主に伝える）";
+
+export function inputOf(home: string, letters: Letter[]) {
+  return letters.flatMap(({ text, images = [], files = [] }) => [
     ...images.map((name) => {
       const block = imageBlock(home, name);
       return block ? { type: "image", url: `data:${block.source.media_type};base64,${block.source.data}` } : { type: "text", text: `（添えた画像 ${name} が手元に無く、渡せなかった）`, text_elements: [] };
     }),
+    ...(files.length === 0 ? [] : [{ type: "text", text: [fileNote(home, files), ...(files.some(({ stored }) => stored.endsWith(".pdf")) ? [NO_PDF] : [])].join("\n"), text_elements: [] }]),
     ...(text === "" ? [] : [{ type: "text", text, text_elements: [] }]),
   ]);
 }
