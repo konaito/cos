@@ -5,17 +5,22 @@ import { useLatest } from "./useLatest.ts";
 
 export type Resource<T> = { data?: T; error?: string; reason?: unknown; refresh: () => void };
 
-// whileHidden は、裏のタブでも読み続ける。
-export function useResource<T>(load: (signal: AbortSignal) => Promise<T>, intervalMs: number, whileHidden = false): Resource<T> {
+// whileHidden は、裏のタブでも読み続ける。oneAtATime は、前の取得が返る前に次を重ねない。
+export function useResource<T>(load: (signal: AbortSignal) => Promise<T>, intervalMs: number, { whileHidden = false, oneAtATime = false } = {}): Resource<T> {
   const [data, setData] = useState<T>();
   const [reason, setReason] = useState<unknown>();
   const latestLoad = useLatest(load);
   const [latest] = useState(
     () =>
-      new Latest<T>((value) => {
-        setData(value);
-        setReason(undefined);
-      }, setReason),
+      new Latest<T>(
+        (value) => {
+          setData(value);
+          setReason(undefined);
+        },
+        setReason,
+        Date.now,
+        oneAtATime,
+      ),
   );
 
   const refresh = useCallback(() => latest.start(latestLoad.current), [latest, latestLoad]);

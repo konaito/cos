@@ -18,7 +18,7 @@ function noteOf(row: Row, input: string): string {
 }
 
 export function Launcher() {
-  const conversations = useResource(api.conversations, 4000);
+  const conversations = useResource(api.conversations, 4000, { oneAtATime: true });
   const threads = (conversations.data ?? []).slice(0, THREAD_LIMIT);
   const [text, setText] = useState("");
   const [composing, setComposing] = useState(false);

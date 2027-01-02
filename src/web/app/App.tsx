@@ -48,11 +48,11 @@ export function App() {
   const { pathname, hash } = useLocation();
   const route = parseRoute(pathname);
   const conversationId = conversationIdOf(route);
-  const conversations = useRemembered(CONVERSATIONS_KEY, useResource(api.conversations, 4000), parseConversations);
+  const conversations = useRemembered(CONVERSATIONS_KEY, useResource(api.conversations, 4000, { oneAtATime: true }), parseConversations);
   const anyRunning = conversations.data?.some((conversation) => conversation.running) ?? false;
   const state = useResource(api.state, 15_000);
-  const bots = useResource(api.bots, anyRunning ? BOTS_RUNNING_MS : BOTS_IDLE_MS);
-  const attention = useResource(api.attention, ATTENTION_MS, true);
+  const bots = useResource(api.bots, anyRunning ? BOTS_RUNNING_MS : BOTS_IDLE_MS, { oneAtATime: true });
+  const attention = useResource(api.attention, ATTENTION_MS, { whileHidden: true, oneAtATime: true });
   const title = titleOf(route, conversations.data);
   const pending = attention.data?.items.length ?? 0;
   const botBar = useBotBar(conversationId, hash, conversations.data, bots.data);
