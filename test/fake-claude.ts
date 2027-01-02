@@ -92,11 +92,16 @@ async function work(): Promise<string> {
 }
 
 async function reply(text: string): Promise<string> {
-  note("prompts", JSON.stringify({ agent: AGENT, session: SESSION, text }));
+  note("prompts", JSON.stringify({ agent: AGENT, session: SESSION, text, pid: process.pid }));
   if (AGENT !== "cos") return work();
   if (text === "頼む") {
     await use("mcp__cos__start_bot", {}, () => startBot({ bot: "progress", title: "調べ", prompt: "調べて" }));
     return "任せた";
+  }
+  if (text === "返事をしない") await new Promise(() => {});
+  if (text.endsWith("添付を読んで")) {
+    const file_path = /^- .*: (\/.*)$/m.exec(text)![1]!;
+    return `読んだ: ${await use("Read", { file_path }, async () => readFileSync(file_path, "utf8"))}`;
   }
   return `答え: ${text}`;
 }

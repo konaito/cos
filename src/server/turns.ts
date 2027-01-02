@@ -13,6 +13,15 @@ import { drive } from "./runtimes/drive.ts";
 import { targetOf } from "./runtimes/target.ts";
 import { chooseProfile } from "./profile.ts";
 import { foreignAgents, prepareSpace } from "./space.ts";
+import { warmOf } from "./warm.ts";
+
+export function definitionsBlocked(config: Config, policy: Policy): string | undefined {
+  const replaced = clashes(policy.agents).filter((clash) => clash.replacesDefault);
+  if (replaced.length > 0) return `同じ name の bot があるので始めません。どちらが読まれるか決まらず、元の bot が差し替わります。片方の name を変えるか消してください: ${replaced.map((clash) => `${clash.name}（${clash.files.join("、")}）`).join("、")}`;
+  const foreign = foreignAgents(config.space);
+  if (foreign.length > 0) return `作業場所の側に bot の定義があるので始めません。リポジトリの定義より優先されるため、消してから送ってください: ${foreign.join("、")}`;
+  return undefined;
+}
 
 export class Turns {
   readonly #models: ModelChoices;
@@ -27,10 +36,8 @@ export class Turns {
   // 定義と設定は、返事か bot の始まりに1回だけ読む。途中で変わっても、その間は権限が広がらない。
   prepare(): Policy {
     const policy = currentPolicy(this.config);
-    const replaced = clashes(policy.agents).filter((clash) => clash.replacesDefault);
-    if (replaced.length > 0) throw new Error(`同じ name の bot があるので始めません。どちらが読まれるか決まらず、元の bot が差し替わります。片方の name を変えるか消してください: ${replaced.map((clash) => `${clash.name}（${clash.files.join("、")}）`).join("、")}`);
-    const foreign = foreignAgents(this.config.space);
-    if (foreign.length > 0) throw new Error(`作業場所の側に bot の定義があるので始めません。リポジトリの定義より優先されるため、消してから送ってください: ${foreign.join("、")}`);
+    const blocked = definitionsBlocked(this.config, policy);
+    if (blocked !== undefined) throw new Error(blocked);
     recordLocal(this.config.agentsDir, "手で変えた分");
     prepareSpace(this.config, policy.agents);
     return policy;
@@ -60,18 +67,26 @@ export class Turns {
     // 選べないプロバイダーの控えがあれば、ほかのプロバイダーで代わりに動かさない。
     if (chosen && "refused" in chosen) return { status: "error", detail: chosen.refused, text: "", durationMs: 0, rounds: 0, made: [], unread: request.letters };
     if (chosen?.provider !== undefined) return this.#elsewhere(chosen.provider, { ...request, chosen }, threads, onProfile);
-    const choice = await chooseProfile(this.config, load);
+    const slot = warmOf(this.config);
+    const warm = request.bot === ENTRANCE_AGENT && request.resume === undefined ? slot.take(request.policy, chosen, load) : undefined;
+    // アカウントは、起こしたときに選んだ物を使う。
+    const choice = warm ? { ok: true as const, profile: warm.profile, launcher: warm.launcher } : await chooseProfile(this.config, load);
     if (!choice.ok) {
+      slot.drop();
       this.listeners.onLimit?.(choice.limit, "all");
       return { status: "usage_limit", detail: choice.limit.message, limit: choice.limit, text: "", durationMs: 0, rounds: 0, made: [], unread: request.letters };
     }
     onProfile?.(choice.profile);
     load.set(choice.profile, (load.get(choice.profile) ?? 0) + 1);
     try {
-      const result = await (this.listeners.turn ?? runTurn)(this.config, { ...request, chosen, launcher: choice.launcher });
-      if (result.limit) this.listeners.onLimit?.(result.limit, choice.profile);
+      const result = await (this.listeners.turn ?? runTurn)(this.config, { ...request, chosen, launcher: choice.launcher, warm });
+      if (result.limit) {
+        slot.drop();
+        this.listeners.onLimit?.(result.limit, choice.profile);
+      }
       return result;
     } finally {
+      warm?.discard();
       load.set(choice.profile, load.get(choice.profile)! - 1);
     }
   }
