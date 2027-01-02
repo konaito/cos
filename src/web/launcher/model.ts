@@ -17,7 +17,7 @@ export const PAUSE_DONE_MS = 300;
 export const PAUSE_UNSURE_MS = 700;
 export const PAUSE_OPEN_MS = 1_500;
 const SENTENCE_MARK = /[。.!?]$/u;
-const OPEN_END = /(について|として|によって|に対して|から|ので|けど|[をにへがはとのもや、,・:(「])$/u;
+const OPEN_END = /(について|として|によって|に対して|から|ので|[をにへがはとのもや、,・:(「])$/u;
 const DONE_END = /(て|ください|ほしい|たい|ます|です|ますか|ですか|した|ない)$/u;
 
 // 打ち終わっていそうな文ほど、短い間で判定を始める。続きがありそうな所では、長く待つ。

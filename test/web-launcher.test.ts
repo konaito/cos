@@ -108,7 +108,7 @@ describe("同じ判定を使う文", () => {
   test("打ち終わっていそうな文は短く、続きがありそうな所は長く待つ", () => {
     for (const done of ["水やりの時間を変えて", "どうなった？", "直してください", "まだ直らない"]) expect(pauseFor(done)).toBe(PAUSE_DONE_MS);
     for (const open of ["京都の持ち物に", "水やりの時間を", "取り込みの日付について", "さっきの取り込み、"]) expect(pauseFor(open)).toBe(PAUSE_OPEN_MS);
-    expect(pauseFor("請求書の体裁")).toBe(PAUSE_UNSURE_MS);
+    for (const unsure of ["請求書の体裁", "まだすり抜けるんだけど"]) expect(pauseFor(unsure)).toBe(PAUSE_UNSURE_MS);
   });
 });
 
