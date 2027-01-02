@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import type { AttentionState } from "../../../../../src/shared/attention.ts";
 import type { ConversationSummary, ModelSettings } from "../../../../../src/shared/protocol.ts";
 import { DRAFT_TTL_MS } from "../../../../../src/web/model/drafts.ts";
 import { openImages } from "../lib/images.ts";
@@ -48,7 +49,13 @@ async function openFirst(run: Run): Promise<ConversationSummary[]> {
   await browser.until("会話の一覧", CONVERSATION_LINKS, (count) => count > 0);
   const listed = await api<ConversationSummary[]>(state, "/api/conversations");
   const links = browser.eval<string[]>(`[...document.querySelectorAll("[data-conversation-link]")].map((e) => e.dataset.conversationLink)`);
-  run.same("会話の一覧が API と同じ", links, listed.map((conversation) => conversation.id));
+  run.same("会話の一覧に API の会話が重ならずに全部出る", [...links].sort(), listed.map((conversation) => conversation.id).sort());
+  const marked = new Set((await api<AttentionState>(state, "/api/attention")).items.map((item) => item.conversationId));
+  const ids = listed.map((conversation) => conversation.id);
+  const expected = [...ids.filter((id) => marked.has(id)), ...ids.filter((id) => !marked.has(id))];
+  const GROUPED = probe<{ links: string[]; attention: number; first: string | null }>(`(() => { const rows = [...document.querySelectorAll('[data-thread-group], [data-conversation-link]')]; const head = rows.findIndex((e) => e.dataset.threadGroup === "attention"); const next = rows.findIndex((e, index) => index > head && e.dataset.threadGroup); return { links: rows.flatMap((e) => e.dataset.conversationLink ? [e.dataset.conversationLink] : []), attention: head < 0 ? 0 : (next < 0 ? rows.length : next) - head - 1, first: rows.find((e) => e.dataset.threadGroup)?.dataset.threadGroup ?? null }; })()`);
+  await browser.until("印のある会話が要確認に上がる", GROUPED, (value) => JSON.stringify(value.links) === JSON.stringify(expected)).catch(() => {});
+  run.same("印のある会話は要確認に、残りは日付の見出しに、どちらも API の順で出る", browser.eval(GROUPED), { links: expected, attention: marked.size, first: marked.size > 0 ? "attention" : "today" });
   return listed;
 }
 

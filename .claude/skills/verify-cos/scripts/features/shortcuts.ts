@@ -1,4 +1,5 @@
 import type { AttentionState } from "../../../../../src/shared/attention.ts";
+import type { ConversationSummary } from "../../../../../src/shared/protocol.ts";
 import { probe } from "../lib/browser.ts";
 import { COMPOSER_READY, DRAFT, INPUT } from "../lib/page.ts";
 import { sleep } from "../lib/process.ts";
@@ -52,17 +53,32 @@ async function walk(run: Run, what: string, steps: { to: string; back?: boolean 
   run.browser.keyup("Control");
 }
 
+const GROUPS = probe<string[]>(`[...document.querySelectorAll('[data-thread-group]')].map((e) => e.dataset.threadGroup)`);
+
+// 開いた会話は未読が消えると別の見出しへ移るので、並びが動かなくなってから読む。
+async function settledList(run: Run): Promise<string[]> {
+  await run.browser.until<string[]>("印のある会話が要確認に上がる", GROUPS, (value) => value[0] === "attention");
+  let listed = run.browser.eval(LISTED);
+  for (;;) {
+    await sleep(1500);
+    const now = run.browser.eval(LISTED);
+    if (JSON.stringify(now) === JSON.stringify(listed)) return now;
+    listed = now;
+  }
+}
+
 async function order(run: Run): Promise<void> {
   const { browser } = run;
   await run.openHome();
   await browser.until<string[]>("一覧が出る", LISTED, (value) => value.length >= 8);
-  const listed = browser.eval(LISTED);
+  const listed = await settledList(run);
   browser.fill(INPUT, "書きかけの文");
 
   browser.press("Meta+2");
   await arrive(run, "⌘2 で上から2番目が開く", listed[1]!);
+  const moved = await settledList(run);
   browser.press("Meta+8");
-  await arrive(run, "⌘8 で上から8番目が開く", listed[7]!);
+  await arrive(run, "⌘8 で上から8番目が開く", moved[7]!);
   browser.press("Meta+o");
   await arrive(run, "⌘O で新しい会話が開く", "/");
   await holds(run, "⌘O の後は入力欄にカーソルがある", COMPOSER_READY);
@@ -114,12 +130,16 @@ async function narrow(run: Run): Promise<void> {
   await sleep(800);
   browser.press("Meta+f");
   await holds(run, "狭い窓の ⌘F は、サイドバーを開いて検索欄にフォーカスする", `${SHEET} && ${SEARCH_FOCUSED}`);
+  const listed = await settledList(run);
   browser.screenshot("03-narrow-search");
-  const listed = browser.eval(LISTED);
   browser.press("Meta+s");
   await holds(run, "狭い窓の ⌘S で閉じる", `!(${SHEET})`);
-  browser.press("Meta+3");
-  await arrive(run, "閉じたままの ⌘3 でも3番目が開く", listed[2]!);
+  const newest = (await api<ConversationSummary[]>(run.state, "/api/conversations")).map((conversation) => `/c/${conversation.id}`);
+  const index = listed.slice(0, 8).findIndex((path, at) => path !== newest[at]);
+  run.check("見えている順は、新しい順と違う所がある", index >= 0, JSON.stringify({ listed, newest }));
+  const at = Math.max(index, 0);
+  browser.press(`Meta+${at + 1}`);
+  await arrive(run, "閉じたままの番号キーは、開いたときに見える順で開く", listed[at]!);
   browser.viewport(1440, 900);
 }
 

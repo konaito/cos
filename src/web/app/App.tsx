@@ -13,7 +13,7 @@ import { conversationIdOf, Link, parseRoute, paths, useLocation, type Route } fr
 import { CONVERSATIONS_KEY, parseConversations, useRemembered } from "../lib/remembered.ts";
 import { useResource, useSteady } from "../lib/useResource.ts";
 import { AckHere } from "./AckHere.tsx";
-import { AppSidebar } from "./AppSidebar.tsx";
+import { AppSidebar, sidebarOrder } from "./AppSidebar.tsx";
 import { AttentionButton } from "./Attention.tsx";
 import { BotBar, BotBarToggle } from "./BotBar.tsx";
 import { PermitNotice } from "./PermitNotice.tsx";
@@ -53,6 +53,7 @@ export function App() {
   const state = useResource(api.state, 15_000);
   const bots = useResource(api.bots, anyRunning ? BOTS_RUNNING_MS : BOTS_IDLE_MS);
   const attention = useResource(api.attention, ATTENTION_MS, true);
+  const attentionRead = attention.data !== undefined && attention.reason === undefined;
   const title = titleOf(route, conversations.data);
   const pending = attention.data?.items.length ?? 0;
   const botBar = useBotBar(conversationId, hash, conversations.data, bots.data);
@@ -81,8 +82,8 @@ export function App() {
   return (
     <TooltipProvider>
       <SidebarProvider className="relative h-dvh" data-route={route.name}>
-        <Shortcuts conversationId={conversationId} conversations={conversations.data} />
-        <AppSidebar route={route} conversations={conversations} bots={bots.data} attention={attention.data?.items} attentionRead={attention.data !== undefined && attention.reason === undefined} update={state.data?.update} connection={connection} screen={screen} />
+        <Shortcuts conversationId={conversationId} conversations={conversations.data} order={conversations.data && sidebarOrder(conversations.data, attention.data?.items ?? [], attentionRead)} />
+        <AppSidebar route={route} conversations={conversations} bots={bots.data} attention={attention.data?.items} attentionRead={attentionRead} update={state.data?.update} connection={connection} screen={screen} onAcked={refreshAttention} />
         <SidebarInset className="min-w-0 overflow-hidden">
           <header className="relative flex h-12 shrink-0 items-center gap-2 border-b px-4 max-sm:gap-1.5 max-sm:px-2">
             <SidebarTrigger aria-label="サイドバーの開閉" />

@@ -72,6 +72,18 @@
   --radius-2xl: 0.75rem;
   --shadow-sm: var(--shadow-floating);
   --shadow-lg: var(--shadow-floating);
+  --animate-ack-blink: ack-blink 900ms ease-in-out;
+  @keyframes ack-blink {
+    0%,
+    50% {
+      opacity: 0.15;
+    }
+    25%,
+    75%,
+    100% {
+      opacity: 1;
+    }
+  }
   --animate-shimmer: shimmer-sweep var(--shimmer-duration, 1000ms) linear
     infinite both;
   @keyframes shimmer-sweep {

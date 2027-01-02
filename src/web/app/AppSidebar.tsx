@@ -13,6 +13,7 @@ import { ATTENTION_NAME } from "../components/AttentionMark.tsx";
 import type { BotSummary, ConversationSummary, UpdateState } from "../../shared/protocol.ts";
 import { STATUS_LABEL } from "../lib/format.ts";
 import type { ConnectionProblem } from "../lib/api.ts";
+import { groupThreads } from "../lib/threadGroups.ts";
 import { conversationIdOf, Link, navigate, paths, type Route } from "../lib/router.tsx";
 import { countRunning } from "../lib/running.ts";
 import type { Resource } from "../lib/useResource.ts";
@@ -34,8 +35,18 @@ export function toEntry(conversation: ConversationSummary, runningBots: number, 
     running: conversation.running,
     runningBots,
     problem: judged || QUIET_STATUS.has(status) ? undefined : STATUS_LABEL[status],
-    attention: items[0] && { kind: items[0].kind, label: items.map((item) => ATTENTION_NAME[item.kind]).join("、") },
+    attention: items[0] && {
+      kind: items[0].kind,
+      label: items.map((item) => ATTENTION_NAME[item.kind]).join("、"),
+      acks: items.map(({ key, fingerprint }) => ({ key, fingerprint })),
+    },
   };
+}
+
+// サイドバーを開いて検索が空のときに、上から見える順。
+export function sidebarOrder(conversations: ConversationSummary[], attention: AttentionItem[], judged: boolean): string[] {
+  const entries = conversations.map((conversation) => toEntry(conversation, 0, attention.filter((item) => item.conversationId === conversation.id), judged));
+  return groupThreads(entries).flatMap((group) => group.threads.map((thread) => thread.id));
 }
 
 function startNewConversation(): void {
@@ -52,6 +63,7 @@ export function AppSidebar({
   update,
   connection,
   screen,
+  onAcked,
 }: {
   route: Route;
   conversations: Resource<ConversationSummary[]>;
@@ -61,6 +73,7 @@ export function AppSidebar({
   update?: UpdateState;
   connection?: ConnectionProblem;
   screen?: ScreenUpdate;
+  onAcked: () => void;
 }) {
   const openId = conversationIdOf(route);
   return (
@@ -89,6 +102,7 @@ export function AppSidebar({
               )}
               error={conversations.error}
               activeId={openId}
+              onAcked={onAcked}
             />
           </SidebarGroupContent>
         </SidebarGroup>

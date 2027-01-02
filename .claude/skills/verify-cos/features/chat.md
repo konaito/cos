@@ -34,7 +34,7 @@ Preconditions:
 
 - **最初の画面。** `/`を開く。会話の根の`data-conversation-id`が空で、`[data-testid="composer-input"]`にカーソルがある
 - **続けて開く。** 過去の会話を8本続けて開き、どれも読み込める。戻る操作で前の会話へ移ると、`data-connection="open"`になる
-- **一覧。** `[data-conversation-link]`の並びが、`GET /api/conversations`のIDの並びと同じになる
+- **一覧。** `[data-conversation-link]`の並びは、`GET /api/attention`に項目がある会話が先、残りが後で、それぞれ`GET /api/conversations`の順になる。見出しは`[data-thread-group]`で、先の分は`attention`の下に出る
 - **新しい会話。** 過去の会話を1つ開いてから`[data-testid="new-conversation"]`を押す。3秒以内に`/`へ移り、入力欄にカーソルがある。`GET /api/conversations`の件数は増えない
 - **変換中のEnter。** 入力欄に`compositionstart`と、`isComposing: true`のEnterを送る。`[data-role="user"]`は増えず、入力した文も残る
 - **送信。** `composer-input`に「ありがとう」を入れ、Enterを押す。会話の根に新しいIDが付き、URLが`/c/<会話のID>`になり、`GET /api/conversations`にも同じIDがある
