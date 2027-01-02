@@ -83,7 +83,7 @@ export function App() {
     <TooltipProvider>
       <SidebarProvider className="relative h-dvh" data-route={route.name}>
         <Shortcuts conversationId={conversationId} conversations={conversations.data} order={conversations.data && sidebarOrder(conversations.data, attention.data?.items ?? [], attentionRead)} />
-        <AppSidebar route={route} conversations={conversations} bots={bots.data} attention={attention.data?.items} attentionRead={attentionRead} update={state.data?.update} connection={connection} screen={screen} />
+        <AppSidebar route={route} conversations={conversations} bots={bots.data} attention={attention.data?.items} attentionRead={attentionRead} update={state.data?.update} connection={connection} screen={screen} onAcked={refreshAttention} />
         <SidebarInset className="min-w-0 overflow-hidden">
           <header className="relative flex h-12 shrink-0 items-center gap-2 border-b px-4 max-sm:gap-1.5 max-sm:px-2">
             <SidebarTrigger aria-label="サイドバーの開閉" />

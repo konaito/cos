@@ -35,7 +35,11 @@ export function toEntry(conversation: ConversationSummary, runningBots: number, 
     running: conversation.running,
     runningBots,
     problem: judged || QUIET_STATUS.has(status) ? undefined : STATUS_LABEL[status],
-    attention: items[0] && { kind: items[0].kind, label: items.map((item) => ATTENTION_NAME[item.kind]).join("、") },
+    attention: items[0] && {
+      kind: items[0].kind,
+      label: items.map((item) => ATTENTION_NAME[item.kind]).join("、"),
+      acks: items.map(({ key, fingerprint }) => ({ key, fingerprint })),
+    },
   };
 }
 
@@ -59,6 +63,7 @@ export function AppSidebar({
   update,
   connection,
   screen,
+  onAcked,
 }: {
   route: Route;
   conversations: Resource<ConversationSummary[]>;
@@ -68,6 +73,7 @@ export function AppSidebar({
   update?: UpdateState;
   connection?: ConnectionProblem;
   screen?: ScreenUpdate;
+  onAcked: () => void;
 }) {
   const openId = conversationIdOf(route);
   return (
@@ -96,6 +102,7 @@ export function AppSidebar({
               )}
               error={conversations.error}
               activeId={openId}
+              onAcked={onAcked}
             />
           </SidebarGroupContent>
         </SidebarGroup>

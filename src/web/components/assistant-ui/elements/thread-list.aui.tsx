@@ -4,16 +4,18 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AiSearch } from "@/components/AiSearch";
-import { AttentionMark } from "@/components/AttentionMark";
+import { AckMark } from "@/components/AckMark";
 import { RunningRing } from "@/components/RunningRing";
 import { cn } from "@/lib/utils";
 import { Link } from "@/lib/router";
 import { PlusIcon, SearchIcon, TriangleAlertIcon } from "lucide-react";
-import type { AttentionKind } from "../../../../shared/attention.ts";
+import type { AckRequest, AttentionKind } from "../../../../shared/attention.ts";
 import { SEARCH_QUERY_LIMIT } from "../../../../shared/search.ts";
 import { withReason } from "../../../../shared/reason.ts";
 import { useAiSearch } from "../../../model/useAiSearch.ts";
 import { groupThreads } from "../../../lib/threadGroups.ts";
+import { holdsRow, showsDone, type AckProgress } from "../../../lib/ackProgress.ts";
+import { useRowAck } from "../../../model/useRowAck.ts";
 import { Fragment, useMemo, useState, type ComponentPropsWithoutRef, type FC } from "react";
 
 export type ThreadListEntry = {
@@ -25,7 +27,7 @@ export type ThreadListEntry = {
   running: boolean;
   runningBots: number;
   problem?: string | undefined;
-  attention?: { kind: AttentionKind; label: string } | undefined;
+  attention?: { kind: AttentionKind; label: string; acks: AckRequest[] } | undefined;
 };
 
 export const ThreadListNew: FC<ComponentPropsWithoutRef<typeof Button>> = ({ className, ...props }) => {
@@ -83,28 +85,39 @@ const ThreadListSkeleton: FC = () => {
   );
 };
 
-const ThreadListItem: FC<{ thread: ThreadListEntry; active: boolean }> = ({ thread, active }) => {
+const ThreadListItem: FC<{ thread: ThreadListEntry; active: boolean; progress: AckProgress | undefined; onAck: (acks: AckRequest[]) => void }> = ({ thread, active, progress, onAck }) => {
+  const { attention } = thread;
+  const state = showsDone(progress, attention?.acks ?? []) ? "done" : progress?.phase === "sending" ? "sending" : "mark";
+  const marked = attention !== undefined || state !== "mark";
   return (
-    <Link
-      href={thread.href}
-      title={thread.title}
-      data-slot="aui_thread-list-item"
-      data-conversation-link={thread.id}
-      data-status={thread.status}
-      data-active={active ? "true" : undefined}
-      aria-current={active ? "page" : undefined}
-      className="hover:bg-accent data-active:bg-sidebar-active data-active:hover:bg-sidebar-active flex h-8 items-center rounded-md px-2.5 text-sm transition-colors"
-    >
-      {thread.running && <RunningRing count={thread.runningBots} className="me-1.5" />}
-      <span data-slot="aui_thread-list-item-title" className="min-w-0 flex-1 truncate">
-        {thread.title}
-      </span>
-      {thread.attention ? (
-        <AttentionMark kind={thread.attention.kind} label={thread.attention.label} className="ms-1.5" />
-      ) : (
-        thread.problem && <TriangleAlertIcon role="img" aria-label={thread.problem} className="ms-1.5 size-3.5 shrink-0 text-icon-waiting" />
+    <div data-thread-row={thread.id} className="group/row relative flex flex-col">
+      <Link
+        href={thread.href}
+        title={thread.title}
+        data-slot="aui_thread-list-item"
+        data-conversation-link={thread.id}
+        data-status={thread.status}
+        data-active={active ? "true" : undefined}
+        aria-current={active ? "page" : undefined}
+        className="hover:bg-accent group-hover/row:bg-accent data-active:bg-sidebar-active data-active:hover:bg-sidebar-active data-active:group-hover/row:bg-sidebar-active flex h-8 items-center rounded-md px-2.5 text-sm transition-colors"
+      >
+        {thread.running && <RunningRing count={thread.runningBots} className="me-1.5" />}
+        <span data-slot="aui_thread-list-item-title" className="min-w-0 flex-1 truncate">
+          {thread.title}
+        </span>
+        {marked ? (
+          <span aria-hidden className="ms-1.5 size-3.5 shrink-0" />
+        ) : (
+          thread.problem && <TriangleAlertIcon role="img" aria-label={thread.problem} className="ms-1.5 size-3.5 shrink-0 text-icon-waiting" />
+        )}
+      </Link>
+      {marked && <AckMark attention={attention} title={thread.title} state={state} onAck={() => attention && onAck(attention.acks)} />}
+      {progress?.phase === "failed" && attention && (
+        <p role="alert" data-part="thread-ack-error" className="text-destructive px-2.5 pb-1 text-xs font-medium">
+          保存できませんでした。もう一度押してください。
+        </p>
       )}
-    </Link>
+    </div>
   );
 };
 
@@ -112,14 +125,16 @@ export const ThreadList: FC<{
   threads: readonly ThreadListEntry[] | undefined;
   error: string | undefined;
   activeId: string | undefined;
-}> = ({ threads, error, activeId }) => {
+  onAcked: () => void;
+}> = ({ threads, error, activeId, onAcked }) => {
+  const { progress, ack } = useRowAck(onAcked);
   const [search, setSearch] = useState("");
   const query = search.trim().toLowerCase();
   const ai = useAiSearch(search.trim());
   const titles = useMemo(() => new Map((threads ?? []).map((thread) => [thread.id, thread.title])), [threads]);
   const groups = useMemo(
-    () => groupThreads((threads ?? []).filter((thread) => thread.title.toLowerCase().includes(query))),
-    [threads, query],
+    () => groupThreads((threads ?? []).filter((thread) => thread.title.toLowerCase().includes(query)), new Date(), (thread) => holdsRow(progress.get(thread.id))),
+    [threads, query, progress],
   );
 
   if (!threads) {
@@ -142,7 +157,7 @@ export const ThreadList: FC<{
             {group.label}
           </div>
           {group.threads.map((thread) => (
-            <ThreadListItem key={thread.id} thread={thread} active={thread.id === activeId} />
+            <ThreadListItem key={thread.id} thread={thread} active={thread.id === activeId} progress={progress.get(thread.id)} onAck={(acks) => ack(thread.id, acks)} />
           ))}
         </Fragment>
       ))}

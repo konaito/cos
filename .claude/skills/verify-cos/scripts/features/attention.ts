@@ -95,7 +95,7 @@ async function countOutside(panel: Panel): Promise<void> {
   const badge = await browser.until("会話を開いていない画面でも数が出る", ATTENTION, (value) => (value?.count ?? 0) >= 3);
   run.same("広い画面では、見出しに種類ごとの数が並ぶ", browser.eval(KINDS).slice(-3), ["unshipped", "pr", "review"]);
   run.check("タブの題にも数が出る", badge!.title.startsWith(`(${badge!.count}) `), badge!.title);
-  run.check("一覧の行に印が出て、未読を含む", browser.eval<boolean>(`document.querySelector('[data-conversation-link="${id}"] [data-attention-mark]')?.getAttribute("aria-label")?.includes("未読") === true`));
+  run.check("一覧の行に印が出て、未読を含む", browser.eval<boolean>(`document.querySelector('[data-thread-row="${id}"] [data-attention-mark]')?.getAttribute("aria-label")?.includes("未読") === true`));
   browser.screenshot("02-home");
   browser.open("/bots");
   await browser.until("bot の一覧の画面でも数が出る", ATTENTION, (value) => (value?.count ?? 0) >= 3);
@@ -157,7 +157,7 @@ async function putFailureFirst(run: Run): Promise<void> {
   const broken = await run.startConversation("失敗する仕事を頼む");
   await run.settled();
   const failed = await browser.until("失敗がいちばん上になる", ATTENTION, (value) => value?.top === "failed");
-  run.check("失敗は、ほかの何より先に出る", failed !== null && browser.eval<boolean>(`document.querySelector('[data-conversation-link="${broken}"] [data-attention-mark="failed"]') !== null`));
+  run.check("失敗は、ほかの何より先に出る", failed !== null && browser.eval<boolean>(`document.querySelector('[data-thread-row="${broken}"] [data-attention-mark="failed"]') !== null`));
   browser.screenshot("05-failed");
 }
 
