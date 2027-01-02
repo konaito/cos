@@ -219,6 +219,15 @@ describe.skipIf(process.platform !== "darwin" || nested)("サーバーが持つ�
     }
   });
 
+  test("設定の hook の台本は、読めて、書き換えられない", () => {
+    const guard = join(server, "hooks", "guard.py");
+    put(guard, SECRET);
+    const hooked = { ...files, bashGuard: guard };
+    expect(run(hooked, show, [guard])).toContain(SECRET.trim());
+    run(hooked, append, [guard]);
+    expect(readFileSync(guard, "utf8")).toBe(SECRET);
+  });
+
   test("包みの外にプログラムを起こさせない", async () => {
     const target = join(files.home, "config.json");
     const source = join(server, "source");

@@ -73,7 +73,7 @@ const unwrapped = (...programs: string[]) => programs.map((program) => `(allow p
 
 const unlinkDenied = (dirs: string[]) => `(deny file-write-unlink ${[...new Set(dirs.flatMap(ancestors))].map((path) => `(literal ${quoted(path)})`).join(" ")})`;
 
-function serverOwned({ agentsRoot, home, space, settingsFile }: Places) {
+function serverOwned({ agentsRoot, home, space, settingsFile, bashGuard }: Places) {
   const real = (path: string) => realOrSelf(resolve(path));
   const [root, base, work] = [agentsRoot, home, space].map(real) as [string, string, string];
   const places = [
@@ -84,6 +84,8 @@ function serverOwned({ agentsRoot, home, space, settingsFile }: Places) {
   ];
   const instructions = join(work, ".claude");
   const git = join(root, ".git");
+  // hook として読むので、読み方は閉じない。
+  const hooked = bashGuard ? both(bashGuard) : [];
   return {
     closed: [
       ...[...new Set(places)].map((path) => under(path)),
@@ -96,13 +98,17 @@ function serverOwned({ agentsRoot, home, space, settingsFile }: Places) {
       `(regex #"^${pattern(git)}/([iI][nN][dD][eE][xX]|[hH][eE][aA][dD]|[hH][oO][oO][kK][sS])([.]lock)?(/|$)")`,
       under(real(guardDir(home))),
       ...linkTargets(join(work, ".claude", "skills")).map((path) => under(path)),
+      ...hooked.map((path) => under(path)),
     ],
-    kept: [root, base, work, instructions, ...places.map((path) => dirname(path))],
+    linked: hooked.map((path) => under(path)),
+    kept: [root, base, work, instructions, ...[...places, ...hooked].map((path) => dirname(path))],
   };
 }
 
+const linkDenied = (paths: string[]) => (paths.length > 0 ? [`(deny file-link file-clone ${paths.join(" ")})`] : []);
+
 export function confineProfile(places: Places): string {
-  const { closed, readOnly, kept } = serverOwned(places);
+  const { closed, readOnly, linked, kept } = serverOwned(places);
   const records = realOrSelf(resolve(projectsDir()));
   return [
     "(version 1)",
@@ -111,13 +117,14 @@ export function confineProfile(places: Places): string {
     OUTSIDE_LAUNCH,
     `(deny file-read-data file-write* file-link file-clone ${[...closed, except(under(records), `(regex #"^${pattern(records)}/[^/]+/[^/]+/tool-results(/|$)")`)].join(" ")})`,
     `(deny file-write* ${readOnly.join(" ")})`,
+    ...linkDenied(linked),
     unlinkDenied([...kept, records]),
   ].join("\n");
 }
 
 // 名前を含まない文は、ふだんの読み方を変えず、サーバーが持つ物への書き込みと署名の鍵だけを閉じる。
 export function writeProfile(places: Places): string {
-  const { closed, readOnly, kept } = serverOwned(places);
+  const { closed, readOnly, linked, kept } = serverOwned(places);
   return [
     "(version 1)",
     "(allow default)",
@@ -126,6 +133,7 @@ export function writeProfile(places: Places): string {
     `(deny file-write* file-link file-clone ${closed.join(" ")})`,
     `(deny file-read-data file-link file-clone ${both(approvalsDir(places.home)).map((path) => under(path)).join(" ")})`,
     `(deny file-write* ${readOnly.join(" ")})`,
+    ...linkDenied(linked),
     unlinkDenied(kept),
   ].join("\n");
 }
