@@ -29,7 +29,7 @@ const UNREAD_HOLD_MS = 2500;
 export async function driveRead(run: Run, id: string): Promise<void> {
   const { browser, state } = run;
   const link = (target: string) => `[data-conversation-link="${target}"]`;
-  const rowUnread = (target: string) => `document.querySelector('${link(target)} [data-attention-mark]')?.getAttribute("aria-label")?.includes("未読") === true`;
+  const rowUnread = (target: string) => `document.querySelector('[data-thread-row="${target}"] [data-attention-mark]')?.getAttribute("aria-label")?.includes("未読") === true`;
   const reviews = `Number(document.querySelector('[data-attention-count="review"]')?.textContent ?? 0)`;
   const stays = async (step: string, target: string) => {
     await sleep(UNREAD_HOLD_MS);
