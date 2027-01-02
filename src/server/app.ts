@@ -13,6 +13,7 @@ import { botDefaultsOf, ModelChoices, type BotDefaults } from "./models.ts";
 import { ConversationSearch } from "./search.ts";
 import { ThreadSuggester } from "./suggest.ts";
 import { askTitle } from "./titles.ts";
+import { warmOf } from "./warm.ts";
 import { targetOf } from "./runtimes/target.ts";
 import type { SearchResponse } from "../shared/search.ts";
 import type { SuggestResponse } from "../shared/launcher.ts";
@@ -82,6 +83,16 @@ export class App {
 
   search(query: string, signal: AbortSignal): Promise<SearchResponse> {
     return this.conversationSearch.search(this.conversations.list(), query, signal);
+  }
+
+  warm(): Promise<void> {
+    return warmOf(this.config)
+      .prepare(this.models, () => this.state().limit !== undefined)
+      .catch((error) => console.error(`Claude Code を先に起こせなかった: ${String(error)}`));
+  }
+
+  cool(): void {
+    warmOf(this.config).drop();
   }
 
   suggest(text: string, signal: AbortSignal): Promise<SuggestResponse> {
