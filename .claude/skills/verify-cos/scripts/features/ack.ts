@@ -48,12 +48,14 @@ async function ackFromList(run: Run): Promise<void> {
   const mine = async (id: string) => (await itemsOf(run)).filter((item) => item.conversationId === id).map((item) => item.kind);
 
   for (const [width, height, name, motion] of [[1440, 900, "wide", "ack-blink"], [390, 700, "narrow", "none"]] as const) {
-    browser.viewport(width, height, 2);
-    browser.reducedMotion(motion === "none");
+    browser.viewport(1440, 900);
     await run.openHome();
     const id = await run.startConversation("失敗する仕事を頼む");
     await run.settled();
     await run.newConversation();
+    browser.viewport(width, height, 2);
+    browser.reducedMotion(motion === "none");
+    await sleep(500);
     if (name === "narrow") browser.click('[aria-label="サイドバーの開閉"]');
     await browser.until("印のある行は要確認にある", ROW_STATE(id), (value) => value.group === "attention" && value.mark);
     const path = browser.eval(ROW_STATE(id)).path;
