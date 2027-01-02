@@ -5,10 +5,29 @@ export const NEW_ROW = "new";
 export const ARM_MS = 500;
 const ROWS_BELOW = 5;
 
-export type Judged = { text: string; best?: string; near: string[] };
+export type Judged = { key: string; best?: string; near: string[] };
 export type Row = { id: string; kind: "new" } | { id: string; kind: "thread"; thread: ConversationSummary; best: boolean };
 
 const normalize = (text: string) => text.normalize("NFKC").toLowerCase().replace(/[\s\p{P}]+/gu, "");
+
+// 送り先の判定に響かない違い（末尾の句読点と空白、全角と半角）をそろえる。これが同じ文には、同じ判定を使う。
+export const judgeKey = (text: string) => text.normalize("NFKC").trim().replace(/[\s。、.,!?]+$/u, "");
+
+export const PAUSE_DONE_MS = 300;
+export const PAUSE_UNSURE_MS = 700;
+export const PAUSE_OPEN_MS = 1_500;
+const SENTENCE_MARK = /[。.!?]$/u;
+const OPEN_END = /(について|として|によって|に対して|から|ので|[をにへがはとのもや、,・:(「])$/u;
+// 「て」「した」「ない」は文の途中にも出る。短く待つと呼び出しが増えるので、ここには入れない。
+const DONE_END = /(ください|ほしい|たい|ます|です|ますか|ですか)$/u;
+
+// 打ち終わっていそうな文ほど、短い間で判定を始める。続きがありそうな所では、長く待つ。
+export function pauseFor(text: string): number {
+  const end = text.normalize("NFKC").trim();
+  if (SENTENCE_MARK.test(end)) return PAUSE_DONE_MS;
+  if (OPEN_END.test(end)) return PAUSE_OPEN_MS;
+  return DONE_END.test(end) ? PAUSE_DONE_MS : PAUSE_UNSURE_MS;
+}
 
 // ひらがなだけの2字は、どの文にもあるので数えない。
 function grams(text: string): Set<string> {
@@ -35,7 +54,7 @@ export function titleMatches(input: string, threads: ConversationSummary[]): Con
 export function rowsFor(input: string, threads: ConversationSummary[], judged: Judged | undefined, picked: string | undefined): Row[] {
   const text = input.trim();
   const byId = new Map(threads.map((thread) => [thread.id, thread]));
-  const best = text !== "" && judged?.text === text ? judged.best : undefined;
+  const best = text !== "" && judged?.key === judgeKey(text) ? judged.best : undefined;
   const earlier = text === "" ? [] : [judged?.best, ...(judged?.near ?? [])];
   const below = [...new Set([...earlier, ...titleMatches(text, threads).map((thread) => thread.id)])].filter((id) => id !== undefined && id !== best && byId.has(id)).slice(0, ROWS_BELOW) as string[];
   if (picked !== undefined && picked !== best && byId.has(picked) && !below.includes(picked)) below.push(picked);

@@ -90,11 +90,15 @@ export async function driveLauncher(run: Run): Promise<void> {
   await openLauncher();
   browser.fill(INPUT, "あいまい 水やりを毎日18時 三");
   await judged(garden);
+  const before = calls();
+  browser.fill(INPUT, "あいまい 水やりを毎日18時 三？");
+  await sleep(2000);
+  run.check("末尾の「？」を足しても呼び直さず、先頭の候補は戻らない", calls() === before && panel().rows[0] === garden && panel().target === garden, `${calls()} ${before} ${JSON.stringify(panel())}`);
   browser.screenshot("05-before-send");
   prior = await conversations();
   browser.press("Enter");
   await browser.until("選んだ会話が開く", ROOT, (root) => root?.id === garden && root.loaded === "true");
-  run.same("合う会話を Enter で選ぶと、その会話に届く", (await said(garden)).at(-1), "あいまい 水やりを毎日18時 三");
+  run.same("合う会話を Enter で選ぶと、その会話に届く", (await said(garden)).at(-1), "あいまい 水やりを毎日18時 三？");
   run.same("会話は増えない", await conversations().then((now) => now.length), prior.length);
 
   await openLauncher();

@@ -24,7 +24,7 @@ import {
   type StopScope,
   type ToolDetail,
 } from "../../shared/protocol.ts";
-import { SUGGEST_PATH, WARM_PATH, type SuggestRequest, type SuggestResponse, type WarmRequest } from "../../shared/launcher.ts";
+import { STANDBY_PATH, SUGGEST_PATH, WARM_PATH, type StandbyRequest, type SuggestRequest, type SuggestResponse, type WarmRequest } from "../../shared/launcher.ts";
 import { SEARCH_PATH, type SearchRequest, type SearchResponse } from "../../shared/search.ts";
 import { SETTINGS_PATH, type SettingsChange, type SettingsView } from "../../shared/settings.ts";
 import { dataUrl, uploadOf } from "./attach.ts";
@@ -145,6 +145,7 @@ export const api = {
   search: (query: string, signal: AbortSignal) => postJson<SearchResponse>(SEARCH_PATH, { query } satisfies SearchRequest, signal),
 
   suggest: (text: string, signal: AbortSignal) => postJson<SuggestResponse>(SUGGEST_PATH, { text } satisfies SuggestRequest, signal),
+  standby: (on: boolean) => post(STANDBY_PATH, { on } satisfies StandbyRequest),
 
   warm: (body: WarmRequest) => postJson<object>(WARM_PATH, body),
 

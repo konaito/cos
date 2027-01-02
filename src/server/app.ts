@@ -99,6 +99,11 @@ export class App {
     return this.suggester.suggest(this.conversations.list(), text, signal);
   }
 
+  standby(on: boolean): void {
+    if (on) this.suggester.prepare(this.conversations.list());
+    else this.suggester.release();
+  }
+
   bots(): BotSummary[] {
     const jobs = this.conversations.jobs();
     const policy = currentPolicy(this.config);
