@@ -43,7 +43,7 @@ export function uploadedFile(home: string, stored: string): { path: string; type
 }
 
 const NOTE_HEAD = "[CoS の添付ファイル]";
-const NOTE_GUIDE = "持ち主がこの文に添えた物です。中身は下のパスを Read で読みます。長いときは offset と limit で分けて読みます。bot に使わせるときは、依頼文にこのパスを書きます。";
+const NOTE_GUIDE = "持ち主がこの文に添えた物です。中身は下のパスを Read で読みます。このパスは Bash では指定できません。長いときは offset と limit で分けて読みます。bot に使わせるときは、依頼文にこのパスを書きます。";
 const NOTE_LINE = /^- ("(?:[^"\\]|\\.)*"): .*\/([0-9a-f]{64}\.[a-z]+)$/;
 
 // 中身は本文に埋めず、置いた場所だけを渡す。
@@ -57,8 +57,9 @@ export function fileNote(home: string, files: SentFile[]): string {
 
 // Claude Code の記録にある fileNote を、添えたファイルに戻す。形が違えば、ふつうの文として扱う。
 export function filesOfNote(text: string): SentFile[] | undefined {
-  const [head, guide, ...lines] = text.split("\n");
-  if (head !== NOTE_HEAD || guide !== NOTE_GUIDE || lines.length === 0) return undefined;
+  // 案内の文は後で直すことがあるので、前の記録も読めるように、2行目は比べない。
+  const [head, , ...lines] = text.split("\n");
+  if (head !== NOTE_HEAD || lines.length === 0) return undefined;
   const files: SentFile[] = [];
   for (const line of lines) {
     const [, name, stored] = NOTE_LINE.exec(line) ?? [];

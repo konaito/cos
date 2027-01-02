@@ -64,7 +64,7 @@ export function useAttaching({ mounted, composer, giveBack, showProblem }: ChatS
         : paths.length > 0
           ? [`${named(unsupported)}は添えられないので、パスを入力欄に入れました。${SUPPORTED_FILES}`]
           : [`${named(unsupported)}は添えられません。${SUPPORTED_FILES}。場所を伝えるには、Finder で選んで option+command+C を押してパスをコピーし、ここに貼り付けてください`];
-    showProblem(refused.length > 0 ? refused.join("。") : undefined);
+    if (files.length > 0) showProblem(refused.length > 0 ? refused.join("。") : undefined);
     if (attachable.length === 0) return;
     setPreparing((count) => count + 1);
     // 件数を数え間違えないよう、順に読み込む。
