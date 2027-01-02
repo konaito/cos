@@ -911,7 +911,9 @@ botのcwdは指示の置き場（`~/.cos/space`）です。そのため、worktr
 - setuidのコマンドの起動。`crontab`と`sudo`が当たります。`ps`は動きます。`top`は、指示のファイルの名前も`providers`も無い文でだけ動きます
 - `open`、AppleEventでのアプリの操作、`launchd`への仕事の登録。`launchctl list`は何も返さないので、`launchctl print`を使います
 
-包みの外で先に動いているプログラム（`tmux`、ブラウザ、`docker`など）に頼む書き込みは、止められません。
+包みが及ぶのは、そのBashから起こしたプログラムだけです。
+
+`sandbox-exec`、setuidのコマンド、`launchctl list`の制限は、macOSがsandboxの中のプログラムに掛けるものです。書き込みを止める包みを使うかぎり、閉じる範囲を狭めても戻りません。
 
 Chromeも自分のsandboxを作れないので、`agent-browser`には`--no-sandbox`を渡します。
 
