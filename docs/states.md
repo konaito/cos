@@ -11,7 +11,7 @@
 | 待ち（送ったが、CoSに渡っていない） | 返事中、取り消し | `user_queued`、`user_canceled` |
 | 返事中 | 完了、失敗、利用上限、時間切れ（前の版の記録だけ）、ターン数の上限、中断 | `run_started`、`run_finished` |
 | 失敗（いちばん後の返事がエラー） | 返事中（持ち主が「もう一度試す」を押す） | `run_finished`の`error`と`retry`。始めた返事は`retry`の付いた`notices` |
-| 保留（利用上限か、知らせで始まった返事の失敗の後。次に送るまで始めない） | 返事中 | 直前の`run_finished`の`held` |
+| 保留（利用上限か、知らせで始まった返事かやり直した返事の失敗の後。次に送るまで始めない） | 返事中 | 直前の`run_finished`の`held` |
 | 中断（持ち主が止めた） | 返事中 | `run_finished`の`aborted` |
 | 中断（サーバーが止まった） | 返事中 | `aborted`と`interrupted` |
 
