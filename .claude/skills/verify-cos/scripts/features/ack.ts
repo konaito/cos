@@ -93,6 +93,33 @@ async function ackFromList(run: Run): Promise<void> {
   browser.viewport(1440, 900);
 }
 
+const unreadElsewhere = async (run: Run) => {
+  const id = await run.startConversation("ゆっくり書いて");
+  await run.newConversation();
+  await finishedElsewhere(run, id);
+  await run.browser.until("未読の会話は要確認にある", ROW_STATE(id), (value) => value.group === "attention" && value.mark);
+  return id;
+};
+
+// 未読は、会話を開いて読んでも、行の印を押しても、読み込み直さずに日付の見出しへ移る。
+async function leaveList(run: Run): Promise<void> {
+  const { browser } = run;
+  await run.openHome();
+  const opened = await unreadElsewhere(run);
+  const pressed = await unreadElsewhere(run);
+  browser.screenshot("05-unread");
+
+  browser.click(`${ROW(pressed)} [data-part="thread-ack"]`);
+  await browser.until("未読の印を押すと日付の側へ移る", ROW_STATE(pressed), (value) => value.group === "today");
+  run.same("未読の印を押すと、読まずに対応済みになる", (await itemsOf(run)).filter((item) => item.conversationId === pressed), []);
+
+  browser.eval("(window.__kept = true)");
+  browser.click(`[data-conversation-link="${opened}"]`);
+  const read = await browser.until("開いて読むと日付の側へ移る", ROW_STATE(opened), (value) => value.group === "today" && value.state === null);
+  run.check("未読の会話を開いて末尾を見ると、読み込み直さずに日付の側へ移る", read.path === `/c/${opened}` && browser.eval<boolean>("window.__kept === true"), JSON.stringify(read));
+  browser.screenshot("05-read-moved");
+}
+
 // 見出しの「対応済みにする」。開いている会話の、未読でない対応待ちだけをまとめて消す。
 export async function driveAck(run: Run): Promise<void> {
   const { browser } = run;
@@ -154,6 +181,7 @@ export async function driveAck(run: Run): Promise<void> {
   await browser.until<boolean>("もう一度押すと消える", SHOWN, (value) => !value);
   run.check("もう一度押すと消える", (await itemsOf(run)).every((item) => item.key !== `failed:${other}`));
   await ackFromList(run);
+  await leaveList(run);
   run.noErrors();
   run.offline();
 }
