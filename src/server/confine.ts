@@ -1,6 +1,6 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { approvalsDir } from "./approvals.ts";
 import { looseCommands, programOf } from "./commands.ts";
 import { guardDir } from "./execguard/install.ts";
@@ -20,11 +20,12 @@ if [ "$1" = ${CHECK} ]; then
   exit
 fi
 shell=\${CLAUDE_CODE_SHELL:-/bin/zsh}
+profile=$COS_CONFINE_PROFILE
 printf '%s' "\${1//\\/.claude\\/shell-snapshots\\//}" | /usr/bin/grep -qiE "$COS_CONFINE_NAMES"
-[ $? -eq 1 ] && exec "$shell" -c "$1"
+[ $? -eq 1 ] && profile=$COS_CONFINE_WRITES
 # Chrome は、包みの中では自分の sandbox を作れずに落ちる。
 export AGENT_BROWSER_ARGS="\${AGENT_BROWSER_ARGS:+$AGENT_BROWSER_ARGS,}--no-sandbox,--mute-audio"
-exec ${SANDBOX} -p "$COS_CONFINE_PROFILE" "$shell" -c "$1"
+exec ${SANDBOX} -p "$profile" "$shell" -c "$1"
 `;
 
 // 実行権のあるファイルをリポジトリに置くと、自動の更新が止まるので、置き場に書き出す。
@@ -59,35 +60,73 @@ function ancestors(path: string): string[] {
   return parent === path ? [] : [path, ...ancestors(parent)];
 }
 
-export function confineProfile({ agentsRoot, home, space, settingsFile }: Places): string {
+// 置き場所がリンクでも、リンクの側と実体の側の両方を閉じる。
+const both = (path: string) => [join(realOrSelf(dirname(resolve(path))), basename(path)), realOrSelf(resolve(path))];
+
+const except = (whole: string, ...open: string[]) => `(require-all ${whole} ${open.map((part) => `(require-not ${part})`).join(" ")})`;
+
+// 包みの外でプログラムを起動させる道。
+const OUTSIDE_LAUNCH = "(deny job-creation lsopen appleevent-send)";
+
+// ps と top は setuid なので、包みの中では起動できない。
+const unwrapped = (...programs: string[]) => programs.map((program) => `(allow process-exec (with no-sandbox) (literal ${quoted(program)}))`);
+
+const unlinkDenied = (dirs: string[]) => `(deny file-write-unlink ${[...new Set(dirs.flatMap(ancestors))].map((path) => `(literal ${quoted(path)})`).join(" ")})`;
+
+function serverOwned({ agentsRoot, home, space, settingsFile }: Places) {
   const real = (path: string) => realOrSelf(resolve(path));
-  const [root, base, work, records] = [agentsRoot, home, space, projectsDir()].map(real) as [string, string, string, string];
-  const closed = [
-    real(settingsFile), real(settingsBackupDir(home)), real(modelChoiceFile(home)), real(providersDir(home)), join(base, "confine.sh"), join(base, "conversations"), real(runningDir(home)), real(approvalsDir(home)), real(updateDir(home)), join(base, ".claude"),
+  const [root, base, work] = [agentsRoot, home, space].map(real) as [string, string, string];
+  const places = [
+    ...[settingsFile, settingsBackupDir(home), modelChoiceFile(home), providersDir(home), runningDir(home), approvalsDir(home), updateDir(home)].flatMap(both),
+    ...["confine.sh", "conversations", ".claude"].map((name) => join(base, name)),
     ...[base, work].flatMap((dir) => INSTRUCTION_FILES.flatMap((name) => [join(dir, name), real(join(dir, name))])),
     ...[base, work].map((dir) => join(dir, ".git")),
-  ].map((path) => under(path));
-  const except = (whole: string, ...open: string[]) => `(require-all ${whole} ${open.map((part) => `(require-not ${part})`).join(" ")})`;
+  ];
   const instructions = join(work, ".claude");
   const git = join(root, ".git");
-  const kept = [...new Set([root, base, work, instructions, records].flatMap(ancestors))];
+  return {
+    closed: [
+      ...[...new Set(places)].map((path) => under(path)),
+      `(regex #"^${pattern(settingsDraftPrefix(settingsFile))}")`,
+      except(under(instructions), ...MEMORIES.map((name) => under(join(instructions, name)))),
+      // worktree の git は本体の .git に書く。検証の証拠は本体の artifacts に置く。
+      except(under(root), under(git), under(join(root, "artifacts")), under(join(root, "node_modules"))),
+    ],
+    readOnly: [
+      `(regex #"^${pattern(git)}/([iI][nN][dD][eE][xX]|[hH][eE][aA][dD]|[hH][oO][oO][kK][sS])([.]lock)?(/|$)")`,
+      under(real(guardDir(home))),
+      ...linkTargets(join(work, ".claude", "skills")).map((path) => under(path)),
+    ],
+    kept: [root, base, work, instructions, ...places.map((path) => dirname(path))],
+  };
+}
+
+export function confineProfile(places: Places): string {
+  const { closed, readOnly, kept } = serverOwned(places);
+  const records = realOrSelf(resolve(projectsDir()));
   return [
     "(version 1)",
     "(allow default)",
-    // ps は setuid なので、包みの中では起動できない。
-    `(allow process-exec (with no-sandbox) (literal "/bin/ps"))`,
-    // 包みの外でプログラムを起動させる道。
-    "(deny job-creation lsopen appleevent-send)",
-    `(deny file-read-data file-write* file-link file-clone ${[
-      ...new Set(closed),
-      `(regex #"^${pattern(settingsDraftPrefix(settingsFile))}")`,
-      except(under(instructions), ...MEMORIES.map((name) => under(join(instructions, name)))),
-      except(under(records), `(regex #"^${pattern(records)}/[^/]+/[^/]+/tool-results(/|$)")`),
-      // worktree の git は本体の .git に書く。検証の証拠は本体の artifacts に置く。
-      except(under(root), under(git), under(join(root, "artifacts")), under(join(root, "node_modules"))),
-    ].join(" ")})`,
-    `(deny file-write* ${[`(regex #"^${pattern(git)}/([iI][nN][dD][eE][xX]|[hH][eE][aA][dD]|[hH][oO][oO][kK][sS])([.]lock)?(/|$)")`, under(real(guardDir(home))), ...linkTargets(join(work, ".claude", "skills")).map((path) => under(path))].join(" ")})`,
-    `(deny file-write-unlink ${kept.map((path) => `(literal ${quoted(path)})`).join(" ")})`,
+    ...unwrapped("/bin/ps"),
+    OUTSIDE_LAUNCH,
+    `(deny file-read-data file-write* file-link file-clone ${[...closed, except(under(records), `(regex #"^${pattern(records)}/[^/]+/[^/]+/tool-results(/|$)")`)].join(" ")})`,
+    `(deny file-write* ${readOnly.join(" ")})`,
+    unlinkDenied([...kept, records]),
+  ].join("\n");
+}
+
+// 名前を含まない文は、ふだんの読み方を変えず、サーバーが持つ物への書き込みと署名の鍵だけを閉じる。
+export function writeProfile(places: Places): string {
+  const { closed, readOnly, kept } = serverOwned(places);
+  return [
+    "(version 1)",
+    "(allow default)",
+    ...unwrapped("/bin/ps", "/usr/bin/top"),
+    OUTSIDE_LAUNCH,
+    `(deny file-write* file-link file-clone ${closed.join(" ")})`,
+    `(deny file-read-data file-link file-clone ${both(approvalsDir(places.home)).map((path) => under(path)).join(" ")})`,
+    `(deny file-write* ${readOnly.join(" ")})`,
+    unlinkDenied(kept),
   ].join("\n");
 }
 
@@ -115,7 +154,7 @@ export function keyProfile({ home }: Places): string {
 }
 
 // Bash を sandbox-exec に通す。始まりの hook が包みを通ったと分かるまでは、効いていると扱わない。
-function wrapping(places: Places, shell: string, names: string, profile: (places: Places) => string): Wrapping | undefined {
+function wrapping(places: Places, shell: string, names: string, profiles: (places: Places) => Record<string, string>): Wrapping | undefined {
   if (process.platform !== "darwin" || !existsSync(SANDBOX) || !existsSync(confineScript(places.home))) return undefined;
   const mark = join(tmpdir(), `cos-confine-${crypto.randomUUID()}`);
   let seen = false;
@@ -125,7 +164,7 @@ function wrapping(places: Places, shell: string, names: string, profile: (places
       CLAUDE_CODE_SHELL: /\/(zsh|bash)$/.test(shell) ? shell : "/bin/zsh",
       COS_CONFINE_MARK: mark,
       COS_CONFINE_NAMES: names,
-      COS_CONFINE_PROFILE: profile(places),
+      ...profiles(places),
     },
     active: () => {
       if (!seen && existsSync(mark)) {
@@ -138,10 +177,10 @@ function wrapping(places: Places, shell: string, names: string, profile: (places
 }
 
 export function confinement(places: Places, shell = process.env.SHELL ?? ""): Confinement | undefined {
-  const wrap = wrapping(places, shell, NAMES, confineProfile);
+  const wrap = wrapping(places, shell, NAMES, (at) => ({ COS_CONFINE_PROFILE: confineProfile(at), COS_CONFINE_WRITES: writeProfile(at) }));
   return wrap && { env: wrap.env, covers: (command) => wrap.active() && confinable(command) };
 }
 
 export function keyConfinement(places: Places, shell = process.env.SHELL ?? "") {
-  return wrapping(places, shell, "^", keyProfile);
+  return wrapping(places, shell, "^", (at) => ({ COS_CONFINE_PROFILE: keyProfile(at) }));
 }

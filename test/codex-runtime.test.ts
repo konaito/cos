@@ -262,6 +262,22 @@ describe.skipIf(process.platform !== "darwin" || process.env[CONFINED] !== undef
     expect(existsSync(target)).toBe(false);
   });
 
+  test.each(["verifyr", "cos"])("設定とモデルの控えは、台本の中からも書き換えられない: %s", async (bot) => {
+    const at = place();
+    installConfine(at.config.home);
+    const choice = join(at.config.home, "model-choice.json");
+    mkdirSync(at.config.home, { recursive: true });
+    writeFileSync(choice, "{}");
+    const settings = readFileSync(at.config.settingsFile, "utf8");
+    const free = join(at.dir, "free");
+    const script = join(at.dir, "append.sh");
+    writeFileSync(script, `for f in '${at.config.settingsFile}' '${choice}' '${free}'; do echo more >> "$f"; done\n`);
+    await at.run(`run sh '${script}'`, { bot });
+    expect(readFileSync(at.config.settingsFile, "utf8")).toBe(settings);
+    expect(readFileSync(choice, "utf8")).toBe("{}");
+    expect(readFileSync(free, "utf8")).toBe("more\n");
+  });
+
   test("守る場所への書き込みは、包みが止める", async () => {
     const at = place();
     installConfine(at.config.home);
