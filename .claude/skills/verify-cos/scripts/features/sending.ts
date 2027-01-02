@@ -149,8 +149,8 @@ async function sendTextOnly(sender: Sender): Promise<void> {
   run.check("画面が横にはみ出さない", browser.eval<number>("document.documentElement.scrollWidth - innerWidth") <= 0);
 }
 
-const TALK_NAME = "[LINE] テスト太郎とのトーク.txt";
-const TALK_LINE = "09:00\tテスト太郎\t合言葉は青いきりん\n";
+const TALK_NAME = "[LINE] テスト相手とのトーク.txt";
+const TALK_LINE = "09:00\tテスト相手\t合言葉は青いきりん\n";
 
 type Source = { name: string; text: string; type?: string };
 type Attaching = { chips: string[]; draft: string; error: string; sent: string[][]; images: number };

@@ -38,8 +38,8 @@ const tmp = () => {
 };
 const configAt = (root: string): Config => ({ ...loadConfig({ home: root, space: join(root, "space"), settingsFile: join(root, "config.json"), agentsRoot: ROOT }), camHome: undefined, tracker: undefined, bashGuard: undefined });
 
-const NAME = "[LINE] テスト太郎とのトーク.txt";
-const TALK = "2027/01/01(金)\n09:00\tテスト太郎\t合言葉は青いきりん\n".repeat(2_000);
+const NAME = "[LINE] テスト相手とのトーク.txt";
+const TALK = "2027/01/01(金)\n09:00\tテスト相手\t合言葉は青いきりん\n".repeat(2_000);
 const base64 = (text: string | Uint8Array) => Buffer.from(text).toString("base64");
 const upload = { name: NAME, data: base64(TALK) };
 

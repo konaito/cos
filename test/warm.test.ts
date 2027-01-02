@@ -206,7 +206,7 @@ describe("ランチャーの準備の口", () => {
     await until(() => warmOf(config).ready);
     const warm = pids[before]!;
     const { id } = (await (await post("/api/conversations", {})).json()) as { id: string };
-    const file = { name: "[LINE] テスト太郎とのトーク.txt", data: Buffer.from("合言葉は青いきりん").toString("base64") };
+    const file = { name: "[LINE] テスト相手とのトーク.txt", data: Buffer.from("合言葉は青いきりん").toString("base64") };
     await post(`/api/conversations/${id}/messages/files`, { text: "添付を読んで", files: [file] });
     await app.conversations.settled(id);
     const events = app.conversations.log(id).read();
