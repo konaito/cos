@@ -1,14 +1,15 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import type { query, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { Options, query, SDKMessage, startup } from "@anthropic-ai/claude-agent-sdk";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { App } from "../src/server/app.ts";
 import { loadConfig, type Config } from "../src/server/config.ts";
+import { floorOf } from "../src/server/floor.ts";
 import { createFetch } from "../src/server/http.ts";
 import type { Candidate, Digest } from "../src/server/search.ts";
 import { threadsFor, ThreadSuggester, verdictFrom } from "../src/server/suggest.ts";
-import { SUGGEST_PATH, THREAD_LIMIT } from "../src/shared/launcher.ts";
+import { STANDBY_PATH, SUGGEST_PATH, THREAD_LIMIT } from "../src/shared/launcher.ts";
 import type { ConversationSummary } from "../src/shared/protocol.ts";
 import { ROOT } from "./support.ts";
 
@@ -130,5 +131,131 @@ describe("送り先の候補", () => {
     expect((await post({})).status).toBe(400);
     expect(await (await post({ text: "水やりの続き" })).json()).toEqual({ status: "ok", near: [] });
     expect(app.conversations.list()).toEqual([]);
+  });
+});
+
+type Warm = { options: Options; prompts: string[]; closed: boolean };
+function warming(warms: Warm[], ready: Promise<void> = Promise.resolve(), messages: object[] = [init, done("1\nNEAR -")]) {
+  return (async ({ options }: { options: Options }) => {
+    const warm: Warm = { options, prompts: [], closed: false };
+    warms.push(warm);
+    await ready;
+    return {
+      query: (prompt: string) => {
+        warm.prompts.push(prompt);
+        return (async function* () {
+          yield* messages as SDKMessage[];
+        })();
+      },
+      close: () => {
+        warm.closed = true;
+      },
+    };
+  }) as unknown as typeof startup;
+}
+const settled = () => Bun.sleep(20);
+const text = "水やりの時間を朝に変えて";
+
+describe("判定の claude を先に起こす", () => {
+  test("起こすのは1本だけで、次の判定はそれに文を書き、起こし直さない", async () => {
+    const warms: Warm[] = [];
+    const cold: Seen[] = [];
+    const suggester = new ThreadSuggester(config("warm"), digest, { start: warming(warms), ask: answering([init, done("NONE\nNEAR -")], cold) });
+    suggester.prepare(LIST);
+    suggester.prepare(LIST);
+    await settled();
+    expect(warms).toHaveLength(1);
+    expect(warms[0]!.prompts).toEqual([]);
+    expect(warms[0]!.options).toMatchObject({ model: "sonnet", tools: [], persistSession: false, maxTurns: 1 });
+    expect(await suggester.suggest(LIST, text)).toEqual({ status: "ok", best: "garden", near: [] });
+    expect(warms[0]!.prompts).toHaveLength(1);
+    expect(warms[0]!.prompts[0]).toContain(`<input>${text}</input>`);
+    expect(cold).toHaveLength(0);
+    await suggester.suggest(LIST, text);
+    expect(cold).toHaveLength(1);
+  });
+
+  test("使わずに閉じる合図と寿命で、閉じる", async () => {
+    const warms: Warm[] = [];
+    const suggester = new ThreadSuggester(config("release"), digest, { start: warming(warms), lifeMs: 60 });
+    suggester.prepare(LIST);
+    await settled();
+    suggester.release();
+    await settled();
+    expect(warms[0]).toMatchObject({ closed: true, prompts: [] });
+    expect(warms[0]!.options.abortController!.signal.aborted).toBe(true);
+    suggester.prepare(LIST);
+    await Bun.sleep(150);
+    expect(warms[1]).toMatchObject({ closed: true, prompts: [] });
+  });
+
+  test("起こし終わる前に中断した判定は、起こした分を使わずに残す", async () => {
+    const warms: Warm[] = [];
+    const gate = Promise.withResolvers<void>();
+    const suggester = new ThreadSuggester(config("wait"), digest, { start: warming(warms, gate.promise) });
+    suggester.prepare(LIST);
+    const abort = new AbortController();
+    const first = suggester.suggest(LIST, text, abort.signal);
+    await settled();
+    abort.abort();
+    expect(await first).toEqual({ status: "unavailable" });
+    gate.resolve();
+    expect(await suggester.suggest(LIST, text)).toEqual({ status: "ok", best: "garden", near: [] });
+    expect(warms).toHaveLength(1);
+    expect(warms[0]!.prompts).toHaveLength(1);
+  });
+
+  test("起こせなかったときは、ふつうに呼ぶ", async () => {
+    const cold: Seen[] = [];
+    const failing = (async () => {
+      throw new Error("起こせない");
+    }) as unknown as typeof startup;
+    const suggester = new ThreadSuggester(config("failed"), digest, { start: failing, ask: answering([init, done("1\nNEAR -")], cold) });
+    suggester.prepare(LIST);
+    expect(await suggester.suggest(LIST, text)).toEqual({ status: "ok", best: "garden", near: [] });
+    expect(cold).toHaveLength(1);
+  });
+
+  test("待っている間に終わった claude は使わない", async () => {
+    const warms: Warm[] = [];
+    const cold: Seen[] = [];
+    const suggester = new ThreadSuggester(config("died"), digest, { start: warming(warms), ask: answering([init, done("1\nNEAR -")], cold) });
+    suggester.prepare(LIST);
+    await settled();
+    const child = warms[0]!.options.spawnClaudeCodeProcess!({ command: "true", args: [], env: {}, signal: new AbortController().signal });
+    await new Promise((resolve) => child.once("exit", resolve));
+    await settled();
+    expect(warms[0]!.closed).toBe(true);
+    await suggester.suggest(LIST, text);
+    expect(cold).toHaveLength(1);
+    expect(warms[0]!.prompts).toEqual([]);
+  });
+
+  test("利用上限、利用上限の後、止めている間、会話が無いときは起こさない", async () => {
+    const warms: Warm[] = [];
+    const limited = new ThreadSuggester(config("limit-reply"), digest, { start: warming(warms), limit: () => ({ resetsAt: Date.now() / 1000 + 60, message: "上限" }) });
+    limited.prepare(LIST);
+    const held = config("gate");
+    floorOf(held).gate.holding = true;
+    new ThreadSuggester(held, digest, { start: warming(warms) }).prepare(LIST);
+    new ThreadSuggester(config("empty-list"), digest, { start: warming(warms) }).prepare([]);
+    const spent = new ThreadSuggester(config("spent"), digest, { start: warming(warms), ask: answering([init, { type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: Math.round(Date.now() / 1000) + 600 } }, done("1")]) });
+    expect(await spent.suggest(LIST, text)).toEqual({ status: "unavailable" });
+    spent.prepare(LIST);
+    await settled();
+    expect(warms).toHaveLength(0);
+  });
+
+  test("合図の口は、文を受け取らずに起こして閉じる", async () => {
+    const settings = config("route");
+    const app = new App(settings);
+    const calls: boolean[] = [];
+    app.standby = (on) => void calls.push(on);
+    const answer = createFetch(app, join(root, "route", "web"));
+    const post = (body: unknown) => answer(new Request(`http://127.0.0.1:4517${STANDBY_PATH}`, { method: "POST", headers: { "content-type": "application/json", host: "127.0.0.1:4517", origin: "http://127.0.0.1:4517" }, body: JSON.stringify(body) }));
+    expect((await post({ on: true })).status).toBe(200);
+    expect((await post({ on: false })).status).toBe(200);
+    expect((await post({})).status).toBe(400);
+    expect(calls).toEqual([true, false]);
   });
 });
