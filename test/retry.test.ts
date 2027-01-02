@@ -10,8 +10,9 @@ import { ConversationManager } from "../src/server/conversations.ts";
 import { RETRY_TEXT } from "../src/server/crewtext.ts";
 import { EventLogs } from "../src/server/events.ts";
 import { createFetch } from "../src/server/http.ts";
-import type { Letter } from "../src/server/mail.ts";
-import { letter } from "../src/server/mail.ts";
+import { keptOf } from "../src/server/kept.ts";
+import { letter, type Letter } from "../src/server/mail.ts";
+import { NOTICE_HEAD } from "../src/server/notice.ts";
 import { retryableOf } from "../src/server/retry.ts";
 import { retryPath, TERMINAL, type LogEvent, type PersistedBody } from "../src/shared/protocol.ts";
 import { retryTargetOf } from "../src/web/model/queries.ts";
@@ -140,10 +141,29 @@ describe("やり直し", () => {
     expect(asked[2]!.letters.map(({ text }) => text)).toEqual(["次"]);
   });
 
+  test("知らせで始まった返事のやり直しを止めても、bot の知らせは次の返事に残る", async () => {
+    const { manager, asked } = world(configAt(), ["hang", "done"]);
+    const { id } = manager.create();
+    const report = `${NOTICE_HEAD}bot が終わった`;
+    append(manager, id, { kind: "notices", jobIds: ["j"] }, { ...error, carried: [{ text: report }] });
+    await manager.open(id);
+    await manager.retry(id, targetOf(manager, id)!.seq);
+    manager.stop(id, "reply");
+    await manager.settled(id);
+    manager.send(id, "次", "m1");
+    await manager.settled(id);
+    expect(asked[1]!.letters.map(({ text }) => text)).toEqual([report, "次"]);
+  });
+
+  test("控えを作り直すための覚えにも、やり直しの権限が残る", async () => {
+    const { manager, id } = await failed(["read"]);
+    expect(keptOf(manager.log(id).read()).runs.at(-1)?.retry).toEqual({ byOwner: true, read: true });
+  });
+
   const append = (manager: ConversationManager, id: string, ...bodies: PersistedBody[]) => {
     for (const body of bodies) manager.log(id).append(body);
   };
-  const error: PersistedBody = { kind: "run_finished", status: "error", detail: "x", durationMs: 0 };
+  const error = { kind: "run_finished", status: "error", detail: "x", durationMs: 0 } as const;
   const started: PersistedBody = { kind: "run_started", profile: "p", sessionId: "s-1", agents: [] };
 
   test.each<[string, PersistedBody]>([

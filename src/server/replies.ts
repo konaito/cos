@@ -336,8 +336,9 @@ export class Replies {
     const { status, detail, limit, turns, usage, unread, sessionId, provider } = result;
     const { ledger } = this.journal;
     const opening = letters.at(-1);
-    // 読まれなかった文は、次の返事で渡し直す。持ち主が止めた返事の、始まりの文とやり直した文だけは渡し直さない。
-    this.#carried = unread.filter((left) => status !== "aborted" || (cause === "user" ? left !== opening : !retried?.resent.has(left.id)));
+    // 読まれなかった文は、次の返事で渡し直す。持ち主が止めた返事の、始まりの文と、やり直した依頼と知らせは渡し直さない。bot の知らせは残す。
+    const dropped = (left: Letter) => (cause === "user" ? left === opening : retried !== undefined && retried.resent.has(left.id) && (left.text === RETRY_TEXT || !left.text.startsWith(NOTICE_HEAD)));
+    this.#carried = unread.filter((left) => status !== "aborted" || !dropped(left));
     if (this.#carried.some((left) => owned.has(left.id))) this.#noticesWanted = true;
     this.#opening = [];
     // 失敗をくり返さないよう、知らせで始まった返事が失敗したら、持ち主が次に送るまで始めない。
