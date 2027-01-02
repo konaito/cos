@@ -18,10 +18,10 @@ function focusSoon(selector: string, frames = FOCUS_FRAMES): void {
   });
 }
 
-// 狭い窓でサイドバーを閉じている間は一覧が無い。開くと検索は空に戻るので、会話の並びがそのまま見える並びになる。
-function listedIds(conversations: ConversationSummary[] | undefined): string[] {
+// 狭い窓でサイドバーを閉じている間は一覧が無い。開くと検索は空に戻るので、order がそのまま見える並びになる。
+function listedIds(order: string[] | undefined): string[] {
   const list = document.querySelector('[data-slot="aui_thread-list-root"]');
-  if (!list) return conversations?.map((conversation) => conversation.id) ?? [];
+  if (!list) return order ?? [];
   return [...list.querySelectorAll<HTMLElement>('[data-slot="aui_thread-list-item"]')].map((item) => item.dataset.conversationLink!);
 }
 
@@ -29,7 +29,7 @@ function closeAttentionPanel(): void {
   document.querySelector<HTMLElement>('[data-part="attention-panel"] [data-slot="sheet-close"]')?.click();
 }
 
-export function Shortcuts({ conversationId, conversations }: { conversationId: string | undefined; conversations: ConversationSummary[] | undefined }) {
+export function Shortcuts({ conversationId, conversations, order }: { conversationId: string | undefined; conversations: ConversationSummary[] | undefined; order: string[] | undefined }) {
   const { isMobile, openMobile, setOpen, setOpenMobile, toggleSidebar } = useSidebar();
   const recent = useRef<Recent>(NO_RECENT);
 
@@ -64,7 +64,7 @@ export function Shortcuts({ conversationId, conversations }: { conversationId: s
         document.querySelector<HTMLElement>('[data-testid="attention-ack-here"]')?.click();
         return;
       case "open-nth": {
-        const id = listedIds(conversations)[shortcut.index];
+        const id = listedIds(order)[shortcut.index];
         if (id === undefined) return;
         closeAttentionPanel();
         navigate(paths.conversation(id));

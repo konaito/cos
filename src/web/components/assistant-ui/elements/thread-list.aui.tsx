@@ -13,6 +13,7 @@ import type { AttentionKind } from "../../../../shared/attention.ts";
 import { SEARCH_QUERY_LIMIT } from "../../../../shared/search.ts";
 import { withReason } from "../../../../shared/reason.ts";
 import { useAiSearch } from "../../../model/useAiSearch.ts";
+import { groupThreads } from "../../../lib/threadGroups.ts";
 import { Fragment, useMemo, useState, type ComponentPropsWithoutRef, type FC } from "react";
 
 export type ThreadListEntry = {
@@ -25,28 +26,6 @@ export type ThreadListEntry = {
   runningBots: number;
   problem?: string | undefined;
   attention?: { kind: AttentionKind; label: string } | undefined;
-};
-
-const startOfLocalDay = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
-
-const dateGroupLabel = (date: Date, startOfToday: number, startOfYesterday: number): string => {
-  if (date.getTime() >= startOfToday) return "今日";
-  if (date.getTime() >= startOfYesterday) return "昨日";
-  return "それ以前";
-};
-
-const groupByDay = (threads: readonly ThreadListEntry[]): { label: string; threads: ThreadListEntry[] }[] => {
-  const now = new Date();
-  const startOfToday = startOfLocalDay(now);
-  const startOfYesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).getTime();
-  const groups: { label: string; threads: ThreadListEntry[] }[] = [];
-  for (const thread of threads) {
-    const label = dateGroupLabel(thread.updatedAt, startOfToday, startOfYesterday);
-    const last = groups.at(-1);
-    if (last?.label === label) last.threads.push(thread);
-    else groups.push({ label, threads: [thread] });
-  }
-  return groups;
 };
 
 export const ThreadListNew: FC<ComponentPropsWithoutRef<typeof Button>> = ({ className, ...props }) => {
@@ -139,7 +118,7 @@ export const ThreadList: FC<{
   const ai = useAiSearch(search.trim());
   const titles = useMemo(() => new Map((threads ?? []).map((thread) => [thread.id, thread.title])), [threads]);
   const groups = useMemo(
-    () => groupByDay((threads ?? []).filter((thread) => thread.title.toLowerCase().includes(query))),
+    () => groupThreads((threads ?? []).filter((thread) => thread.title.toLowerCase().includes(query))),
     [threads, query],
   );
 
@@ -158,8 +137,8 @@ export const ThreadList: FC<{
         </p>
       )}
       {groups.map((group) => (
-        <Fragment key={group.label}>
-          <div data-slot="aui_thread-list-group-label" className="text-muted-foreground px-2.5 pt-3 pb-1 text-xs font-medium">
+        <Fragment key={group.key}>
+          <div data-slot="aui_thread-list-group-label" data-thread-group={group.key} className="text-muted-foreground px-2.5 pt-3 pb-1 text-xs font-medium">
             {group.label}
           </div>
           {group.threads.map((thread) => (

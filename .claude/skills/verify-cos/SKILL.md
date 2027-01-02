@@ -117,7 +117,7 @@ caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|co
 | 会話が届くのを待つ表示 | `[data-part="waiting"][data-filled]`。`data-filled="true"`は、前の中身を出したまま続きを待っている |
 | 道具の全文の読み込み | `[data-tool-id][data-tool-detail]`（`ready`、`loading`、`failed`）。失敗すると`[data-testid="retry-tool-detail"]`が出る |
 | 利用上限 | `[data-testid="limit-banner"][data-resets-at][data-expired][data-source]` |
-| 会話の一覧 | `[data-conversation-link]`。対応待ちの印は`[data-attention-mark]` |
+| 会話の一覧 | `[data-conversation-link]`。対応待ちの印は`[data-attention-mark]`、見出しは`[data-thread-group]`（`attention`は要確認、`today`、`yesterday`、`earlier`） |
 | 対応待ち | `[data-testid="attention-button"][data-count][data-top][data-running-bots][data-unsure]`、種類ごとの数は`[data-attention-count]` |
 | 対応待ちの一覧 | `[data-part="attention-panel"]`、`[data-attention-item][data-attention-kind][data-check]`、`[data-testid="attention-ack"]` |
 | 開いている会話を対応済みにする（見出し） | `[data-testid="attention-ack-here"][data-count]`、失敗は`[data-part="attention-ack-here-error"]` |
