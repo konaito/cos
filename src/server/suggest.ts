@@ -70,8 +70,9 @@ export class ThreadSuggester {
   }
 
   prepare(conversations: ConversationSummary[]): void {
-    if (this.#held((this.options.now ?? Date.now)())) this.#standby.release();
-    else if (conversations.length > 0) this.#standby.prepare();
+    const held = () => this.#held((this.options.now ?? Date.now)());
+    if (held()) this.#standby.release();
+    else if (conversations.length > 0) this.#standby.prepare(held);
   }
 
   release(): void {

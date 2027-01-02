@@ -246,6 +246,16 @@ describe("判定の claude を先に起こす", () => {
     expect(warms).toHaveLength(0);
   });
 
+  test("アカウントを選んでいる間に後回しになったら、起こさない", async () => {
+    const warms: Warm[] = [];
+    const settings = config("gate-during");
+    const suggester = new ThreadSuggester(settings, digest, { start: warming(warms) });
+    suggester.prepare(LIST);
+    floorOf(settings).gate.holding = true;
+    await settled();
+    expect(warms).toHaveLength(0);
+  });
+
   test("合図の口は、文を受け取らずに起こして閉じる", async () => {
     const settings = config("route");
     const app = new App(settings);

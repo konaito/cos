@@ -73,7 +73,7 @@ export class Standby {
     private readonly options: StandbyOptions = {},
   ) {}
 
-  prepare(): void {
+  prepare(blocked: () => boolean = () => false): void {
     if (this.#held) return;
     const abort = new AbortController();
     const timer = setTimeout(() => this.release(), this.options.lifeMs ?? STANDBY_LIFE_MS);
@@ -82,16 +82,17 @@ export class Standby {
     const drop = () => {
       if (this.#held === held) this.release();
     };
-    held.warm = this.#start(abort, drop);
+    held.warm = this.#start(abort, drop, blocked);
     void held.warm.then((warm) => {
       if (!warm) drop();
     });
   }
 
-  async #start(abort: AbortController, onExit: () => void): Promise<WarmQuery | undefined> {
+  async #start(abort: AbortController, onExit: () => void, blocked: () => boolean): Promise<WarmQuery | undefined> {
     try {
       const profile = await unlessAborted(chooseProfile(this.config, floorOf(this.config).load), abort.signal);
-      if (!profile.ok) return undefined;
+      // アカウントを選んでいる間に、止める状態になることがある。
+      if (!profile.ok || blocked()) return undefined;
       abort.signal.throwIfAborted();
       return await (this.options.start ?? startup)({ options: optionsFor(this.config, this.shape, profile.launcher, abort, onExit) });
     } catch (error) {
