@@ -228,4 +228,27 @@ describe("打っている間の判定", () => {
     flow.update("水やりの時間を変えて、あと", false);
     expect(standby).toEqual([true, true]);
   });
+
+  test("末尾の記号を入れて4字の問いは判定し、記号だけが違う打ち足しでは呼び直さない", async () => {
+    for (const short of ["直った？", "どうだ？", "続きは？"]) {
+      flow.update("", false);
+      flow.update(short, false);
+      wait();
+      await asked.at(-1)!.answer(found);
+      expect(asked.at(-1)!.text).toBe(short);
+      for (const same of [`${short}？`, short.replace("？", "。")]) {
+        flow.update(same, false);
+        expect(top(same)).toBe("garden");
+      }
+      wait();
+    }
+    expect(asked.map((one) => one.text)).toEqual(["直った？", "どうだ？", "続きは？"]);
+  });
+
+  test("打った文が3字までなら、呼ばず、起こす合図も送らない", () => {
+    flow.update("直った", false);
+    wait();
+    expect(asked).toHaveLength(0);
+    expect(standby).toEqual([]);
+  });
 });

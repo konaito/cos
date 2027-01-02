@@ -11,6 +11,7 @@ import type { Candidate, Digest } from "../src/server/search.ts";
 import { threadsFor, ThreadSuggester, verdictFrom } from "../src/server/suggest.ts";
 import { STANDBY_PATH, SUGGEST_PATH, THREAD_LIMIT } from "../src/shared/launcher.ts";
 import type { ConversationSummary } from "../src/shared/protocol.ts";
+import { SuggestFlow } from "../src/web/launcher/useSuggest.ts";
 import { ROOT } from "./support.ts";
 
 const root = mkdtempSync(join(tmpdir(), "cos-suggest-"));
@@ -267,5 +268,84 @@ describe("判定の claude を先に起こす", () => {
     expect((await post({ on: false })).status).toBe(200);
     expect((await post({})).status).toBe(400);
     expect(calls).toEqual([true, false]);
+  });
+});
+
+const until = async (ready: () => boolean) => {
+  while (!ready()) await Bun.sleep(5);
+};
+
+// 画面の打ち方と、サーバーの待たせた1本をつなぐ。
+function typing(name: string) {
+  const warms: Warm[] = [];
+  const cold: Seen[] = [];
+  const gate = Promise.withResolvers<void>();
+  const answers: Promise<unknown>[] = [];
+  const suggester = new ThreadSuggester(config(name), digest, { start: warming(warms, gate.promise), ask: answering([init, done("1\nNEAR -")], cold) });
+  const flow = new SuggestFlow({
+    suggest: (input, signal) => {
+      const answer = suggester.suggest(LIST, input, signal);
+      answers.push(answer);
+      return answer;
+    },
+    standby: async (on) => (on ? suggester.prepare(LIST) : suggester.release()),
+    change: () => {},
+  });
+  return { warms, cold, gate, answers, flow };
+}
+const question = "水やりの時間を朝に変えて。";
+const secret = `${question}ghp_${"a1B2".repeat(9)}`;
+
+function closedUnused(warms: Warm[]) {
+  expect(warms).toHaveLength(1);
+  expect({ closed: warms[0]!.closed, prompts: warms[0]!.prompts.length, aborted: warms[0]!.options.abortController!.signal.aborted }).toEqual({ closed: true, prompts: 0, aborted: true });
+}
+
+describe("判定に使われなかった1本", () => {
+  for (const [name, hide] of [["起こし終わる前に、空にして隠す", true], ["起こし終わる前に、入力が空になる", false]] as const) {
+    test(`${name}と、閉じる`, async () => {
+      const { warms, cold, gate, answers, flow } = typing(`unused-asking-${hide}`);
+      flow.update(question, false);
+      await until(() => answers.length === 1 && warms.length === 1);
+      flow.update("", false);
+      if (hide) flow.release();
+      expect(warms[0]!.options.abortController!.signal.aborted).toBe(true);
+      gate.resolve();
+      await settled();
+      closedUnused(warms);
+      expect(cold).toHaveLength(0);
+    });
+  }
+
+  for (const [name, leave] of [
+    ["空にして隠す", (flow: SuggestFlow) => (flow.update("", false), flow.release())],
+    ["文を残したまま隠す", (flow: SuggestFlow) => flow.release()],
+  ] as const) {
+    test(`鍵の形の文字列を打ち足して${name}と、閉じる`, async () => {
+      const { warms, cold, gate, answers, flow } = typing(`unused-secret-${name}`);
+      gate.resolve();
+      flow.update("水やりの時間", false);
+      await until(() => warms.length === 1);
+      flow.update(secret, false);
+      await until(() => answers.length === 1);
+      expect(await answers[0]).toEqual({ status: "unavailable" });
+      leave(flow);
+      await settled();
+      closedUnused(warms);
+      expect(cold).toHaveLength(0);
+    });
+  }
+
+  test("起こし終わる前に文を残して隠すと、その判定が待たせた分を使い、起こし直さない", async () => {
+    const { warms, cold, gate, answers, flow } = typing("unused-hide-asking");
+    flow.update(question, false);
+    await until(() => answers.length === 1 && warms.length === 1);
+    await settled();
+    flow.release();
+    gate.resolve();
+    expect(await answers[0]).toEqual({ status: "ok", best: "garden", near: [] });
+    expect(warms).toHaveLength(1);
+    expect(warms[0]!.prompts).toHaveLength(1);
+    expect(cold).toHaveLength(0);
   });
 });
