@@ -1,10 +1,10 @@
-import { query, type HookCallback, type McpSdkServerConfigWithInstance, type Options } from "@anthropic-ai/claude-agent-sdk";
+import { query, type HookCallback, type McpSdkServerConfigWithInstance, type Options, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { ENTRANCE_AGENT, type EventBody, type ProviderTrouble } from "../shared/protocol.ts";
 import { gateTools, Policy } from "./access.ts";
 import { readAgents, unrestricted, withTool } from "./agents.ts";
 import { denyApprovalsAccess } from "./approvals.ts";
 import { guardAuthority } from "./authority.ts";
-import { camUsageSnapshot } from "./camusage.ts";
+import { camUsageSnapshot, type CamUsageSnapshot } from "./camusage.ts";
 import type { Claims } from "./claims.ts";
 import type { Config, Effort } from "./config.ts";
 import { CHECK, confinement, keyConfinement } from "./confine.ts";
@@ -52,6 +52,8 @@ export type TurnRequest = Who & {
   // Claude Code が読んだと返してきた文。返事の終わりを待たずに届く。
   onRead?: (letters: Letter[]) => void;
   launcher?: string;
+  // 先に起こしておいた Claude Code。使えるのは、新しい会話の CoS の返事だけ。
+  warm?: Warmed;
   resume?: string;
   signal: AbortSignal;
   // サーバーの更新のために、続きから動かせる形で止める合図。
@@ -170,13 +172,31 @@ export function sessionOptions(config: Config, launcher: string | undefined, who
   };
 }
 
+// 1回の返事が持つ物。先に起こした分には、起こした後で結び付ける。
+export type Wires = { hold: HookCallback; take: HookCallback; stderr: (data: string) => void };
+export type Opened = { abort: AbortController; camUsage?: CamUsageSnapshot; query: (prompt: Mail) => AsyncIterable<SDKMessage> };
+export type Warmed = { open: (wires: Wires, request: TurnRequest) => Opened | undefined };
+
+export function turnOptions(config: Config, launcher: string | undefined, who: Who, wires: Wires, abortController: AbortController, resume?: string): { options: Options; camUsage?: CamUsageSnapshot } {
+  const base = sessionOptions(config, launcher, who);
+  const camUsage = camUsageSnapshot(config, launcher);
+  const options: Options = {
+    ...base,
+    hooks: { ...base.hooks, PreToolUse: [...base.hooks!.PreToolUse!, { hooks: [wires.hold] }], PostToolUse: [{ hooks: [wires.take] }], PostToolUseFailure: [{ hooks: [wires.take] }], ...(camUsage && { UserPromptSubmit: [{ hooks: [camUsage.hook] }] }) },
+    abortController,
+    resume,
+    spawnClaudeCodeProcess: (spawning) => floorOf(config).processes.spawn(spawning, wires.stderr, who),
+  };
+  return { options, camUsage };
+}
+
 // 1体を、受信箱に届いた文で1回動かす。続きは resume で同じセッションから動く。
 export async function runTurn(config: Config, request: TurnRequest, { ask = query, graceMs = STOP_GRACE_MS }: { ask?: typeof query; graceMs?: number } = {}): Promise<TurnResult> {
   const started = Date.now();
   const { signal, more, pause } = request;
   if (pause?.asked.aborted && !signal.aborted) return { status: "aborted", detail: PAUSED.message, text: "", durationMs: 0, rounds: 0, made: [], unread: request.letters, paused: true };
   const reducer = new MessageReducer();
-  const abort = new AbortController();
+  let abort = new AbortController();
   const onStop = () => abort.abort();
   let stopped = false;
   // 道具の区切りで番を終えさせたか、更新のために打ち切ったか。
@@ -187,8 +207,6 @@ export async function runTurn(config: Config, request: TurnRequest, { ask = quer
   };
   pause?.cut.addEventListener("abort", onCut, { once: true });
   let stderrTail = "";
-  if (signal.aborted) onStop();
-  signal.addEventListener("abort", onStop, { once: true });
 
   const mail = new Mail(config.home);
   mail.add(request.letters);
@@ -211,23 +229,25 @@ export async function runTurn(config: Config, request: TurnRequest, { ask = quer
     return {};
   };
 
-  const base = sessionOptions(config, request.launcher, request);
-  const camUsage = camUsageSnapshot(config, request.launcher);
-  const options: Options = {
-    ...base,
-    hooks: { ...base.hooks, PreToolUse: [...base.hooks!.PreToolUse!, { hooks: [holdNext] }], PostToolUse: [{ hooks: [takeMore] }], PostToolUseFailure: [{ hooks: [takeMore] }], ...(camUsage && { UserPromptSubmit: [{ hooks: [camUsage.hook] }] }) },
-    abortController: abort,
-    resume: request.resume,
-    spawnClaudeCodeProcess: (spawning) => floorOf(config).processes.spawn(spawning, (data) => {
+  const wires: Wires = {
+    hold: holdNext,
+    take: takeMore,
+    stderr: (data) => {
       stderrTail = (stderrTail + data).slice(-STDERR_TAIL);
-    }, request),
+    },
   };
+  const warm = signal.aborted ? undefined : request.warm?.open(wires, request);
+  if (warm) abort = warm.abort;
+  const cold = warm ? undefined : turnOptions(config, request.launcher, request, wires, abort, request.resume);
+  const camUsage = warm ? warm.camUsage : cold!.camUsage;
+  if (signal.aborted) onStop();
+  signal.addEventListener("abort", onStop, { once: true });
 
   let announced = false;
   let replied = false;
   let over = false;
   const consume = async () => {
-    for await (const message of ask({ prompt: mail, options })) {
+    for await (const message of warm ? warm.query(mail) : ask({ prompt: mail, options: cold!.options })) {
       // 見切った後に届いた分は、終わった返事に足さない。
       if (over) return;
       const { events, stop } = reducer.handle(message);

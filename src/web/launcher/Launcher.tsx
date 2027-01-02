@@ -9,6 +9,7 @@ import { close, HIDDEN_EVENT, open, reportHeight, SHOWN_EVENT } from "./bridge.t
 import { actionOf, ARM_MS, moved, NEW_ROW, rowsFor, selectedRow, type Row } from "./model.ts";
 import { useLaunch } from "./useLaunch.ts";
 import { useSuggest } from "./useSuggest.ts";
+import { useWarm } from "./useWarm.ts";
 
 const titleOf = (row: Row) => (row.kind === "new" ? "新しい会話を開く" : row.thread.title);
 
@@ -30,7 +31,10 @@ export function Launcher() {
   const reorderedAt = useRef(0);
   const pointer = useRef<string>(undefined);
   const { judged, asking } = useSuggest(text, composing);
+  const warm = useWarm(text);
+  const sentTo = useRef<string>(undefined);
   const { sending, failure, launch, clearFailure } = useLaunch(() => {
+    if (sentTo.current === NEW_ROW) warm.keep();
     setText("");
     setPicked(undefined);
   });
@@ -104,6 +108,7 @@ export function Launcher() {
   const submit = useCallback(
     (id: string) => {
       const value = input.current!.value.trim();
+      sentTo.current = id;
       if (value !== "") void launch(id, value);
       else if (id === NEW_ROW) open(undefined);
     },
