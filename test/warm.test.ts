@@ -199,6 +199,22 @@ describe("ランチャーの準備の口", () => {
     await until(() => !alive(warm));
   });
 
+  test("起こしておいた1本にも添えたファイルのパスが渡り、持ち主の文が届いた返事として Read できる", async () => {
+    await post(WARM_PATH, { drop: true });
+    const before = pids.length;
+    await post(WARM_PATH, {});
+    await until(() => warmOf(config).ready);
+    const warm = pids[before]!;
+    const { id } = (await (await post("/api/conversations", {})).json()) as { id: string };
+    const file = { name: "[LINE] テスト太郎とのトーク.txt", data: Buffer.from("合言葉は青いきりん").toString("base64") };
+    await post(`/api/conversations/${id}/messages/files`, { text: "添付を読んで", files: [file] });
+    await app.conversations.settled(id);
+    const events = app.conversations.log(id).read();
+    expect(events.flatMap((event) => (event.kind === "text" ? [event.text] : []))).toEqual(["読んだ: 合言葉は青いきりん"]);
+    const replies = readFileSync(join(place, "prompts"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as { text: string; pid: number });
+    expect(replies.find((reply) => reply.text.endsWith("添付を読んで"))?.pid).toBe(warm);
+  });
+
   test("新しい会話の1通目は、起こしておいた1本が返事をする", async () => {
     const before = pids.length;
     await post(WARM_PATH, {});

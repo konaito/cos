@@ -99,6 +99,10 @@ async function reply(text: string): Promise<string> {
     return "任せた";
   }
   if (text === "返事をしない") await new Promise(() => {});
+  if (text.endsWith("添付を読んで")) {
+    const file_path = /^- .*: (\/.*)$/m.exec(text)![1]!;
+    return `読んだ: ${await use("Read", { file_path }, async () => readFileSync(file_path, "utf8"))}`;
+  }
   return `答え: ${text}`;
 }
 

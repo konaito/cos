@@ -230,7 +230,7 @@ describe("会話", () => {
     const turn = async (_config: Config, request: TurnRequest): Promise<TurnResult> => {
       handed.push({ files: request.letters.flatMap(({ files = [] }) => files), byOwner: request.byOwner?.() === true });
       if (interrupted) {
-        request.onSession?.("s-1");
+        request.onSession?.({ sessionId: "s-1", agents: [] });
         await added.promise;
         request.more?.();
         await new Promise<never>(() => {});
