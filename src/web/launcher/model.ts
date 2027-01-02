@@ -18,7 +18,8 @@ export const PAUSE_UNSURE_MS = 700;
 export const PAUSE_OPEN_MS = 1_500;
 const SENTENCE_MARK = /[。.!?]$/u;
 const OPEN_END = /(について|として|によって|に対して|から|ので|[をにへがはとのもや、,・:(「])$/u;
-const DONE_END = /(て|ください|ほしい|たい|ます|です|ますか|ですか|した|ない)$/u;
+// 「て」「した」「ない」は文の途中にも出る。短く待つと呼び出しが増えるので、ここには入れない。
+const DONE_END = /(ください|ほしい|たい|ます|です|ますか|ですか)$/u;
 
 // 打ち終わっていそうな文ほど、短い間で判定を始める。続きがありそうな所では、長く待つ。
 export function pauseFor(text: string): number {

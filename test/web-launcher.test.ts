@@ -106,9 +106,9 @@ describe("同じ判定を使う文", () => {
   });
 
   test("打ち終わっていそうな文は短く、続きがありそうな所は長く待つ", () => {
-    for (const done of ["水やりの時間を変えて", "どうなった？", "直してください", "まだ直らない"]) expect(pauseFor(done)).toBe(PAUSE_DONE_MS);
+    for (const done of ["水やりの時間を変えて。", "どうなった？", "直してください", "教えてほしい"]) expect(pauseFor(done)).toBe(PAUSE_DONE_MS);
     for (const open of ["京都の持ち物に", "水やりの時間を", "取り込みの日付について", "さっきの取り込み、"]) expect(pauseFor(open)).toBe(PAUSE_OPEN_MS);
-    for (const unsure of ["請求書の体裁", "まだすり抜けるんだけど"]) expect(pauseFor(unsure)).toBe(PAUSE_UNSURE_MS);
+    for (const unsure of ["請求書の体裁", "まだすり抜けるんだけど", "ログイン画面を開いて", "昨日直した", "取り込みが動かない"]) expect(pauseFor(unsure)).toBe(PAUSE_UNSURE_MS);
   });
 });
 
@@ -147,11 +147,11 @@ describe("打っている間の判定", () => {
   const top = (text: string) => rowsFor(text, threads, shown.judged, undefined)[0]!.id;
 
   test("打ち終わりそうな文は、短い間で判定を始める", () => {
-    flow.update("水やりの時間を変えて", false);
+    flow.update("水やりの時間を変えてください", false);
     wait(PAUSE_DONE_MS - 1);
     expect(asked).toHaveLength(0);
     wait(1);
-    expect(asked.map((one) => one.text)).toEqual(["水やりの時間を変えて"]);
+    expect(asked.map((one) => one.text)).toEqual(["水やりの時間を変えてください"]);
   });
 
   test("「?」を足しても呼び直さず、先頭の候補は戻らない", async () => {
