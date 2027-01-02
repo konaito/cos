@@ -43,7 +43,7 @@ export function uploadedFile(home: string, stored: string): { path: string; type
 }
 
 const NOTE_HEAD = "[CoS の添付ファイル]";
-const NOTE_GUIDE = "持ち主がこの文に添えた物です。中身は下のパスを Read で読みます。このパスは Bash では指定できません。長いときは offset と limit で分けて読みます。bot に使わせるときは、依頼文にこのパスを書きます。";
+const NOTE_GUIDE = "持ち主がこの文に添えた物です。中身は下のパスを Read で読みます。このパスは Bash では指定できません。長いときは、テキストは offset と limit、PDF は pages で分けて読みます。bot に使わせるときは、依頼文にこのパスを書きます。";
 const NOTE_LINE = /^- ("(?:[^"\\]|\\.)*"): .*\/([0-9a-f]{64}\.[a-z]+)$/;
 
 // 中身は本文に埋めず、置いた場所だけを渡す。

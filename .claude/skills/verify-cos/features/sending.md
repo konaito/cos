@@ -28,9 +28,9 @@ Preconditions:
 - **返事の途中。** 列の行が`data-sending`から「待ち」に変わり、渡ると会話に1回だけ出る
 - **失敗。** 送信を502で落とし続ける。送り直しの後に、薄い表示が消え、入力欄に文と画像2枚が戻り、`[data-part="send-error"]`が出る。回線を戻して送ると、1通だけ届く
 - **文章だけ。** 画像が無くても同じように出る
-- **ファイル。** `[LINE] テスト太郎とのトーク.txt`を貼り、`.zip`を落とすと理由が出て文と添付は残る。外して同じ`.txt`を落とし直して新しい会話に送り、続きで`.csv`と`.md`をファイルだけで送る。記録に名前が残り、中身は`home/conversations/files/`に置かれ、claudeに渡る文には置いた場所だけが入る
+- **ファイル。** `[LINE] テスト太郎とのトーク.txt`を貼り、`.zip`を落とすと理由が出て文と添付は残る。外して同じ`.txt`を落とし直して新しい会話に送り、続きで`.csv`と`.md`をファイルだけで送る。送信を落とすと文とファイルが入力欄に戻る。記録に名前が残り、中身は`home/conversations/files/`に置かれ、claudeに渡る文には置いた場所だけが入る
 
-証拠は`sending-01-first-sending.png`から`sending-10-continued.png`に残る。`COS_VERIFY_WEB`に直す前の`dist/web`を渡すと、直す前の画面で同じ判定を流せる。
+証拠は`sending-01-first-sending.png`から`sending-11-failed-file.png`に残る。`COS_VERIFY_WEB`に直す前の`dist/web`を渡すと、直す前の画面で同じ判定を流せる。
 
 ## Gotchas
 

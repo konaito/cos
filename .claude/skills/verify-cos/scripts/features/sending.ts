@@ -200,6 +200,16 @@ async function sendFiles(sender: Sender): Promise<void> {
   await run.status("done");
   browser.screenshot("10-continued");
 
+  await route.fail(/\/messages/);
+  browser.fill(INPUT, "届かない依頼");
+  browser.eval<boolean>(GIVE("paste", [{ name: "失敗.txt", text: "x" }]));
+  await until("添わる", (value) => value.chips.length === 1);
+  sender.submit();
+  const failed = await until("失敗すると戻る", (value) => value.error.includes("送信できませんでした") && value.chips.length === 1);
+  run.same("送信に失敗すると、文とファイルが入力欄に戻る", { chips: failed.chips, draft: failed.draft, sent: failed.sent.length }, { chips: ["失敗.txt"], draft: "届かない依頼", sent: 2 });
+  browser.screenshot("11-failed-file");
+  await route.reset();
+
   const files = readLog(run.state, id).flatMap((event) => (event.kind === "user" ? (event.files ?? []) : []));
   run.same("記録には名前が残る", files.map((file) => file.name), [TALK_NAME, "表.csv", "メモ.md"]);
   const stored = files.map((file) => join(run.state.home, "conversations", "files", file.stored));

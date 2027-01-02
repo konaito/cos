@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { App } from "../src/server/app.ts";
@@ -172,8 +172,8 @@ describe("入口の CoS の柵", () => {
     shell: ({ input }) => [{ tool: "Bash", input: input as Record<string, unknown> }],
   };
 
-  function judge(config: Config, byOwner: boolean, name: string, input: object) {
-    const request: TurnRequest = { bot: "cos", id: "b-1", policy: currentPolicy(config), letters: [], signal: new AbortController().signal, onEvent: () => {}, byOwner: () => byOwner };
+  function judge(config: Config, byOwner: boolean, name: string, input: object, bot = "cos") {
+    const request: TurnRequest = { bot, id: "b-1", policy: currentPolicy(config), letters: [], signal: new AbortController().signal, onEvent: () => {}, byOwner: () => byOwner };
     return providerGate(config, request, { tools, desk: [], canRewrite: true }).judge({ name, input }, new AbortController().signal);
   }
 
@@ -183,6 +183,14 @@ describe("入口の CoS の柵", () => {
     expect(await judge(config, true, "read", { file_path: path })).toMatchObject({ allow: true });
     expect(await judge(config, true, "read", { file_path: path, offset: 100, limit: 50 })).toMatchObject({ allow: true });
     expect(await judge(config, false, "read", { file_path: path })).toMatchObject({ allow: false });
+  });
+
+  test.each(["researcher", "implementer", "verifier"])("CoS がパスを渡した bot（%s）も、柵を掛けた状態で Read できる", async (bot) => {
+    const root = tmp();
+    writeFileSync(join(root, "config.json"), JSON.stringify({ bots: { [bot]: { access: "fenced" } } }));
+    const config = configAt(root);
+    const path = uploadedFile(config.home, placed(config.home)[0]!.stored)!.path;
+    expect(await judge(config, false, "read", { file_path: path }, bot)).toMatchObject({ allow: true });
   });
 });
 
@@ -212,6 +220,40 @@ describe("会話", () => {
     const log = JSON.stringify(manager.log(id).read());
     expect(log).toContain(NAME);
     expect(log).not.toContain("青いきりん");
+  });
+
+  test("claude が始まった後に立て直すと、渡し直す文にファイルは付くが持ち主の印が付かない（CoS の Read は通らない）", async () => {
+    const config = configAt(tmp());
+    const handed: { files?: SentFile[]; byOwner: boolean }[] = [];
+    let interrupted = true;
+    const added = Promise.withResolvers<void>();
+    const turn = async (_config: Config, request: TurnRequest): Promise<TurnResult> => {
+      handed.push({ files: request.letters.flatMap(({ files = [] }) => files), byOwner: request.byOwner?.() === true });
+      if (interrupted) {
+        request.onSession?.("s-1");
+        await added.promise;
+        request.more?.();
+        await new Promise<never>(() => {});
+      }
+      return { status: "done", text: "", sessionId: "s-1", durationMs: 1, rounds: 1, made: [], unread: [] };
+    };
+    const start = () => new ConversationManager(config, new EventLogs(), { turn, link: async () => ({ state: "none" }) });
+    const first = start();
+    const { id } = first.create();
+    first.send(id, "読んで", "m1", [], [upload]);
+    await Bun.sleep(20);
+    first.send(id, "途中", "m2", [], [upload]);
+    added.resolve();
+    await Bun.sleep(20);
+    interrupted = false;
+    const again = start();
+    await again.open(id);
+    await again.settled(id);
+    await again.settled(id);
+    expect(handed.map(({ byOwner, files }) => [byOwner, files?.[0]?.name])).toEqual([
+      [true, NAME],
+      [false, NAME],
+    ]);
   });
 
   test("受け付けられないファイルは、待ちに入れず、画像も置かない", () => {
