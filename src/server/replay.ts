@@ -1,5 +1,5 @@
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import { attachedOf, type Attached, type PersistedBody, type RunStatus, type SentFile } from "../shared/protocol.ts";
+import { attachedOf, type Attached, type PersistedBody, type RunStatus, type SentFile, TERMINAL } from "../shared/protocol.ts";
 import { filesOfNote } from "./uploads.ts";
 import type { KeptRun } from "./kept.ts";
 import { opens, type TimedEvent } from "./events.ts";
@@ -11,7 +11,7 @@ import type { Entry, Transcript } from "./transcript.ts";
 type Replay = { events: TimedEvent[]; until?: string; held: boolean; skipped: Record<string, number> };
 
 // 記録に保存する値。台帳の判定にも使う。画面での呼び方は web/lib/format.ts の profileLabel。
-export const TERMINAL = "端末";
+export { TERMINAL };
 // ターミナルで動いている途中の1通は、終わるまで写さない。強制終了で終わりが書かれないこともあるので、この時間で打ち切る。
 export const QUIET_MS = 10 * 60_000;
 

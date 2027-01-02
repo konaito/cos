@@ -69,7 +69,8 @@ export type EventBody =
   | ({ kind: "user"; text: string; messageId?: string; during?: true } & Attached)
   // 終わった bot の結果を CoS に渡した。持ち主の文が無くても、ここから CoS の返事が始まる。
   // commandIds は、持ち主が再生ボタンで動かして終わったコマンド。
-  | { kind: "notices"; jobIds: string[]; commandIds?: string[]; during?: true }
+  // retry は、持ち主がエラーの返事を「もう一度試す」で始め直した返事。
+  | { kind: "notices"; jobIds: string[]; commandIds?: string[]; during?: true; retry?: true }
   // 持ち主が会話のコードブロックを動かした。textSeq はその本文の出来事の番号、offset は本文の中のブロックの位置。
   | { kind: "command_started"; commandId: string; textSeq: number; offset: number; code: string }
   | { kind: "command_output"; commandId: string; chunk: string }
@@ -109,7 +110,13 @@ export type EventBody =
       carried?: Said[];
       // サーバーの知らせ。返事の終わりではないので、返事の成功と失敗の判定には混ぜない。
       notice?: Notice;
+      // エラーで終わった返事を、始め直すときに引き継ぐ物。
+      retry?: RetrySource;
     };
+
+// byOwner は、その返事に持ち主の文が届いていたか。read は、依頼が AI の会話に読まれたか。
+// provider は、読んだのが cam のほかのときの、そのプロバイダー。
+export type RetrySource = { byOwner: boolean; read: boolean; provider?: string };
 
 // 解消をどう見分けるか。record の failedAt は書けなかった時刻で、知らせは返事の後まで遅れて足すので別に持つ。
 export type Notice = { of: "log" } | { of: "record"; failedAt: string } | { of: "other" };
@@ -154,7 +161,13 @@ export type CancelMessageResponse = { canceled: boolean };
 export type StopScope = "reply" | "all";
 export type StopRequest = { scope?: StopScope };
 export type StopResponse = { stopped: boolean };
+export const retryPath = (conversationId: string) => `/api/conversations/${conversationId}/retry`;
+// seq は、やり直す返事の run_finished の番号。後に会話が進んでいれば断る。
+export type RetryRequest = { seq: number };
+export type RetryResponse = { retried: true };
 
+// ターミナルで続けた返事の run_started の profile。
+export const TERMINAL = "端末";
 export const ENTRANCE_AGENT = "cos";
 export const AGENT_TOOL_NAMES = ["Agent", "Task"];
 export const START_BOT_TOOL = "mcp__cos__start_bot";

@@ -1,5 +1,5 @@
 import type { AckRequest } from "../shared/attention.ts";
-import type { CancelMessageResponse, ModelChoice, PermitDecision, RunCommandRequest, RunCommandResponse, SendMessageRequest, SendMessageResponse, StopRequest, StopResponse } from "../shared/protocol.ts";
+import type { CancelMessageResponse, ModelChoice, PermitDecision, RetryRequest, RunCommandRequest, RunCommandResponse, SendMessageRequest, SendMessageResponse, StopRequest, StopResponse } from "../shared/protocol.ts";
 import { SUGGEST_PATH, type SuggestRequest } from "../shared/launcher.ts";
 import { SEARCH_QUERY_LIMIT, type SearchRequest } from "../shared/search.ts";
 import { SETTINGS_PATH } from "../shared/settings.ts";
@@ -267,6 +267,12 @@ async function writeConversation(call: Call): Promise<Response> {
   }
   if (action === "messages" && (!target || ((target === "images" || target === "files") && !targetAction))) {
     return receive(app, id, await bodyOf<SendMessageRequest>(request));
+  }
+  if (action === "retry" && !target) {
+    const body = await bodyOf<RetryRequest>(request);
+    if (!Number.isInteger(body?.seq)) return json({ error: "seq が要る" }, 400);
+    const result = await conversations.retry(id, body!.seq);
+    return "reason" in result ? json({ error: result.reason }, 409) : json(result, 202);
   }
   if (action === "stop") {
     const { scope = "reply" } = (await bodyOf<StopRequest>(request)) ?? {};

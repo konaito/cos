@@ -115,6 +115,10 @@ export class Crew {
     this.#replies.send(text, messageId, attached);
   }
 
+  retry(seq: number): Promise<string | undefined> {
+    return this.#replies.retry(seq);
+  }
+
   cancel(messageId: string): boolean {
     return this.#replies.cancel(messageId);
   }

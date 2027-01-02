@@ -6,7 +6,7 @@ import type { AttentionItem } from "../../shared/attention.ts";
 import type { BotSummary, ServerState } from "../../shared/protocol.ts";
 import { Notice } from "../components/Notice.tsx";
 import { useLocation } from "../lib/router.tsx";
-import { conversationStatus, lastRun, rootJobs, runningJobsOf } from "../model/queries.ts";
+import { conversationStatus, lastRun, retryTargetOf, rootJobs, runningJobsOf } from "../model/queries.ts";
 import { convertItem } from "../model/thread.ts";
 import type { Item } from "../model/timeline.ts";
 import { useConversation } from "../model/useConversation.ts";
@@ -18,6 +18,7 @@ import { LimitBanner } from "./LimitBanner.tsx";
 import { MESSAGE_PARTS } from "./messageParts.tsx";
 import { ModelPicker } from "./ModelPicker.tsx";
 import { QueueActionsContext, QueuedMessages } from "./QueuedMessages.tsx";
+import { RetryContext } from "./retryContext.ts";
 import { BotRolesProvider, useBotRoles } from "./ReplyText.tsx";
 import { CopyResumeCommand, JobSessionsContext, SessionNotice, useSessions } from "./SessionLink.tsx";
 import { StopButton } from "./StopButton.tsx";
@@ -27,6 +28,7 @@ import { useCommands } from "./useCommands.ts";
 import { useDraftKeeping } from "./useDraftKeeping.ts";
 import { useMarkRead } from "./useMarkRead.ts";
 import { useOutgoing } from "./useOutgoing.ts";
+import { useRetry } from "./useRetry.ts";
 import { useStopping } from "./useStopping.ts";
 import { WaitingNote } from "./WaitingNote.tsx";
 
@@ -65,6 +67,7 @@ export function ChatView({ id, serverLimit, bots, onActivity, onConnectionLost, 
   const { messages, send, queue, queueActions } = useOutgoing(id, timeline, onActivity, screen);
   const { stopReply, stopAll, stopJob } = useStopping(onActivity, screen);
   const { preparing, dropHandlers } = useAttaching(screen);
+  const retrying = useRetry(queue.items.length > 0 ? undefined : retryTargetOf(messages), blocked || !snapshot.loaded, screen);
 
   const runtime = useExternalStoreRuntime<Item>({
     messages,
@@ -112,6 +115,7 @@ export function ChatView({ id, serverLimit, bots, onActivity, onConnectionLost, 
     <AssistantRuntimeProvider runtime={runtime}>
       <QueueActionsContext value={queueActions}>
         <StopJobContext value={stopJob}>
+          <RetryContext value={retrying}>
           <JobSessionsContext value={sessions?.jobs ?? NO_JOBS}>
             <BotRolesProvider value={botRoles}>
               <CommandsContext value={commands}>
@@ -150,6 +154,7 @@ export function ChatView({ id, serverLimit, bots, onActivity, onConnectionLost, 
             </BotRolesProvider>
             {botBar.host && createPortal(<JobList jobs={jobs} focusedJobId={focusedJob} />, botBar.host)}
           </JobSessionsContext>
+          </RetryContext>
         </StopJobContext>
       </QueueActionsContext>
     </AssistantRuntimeProvider>

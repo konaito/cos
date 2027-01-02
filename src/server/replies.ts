@@ -1,23 +1,25 @@
-import { attachedOf, BOT_MAKER, ENTRANCE_AGENT, type Attached, type Said } from "../shared/protocol.ts";
+import { attachedOf, BOT_MAKER, ENTRANCE_AGENT, type Attached, type RetrySource, type Said } from "../shared/protocol.ts";
 import type { Policy } from "./access.ts";
 import type { TurnRequest, TurnResult } from "./claude.ts";
 import type { Config } from "./config.ts";
-import { commandText, noticeText, RESUME_TEXT, stillRunningText } from "./crewtext.ts";
+import { commandText, noticeText, RESUME_TEXT, RETRY_TEXT, stillRunningText } from "./crewtext.ts";
 import { catalogOf, entranceDesk, type Lead, type Reply } from "./desk.ts";
 import { floorOf } from "./floor.ts";
 import type { CrewPorts, Journal } from "./journal.ts";
 import { letter, type Letter } from "./mail.ts";
 import type { Members } from "./members.ts";
 import { NOTICE_HEAD } from "./notice.ts";
+import { retryableOf } from "./retry.ts";
 import type { Turns } from "./turns.ts";
 
 // 持ち主が何も言わないまま、CoS が bot を立て続けることを止める。
 const MAX_STARTS_PER_ASK = 30;
 
-type Cause = "user" | "notices" | "carried";
+type Cause = "user" | "notices" | "carried" | "retry";
 // 返事1回ぶんの材料。owned は、途中で足した持ち主の文。
 // byOwner は、持ち主の文がこの返事に届いたか。CoS の手元の道具と bot-maker は、これが立つまで使えない。
-type Draft = { cause: Cause; letters: Letter[]; byOwner: boolean; owned: Set<string> };
+// retried は、やり直しで渡し直した文と、やり直す前の返事の覚え。
+type Draft = { cause: Cause; letters: Letter[]; byOwner: boolean; owned: Set<string>; retried?: { source: RetrySource; resent: Set<string> } };
 type Result = Pick<TurnResult, "sessionId" | "status" | "detail" | "limit" | "turns" | "usage" | "unread" | "paused" | "provider">;
 
 const restored = (said: Said[]) => said.map(({ text, images, files }) => letter(text, images, files));
@@ -75,6 +77,22 @@ export class Replies {
     this.#held = true;
     this.save();
     return true;
+  }
+
+  // エラーで終わった返事を、同じ会話の続きから始め直す。できないときは理由を返す。
+  async retry(seq: number): Promise<string | undefined> {
+    const chosen = await this.turns.chosen();
+    if (this.#current || this.journal.ledger.waiting.size > 0) return "次の返事が始まるので、やり直せません";
+    if (floorOf(this.config).gate.holding) return "サーバーの更新の直前なので、少し待ってから押してください";
+    const target = retryableOf(this.ports.log.read());
+    if (target?.seq !== seq) return "この返事の後に会話が進んだので、やり直せません";
+    // ほかのプロバイダーの会話には、前の返事で済んだ操作が無く、同じ操作をもう一度行いかねない。
+    if (target.read && !(chosen && "refused" in chosen) && chosen?.provider !== target.provider) {
+      return `この返事は ${target.provider ?? "cam"} で途中まで動いたので、プロバイダーを ${target.provider ?? "cam"} に戻してから押してください`;
+    }
+    this.#held = false;
+    this.#start("retry", target);
+    return undefined;
   }
 
   closeInterrupted(): void {
@@ -151,9 +169,12 @@ export class Replies {
   pump(): void {
     if (this.#current || this.#held || floorOf(this.config).gate.holding) return;
     const cause = this.#nextCause();
-    if (!cause) return;
+    if (cause) this.#start(cause);
+  }
+
+  #start(cause: Cause, source?: RetrySource): void {
     const abort = new AbortController();
-    const done = this.#reply(cause, abort)
+    const done = this.#reply(cause, abort, source)
       // 記録を書けないときなど。ここで落とすと、サーバーごと落ちる。続けて始めると同じ失敗をくり返すので、待つ。
       .catch((error) => {
         console.error(`返事の後処理に失敗した: ${String(error)}`);
@@ -178,9 +199,9 @@ export class Replies {
     return this.#carried.length > 0 && this.#noticesWanted ? "carried" : undefined;
   }
 
-  async #reply(cause: Cause, abort: AbortController): Promise<void> {
+  async #reply(cause: Cause, abort: AbortController, source?: RetrySource): Promise<void> {
     const started = Date.now();
-    const draft = this.#gather(cause);
+    const draft = source ? this.#gatherRetry(source) : this.#gather(cause);
     this.#draft = draft;
     const { pause } = floorOf(this.config).gate;
     let result: Result;
@@ -229,6 +250,17 @@ export class Replies {
     return draft;
   }
 
+  #gatherRetry(source: RetrySource): Draft {
+    const letters = this.#carried.splice(0);
+    // 読まれていない依頼は、残っている文をそのまま渡すだけでよい。
+    if (source.read || letters.length === 0) letters.unshift(letter(RETRY_TEXT));
+    const draft: Draft = { cause: "retry", letters, byOwner: source.byOwner || letters.some(({ owner }) => owner), owned: new Set(), retried: { source, resent: new Set(letters.map(({ id }) => id)) } };
+    this.#opening = [...letters];
+    letters.push(...this.#takeNotices(false, true));
+    this.save();
+    return draft;
+  }
+
   #more(draft: Draft): Letter[] {
     const added: Letter[] = [];
     // 後回しの間は、新しい依頼も知らせも、いまの返事に足さない。
@@ -254,12 +286,12 @@ export class Replies {
     return { ...letter(text, attached.images, attached.files), owner: true };
   }
 
-  #takeNotices(during: boolean): Letter[] {
+  #takeNotices(during: boolean, retry = false): Letter[] {
     const jobs = [...this.journal.ledger.unreported.values()];
     const commands = [...this.journal.ledger.unreportedCommands.values()];
     this.#noticesWanted = false;
-    if (jobs.length === 0 && commands.length === 0) return [];
-    this.journal.append({ kind: "notices", jobIds: jobs.map((job) => job.jobId), ...(commands.length > 0 ? { commandIds: commands.map((command) => command.commandId) } : {}), ...(during ? { during } : {}) });
+    if (!retry && jobs.length === 0 && commands.length === 0) return [];
+    this.journal.append({ kind: "notices", jobIds: jobs.map((job) => job.jobId), ...(commands.length > 0 ? { commandIds: commands.map((command) => command.commandId) } : {}), ...(during ? { during } : {}), ...(retry ? { retry } : {}) });
     return [...(jobs.length > 0 ? [letter(noticeText(jobs, stillRunningText(this.members, undefined)))] : []), ...(commands.length > 0 ? [letter(commandText(commands))] : [])];
   }
 
@@ -300,12 +332,12 @@ export class Replies {
 
   #conclude(draft: Draft, result: Result, durationMs: number): void {
     if (result.paused) return this.#setAside(draft, result, durationMs);
-    const { cause, letters, owned } = draft;
-    const { status, detail, limit, turns, usage, unread } = result;
+    const { cause, letters, owned, retried } = draft;
+    const { status, detail, limit, turns, usage, unread, sessionId, provider } = result;
     const { ledger } = this.journal;
     const opening = letters.at(-1);
-    // 読まれなかった文は、次の返事で渡し直す。持ち主が止めた返事の、始まりの文だけは渡し直さない。
-    this.#carried = unread.filter((left) => status !== "aborted" || cause !== "user" || left !== opening);
+    // 読まれなかった文は、次の返事で渡し直す。持ち主が止めた返事の、始まりの文とやり直した文だけは渡し直さない。
+    this.#carried = unread.filter((left) => status !== "aborted" || (cause === "user" ? left !== opening : !retried?.resent.has(left.id)));
     if (this.#carried.some((left) => owned.has(left.id))) this.#noticesWanted = true;
     this.#opening = [];
     // 失敗をくり返さないよう、知らせで始まった返事が失敗したら、持ち主が次に送るまで始めない。
@@ -322,8 +354,15 @@ export class Replies {
       durationMs,
       ...(this.#held && pending ? { held: true } : {}),
       ...(carried.length > 0 ? { carried } : {}),
+      ...(status === "error" ? { retry: this.#retrySource(draft, sessionId !== undefined && letters.some((given) => !unread.includes(given)), provider) } : {}),
     });
     this.save();
     this.ports.save({ lastStatus: status });
+  }
+
+  // やり直した返事が何も読まずに終わったら、依頼を読んだ会話は、前の返事の物のまま。
+  #retrySource({ byOwner, retried }: Draft, read: boolean, provider: string | undefined): RetrySource {
+    const from = read ? provider : retried?.source.provider;
+    return { byOwner, read: read || retried?.source.read === true, ...(from === undefined ? {} : { provider: from }) };
   }
 }

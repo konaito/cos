@@ -1,5 +1,6 @@
 import { childJobs, type Job, type JobStatus } from "./jobs.ts";
-import type { RunItem, Timeline } from "./timeline.ts";
+import { TERMINAL } from "../../shared/protocol.ts";
+import type { Item, RunItem, Timeline } from "./timeline.ts";
 
 type ConversationStatus = "idle" | JobStatus;
 
@@ -43,4 +44,10 @@ export function findJob(timeline: Timeline, jobId: string): Job | undefined {
 
 export function runningJobsOf(timeline: Timeline): number {
   return allJobs(timeline).filter((job) => job.status === "running").length;
+}
+
+// やり直しのボタンを出す返事。いちばん後の返事がエラーで終わり、後に持ち主の文が無いときだけ。
+export function retryTargetOf(items: readonly Item[]): RunItem | undefined {
+  const last = items.findLast((item) => item.kind === "user" || !item.notice);
+  return last?.kind === "run" && last.retrySeq !== undefined && last.profile !== TERMINAL ? last : undefined;
 }

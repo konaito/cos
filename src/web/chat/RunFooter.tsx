@@ -1,10 +1,12 @@
-import { Fragment } from "react";
+import { Fragment, useContext } from "react";
 import { ShimmerLabel } from "@/components/assistant-ui/elements/surfaces";
+import { Button } from "@/components/ui/button";
 import { Notice, type NoticeTone } from "../components/Notice.tsx";
 import { formatDuration, profileLabel, replyTime } from "../lib/format.ts";
 import { useToday } from "../lib/useResource.ts";
 import { jobsOf } from "../model/queries.ts";
 import type { RunItem } from "../model/timeline.ts";
+import { RetryContext } from "./retryContext.ts";
 
 type EndStatus = Exclude<RunItem["status"], "running" | "done">;
 
@@ -12,8 +14,9 @@ function activityOf(run: RunItem): string | undefined {
   const attached = jobsOf(run).filter((job) => !job.detached);
   if (attached.some((job) => job.status === "running")) return undefined;
   if (run.draft !== "") return undefined;
-  if (run.profile === undefined) return "起動しています";
-  return run.fromNotices || attached.length > 0 ? "報告をまとめています" : "考えています";
+  if (run.profile === undefined) return run.retried ? "もう一度試しています" : "起動しています";
+  if (run.fromNotices || attached.length > 0) return "報告をまとめています";
+  return run.retried ? "もう一度試しています" : "考えています";
 }
 
 export function RunActivity({ run }: { run: RunItem }) {
@@ -43,6 +46,16 @@ const NOTICE_TONE: Record<EndStatus, NoticeTone> = {
   aborted: "neutral",
 };
 
+function RetryButton({ run }: { run: RunItem }) {
+  const { runId, pending, disabled, retry } = useContext(RetryContext);
+  if (run.id !== runId) return null;
+  return (
+    <Button variant="outline" size="sm" className="mt-1 self-start" data-testid="retry-run" disabled={disabled || pending} onClick={retry}>
+      {pending ? "やり直しています…" : "もう一度試す"}
+    </Button>
+  );
+}
+
 export function RunNotice({ run }: { run: RunItem }) {
   if (run.status === "running" || run.status === "done") return null;
   const detail = run.detail?.trim();
@@ -62,6 +75,7 @@ export function RunNotice({ run }: { run: RunItem }) {
       {run.status === "error" && detail && (
         <pre className="max-h-60 overflow-auto font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">{detail}</pre>
       )}
+      <RetryButton run={run} />
     </Notice>
   );
 }

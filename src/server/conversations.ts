@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Attached, ConversationSessions, ConversationSummary, Estimate, FileUpload, ImageUpload, JobSummary, LogEvent, RunStatus, SendMessageResponse, StopScope } from "../shared/protocol.ts";
+import type { Attached, ConversationSessions, ConversationSummary, Estimate, FileUpload, ImageUpload, JobSummary, LogEvent, RetryResponse, RunStatus, SendMessageResponse, StopScope } from "../shared/protocol.ts";
 import type { Config } from "./config.ts";
 import { blockedReason } from "../shared/shellblocks.ts";
 import { ConversationStore, reasonOf, type ConversationRecord } from "./conversationstore.ts";
@@ -232,6 +232,15 @@ export class ConversationManager {
     await this.catchUp(id);
     const blocked = blockedBy(await (this.listeners.link ?? linkOf)(this.config.space, this.#store.read(id)?.sessionId));
     return blocked ? { accepted: false, reason: blocked } : this.send(id, text, messageId, images, files);
+  }
+
+  // 続きを始められないときは、文を受けるときと同じ理由で断る。
+  async retry(id: string, seq: number): Promise<RetryResponse | { reason: string }> {
+    if (!this.#store.read(id)) return { reason: "会話がありません" };
+    await this.catchUp(id);
+    const blocked = blockedBy(await (this.listeners.link ?? linkOf)(this.config.space, this.#store.read(id)?.sessionId));
+    const reason = blocked ?? (await this.#crew(id).retry(seq));
+    return reason === undefined ? { retried: true } : { reason };
   }
 
   // 受け付け済みの文の送り直しは、書けない間でも受け付けたと返す。違う返事をすると、持ち主が打ち直して2回動く。

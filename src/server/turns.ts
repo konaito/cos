@@ -47,6 +47,11 @@ export class Turns {
     return this.#models.resolve(botDefaultsOf(this.config, bot, policy.agents.find((agent) => agent.name === bot), targetOf(policy, bot)));
   }
 
+  // CoS の次の返事を動かす、画面の選択。
+  chosen(): Promise<Picked | undefined> {
+    return this.#models.resolve();
+  }
+
   // 1体ごとに、いま空いているアカウントを選んで1回動かす。
   async run({ picked, threads, ...request }: Omit<TurnRequest, "launcher" | "chosen"> & { picked?: Picked; threads?: Record<string, string> }, onProfile?: (profile: string) => void): Promise<TurnResult> {
     const { load } = floorOf(this.config);

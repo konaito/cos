@@ -39,6 +39,12 @@ export type RunItem = {
   interrupted?: boolean;
   paused?: boolean;
   held?: true;
+  // やり直した返事。
+  retried?: true;
+  // サーバーの知らせから出来た枠。返事ではない。
+  notice?: true;
+  // エラーで終わった返事の run_finished の番号。この番号を指して、やり直しを頼む。
+  retrySeq?: number;
 };
 
 // previews は、この画面が送った画像の手元の控え。sending は、サーバーの記録がまだ届いていない。どちらも画面だけが持つ。
@@ -188,7 +194,7 @@ export function applyEvent(timeline: Timeline, event: StreamEvent): Timeline {
       return event.during ? insertDuring(dequeued, user) : beginRun(dequeued, seq, at, [user]);
     }
     case "notices":
-      return event.during ? next : beginRun(next, seq, at, [], event.jobIds.length + (event.commandIds?.length ?? 0) > 0 ? { fromNotices: true } : {});
+      return event.during ? next : beginRun(next, seq, at, [], { ...(event.jobIds.length + (event.commandIds?.length ?? 0) > 0 ? { fromNotices: true } : {}), ...(event.retry ? { retried: true } : {}) });
     case "run_started":
       return withOpenRun(next, at, (run) => ({ ...run, profile: event.profile, model: event.model, agents: event.agents }));
     case "text":
@@ -255,6 +261,8 @@ export function applyEvent(timeline: Timeline, event: StreamEvent): Timeline {
           interrupted: event.interrupted,
           paused: event.paused,
           held: event.held,
+          notice: event.notice ? true : undefined,
+          retrySeq: event.status === "error" && !event.notice && !event.interrupted && !event.paused ? seq : undefined,
         }),
       };
   }

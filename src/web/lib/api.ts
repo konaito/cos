@@ -3,6 +3,7 @@ import {
   commandsPath,
   eventsPath,
   messagesPath,
+  retryPath,
   toolPath,
   type BotDetail,
   type BotSummary,
@@ -12,6 +13,8 @@ import {
   type ModelChoice,
   type ModelSettings,
   type BotModelSettings,
+  type RetryRequest,
+  type RetryResponse,
   type RunCommandRequest,
   type RunCommandResponse,
   type Permit,
@@ -134,6 +137,8 @@ export const api = {
     const body: StopRequest = { scope };
     return (await postJson<StopResponse>(`/api/conversations/${id}/stop`, body)).stopped;
   },
+
+  retry: (id: string, seq: number) => postJson<RetryResponse>(retryPath(id), { seq } satisfies RetryRequest),
 
   stopJob: async (id: string, jobId: string) =>
     (await postJson<StopResponse>(`/api/conversations/${id}/jobs/${encodeURIComponent(jobId)}/stop`, {})).stopped,
