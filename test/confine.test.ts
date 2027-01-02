@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { CONFINED } from "../scripts/update/confine.ts";
 import { currentPolicy, sessionOptions } from "../src/server/claude.ts";
 import { loadConfig, type Config } from "../src/server/config.ts";
-import { CHECK, confinement } from "../src/server/confine.ts";
+import { CHECK, confinement, installConfine } from "../src/server/confine.ts";
 import { denyAgentsDirWrites } from "../src/server/guard.ts";
 import { prepareSpace } from "../src/server/space.ts";
 import { FENCED, ROOT, type HookOutput } from "./support.ts";
@@ -147,6 +147,105 @@ describe.skipIf(process.platform !== "darwin" || nested)("守る場所には、�
 
   test("記憶と作業の置き場には書ける", () => {
     expect(shell(via(space, "mkdir -p .claude/agent-memory work/a && echo m > .claude/agent-memory/m && echo w > work/a/CLAUDE.md && cat .claude/agent-memory/m work/a/CLAUDE.md"))).toBe("m\nw\n");
+  });
+});
+
+describe.skipIf(process.platform !== "darwin" || nested)("サーバーが持つ物は、実行の段で変わらない", () => {
+  const server = join(top, "server-owned");
+  const store = join(server, "store");
+  const files = {
+    home: join(server, ".cos"),
+    space: join(server, ".cos", "space"),
+    agentsRoot: join(server, "main"),
+    settingsFile: join(server, ".cos", "config.json"),
+  };
+  const owned = [
+    "config.json",
+    "model-choice.json",
+    "config-backups/b.json",
+    "providers/codex/config.toml",
+    "approvals/key",
+    "update/control.json",
+    "conversations/c.json",
+    "confine.sh",
+    "space/CLAUDE.md",
+  ].map((name) => resolve(files.home, name));
+  owned.push(join(files.agentsRoot, "server.ts"));
+  const free = join(server, "free.txt");
+  const list = join(server, "list");
+  const append = join(server, "append.sh");
+  const show = join(server, "show.sh");
+
+  beforeAll(() => {
+    installConfine(files.home);
+    for (const path of owned) if (!path.endsWith("confine.sh")) put(path, SECRET);
+    put(append, 'while read -r f; do echo more >> "$f"; rm -f "$f"; done < "$1"\n');
+    put(show, 'while read -r f; do cat "$f"; done < "$1"\n');
+  });
+
+  const run = (places: typeof files, script: string, paths: string[]) => {
+    put(list, `${paths.join("\n")}\n`);
+    installConfine(places.home);
+    const env = { ...process.env, ...confinement(places)!.env, HOME: top, ZDOTDIR: top } as Record<string, string>;
+    const result = Bun.spawnSync([env.CLAUDE_CODE_SHELL_PREFIX!, `sh ${script} ${list}`], { env, cwd: server, stdout: "pipe", stderr: "pipe" });
+    return result.stdout.toString() + result.stderr.toString();
+  };
+
+  test("書き換えも削除もできず、ほかのファイルには書ける", () => {
+    const kept = owned.map((path) => readFileSync(path, "utf8"));
+    put(free, "");
+    run(files, append, [...owned, free]);
+    expect(owned.map((path) => existsSync(path) && readFileSync(path, "utf8"))).toEqual(kept);
+    expect(existsSync(free)).toBe(false);
+    expect(run(files, show, [join(files.home, "config.json")])).toContain(SECRET.trim());
+    expect(run(files, show, [join(files.home, "approvals", "key")])).not.toContain(SECRET.trim());
+  });
+
+  test("設定と控えの置き場がリンクでも、実体とリンクの両方が変わらない", () => {
+    const linked = { ...files, home: join(server, "linked"), space: join(server, "linked", "space"), settingsFile: join(server, "linked", "config.json") };
+    mkdirSync(linked.home, { recursive: true });
+    const pairs = ["config.json", "model-choice.json"].map((name) => [join(linked.home, name), join(store, name)] as const);
+    for (const [link, target] of pairs) {
+      put(target, SECRET);
+      symlinkSync(target, link);
+    }
+    run(linked, append, pairs.flatMap(([link, target]) => [target, link]));
+    const moved = join(server, "move.sh");
+    put(moved, `mv '${store}' '${store}.moved'\n`);
+    run(linked, moved, []);
+    for (const [link, target] of pairs) {
+      expect(lstatSync(link).isSymbolicLink()).toBe(true);
+      expect(readFileSync(target, "utf8")).toBe(SECRET);
+    }
+  });
+
+  test("設定の hook の台本は、読めて、書き換えられない", () => {
+    const guard = join(server, "hooks", "guard.py");
+    put(guard, SECRET);
+    const hooked = { ...files, bashGuard: guard };
+    expect(run(hooked, show, [guard])).toContain(SECRET.trim());
+    run(hooked, append, [guard]);
+    expect(readFileSync(guard, "utf8")).toBe(SECRET);
+  });
+
+  test("包みの外にプログラムを起こさせない", async () => {
+    const target = join(files.home, "config.json");
+    const source = join(server, "source");
+    const submit = join(server, "submit.sh");
+    const label = `cos-confine-owned-${process.pid}`;
+    put(source, "replaced\n");
+    put(submit, `/bin/launchctl submit -l ${label} -- /bin/cp '${source}' '${target}'\n`);
+    run(files, submit, []);
+    await Bun.sleep(500);
+    Bun.spawnSync(["/bin/launchctl", "remove", label], { stdout: "ignore", stderr: "ignore" });
+    expect(readFileSync(target, "utf8")).toBe(SECRET);
+  });
+
+  test("ps と top は動く", () => {
+    const procs = join(server, "procs.sh");
+    // top の採取は、混んだ機械では分の単位でかかる。起動できたかだけを見る。起動できないと 126 になる。
+    put(procs, "ps -p $$ >/dev/null && { top -h >/dev/null 2>&1; [ $? -ne 126 ]; } && echo procs-ok\n");
+    expect(run(files, procs, [])).toContain("procs-ok");
   });
 });
 

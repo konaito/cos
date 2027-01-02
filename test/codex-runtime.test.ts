@@ -262,6 +262,24 @@ describe.skipIf(process.platform !== "darwin" || process.env[CONFINED] !== undef
     expect(existsSync(target)).toBe(false);
   });
 
+  test.each(["verifyr", "cos"])("設定とモデルの控えは変わらず、ほかのファイルには書ける: %s", async (bot) => {
+    const at = place();
+    installConfine(at.config.home);
+    const choice = join(at.config.home, "model-choice.json");
+    mkdirSync(at.config.home, { recursive: true });
+    writeFileSync(choice, "{}");
+    const settings = readFileSync(at.config.settingsFile, "utf8");
+    const free = join(at.dir, "free");
+    const list = join(at.dir, "list");
+    const script = join(at.dir, "append.sh");
+    writeFileSync(list, `${[at.config.settingsFile, choice, free].join("\n")}\n`);
+    writeFileSync(script, 'while read -r f; do echo more >> "$f"; done < "$1"\n');
+    await at.run(`run sh '${script}' '${list}'`, { bot });
+    expect(readFileSync(at.config.settingsFile, "utf8")).toBe(settings);
+    expect(readFileSync(choice, "utf8")).toBe("{}");
+    expect(readFileSync(free, "utf8")).toBe("more\n");
+  });
+
   test("守る場所への書き込みは、包みが止める", async () => {
     const at = place();
     installConfine(at.config.home);

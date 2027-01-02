@@ -810,7 +810,7 @@ CoSに掛かるhookは、次のものを止めません。
 - `publicguard.ts`は、publicのリポジトリの作成と、publicへの変更を止めます（入口のCoSの、画面の許可が要る操作は除く）。publicへのpushは、`implement`のほかのbotでは止めます。全部の区切りが読むコマンドの一覧（`readonly.ts`）にある文は、pushやリポジトリの作成の語を含んでいても止めません
 - `guard.ts`は、このリポジトリ、設定ファイル、画面で選んだプロバイダーとモデルの控え（`~/.cos/model-choice.json`）、プロバイダーの置き場（`~/.cos/providers/`）、会話の記録（`~/.cos/conversations/`と、正本の`~/.claude/projects/`）、`~/.cos/space`の`CLAUDE.md`と`.claude/`（記憶を除く）への書き込みを止めます。`~/.claude/projects/`のうち、Claude Codeが長い出力を置く`tool-results/`は除きます。`write`、`implement`、`verify`のbotは、Bashでは読むコマンドでも正本を指せません。読むときは`Read`を使います。`read`と`manage`のbotは、読むコマンドの一覧にある形なら、Bashでも読めます
 - `guard.ts`がBashの相対パスを解く起点は、呼び出しのcwdと、`cd`と`-C`の先の全部です。居場所が確実に決まる形だけは、そのフォルダを起点にします。`git`では、`git rev-parse --show-toplevel`で聞いた作業ツリーの根も起点に足し、根を聞けなければ全部の起点で調べます。cwdが守る場所の中のときも、全部の起点で調べます。区切りが`&&`だけ、`cd`は先頭に1回まで、行き先（`cd`と`git -C`）はsymlinkと`..`を含まない実在の絶対パス、`..`を含む語が無く、コマンドは`git`の`add` `commit` `status` `diff` `log`と、`cat` `head` `tail` `wc` `ls` `grep` `pwd` `echo`だけ、の形です。ほかの形は、今までどおり全部の起点で調べます
-- `confine.ts`は、入口のCoSと、`write`、`implement`、`verify`のbotのBashのうち、指示のファイルの名前（`CLAUDE.md`、`.claude`など）かプロバイダーの置き場の名前（`providers`）が文に出てくるものを、macOSの`sandbox-exec`で包みます。中身は「Bashの包み」にあります
+- `confine.ts`は、入口のCoSと、`write`、`implement`、`verify`のbotのBashを、macOSの`sandbox-exec`で包みます。指示のファイルの名前（`CLAUDE.md`、`.claude`など）かプロバイダーの置き場の名前（`providers`）が文に出てくるかで、閉じる範囲が変わります。中身は「Bashの包み」にあります
 - `approvals.ts`は、合格の控えと署名の鍵の置き場を指すBash、Read、Write、Edit、NotebookEdit、Grep、Globを止めます。researcherと、柵を掛けた`read`の役と`manage`のbotでは、置き場より上のフォルダを起点にした`Grep`も止めます
 - `claude.ts`は、柵を掛けた`read`の役と`manage`のbotのBashを、包みが効いていると確かめられるまで止めます
 - `updateguard.ts`は、更新の指示と状態の置き場を指すファイルの道具とBash、更新役を動かすBash（`bun run updater`、`scripts/update/`のファイル）を止めます。`cd`で移った先からの相対パスも読みます。中身は「自動の更新と柵」にあります
@@ -880,9 +880,11 @@ CoSに掛かるhookは、次のものを止めません。
 
 botのcwdは指示の置き場（`~/.cos/space`）です。そのため、worktreeの`CLAUDE.md`を相対パスで触る文は、文字列だけでは指示の置き場の`CLAUDE.md`と区別できないことがあります。区別できない文は、止める代わりに、守る場所を開けないようにして動かします。
 
-- Bashは、Claude Codeの`CLAUDE_CODE_SHELL_PREFIX`で、`~/.cos/confine.sh`を通ります。台本は、返事やbotの始まりにサーバーが書き出します。指示のファイルの名前も`providers`も無い文は、そのまま動きます。`providers`を見るのは、パスを分けて書くと置き場の場所が文の検査に当たらないためです。置き場の場所を2つ以上の変数に分ける文は包まれません
-- 包みの中で読み書きを止める場所は、`~/.cos`と`~/.cos/space`の指示のファイルと`.claude/`（記憶を除く）、設定と設定の前の版と保存の下書き、モデルの控え、プロバイダーの置き場、会話の控えと正本（`tool-results/`を除く）、合格の控え、更新の指示、動いているverifierの控え、包みの台本、本体のcheckoutです。本体のcheckoutのうち、`.git/`、`artifacts/`、`node_modules/`は開けます。worktreeの`git`と、検証の証拠に要るためです。`.git/`の`index`、`HEAD`、`hooks/`への書き込みは止めます
-- 守る場所とその上のフォルダの改名も止めます。包みの中からは、`launchd`、`open`、AppleEventで外のプログラムを起動できません
+- Bashは、Claude Codeの`CLAUDE_CODE_SHELL_PREFIX`で、`~/.cos/confine.sh`を通ります。台本は、返事やbotの始まりにサーバーが書き出します。台本は、どの文も`sandbox-exec`の中で動かします。指示のファイルの名前か`providers`が出る文は、次の項の場所の読み書きを止めます。ほかの文は、サーバーが持つ物への書き込みと、合格の控えと署名の鍵の置き場の読み書きだけを止めます
+- 名前が出る文で読み書きを止める場所は、`~/.cos`と`~/.cos/space`の指示のファイルと`.claude/`（記憶を除く）、設定と設定の前の版と保存の下書き、モデルの控え、プロバイダーの置き場、会話の控えと正本（`tool-results/`を除く）、合格の控え、更新の指示、動いているverifierの控え、包みの台本、本体のcheckoutです。本体のcheckoutのうち、`.git/`、`artifacts/`、`node_modules/`は開けます。worktreeの`git`と、検証の証拠に要るためです。`.git/`の`index`、`HEAD`、`hooks/`への書き込みは止めます
+- ほかの文で書き込みを止める場所は、上の場所から会話の正本を除いた物です。読み方は、合格の控えと署名の鍵の置き場を除いて変えません。設定と控えの置き場がリンクのときは、リンクの側と実体の側の両方を止めます
+- 設定の`bashGuard`のスクリプトは、どちらの包みでも書き換えを止めます。hookとして読むので、読み取りは止めません
+- 守る場所とその上のフォルダの改名も止めます。どちらの包みの中からも、`launchd`、`open`、AppleEventで外のプログラムを起動できません
 - hookが判定をゆずるのは、相対パスをcwdから解いたときだけ指示の置き場に当たる文です。絶対パス、`cd`と`-C`の先、行き先が確実に決まる形で当たる文は、今までどおりhookが理由をつけて止めます
 - 外で動いているプログラムにファイルを開かせられる道具（`agent-browser`、`tmux`、`screen`、`docker`、`podman`、`ssh`）を打つ文と、名前を引用符で切った文も、今までどおりhookが止めます。`agent-browser`の`close`は通します
 - 包みが効いているかは、セッションの始まりに確かめます。`SessionStart`のhookのコマンドが包みを通ると、印のファイルができます。印が無ければ、hookは判定をゆずりません。macOSのほかの環境でも同じです
@@ -893,7 +895,15 @@ botのcwdは指示の置き場（`~/.cos/space`）です。そのため、worktr
 - 設定の`bots.<名前>.scripts`のスクリプトも包みの中で動きます。自分で`sandbox-exec`を使うスクリプトは動きません
 - この包みは、外のプログラムの起動を止めません。スクリプトが包みの外でプログラムを起こすか、先に動いているプログラムにファイルを開かせる形は、閉じられません
 
-包みの中では、自分で`sandbox-exec`を使うプログラム（`swift build`など）が起動できません。指示のファイルの名前を含まない、別のBashで打ってください。Chromeも自分のsandboxを作れないので、`agent-browser`には`--no-sandbox`を渡します。
+この役のbotは、Bashで次のことができません。要る仕事は、柵を掛けていないbotに任せます。
+
+- 自分で`sandbox-exec`を使うプログラムの起動。`swift build`（`--disable-sandbox`を付ければ動きます）、このリポジトリの`bun scripts/test-confined.ts`、`sandbox-exec`を使う試験が当たります
+- setuidのコマンドの起動。`crontab`と`sudo`が当たります。`ps`は動きます。`top`は、指示のファイルの名前も`providers`も無い文でだけ動きます
+- `open`、AppleEventでのアプリの操作、`launchd`への仕事の登録。`launchctl list`は何も返さないので、`launchctl print`を使います
+
+包みの外で先に動いているプログラム（`tmux`、ブラウザ、`docker`など）に頼む書き込みは、止められません。
+
+Chromeも自分のsandboxを作れないので、`agent-browser`には`--no-sandbox`を渡します。
 
 案として、cwdを移すことと、文の解釈を広げることも比べました。cwdを移すと、`cd "$D"`の先で`CLAUDE.md`を開く文が通ります。解釈を広げても、変数とヒアドキュメントの中は読めません。Claude Codeの組み込みのsandboxは、通信を必ず代理に通し、手元のポートの待ち受けを止めるので使いません（2026-12-29、Claude Code 2.1.358の文書）。
 
@@ -975,7 +985,7 @@ graphqlは、読みも書きも止めます。`gh api`のどこかの語にgraph
 
 ### hookが見ないもの
 
-柵を掛けた`write`、`implement`、`verify`の役のbotでは、hookが見るのは、Bashに渡るコマンドの文字列と、pushするディレクトリのremoteです。botが書いたスクリプトの中身と、変数に入れた引数は見ません。「Bashの包み」が掛かるのも、文に指示のファイルの名前かプロバイダーの置き場の名前があるときだけです。この役のbotのBashは、ファイルへの書き込みを全部は止められません。設定ファイルを直接指すコマンドは止まりますが、スクリプトの中からの書き込みは止まりません。信頼できないbotを閉じ込める設定はありません。
+柵を掛けた`write`、`implement`、`verify`の役のbotでは、hookが見るのは、Bashに渡るコマンドの文字列と、pushするディレクトリのremoteです。botが書いたスクリプトの中身と、変数に入れた引数は見ません。サーバーが持つ物への書き込みは「Bashの包み」がOSの段で止めます。それ以外のファイルへの書き込みは止まりません。信頼できないbotを閉じ込める設定はありません。
 
 手で置いた追加の定義に`hooks`か`mcpServers`があると、柵を掛けたbotでも、Claude Codeがサーバーの柵の外で動かします。画面には出ず、動くことは止められません。人から受け取った定義は、置く前に読んでください。
 

@@ -31,7 +31,7 @@ export function onlyPreparesWorktree(command: string, root: string): boolean {
   });
 }
 
-export type Places = { agentsRoot: string; home: string; space: string; settingsFile: string };
+export type Places = { agentsRoot: string; home: string; space: string; settingsFile: string; bashGuard?: string };
 
 export const INSTRUCTION_FILES = ["CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", ".mcp.json"];
 export const MEMORIES = ["agent-memory", "agent-memory-local"];
