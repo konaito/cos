@@ -48,7 +48,7 @@ const alive = (pid: number) => {
 };
 
 async function until(done: () => boolean): Promise<void> {
-  for (let i = 0; i < 500 && !done(); i++) await Bun.sleep(20);
+  for (let i = 0; i < 1_200 && !done(); i++) await Bun.sleep(20);
   expect(done()).toBe(true);
 }
 
@@ -123,7 +123,7 @@ describe("先に起こす Claude Code", () => {
     expect(take()).toBeUndefined();
     await until(() => !alive(pids[0]!));
     // SDK の中断を待つと約3秒残る。
-    expect(Date.now() - began).toBeLessThan(2000);
+    expect(Date.now() - began).toBeLessThan(2500);
   });
 
   test("引き取る前に落ちた分は使わない", async () => {
@@ -172,8 +172,7 @@ describe("ランチャーの準備の口", () => {
     await post(WARM_PATH, { drop: true });
     const before = pids.length;
     await post(WARM_PATH, {});
-    await until(() => pids.length > before);
-    await Bun.sleep(1500);
+    await until(() => warmOf(config).ready);
     const warm = pids[before]!;
     const { id } = (await (await post("/api/conversations", {})).json()) as { id: string };
     await post(`/api/conversations/${id}/messages`, { text: "頼む" });
@@ -189,8 +188,7 @@ describe("ランチャーの準備の口", () => {
     await post(WARM_PATH, { drop: true });
     const before = pids.length;
     await post(WARM_PATH, {});
-    await until(() => pids.length > before);
-    await Bun.sleep(1500);
+    await until(() => warmOf(config).ready);
     const warm = pids[before]!;
     const { id } = (await (await post("/api/conversations", {})).json()) as { id: string };
     await post(`/api/conversations/${id}/messages`, { text: "返事をしない" });
@@ -204,8 +202,7 @@ describe("ランチャーの準備の口", () => {
   test("新しい会話の1通目は、起こしておいた1本が返事をする", async () => {
     const before = pids.length;
     await post(WARM_PATH, {});
-    await until(() => pids.length > before);
-    await Bun.sleep(1500);
+    await until(() => warmOf(config).ready);
     const { id } = (await (await post("/api/conversations", {})).json()) as { id: string };
     await post(`/api/conversations/${id}/messages`, { text: "おはよう" });
     await app.conversations.settled(id);

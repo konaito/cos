@@ -59,6 +59,10 @@ export class WarmSlot {
     return this.#held !== undefined;
   }
 
+  get ready(): boolean {
+    return this.#held?.ready === true;
+  }
+
   prepare(models: ModelChoices, limited: () => boolean): Promise<void> {
     if (this.#preparing?.round === this.#round) return this.#preparing.done;
     const preparing = { round: this.#round, done: Promise.resolve() };
