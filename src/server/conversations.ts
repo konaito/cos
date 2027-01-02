@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ConversationSessions, ConversationSummary, Estimate, ImageUpload, JobSummary, LogEvent, RunStatus, SendMessageResponse, StopScope } from "../shared/protocol.ts";
+import type { Attached, ConversationSessions, ConversationSummary, Estimate, FileUpload, ImageUpload, JobSummary, LogEvent, RunStatus, SendMessageResponse, StopScope } from "../shared/protocol.ts";
 import type { Config } from "./config.ts";
 import { blockedReason } from "../shared/shellblocks.ts";
 import { ConversationStore, reasonOf, type ConversationRecord } from "./conversationstore.ts";
@@ -10,6 +10,7 @@ import { estimateOf, jobsOf, newestFirst, pastSleepsOf, samplesOf, titleOf, type
 import type { EventLog, EventLogs } from "./events.ts";
 import { floorOf } from "./floor.ts";
 import { keepImage, keepUploads } from "./images.ts";
+import { checkFiles } from "./uploads.ts";
 import type { RunListeners } from "./journal.ts";
 import { keptOf } from "./kept.ts";
 import { blockedBy, linkOf } from "./links.ts";
@@ -31,7 +32,7 @@ function recordFrom(id: string, events: LogEvent[]): ConversationRecord {
   let lastStatus: RunStatus | undefined;
   for (const event of events) {
     if (event.kind === "run_started") sessionId = event.sessionId ?? sessionId;
-    else if (event.kind === "user_queued" || event.kind === "user") title ??= titleOf(event.text.trim());
+    else if (event.kind === "user_queued" || event.kind === "user") title ??= titleOf(event.text.trim() || (event.files?.[0]?.name ?? ""));
     else if (event.kind === "run_finished") lastStatus = event.notice ? lastStatus : event.status;
     else if (event.kind === "job_started") bots.set(event.jobId, { id: event.jobId, bot: event.botId, title: event.description, parentId: event.parentJobId, startedAt: event.at, status: "aborted", made: [] });
     else if (event.kind === "job_finished" && bots.has(event.jobId)) bots.get(event.jobId)!.status = event.status;
@@ -199,35 +200,38 @@ export class ConversationManager {
   }
 
   // 動いている間に送った文も受ける。渡すまでは待ちに入り、送った順に1回ずつ渡る。
-  send(id: string, text: string, messageId: string = crypto.randomUUID(), uploads: ImageUpload[] = []): SendMessageResponse {
+  send(id: string, text: string, messageId: string = crypto.randomUUID(), uploads: ImageUpload[] = [], fileUploads: FileUpload[] = []): SendMessageResponse {
     const record = this.#store.read(id);
     if (!record) return { accepted: false, reason: "会話がありません" };
     if (!MESSAGE_ID.test(messageId)) return { accepted: false, reason: "messageId に使えない文字がある" };
     const trimmed = text.trim();
-    if (trimmed === "" && uploads.length === 0) return { accepted: false, reason: "本文が空です" };
+    if (trimmed === "" && uploads.length === 0 && fileUploads.length === 0) return { accepted: false, reason: "本文が空です" };
     if (this.#accepted(id, messageId)) return { accepted: true, messageId };
-    let kept: ReturnType<typeof keepUploads>;
+    let attached: Attached;
     // 書けないのに受けると、立て直しで文が消える。受けなければ、画面が文を入力欄に戻す。
     try {
-      kept = keepUploads(this.config.home, uploads);
+      const files = checkFiles(this.config.home, fileUploads);
+      if ("reason" in files) return { accepted: false, reason: files.reason };
+      const kept = keepUploads(this.config.home, uploads);
       if ("reason" in kept) return { accepted: false, reason: kept.reason };
-      if (record.title === NEW_TITLE) record.title = titleOf(trimmed);
+      attached = { images: kept.names, files: files.store() };
+      if (record.title === NEW_TITLE) record.title = titleOf(trimmed || (attached.files?.[0]?.name ?? ""));
       this.#store.write({ ...record, updatedAt: new Date().toISOString() });
     } catch (error) {
       console.error(`会話 ${id} に文を受けられない: ${String(error)}`);
       return { accepted: false, reason: `サーバーがディスクに書けないので、受け付けていません（${reasonOf(error)}）` };
     }
-    this.#crew(id).send(trimmed, messageId, kept.names);
+    this.#crew(id).send(trimmed, messageId, attached);
     return { accepted: true, messageId };
   }
 
   // 外から届いた文を受ける。ターミナルで続けた分を先に会話へ足し、続きを始められないときは、待ちに入れずに理由を返す。
-  async receive(id: string, text: string, messageId?: string, images?: ImageUpload[]): Promise<SendMessageResponse> {
+  async receive(id: string, text: string, messageId?: string, images?: ImageUpload[], files?: FileUpload[]): Promise<SendMessageResponse> {
     if (!this.#store.read(id)) return { accepted: false, reason: "会話がありません" };
     if (messageId !== undefined && this.#accepted(id, messageId)) return { accepted: true, messageId };
     await this.catchUp(id);
     const blocked = blockedBy(await (this.listeners.link ?? linkOf)(this.config.space, this.#store.read(id)?.sessionId));
-    return blocked ? { accepted: false, reason: blocked } : this.send(id, text, messageId, images);
+    return blocked ? { accepted: false, reason: blocked } : this.send(id, text, messageId, images, files);
   }
 
   // 受け付け済みの文の送り直しは、書けない間でも受け付けたと返す。違う返事をすると、持ち主が打ち直して2回動く。

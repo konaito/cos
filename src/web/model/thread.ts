@@ -1,7 +1,7 @@
 import type { ThreadMessageLike } from "@assistant-ui/react";
 import type { Job, ToolStep } from "./jobs.ts";
 import { conversationStatus, messageState } from "./queries.ts";
-import type { Item, QueuedMessage, RunItem, Timeline } from "./timeline.ts";
+import type { FileRef, Item, QueuedMessage, RunItem, Timeline } from "./timeline.ts";
 
 export const DELEGATE_TOOL = "delegate";
 
@@ -9,7 +9,7 @@ type Part = Exclude<ThreadMessageLike["content"], string>[number];
 type JsonObject = Extract<Part, { type: "tool-call" }>["args"];
 
 export type RunMeta = { run: RunItem };
-type UserMeta = { images?: string[]; previews?: string[]; sending?: true };
+type UserMeta = { images?: string[]; previews?: string[]; files?: FileRef[]; sending?: true };
 export type DelegateArtifact = { kind: "job"; job: Job };
 export type ToolArtifact = { kind: "tool"; step: ToolStep };
 
@@ -54,7 +54,7 @@ function toolPart(step: ToolStep): Part {
 export function convertItem(item: Item): ThreadMessageLike {
   if (item.kind === "user") {
     // 画像は content に入れない。assistant-ui は、相対の URL の画像を捨てる。
-    const custom: UserMeta = { images: item.images, previews: item.previews, sending: item.sending };
+    const custom: UserMeta = { images: item.images, previews: item.previews, files: item.files, sending: item.sending };
     // 送信中の表示と記録から出す表示を同じ ID にして、部品を作り直させない。
     return { role: "user", id: item.messageId === undefined ? item.id : `message-${item.messageId}`, createdAt: new Date(item.at), content: item.text === "" ? [] : [{ type: "text", text: item.text }], metadata: { custom } };
   }

@@ -1,4 +1,4 @@
-import type { QueuedMessage } from "./timeline.ts";
+import type { FileRef, QueuedMessage } from "./timeline.ts";
 
 const RETRY_MS = [1000, 2000, 4000];
 
@@ -14,7 +14,7 @@ type OutboxDeps = {
   wait: (ms: number) => Promise<void>;
   onChange: (messages: readonly OutboxMessage[]) => void;
   onDrained: () => void;
-  onFailed: (text: string, reason: unknown, images: string[]) => void;
+  onFailed: (text: string, reason: unknown, images: string[], files: FileRef[]) => void;
   // 送り終わっていない文がある間は true。
   hold?: (holding: boolean) => void;
 };
@@ -50,11 +50,11 @@ export class Outbox {
 
   constructor(private readonly deps: OutboxDeps) {}
 
-  enqueue(text: string, images: string[] = []): void {
-    const same = this.unsure?.text === text && (this.unsure.images ?? []).join() === images.join();
+  enqueue(text: string, images: string[] = [], files: FileRef[] = []): void {
+    const same = this.unsure?.text === text && (this.unsure.images ?? []).join() === images.join() && JSON.stringify(this.unsure.files ?? []) === JSON.stringify(files);
     const messageId = same ? this.unsure!.messageId : this.deps.createId();
     this.unsure = undefined;
-    const message = { messageId, text, ...(images.length > 0 ? { images } : {}) };
+    const message = { messageId, text, ...(images.length > 0 ? { images } : {}), ...(files.length > 0 ? { files } : {}) };
     this.waiting.push(message);
     this.change([...this.messages.filter((other) => !this.deps.isRecorded(other.messageId)), message]);
     if (!this.sending) void this.drain();
@@ -106,7 +106,7 @@ export class Outbox {
     this.waiting = [];
     if (this.deps.isRetryable(reason)) this.unsure = message;
     this.change(this.messages.filter((other) => !returned.includes(other)));
-    this.deps.onFailed(returned.map((other) => other.text).filter((text) => text !== "").join("\n"), reason, returned.flatMap((other) => other.images ?? []));
+    this.deps.onFailed(returned.map((other) => other.text).filter((text) => text !== "").join("\n"), reason, returned.flatMap((other) => other.images ?? []), returned.flatMap((other) => other.files ?? []));
   }
 }
 

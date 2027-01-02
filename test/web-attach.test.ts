@@ -17,9 +17,10 @@ describe("貼り付け", () => {
     expect(pastedFiles([png], "a\tb")).toBeUndefined();
   });
 
-  test("Finder で写したファイルは、画像なら添え、ほかは名前の文字を貼る", () => {
+  test("Finder で写したファイルは、添えられる物なら添え、ほかは名前の文字を貼る", () => {
     expect(pastedFiles([png], "画面 1.png")).toEqual([png]);
-    expect(pastedFiles([text], "メモ.txt")).toBeUndefined();
+    expect(pastedFiles([text], "メモ.txt")).toEqual([text]);
+    expect(pastedFiles([{ name: "a.zip", type: "application/zip" }], "a.zip")).toBeUndefined();
   });
 });
 

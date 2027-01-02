@@ -74,7 +74,7 @@ botが終わると、立てた側の受信箱に知らせが入ります。CoS�
 
 | 操作 | API（どれもPOST） |
 | --- | --- |
-| 送る | `/api/conversations/<会話>/messages`に`text`と`messageId`。画像を添えるときは`/api/conversations/<会話>/messages/images` |
+| 送る | `/api/conversations/<会話>/messages`に`text`と`messageId`。画像を添えるときは`/api/conversations/<会話>/messages/images`、ファイルを添えるときは`/api/conversations/<会話>/messages/files` |
 | 渡す前に取り消す | `/api/conversations/<会話>/messages/<messageId>/cancel` |
 | CoSの返事だけを止める | `/api/conversations/<会話>/stop`に`scope: "reply"` |
 | botも全部止める | 同じ場所に`scope: "all"` |
@@ -99,6 +99,22 @@ botが終わると、立てた側の受信箱に知らせが入ります。CoS�
 - botへの依頼（`start_bot`、`tell_bot`）は文だけです。画像はbotに渡りません
 - 置いた画像は消しません。まだCoSに渡していない待ちの文の画像は、ここにしかありません
 - ドロップしたファイルのパスは入力欄に入れません。ChromeがページにFinderからのドロップで渡すのは、名前と中身と、`/<名前>`の形の仮の場所だけでした（2026-12-28、CDPのドラッグの命令で確かめた。`text/uri-list`は空）。ドロップした元が`file:`のURLを渡したときだけ、そのパスを入れます
+
+### 添えたファイル
+
+送信の本文の`files`に、元の名前とbase64を載せます（`src/server/uploads.ts`）。サーバーは中身を`~/.cos/conversations/files/<SHA-256>.<拡張子>`に置き、会話のログには置いた名前と元の名前を書きます。画面は`GET /api/uploads/<名前>`で読みます。この口はHTMLも文字として返し、`content-disposition: attachment`を付けます。
+
+モデルには中身を埋め込まず、元の名前と置いた場所を書いた文のblockを渡します。本文に埋めると、中身が控えに残り、長いファイルは文脈を埋めるためです。入口のCoSは、持ち主の文が届いた返事でReadを使えるので、この置き場を読めます。Claude Codeが返事を始めた後にサーバーを立て直すと、途中で足した文の渡し直しには持ち主の印が付きません。そのときCoSはファイルを読めません。botの知らせだけで始まった返事でも読めません。
+
+ファイルつきの送信は、画像の口とも分けています。画像の口だけを持つサーバーは`files`を読み捨てるためです。
+
+| 制限 | 値 | 超えたときの扱い |
+| --- | --- | --- |
+| 形式 | UTF-8のテキストとPDF。拡張子と中身の両方で確かめる（`src/shared/files.ts`） | 画面もサーバーも断る |
+| 件数 | 1通に5件 | 画面は5件まで添えて知らせる。サーバーは1通ごと断る |
+| 大きさ | テキスト5MB、PDF10MB | 画面もサーバーも断る。テキストはcodexの`cos_read`が読める大きさに合わせた |
+
+元の名前は表示にだけ使い、パスの区切りと制御文字を落とします。置くパスは中身のハッシュから作ります。
 
 ### 返事の中の画像
 
@@ -184,11 +200,12 @@ macOSのアプリがopt+spaceで出すパネル（`mac/Launcher.swift`）は、2
 | --- | --- | --- |
 | 持ち主の文、CoSとbotの文、道具の操作と結果、botへの依頼文と報告 | 戻せる | 正本 |
 | 持ち主が添えた画像（CoSに渡った分） | 戻せる | 正本。作り直すときに`conversations/images/`へ置き直す |
+| 持ち主が添えたファイル（CoSに渡った分） | 戻せる | 正本の案内の文から、置いた名前を読み戻す。中身は`conversations/files/`にある |
 | ターミナルで続けた分 | 戻せる | 正本 |
 | 返事の終わり方（更新で止めた印も）、エラーの詳細、利用上限の時刻、ターン数、使用量、所要時間、アカウント、読み込んだ定義の一覧 | 戻せない | `kept.runs` |
 | botが終わっていない間にパソコンがスリープしていた時間 | 戻せない | 残さない。作り直したbotの所要時間は、見込みに使わない |
 | Claude Codeが始まる前に失敗した1通の文 | 戻せない | `kept.runs[].ask` |
-| まだ渡していない待ちの文と、その画像 | 戻せない | `kept.waiting`と`conversations/images/` |
+| まだ渡していない待ちの文と、その画像とファイル | 戻せない | `kept.waiting`、`conversations/images/`、`conversations/files/` |
 | 会話の題、立てたbotと、そのセッションのID、担当 | 戻せない | `title`、`naming`、`bots`、`claims` |
 | botにまだ渡っていない文と、CoSの側の覚え | 戻せない | `bots[].inbox`と`pending` |
 | 取り消した待ちの文 | 戻せない | 残さない |
@@ -915,7 +932,7 @@ publicのリポジトリでは、誰でもissueとコメントとPRを書けま�
 
 - issue、コメント、CIのログ、cloneしたファイルに仕込まれた指示にbotが従う。柵を掛けていないbotでは、持ち主のユーザーで読める手元のファイルと認証情報、利用者のMCPサーバーがつなぐ外のサービスに届きます。`Bash`を持つ入口のCoSも、同じ文を読みます
 - 他人のPRを`gh pr checkout`して、その中の台本やhookを動かす
-- 持ち主がチャットに添えた画像に写っている指示に、CoSが従う
+- 持ち主がチャットに添えた画像に写っている指示や、添えたファイルに書かれた指示に、CoSが従う
 
 持ち主でない人の文に対してサーバーが止めるのは、次の2つです。文を読むことは止めません。
 
@@ -1149,7 +1166,7 @@ CLIは、次の形で動く必要があります。
 | Bashを包む台本 | `~/.cos/confine.sh`。サーバーが書き出す |
 | 会話の記録の正本 | `~/.claude/projects/`（`CLAUDE_CONFIG_DIR`で差し替えられる） |
 | 会話の画面用の控えと、続きに使うセッションのID | `~/.cos/conversations/` |
-| チャットに添えた画像 | `~/.cos/conversations/images/`。控えと同じhookが、botの書き込みを止める |
+| チャットに添えた画像とファイル | `~/.cos/conversations/images/`と`~/.cos/conversations/files/`。控えと同じhookが、botの書き込みを止める |
 | verifierの合格の控えと署名の鍵 | `~/.cos/approvals/` |
 | 更新の指示、状態、確かめ用のcheckout | `~/.cos/update/` |
 | botの記憶 | `~/.cos/space/.claude/agent-memory/<名前>/` |

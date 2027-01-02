@@ -1,22 +1,22 @@
 import type { AssistantRuntime } from "@assistant-ui/react";
 import { useEffect, useState } from "react";
-import type { DraftImage } from "../lib/attach.ts";
 import { navigate, paths } from "../lib/router.tsx";
 import { drafts } from "../model/drafts.ts";
-import { handoffs, NEW_CONVERSATION } from "../model/handoff.ts";
+import { EMPTY_DRAFT, handoffs, NEW_CONVERSATION, type Draft } from "../model/handoff.ts";
 import { joinDraft } from "../model/outbox.ts";
 import type { ChatScreen } from "./useChatScreen.ts";
 
 // 書きかけを残し、開いたときに、残した文と前の画面から渡された物を入力欄に戻す。
-// runtime を作る hook より後に呼ぶ。先に呼ぶと、会話を読み終えたことが入力欄に伝わる前に画像を添えて、落とされる。
+// runtime を作る hook より後に呼ぶ。先に呼ぶと、会話を読み終えたことが入力欄に伝わる前に画像やファイルを添えて、落とされる。
 export function useDraftKeeping(id: string | undefined, loaded: boolean, runtime: AssistantRuntime, screen: ChatScreen): { startNew: () => void } {
   const { mounted, composer, showProblem } = screen;
-  // 画面を作った直後の入力欄は、添えた画像を落とす。会話を読み終えてから添える。
-  const [arriving, setArriving] = useState<readonly DraftImage[]>([]);
+  // 画面を作った直後の入力欄は、添えた画像とファイルを落とす。会話を読み終えてから添える。
+  const [arriving, setArriving] = useState<Draft>(EMPTY_DRAFT);
   useEffect(() => {
-    if (!loaded || arriving.length === 0) return;
-    arriving.forEach((image) => composer.current.attach(image));
-    setArriving([]);
+    if (!loaded || (arriving.images.length === 0 && arriving.files.length === 0)) return;
+    arriving.images.forEach((image) => composer.current.attach(image));
+    arriving.files.forEach((file) => composer.current.attachFile(file));
+    setArriving(EMPTY_DRAFT);
   }, [loaded, arriving, composer]);
 
   useEffect(() => {
@@ -26,9 +26,9 @@ export function useDraftKeeping(id: string | undefined, loaded: boolean, runtime
     let saved = drafts.read(place);
     const handoff = handoffs.take(place);
     const text = joinDraft(handoff?.draft.text ?? "", saved);
-    if (text !== "") composer.current.write({ text, images: [] });
+    if (text !== "") composer.current.write({ ...EMPTY_DRAFT, text });
     if (handoff) {
-      setArriving(handoff.draft.images);
+      setArriving(handoff.draft);
       showProblem(handoff.error);
     }
     const input = runtime.thread.composer;

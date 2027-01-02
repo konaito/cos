@@ -1,4 +1,4 @@
-import { imagePath, type Draft, type LimitInfo, type RunStatus, type StreamEvent } from "../../shared/protocol.ts";
+import { filePath, imagePath, type Attached, type Draft, type LimitInfo, type RunStatus, type StreamEvent } from "../../shared/protocol.ts";
 import { applyCommand, type Commands } from "./commands.ts";
 import {
   closeJob,
@@ -42,13 +42,17 @@ export type RunItem = {
 };
 
 // previews は、この画面が送った画像の手元の控え。sending は、サーバーの記録がまだ届いていない。どちらも画面だけが持つ。
-export type UserItem = { kind: "user"; id: string; seq: number; at: string; text: string; images?: string[]; messageId?: string; previews?: string[]; sending?: true };
+export type UserItem = { kind: "user"; id: string; seq: number; at: string; text: string; images?: string[]; files?: FileRef[]; messageId?: string; previews?: string[]; sending?: true };
 export type Item = UserItem | RunItem;
 
-// images は、画像の URL。サーバーから読んだ分は /api/images/、送る前の分はデータの URL。
-export type QueuedMessage = { messageId: string; text: string; images?: string[] };
+// images と files の src は URL。サーバーから読んだ分は /api/images/ と /api/uploads/、送る前の分はデータの URL。
+export type FileRef = { name: string; src: string };
+export type QueuedMessage = { messageId: string; text: string; images?: string[]; files?: FileRef[] };
 
-const pictured = (names: string[] | undefined) => (names?.length ? { images: names.map(imagePath) } : {});
+const shownOf = ({ images, files }: Attached) => ({
+  ...(images?.length ? { images: images.map(imagePath) } : {}),
+  ...(files?.length ? { files: files.map(({ name, stored }) => ({ name, src: filePath(stored) })) } : {}),
+});
 
 // finishedAt は、受け取った返事と bot の終わりの時刻。未読の元の完了が画面に届いたかを、消すときに使う。
 // ターミナルで続けた分は古い時刻のまま後から届くので、時刻の新しさでは分からない。
@@ -172,14 +176,14 @@ export function applyEvent(timeline: Timeline, event: StreamEvent): Timeline {
 
   switch (event.kind) {
     case "user_queued": {
-      const { messageId, text, images } = event;
-      return messageState(next, messageId) ? next : { ...next, queued: [...next.queued, { messageId, text, ...pictured(images) }] };
+      const { messageId, text } = event;
+      return messageState(next, messageId) ? next : { ...next, queued: [...next.queued, { messageId, text, ...shownOf(event) }] };
     }
     case "user_canceled":
       return { ...next, queued: withoutMessage(next.queued, event.messageId), canceled: [...next.canceled, event.messageId] };
     case "user": {
-      const { messageId, text, images } = event;
-      const user: UserItem = { kind: "user", id: `user-${seq}`, seq, at, text, messageId, ...pictured(images) };
+      const { messageId, text } = event;
+      const user: UserItem = { kind: "user", id: `user-${seq}`, seq, at, text, messageId, ...shownOf(event) };
       const dequeued = messageId === undefined ? next : { ...next, queued: withoutMessage(next.queued, messageId) };
       return event.during ? insertDuring(dequeued, user) : beginRun(dequeued, seq, at, [user]);
     }

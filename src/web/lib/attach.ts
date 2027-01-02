@@ -1,9 +1,10 @@
+import { displayName, extensionOf, fileProblem, nameProblem } from "../../shared/files.ts";
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGE_EDGE, type ImageUpload } from "../../shared/protocol.ts";
+import type { FileRef } from "../model/timeline.ts";
 
 // src は、データの URL。
 export type DraftImage = { name: string; src: string };
 
-export const ACCEPT = Object.keys(IMAGE_TYPES).join(",");
 // これより大きいファイルは、読み込む前に断る。
 const MAX_SOURCE_BYTES = 30_000_000;
 
@@ -21,6 +22,10 @@ export function dataUrl(blob: Blob): Promise<string> {
   });
 }
 
+export const isImage = (file: { type: string }) => file.type.startsWith("image/");
+// ブラウザは .md などの type を空にするので、ファイルは名前の拡張子で見る。
+export const isAttachable = (file: { name: string; type: string }) => isImage(file) || extensionOf(file.name) !== undefined;
+
 // 貼り付けで添えるファイル。undefined なら、ふだんの文字の貼り付けに任せる。
 // 表の計算のソフトは、写した範囲の文字と一緒にその絵も載せるので、文字があれば文字を取る。Finder で写したファイルは、文字が名前だけになる。
 export function pastedFiles<T extends { name: string; type: string }>(files: T[], text: string): T[] | undefined {
@@ -28,7 +33,7 @@ export function pastedFiles<T extends { name: string; type: string }>(files: T[]
   if (text.trim() === "") return files;
   const names = new Set(files.map((file) => file.name));
   const onlyNames = text.trim().split(/[\r\n]+/).every((line) => names.has(line));
-  return onlyNames && files.some((file) => file.type.startsWith("image/")) ? files : undefined;
+  return onlyNames && files.some(isAttachable) ? files : undefined;
 }
 
 // ドロップした元が file: の URL を渡したときだけ、そのパスが分かる。名前から場所を推し量ることはしない。
@@ -90,4 +95,16 @@ export async function prepareImage(file: File): Promise<DraftImage> {
   } finally {
     bitmap.close();
   }
+}
+
+// 送れる形にする。送れないファイルは、読み込めた分も含めて理由を投げる。
+export async function prepareFile(file: File): Promise<FileRef> {
+  const early = nameProblem(file.name, file.size);
+  if (early) throw new Error(early);
+  const bytes = await file.arrayBuffer().catch(() => {
+    throw new Error(`「${displayName(file.name)}」を読み込めません`);
+  });
+  const problem = fileProblem(file.name, new Uint8Array(bytes));
+  if (problem) throw new Error(problem);
+  return { name: displayName(file.name), src: await dataUrl(new Blob([bytes], { type: extensionOf(file.name) === "pdf" ? "application/pdf" : "text/plain" })) };
 }

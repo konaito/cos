@@ -1,4 +1,4 @@
-import type { CommandStatus, LogEvent, PersistedBody, RunStatus, Said } from "../shared/protocol.ts";
+import { attachedOf, type CommandStatus, type LogEvent, type PersistedBody, type RunStatus, type Said } from "../shared/protocol.ts";
 import { TERMINAL } from "./replay.ts";
 
 export type FinishedJob = { jobId: string; botId: string; title: string; status: RunStatus; reply: string; durationMs?: number };
@@ -64,17 +64,17 @@ export class Ledger {
     switch (event.kind) {
       case "user_queued":
         this.seen.add(event.messageId);
-        this.waiting.set(event.messageId, { text: event.text, images: event.images });
+        this.waiting.set(event.messageId, { text: event.text, ...attachedOf(event) });
         break;
       case "user_canceled":
         this.waiting.delete(event.messageId);
         break;
       case "user":
         if (event.messageId) this.waiting.delete(event.messageId);
-        if (event.during) this.#during.push({ text: event.text, images: event.images });
+        if (event.during) this.#during.push({ text: event.text, ...attachedOf(event) });
         else {
           this.#open();
-          this.#opening = { text: event.text, images: event.images };
+          this.#opening = { text: event.text, ...attachedOf(event) };
         }
         break;
       case "run_started":

@@ -4,6 +4,7 @@ import { TooltipIconButton } from "@/components/assistant-ui/elements/tooltip-ic
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
+import type { FileRef } from "../../../model/timeline.ts";
 import {
   ActionBarPrimitive,
   AttachmentPrimitive,
@@ -17,7 +18,7 @@ import {
   useAuiState,
   useThreadViewport,
 } from "@assistant-ui/react";
-import { ArrowDownIcon, ArrowUpIcon, CheckIcon, CopyIcon, SquareIcon, XIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon, CheckIcon, CopyIcon, FileTextIcon, SquareIcon, XIcon } from "lucide-react";
 import { createContext, useContext, type ComponentProps, type ComponentType, type FC, type ReactNode } from "react";
 
 export type ThreadComponents = {
@@ -195,7 +196,7 @@ const Composer: FC<{ queue: ReactNode; actions: ReactNode }> = ({ queue, actions
       >
         {queue}
         <div data-part="composer-images" className="flex flex-wrap gap-2 px-1 empty:hidden">
-          <ComposerPrimitive.Attachments>{() => <ComposerImage />}</ComposerPrimitive.Attachments>
+          <ComposerPrimitive.Attachments>{() => <ComposerAttachment />}</ComposerPrimitive.Attachments>
         </div>
         <ComposerPrimitive.Input
           placeholder="CoSに頼むことを入力"
@@ -215,9 +216,10 @@ const Composer: FC<{ queue: ReactNode; actions: ReactNode }> = ({ queue, actions
   );
 };
 
-const ComposerImage: FC = () => {
+const ComposerAttachment: FC = () => {
   const name = useAuiState((s) => s.attachment.name);
   const src = useAuiState((s) => s.attachment.content?.find((part) => part.type === "image")?.image);
+  if (src === undefined) return <ComposerFile name={name} />;
   return (
     <AttachmentPrimitive.Root className="relative">
       <img src={src} alt={name} title={name} className="size-16 rounded-lg border object-cover" />
@@ -229,6 +231,28 @@ const ComposerImage: FC = () => {
     </AttachmentPrimitive.Root>
   );
 };
+
+const FileChip: FC<{ name: string; children?: ReactNode }> = ({ name, children }) => (
+  <span className="bg-muted text-foreground flex max-w-60 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-sm" title={name}>
+    <FileTextIcon className="size-4 shrink-0" />
+    <span data-part="file-name" className="truncate">
+      {name}
+    </span>
+    {children}
+  </span>
+);
+
+const ComposerFile: FC<{ name: string }> = ({ name }) => (
+  <AttachmentPrimitive.Root data-part="composer-file">
+    <FileChip name={name}>
+      <AttachmentPrimitive.Remove asChild>
+        <Button type="button" variant="ghost" size="icon" className="size-5 shrink-0 rounded-full" aria-label={`${name}を外す`} data-testid="remove-file">
+          <XIcon className="size-3" />
+        </Button>
+      </AttachmentPrimitive.Remove>
+    </FileChip>
+  </AttachmentPrimitive.Root>
+);
 
 const ComposerAction: FC<{ actions: ReactNode }> = ({ actions }) => {
   return (
@@ -330,7 +354,7 @@ const AssistantActionBar: FC = () => {
 const UserText: FC<{ text: string }> = ({ text }) => <p className="whitespace-pre-wrap">{text}</p>;
 
 const UserMessage: FC = () => {
-  const { images, previews, sending } = useAuiState((s) => s.message.metadata.custom as { images?: string[]; previews?: string[]; sending?: true });
+  const { images, previews, files, sending } = useAuiState((s) => s.message.metadata.custom as { images?: string[]; previews?: string[]; files?: FileRef[]; sending?: true });
   return (
     <MessagePrimitive.Root
       data-slot="aui_user-message-root"
@@ -345,6 +369,13 @@ const UserMessage: FC = () => {
             <a key={index} href={sending ? undefined : src} target="_blank" rel="noreferrer">
               <img src={previews?.[index] ?? src} alt={`添えた画像${index + 1}`} className="max-h-60 max-w-60 rounded-lg border object-contain" />
             </a>
+          ))}
+        </div>
+      )}
+      {files && (
+        <div data-part="user-files" className={cn("col-start-2 flex flex-wrap justify-end gap-2", sending && "opacity-70")}>
+          {files.map(({ name }, index) => (
+            <FileChip key={index} name={name} />
           ))}
         </div>
       )}

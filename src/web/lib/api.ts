@@ -24,6 +24,7 @@ import {
   type StopScope,
   type ToolDetail,
 } from "../../shared/protocol.ts";
+import type { FileRef } from "../model/timeline.ts";
 import { SUGGEST_PATH, WARM_PATH, type SuggestRequest, type SuggestResponse, type WarmRequest } from "../../shared/launcher.ts";
 import { SEARCH_PATH, type SearchRequest, type SearchResponse } from "../../shared/search.ts";
 import { SETTINGS_PATH, type SettingsChange, type SettingsView } from "../../shared/settings.ts";
@@ -108,17 +109,18 @@ export const api = {
 
   createConversation: () => postJson<ConversationSummary>("/api/conversations", {}),
 
-  // 送った画像を、入力欄に戻せる形で読み直す。
-  image: async (src: string): Promise<string> => {
+  // 送った画像とファイルを、入力欄に戻せる形で読み直す。
+  data: async (src: string): Promise<string> => {
     if (src.startsWith("data:")) return src;
     const response = await fetch(src);
     if (!response.ok) throw await toApiError(response);
     return dataUrl(await response.blob());
   },
 
-  async send(id: string, messageId: string, text: string, images: string[] = []): Promise<void> {
-    const body: SendMessageRequest = { text, messageId, ...(images.length > 0 ? { images: images.map(uploadOf) } : {}) };
-    const response = await unsure(post(messagesPath(id, images.length), body, AbortSignal.timeout(SEND_TIMEOUT_MS)));
+  async send(id: string, messageId: string, text: string, images: string[] = [], files: FileRef[] = []): Promise<void> {
+    const body: SendMessageRequest = { text, messageId, ...(images.length > 0 ? { images: images.map(uploadOf) } : {}), ...(files.length > 0 ? { files: files.map(({ name, src }) => ({ name, data: uploadOf(src).data })) } : {}) };
+    const response = await unsure(post(messagesPath(id, images.length, files.length), body, AbortSignal.timeout(SEND_TIMEOUT_MS)));
+    if (response.status === 404 && files.length > 0) throw new Error("サーバーが古いバージョンで、ファイルを受け取れません。サーバーを更新して再起動するか、ファイルを外して送ってください");
     if (response.status === 404 && images.length > 0) throw new Error("サーバーが古いバージョンで、画像を受け取れません。サーバーを更新して再起動するか、画像を外して送ってください");
     if (!response.ok && response.status !== 409) throw await toApiError(response);
     const result = await unsure(response.json() as Promise<SendMessageResponse>);

@@ -7,7 +7,7 @@ export type Hold = "unsent" | "attachments" | "carried" | "fields" | "reading" |
 // 押して読み直すときに失われる物。書きかけの文は保存領域に残り、返事と待ちの文はサーバーに残る。
 export const LOSSES = {
   unsent: "送り終わっていない文",
-  attachments: "添えた画像",
+  attachments: "添えた画像とファイル",
   carried: "別の会話に戻る途中の文と画像",
   fields: "保存していない入力",
   reading: "読んでいる位置",

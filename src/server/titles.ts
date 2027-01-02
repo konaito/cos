@@ -32,7 +32,7 @@ export function materialOf(events: LogEvent[]): { material: string; asks: number
   for (const event of events) {
     if (event.kind === "user") {
       asks++;
-      lines.push(`持ち主: ${clipLine(event.text) || "（画像）"}`);
+      lines.push(`持ち主: ${clipLine(event.text) || (event.files ? `（ファイル: ${clipLine(event.files.map(({ name }) => name).join("、"))}）` : "（画像）")}`);
     } else if (event.kind === "text" && event.jobId === undefined) lines.push(`CoS: ${clipLine(event.text)}`);
   }
   const picked = lines.length > HEAD_LINES + TAIL_LINES ? [...lines.slice(0, HEAD_LINES), "（中略）", ...lines.slice(-TAIL_LINES)] : lines;
