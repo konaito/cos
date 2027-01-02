@@ -10,6 +10,7 @@ import { driveLimits } from "../features/limits.ts";
 import { driveOpen } from "../features/open.ts";
 import { drivePipeline } from "../features/pipeline.ts";
 import { driveRecords } from "../features/records.ts";
+import { driveRetry } from "../features/retry.ts";
 import { driveRunning } from "../features/running.ts";
 import { driveScreen } from "../features/screen.ts";
 import { driveScroll } from "../features/scroll.ts";
@@ -38,6 +39,7 @@ const DRIVERS: Record<string, (run: Run) => Promise<void>> = {
   running: driveRunning,
   pipeline: drivePipeline,
   records: driveRecords,
+  retry: driveRetry,
   open: driveOpen,
   "scroll-wide": (run) => driveScroll(run, 1440, 900),
   "scroll-narrow": (run) => driveScroll(run, 390, 844),

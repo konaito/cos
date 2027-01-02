@@ -396,12 +396,38 @@ async function nextLetters(): Promise<Letter[]> {
   return readInbox();
 }
 
+// API に届かないまま諦めた返事。形は test/api-retry.test.ts と同じ。
+function connectionLost(): void {
+  const text = "API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)";
+  out({ ...assistant([{ type: "text", text }], "stop_sequence"), error: "server_error", api_error: "connection_failed", api_error_params: { connection: "network", connection_code: "ENOTFOUND" } });
+  out({ ...result(text), is_error: true, api_error_status: null, terminal_reason: "api_error", stop_reason: "stop_sequence" });
+}
+
+// 「切れる」は道具を1回使った後に失敗し、やり直すと終わる。「ずっと切れる」は、やり直しても失敗する。
+// 1番ごとに別のプロセスなので、どちらの依頼だったかは、続きのセッションの記録で見分ける。
+async function cutOff(letters: Letter[]): Promise<boolean> {
+  const text = letters.map((letter) => letter.text).join("\n");
+  const retried = text.includes("「もう一度試す」");
+  const past = retried && PROJECT !== undefined ? readFileSync(join(PROJECT, `${SESSION}.jsonl`), "utf8") : "";
+  if (!retried && !text.includes("切れる")) return false;
+  if (retried && !past.includes("切れる")) return false;
+  if (!retried) await bash("echo 一度だけ", 300);
+  else await pause(3000);
+  if (!retried || past.includes("ずっと切れる")) connectionLost();
+  else {
+    await write("続きから終えました。");
+    out(result("続きから終えました。"));
+  }
+  return true;
+}
+
 async function live(): Promise<void> {
   let introduced = false;
   for (let letters = await nextLetters(); letters.length > 0; letters = await nextLetters()) {
     if (!introduced) out(init());
     introduced = true;
     for (const letter of letters) log(`${AGENT} prompt ${JSON.stringify(letter)}`);
+    if (AGENT === "cos" && (await cutOff(letters))) continue;
     await (AGENT === "cos" ? replyAsCos(letters) : replyAsBot(letters));
   }
 }

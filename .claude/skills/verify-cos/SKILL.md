@@ -84,7 +84,7 @@ bun .claude/skills/verify-cos/scripts/cos-verify.ts doctor
 ## Drive
 
 ```sh
-caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|commands|delegation|limits|bots|running|pipeline|records|open|scroll|connection|attention|sending|ack|search|launcher|shortcuts|settings|screen>
+caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|commands|delegation|limits|bots|running|pipeline|records|retry|open|scroll|connection|attention|sending|ack|search|launcher|shortcuts|settings|screen>
 ```
 
 `scroll`は、広い画面の`scroll-wide`と狭い画面の`scroll-narrow`をまとめた名前。片方だけも渡せる。機能を渡さない`drive`は、使い方を出して終わる。
@@ -95,6 +95,7 @@ caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|co
 | --- | --- |
 | 会話の根と状態 | `[data-conversation-id][data-run-status][data-loaded]` |
 | 発言 | `[data-role="user"]`、`[data-role="assistant"]`。CoSの文は`[data-slot="aui_assistant-message-content"] > .aui-md` |
+| エラーの返事のやり直し | `[data-part="run-notice"] [data-testid="retry-run"]`。いちばん後の返事がエラーのときだけ出る。始めた返事の考え中は`[data-part="run-activity"]` |
 | 入力、送信、返事を止める、新しい会話 | `[data-testid="composer-input"]`、`composer-send`、`stop`、`new-conversation` |
 | 動いているbotの数 | 会話の根の`data-running-jobs`。`data-run-status`はCoSの返事だけの状態で、botが動いていても`done`になる |
 | 待ちの文 | `[data-queued-message="<messageId>"]`。中に`[data-testid="edit-queued"]`と`[data-testid="cancel-queued"]`。サーバーの記録がまだ届いていない行は`data-sending`、添えた画像は`[data-part="queued-images"]` |
@@ -138,6 +139,8 @@ caffeinate -i bun .claude/skills/verify-cos/scripts/cos-verify.ts drive <chat|co
 | `失敗する` | 立てたbotがエラーで終わり、失敗したカードが出る |
 | `出荷して <置き場>` で始まる | botが`<置き場>/demo.wt/fix`のworktreeを作り、PRを出した形の記録を残す |
 | `上限` | 利用上限で終わる。戻る時刻は送信の37分後になる |
+| `切れる` | コマンドを1回打った後、APIに届かないエラーで終わる。「もう一度試す」を押すと、3秒後に続きを書いて終わる |
+| `ずっと切れる` | 同じエラーで終わり、やり直しても同じエラーになる |
 | `大勢` | `char-counter`を12体、少しずつ立てる。全部終わるまで約45秒かかる |
 | `長いコマンド` | `char-counter`が、改行を含む長いコマンドと短いコマンド2つを、8秒ずつかけて打つ |
 | `伝えて` | 最初に立てたbotへ、追加の指示を送る |
