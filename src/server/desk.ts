@@ -81,8 +81,14 @@ export function deskToolsOf(desk: McpSdkServerConfigWithInstance): DeskTool[] {
   });
 }
 
+const leads = new WeakMap<McpSdkServerConfigWithInstance, Lead>();
+
+export const leadOfDesk = (desk: McpSdkServerConfigWithInstance) => leads.get(desk);
+
 export function entranceDesk(policy: Policy, lead: Lead): McpSdkServerConfigWithInstance {
-  return serving(leadTools(lead, catalogOf(ENTRANCE_AGENT, policy)));
+  const desk = serving(leadTools(lead, catalogOf(ENTRANCE_AGENT, policy)));
+  leads.set(desk, lead);
+  return desk;
 }
 
 export function managerDesk(config: Config, bot: string, policy: Policy, lead: Lead): McpSdkServerConfigWithInstance {

@@ -1,6 +1,6 @@
 import type { AckRequest } from "../shared/attention.ts";
 import type { CancelMessageResponse, ModelChoice, PermitDecision, RunCommandRequest, RunCommandResponse, SendMessageRequest, SendMessageResponse, StopRequest, StopResponse } from "../shared/protocol.ts";
-import { STANDBY_PATH, SUGGEST_PATH, type StandbyRequest, type SuggestRequest } from "../shared/launcher.ts";
+import { STANDBY_PATH, SUGGEST_PATH, WARM_PATH, type StandbyRequest, type SuggestRequest, type WarmRequest } from "../shared/launcher.ts";
 import { SEARCH_QUERY_LIMIT, type SearchRequest } from "../shared/search.ts";
 import { SETTINGS_PATH } from "../shared/settings.ts";
 import type { App } from "./app.ts";
@@ -191,6 +191,7 @@ async function write(call: Call): Promise<Response> {
   if (resource === "search" && !id) return search(app, await bodyOf<SearchRequest>(request), request.signal);
   if (`/api/${resource}/${id}` === SUGGEST_PATH && !action) return suggest(app, await bodyOf<SuggestRequest>(request), request.signal);
   if (`/api/${resource}/${id}` === STANDBY_PATH && !action) return standby(app, await bodyOf<StandbyRequest>(request));
+  if (`/api/${resource}/${id}` === WARM_PATH && !action) return warm(app, await bodyOf<WarmRequest>(request));
   if (resource === "models" && !id) return chooseModel(call);
   if (resource === "models" && id === "bots" && action && path.length === 3) return chooseModel(call, decodeURIComponent(action));
   return notFound();
@@ -211,6 +212,13 @@ function standby(app: App, body: StandbyRequest | null | undefined): Response {
   if (typeof body?.on !== "boolean") return json({ error: "on が要る" }, 400);
   app.standby(body.on);
   return json({});
+}
+
+// 起こし終わりは待たせない。
+function warm(app: App, body: WarmRequest | null | undefined): Response {
+  if (body?.drop === true) app.cool();
+  else void app.warm();
+  return json({}, 202);
 }
 
 // bot が自分のプロバイダーやモデルを切り替えないように、持ち主が画面で押す口と同じ確かめを通す。bot が無ければ CoS の分。

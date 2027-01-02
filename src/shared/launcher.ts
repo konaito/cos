@@ -10,3 +10,7 @@ export type SuggestRequest = { text: string };
 export type StandbyRequest = { on: boolean };
 // best は、入力の続き先だと言える会話。near は、近いが続き先とまでは言えない会話。
 export type SuggestResponse = { status: "ok"; best?: string; near: string[] } | { status: "unavailable" };
+
+export const WARM_PATH = "/api/launcher/warm";
+// 入力の文は受け取らない。drop は、送らずに閉じたとき。
+export type WarmRequest = { drop?: boolean };
